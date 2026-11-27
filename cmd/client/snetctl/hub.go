@@ -48,7 +48,7 @@ func hubCommand(args []string) {
 func hubUsage(code int) {
 	fmt.Fprintln(os.Stderr, `usage: snetctl hub register --server URL --device-id ID --network SLUG --token TOKEN [--wg-endpoint IP:PORT] [--json]
 
-Register this device with the Hub embedded in a SnetServ instance.
+Fetch WireGuard connection info for this device from the Hub embedded in a SnetServ instance.
 The device token is sent as X-Device-Token.`)
 	os.Exit(code)
 }
@@ -202,8 +202,8 @@ func hubErrorMessage(raw []byte) string {
 }
 
 func printHubPeer(peer *protocol.WGPeerSummary) {
-	fmt.Println("已注册到 Hub")
-	fmt.Printf("  peerId:     %s\n", peer.PeerID)
+	fmt.Println("Hub 连接信息")
+	fmt.Printf("  hubPeerId:  %s\n", peer.PeerID)
 	if peer.PublicKey != "" {
 		fmt.Printf("  publicKey:  %s\n", peer.PublicKey)
 	}
