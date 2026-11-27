@@ -46,13 +46,13 @@ Snet 是一个开箱即用的私有网络。离开公司或家之后，你仍然
 
 ### 命令行（snetctl）
 
-`snetctl` 随二进制发行包和固件提供，可在没有 Web 控制台时管理本机 daemon，或把设备注册到启用了内置 Hub 的 SnetServ：
+`snetctl` 随二进制发行包和固件提供，可在没有 Web 控制台时管理本机 daemon，或从启用了内置 Hub 的 SnetServ 获取本设备的 WireGuard 连接信息：
 
 ```bash
 # 本机 daemon 状态（默认 http://127.0.0.1:19432）
 snetctl status
 
-# 注册到 Hub；device-id 需为 8-64 位字母、数字、'-' 或 '_'
+# 获取 Hub 连接信息；device-id 需为 8-64 位字母、数字、'-' 或 '_'
 snetctl hub register \
   --server https://snet.example.com \
   --device-id <device-id> \
@@ -61,7 +61,7 @@ snetctl hub register \
   --wg-endpoint 203.0.113.10:51820
 ```
 
-`hub register` 调用 `POST /api/hub/register`，以 `X-Device-Token` 鉴权；`--wg-endpoint` 可省略。加 `--json` 输出服务端原始 JSON，可直接交给 `jq`。device-id 不合法时会在本地报错，不发送请求。
+`hub register` 调用 `POST /api/hub/register`，以 `X-Device-Token` 鉴权，返回 Hub 公钥、endpoint 与应路由的 CIDR；设备需已是该网络成员。`--wg-endpoint` 可省略，提供时会顺带更新本节点在 Hub 侧的 endpoint。加 `--json` 输出服务端原始 JSON，可直接交给 `jq`。device-id 不合法时会在本地报错，不发送请求；Hub 数据面未就绪时返回 HTTP 503。
 
 ## Docker / NAS
 
