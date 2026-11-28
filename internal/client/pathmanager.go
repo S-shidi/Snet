@@ -351,6 +351,14 @@ func (pm *PathManager) PreparePeers(peers []protocol.Node) []protocol.Node {
 	out := make([]protocol.Node, len(peers))
 	copy(out, peers)
 	for i := range out {
+		// The embedded Hub is a direct WireGuard gateway, not a relay peer:
+		// keep its advertised endpoint so the kernel WireGuard device talks to
+		// the Hub straight away. Sending Hub traffic through a relay shim
+		// leaves the Hub without a handshake, so it can never forward traffic
+		// back to this device.
+		if out[i].IsHub {
+			continue
+		}
 		if shim := pm.shims[out[i].ID]; shim != nil {
 			out[i].Endpoint = shim.endpoint()
 		} else {
