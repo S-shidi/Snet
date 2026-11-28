@@ -2053,6 +2053,18 @@ func (d *Daemon) resolvePeerEndpoints(nid string, rt *netRuntime, st protocol.Pe
 			}
 			rt.peerIDs[p.PublicKey] = p.ID
 		}
+		// The embedded Hub is the data-plane gateway for WireGuard-only
+		// clients. It must always be reached at its own advertised endpoint,
+		// never the relay: sending Hub traffic to the relay leaves the Hub
+		// peer without a handshake, so the Hub can never forward traffic back
+		// to this device. Keep its endpoint fixed and skip direct/relay
+		// selection for it.
+		if p.IsHub {
+			if p.Endpoint == "" {
+				p.Endpoint = st.RelayEndpoint
+			}
+			continue
+		}
 		// The relay host that serves this peer's per-node unicast port. In a
 		// multi-instance topology each node may be served by its own relay
 		// instance: the peer's RelayHostOverride names that instance, and
