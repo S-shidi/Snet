@@ -81,7 +81,60 @@ func NewTunnel(privKeyHex, ip string, port int, mtu int, networkID string) (*Tun
 // "10.88.1.0/24") used to route peer-to-peer traffic through the interface.
 // relayEP, when non-empty, is used as the fallback endpoint for peers that
 // have no direct endpoint or whose direct endpoint has not been established.
+// mergeHubOnlyPeers folds WireGuard-only app clients into the Hub peer's
+// AllowedIPs. A device created by "generate WireGuard config" (deviceId
+// "wg-*") has no direct endpoint and is only reachable through the embedded
+// Hub; routing its /32 to the relay would blackhole it. Folding the address
+// into the Hub peer makes the kernel crypto-route that traffic to the Hub and
+// accept the Hub's forwarded packets originating from that client. When there
+// is no Hub peer (relay-only networks) the list is returned unchanged.
+func mergeHubOnlyPeers(peers []protocol.Node) []protocol.Node {
+	hubIdx := -1
+	for i := range peers {
+		if peers[i].IsHub && peers[i].Endpoint != "" {
+			hubIdx = i
+			break
+		}
+	}
+	if hubIdx < 0 {
+		return peers
+	}
+	out := make([]protocol.Node, 0, len(peers))
+	extra := make([]string, 0, 2)
+	seen := make(map[string]bool)
+	add := func(cidr string) {
+		if cidr != "" && !seen[cidr] {
+			seen[cidr] = true
+			extra = append(extra, cidr)
+		}
+	}
+	for i := range peers {
+		p := peers[i]
+		if i != hubIdx && !p.IsHub && strings.HasPrefix(p.DeviceID, "wg-") {
+			add(p.IP + "/32")
+			if p.IPv6 != "" {
+				add(p.IPv6 + "/128")
+			}
+			continue
+		}
+		out = append(out, p)
+	}
+	if len(extra) == 0 {
+		return peers
+	}
+	for i := range out {
+		if out[i].IsHub {
+			merged := append([]string(nil), out[i].AllowedIPs...)
+			merged = append(merged, extra...)
+			out[i].AllowedIPs = merged
+			break
+		}
+	}
+	return out
+}
+
 func (t *Tunnel) ApplyPeers(peers []protocol.Node, subnet, relayEP string) error {
+	peers = mergeHubOnlyPeers(peers)
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
