@@ -2876,7 +2876,7 @@ function memberSummaryHTML(n: NetInfo, r: PeersResp | undefined, selfRole: strin
     const crown = role === "owner" && !nd.isHub
       ? `<span class="network-owner-mark" title="我创建的网络" aria-label="我创建的网络">${ICON_CROWN}</span>`
       : "";
-    const name = nd.isHub ? "官方中继" : (nd.deviceName?.trim() || (nd.id || "").slice(0, 8));
+    const name = nd.isHub ? "WireGuard HUB" : (nd.deviceName?.trim() || (nd.id || "").slice(0, 8));
     const icon = state === "offline" ? cross : arrow;
     const stateHTML = isSelf
       ? `<span class="member-summary-self" role="status" title="当前设备">本设备</span>`
@@ -2929,7 +2929,7 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
     const deviceName = nd.deviceName?.trim() || (nd.deviceId || "").slice(0, 8);
     const nameHTML = deviceName ? (nd.deviceName?.trim() ? esc(deviceName) : `<span class="muted mono">${esc(deviceName)}</span>`) : "-";
     const hubName = nd.isHub
-      ? `<span class="hub-name">${statusDot}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M17.5 19a4.5 4.5 0 0 0 .5-8.97A6.5 6.5 0 0 0 5.2 12.2 3.5 3.5 0 0 0 6.5 19h11Z"/></svg> 官方中继</span>`
+      ? `<span class="hub-name">${statusDot}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M17.5 19a4.5 4.5 0 0 0 .5-8.97A6.5 6.5 0 0 0 5.2 12.2 3.5 3.5 0 0 0 6.5 19h11Z"/></svg> WireGuard HUB</span>`
       : `${statusDot}${crown}${nameHTML}`;
     const selfPublic = n.relayPath?.publicIP || nd.publicIPv4 || (isPublicEndpoint4(nd.endpoint) ? nd.endpoint : "");
     const peerPublic = [nd.publicIPv4, pd?.public, pd?.addr, pd?.lan, nd.endpoint].find(isPublicEndpoint4) || "";
@@ -2942,7 +2942,7 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
     const last = isSelf
       ? (connected ? "当前设备" : "已断开")
       : (connected ? lastActiveLabel(pd, online) : "未连接");
-    const publicLine = canManage
+    const publicLine = canManage && !nd.isHub
       ? `<div class="member-card-line member-card-public"><span class="member-card-label">公网 IP</span><span class="member-card-value"><code class="member-endpoint">${esc(public4)}</code>${showPublic6 ? `<code class="member-endpoint member-endpoint-v6">${esc(public6)}</code>` : ""}</span></div>`
       : "";
     const wgExport = nd.deviceId?.startsWith("wg-") ? wgExports[n.networkId]?.[nd.id] : undefined;
@@ -2978,6 +2978,7 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
       </div>
       <div class="member-card-body">
         <div class="member-card-line"><span class="member-card-label">虚拟 IP</span><code>${esc(nd.ip || "-")}</code>${editIP}</div>
+        ${nd.isHub ? "" : `
         <div class="member-card-line member-device-line">
           <span class="member-card-label">设备 ID</span>
           <button type="button" class="member-device-id" data-copy-device-id="${esc(nd.deviceId || "")}" title="${nd.deviceId ? "点击复制设备 ID" : "无设备 ID"}" ${nd.deviceId ? "" : "disabled"}>
@@ -2991,7 +2992,7 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
             <code>${esc(nd.id || "-")}</code>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="13" height="13" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
           </button>
-        </div>
+        </div>`}
         ${publicLine}
       </div>
       ${foot}
@@ -3380,23 +3381,31 @@ async function openWireGuardConfigListModal(nid: string) {
     toast("本机没有已生成的 WireGuard 配置", "err");
     return;
   }
+  const nodes = ownerInfo[nid]?.nodes ?? peerDetails[nid]?.peers ?? [];
   const rows = items.map((exp, i) => {
     const created = exp.createdAt ? new Date(exp.createdAt).toLocaleString() : "-";
+    const node = nodes.find((n) => n.id === exp.nodeId);
+    const status = exp.nodeId.startsWith("wg-")
+      ? (node
+        ? (node.online ? `<span class="pill ok">已接入</span>` : `<span class="pill warn">未接入</span>`)
+        : `<span class="pill warn">节点已移除</span>`)
+      : "";
     return `<div class="settings-row">
       <div class="settings-row-main">
-        <div class="settings-row-title">${esc(wireGuardExportName(nid, exp))} <span class="muted mono">${esc(exp.nodeId)}</span></div>
+        <div class="settings-row-title">${esc(wireGuardExportName(nid, exp))} <span class="muted mono">${esc(exp.nodeId)}</span> ${status}</div>
         <div class="settings-row-desc">网关 ${esc(exp.gatewayName || exp.gatewayNodeId || "-")} · 生成于 ${esc(created)}</div>
       </div>
       <div class="settings-row-actions">
         <button type="button" class="btn ghost sm" data-wg-list-open="${i}">查看</button>
         <button type="button" class="btn ghost sm" data-wg-list-copy="${i}">复制</button>
+        <button type="button" class="btn danger ghost sm" data-wg-list-delete="${i}">删除</button>
       </div>
     </div>`;
   }).join("");
   openModal({
     title: `已生成的 WireGuard 配置 · ${nid}`,
     wide: true,
-    body: `<div class="form-stack"><p class="hint">私钥只保存在本机守护进程中；配置列表包含已移除或尚未导入 WireGuard App 的节点。</p>${rows}</div>`,
+    body: `<div class="form-stack"><p class="hint">私钥只保存在本机守护进程中；删除会同时移除本机配置与网络中的对应节点。</p>${rows}</div>`,
     footer: `<button data-close class="btn ghost">关闭</button>`,
     onBody: (body) => {
       body.querySelectorAll<HTMLButtonElement>("[data-wg-list-open]").forEach((btn) => {
@@ -3409,6 +3418,22 @@ async function openWireGuardConfigListModal(nid: string) {
         btn.addEventListener("click", () => {
           const exp = items[Number(btn.dataset.wgListCopy)];
           if (exp) void copyText(exp.config, btn);
+        });
+      });
+      body.querySelectorAll<HTMLButtonElement>("[data-wg-list-delete]").forEach((btn) => {
+        btn.addEventListener("click", async (e) => {
+          const exp = items[Number((e.currentTarget as HTMLButtonElement).dataset.wgListDelete)];
+          if (!exp) return;
+          if (!window.confirm(`删除配置 ${exp.nodeId}？将移除本机配置并删除网络中的对应节点。`)) return;
+          try {
+            await backend.deleteWireGuardExport(nid, exp.nodeId);
+            delete wgExports[nid]?.[exp.nodeId];
+            toast("已删除", "ok");
+            closeModal();
+            renderNetworkDetail();
+          } catch (err) {
+            toast(String(err), "err");
+          }
         });
       });
     },

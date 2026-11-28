@@ -3894,6 +3894,38 @@ func (d *Daemon) WireGuardExports(nid string) []WireGuardExport {
 	return out
 }
 
+// DeleteWireGuardExport removes a locally saved WireGuard export for a network
+// and node, and best-effort removes the server-side wg- node so the generated
+// client no longer shows in the network member list. Removing the server node
+// requires the caller to be the network owner; non-owner/not-found cases are
+// ignored so the local export can still be cleaned up.
+func (d *Daemon) DeleteWireGuardExport(nid, nodeID string) error {
+	d.mu.Lock()
+	if d.cfg.WireGuardExports == nil {
+		d.mu.Unlock()
+		return nil
+	}
+	key := nid + "/" + nodeID
+	if _, ok := d.cfg.WireGuardExports[key]; !ok {
+		d.mu.Unlock()
+		return fmt.Errorf("WireGuard 配置未找到")
+	}
+	delete(d.cfg.WireGuardExports, key)
+	err := d.save()
+	nc := d.cfg.Networks[nid]
+	d.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if nc == nil || !strings.HasPrefix(nodeID, "wg-") {
+		return nil
+	}
+	// Remove the server-side wg- node (owner-only). Ignore failures: the node
+	// may already be gone or the caller may not own the network.
+	_ = d.Kick(nid, nodeID)
+	return nil
+}
+
 // SetRoutes replaces the network's delegated relay routes. Only the network
 // SetRoutes replaces the network's delegated relay routes. Only the network
 // owner may delegate routes; the server keeps them pending until the target

@@ -200,6 +200,8 @@ export interface Backend {
   wireguardConfig(nid: string, gatewayNodeID: string): Promise<WireGuardConfigResp>;
   /** Locally saved WireGuard exports for a network */
   wireguardExports(nid: string): Promise<WireGuardExport[]>;
+  /** Delete a locally saved WireGuard export and its server-side wg- node */
+  deleteWireGuardExport(nid: string, nodeId: string): Promise<void>;
   /** Update network settings (owner only) */
   updateSettings(params: { nid: string; name: string; subnet: string; approvalRequired: boolean | null }): Promise<void>;
   /** Enable or disable automatic inbound NAT mapping for this device */
