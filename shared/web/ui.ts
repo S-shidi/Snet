@@ -2947,7 +2947,7 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
       : "";
     const wgExport = nd.deviceId?.startsWith("wg-") ? wgExports[n.networkId]?.[nd.id] : undefined;
     const wgConfig = canManage && wgExport
-      ? `<button type="button" class="btn ghost sm" data-wg-config="${esc(nd.id)}" data-wg-name="${esc(nd.deviceName || "WireGuard 客户端")}">配置</button>`
+      ? `<button type="button" class="btn ghost sm" data-wg-config="${esc(nd.id)}" data-wg-name="${esc(nd.deviceName || "WireGuard 客户端")}">查看配置</button>`
       : "";
     const poke = !isSelf && canManage
       ? `<button type="button" class="btn ghost sm member-poke" data-detail-poke="${esc(nd.id)}" data-poke-target="${esc(nd.ip || "")}" title="发送探测包唤醒节点"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></svg>唤醒</button>`
@@ -3326,13 +3326,12 @@ function wireGuardConfigHTML(exp: WireGuardExport, name: string): string {
       <div><span>生成时间</span><b>${esc(created)}</b></div>
     </div>
     <div class="wg-export-result">
+      <div class="wg-export-qr"><div class="qr wg-config-qr" id="wg-qr" title="点击放大二维码"></div><p class="hint">在 WireGuard App 内扫码导入，点击二维码可放大</p></div>
       <div class="wg-export-text">
         <div class="wg-export-head"><b>WireGuard 配置</b><button type="button" class="btn ghost sm" id="wg-copy">复制</button></div>
         <textarea id="wg-config" readonly spellcheck="false"></textarea>
       </div>
-      <div class="wg-export-qr"><div class="qr wg-config-qr" id="wg-qr"></div><p class="hint">在 WireGuard App 内扫码导入</p><button type="button" class="btn ghost sm" id="wg-qr-zoom">放大二维码</button></div>
     </div>
-    <p class="hint">私钥只保存在本机守护进程的配置目录中；如已卸载客户端，请重新生成配置。</p>
   </div>`;
 }
 
@@ -3353,7 +3352,7 @@ function openWireGuardConfigModal(nid: string, nodeID: string, exp?: WireGuardEx
       area.value = cfg;
       renderQR(body.querySelector<HTMLElement>("#wg-qr")!, cfg);
       const copy = async (btn: HTMLButtonElement) => { await copyText(cfg, btn); };
-      body.querySelector<HTMLButtonElement>("#wg-qr-zoom")?.addEventListener("click", () => {
+      const zoom = () => {
         const overlay = document.createElement("div");
         overlay.className = "qr-zoom-backdrop";
         overlay.innerHTML = '<div class="qr-zoom-panel"><button type="button" class="qr-zoom-close" aria-label="关闭">×</button><div class="qr" id="wg-qr-zoom-canvas"></div></div>';
@@ -3362,7 +3361,8 @@ function openWireGuardConfigModal(nid: string, nodeID: string, exp?: WireGuardEx
         const close = () => overlay.remove();
         overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
         overlay.querySelector<HTMLButtonElement>(".qr-zoom-close")?.addEventListener("click", close);
-      });
+      };
+      body.querySelector<HTMLElement>("#wg-qr")?.addEventListener("click", zoom);
       body.querySelector<HTMLButtonElement>("#wg-copy")?.addEventListener("click", (e) => void copy(e.currentTarget as HTMLButtonElement));
       body.querySelector<HTMLButtonElement>("#wg-copy-foot")?.addEventListener("click", (e) => void copy(e.currentTarget as HTMLButtonElement));
     },
@@ -3372,72 +3372,6 @@ function openWireGuardConfigModal(nid: string, nodeID: string, exp?: WireGuardEx
 function wireGuardExportName(nid: string, exp: WireGuardExport): string {
   const nodes = ownerInfo[nid]?.nodes ?? peerDetails[nid]?.peers ?? [];
   return nodes.find((n) => n.id === exp.nodeId)?.deviceName || "WireGuard 客户端";
-}
-
-async function openWireGuardConfigListModal(nid: string) {
-  await refreshWireGuardExports(true);
-  const items = Object.values(wgExports[nid] ?? {}).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  if (!items.length) {
-    toast("本机没有已生成的 WireGuard 配置", "err");
-    return;
-  }
-  const nodes = ownerInfo[nid]?.nodes ?? peerDetails[nid]?.peers ?? [];
-  const rows = items.map((exp, i) => {
-    const created = exp.createdAt ? new Date(exp.createdAt).toLocaleString() : "-";
-    const node = nodes.find((n) => n.id === exp.nodeId);
-    const status = exp.nodeId.startsWith("wg-")
-      ? (node
-        ? (node.online ? `<span class="pill ok">已接入</span>` : `<span class="pill warn">未接入</span>`)
-        : `<span class="pill warn">节点已移除</span>`)
-      : "";
-    return `<div class="settings-row">
-      <div class="settings-row-main">
-        <div class="settings-row-title">${esc(wireGuardExportName(nid, exp))} <span class="muted mono">${esc(exp.nodeId)}</span> ${status}</div>
-        <div class="settings-row-desc">网关 ${esc(exp.gatewayName || exp.gatewayNodeId || "-")} · 生成于 ${esc(created)}</div>
-      </div>
-      <div class="settings-row-actions">
-        <button type="button" class="btn ghost sm" data-wg-list-open="${i}">查看</button>
-        <button type="button" class="btn ghost sm" data-wg-list-copy="${i}">复制</button>
-        <button type="button" class="btn danger ghost sm" data-wg-list-delete="${i}">删除</button>
-      </div>
-    </div>`;
-  }).join("");
-  openModal({
-    title: `已生成的 WireGuard 配置 · ${nid}`,
-    wide: true,
-    body: `<div class="form-stack"><p class="hint">私钥只保存在本机守护进程中；删除会同时移除本机配置与网络中的对应节点。</p>${rows}</div>`,
-    footer: `<button data-close class="btn ghost">关闭</button>`,
-    onBody: (body) => {
-      body.querySelectorAll<HTMLButtonElement>("[data-wg-list-open]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const exp = items[Number(btn.dataset.wgListOpen)];
-          if (exp) openWireGuardConfigModal(nid, exp.nodeId, exp, wireGuardExportName(nid, exp));
-        });
-      });
-      body.querySelectorAll<HTMLButtonElement>("[data-wg-list-copy]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const exp = items[Number(btn.dataset.wgListCopy)];
-          if (exp) void copyText(exp.config, btn);
-        });
-      });
-      body.querySelectorAll<HTMLButtonElement>("[data-wg-list-delete]").forEach((btn) => {
-        btn.addEventListener("click", async (e) => {
-          const exp = items[Number((e.currentTarget as HTMLButtonElement).dataset.wgListDelete)];
-          if (!exp) return;
-          if (!window.confirm(`删除配置 ${exp.nodeId}？将移除本机配置并删除网络中的对应节点。`)) return;
-          try {
-            await backend.deleteWireGuardExport(nid, exp.nodeId);
-            delete wgExports[nid]?.[exp.nodeId];
-            toast("已删除", "ok");
-            closeModal();
-            renderNetworkDetail();
-          } catch (err) {
-            toast(String(err), "err");
-          }
-        });
-      });
-    },
-  });
 }
 
 async function openWireGuardExportModal(nid: string) {
@@ -3541,7 +3475,6 @@ function networkDetailHTML(n: NetInfo): string {
     <div class="detail-more-menu" id="detail-more-menu" hidden>
       <button type="button" data-detail-act="detail">网络详情</button>
       ${canManage ? '<button type="button" data-detail-act="wg-export">生成 WireGuard 配置</button>' : ""}
-      ${canManage ? '<button type="button" data-detail-act="wg-configs">已生成的 WireGuard 配置</button>' : ""}
       ${canManage ? '<button type="button" data-detail-act="settings">编辑网络</button>' : ""}
       ${canManage ? '<button type="button" data-detail-act="subnets">子网路由管理</button>' : ""}
       ${canManage ? '<button type="button" data-detail-act="transfer">移交网络</button>' : ""}
@@ -3817,7 +3750,6 @@ function bindNetworkDetailEvents() {
       switch (el.dataset.detailAct) {
         case "detail": await openNetworkDetailModal(nid); break;
         case "wg-export": await openWireGuardExportModal(nid); break;
-        case "wg-configs": await openWireGuardConfigListModal(nid); break;
         case "invite": await openInviteModal(nid); break;
         case "settings": await openNetworkSettings(nid); break;
         case "subnets": await openSubnetRouteModal(nid); break;

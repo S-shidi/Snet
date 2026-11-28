@@ -161,10 +161,6 @@ const backend: Backend = {
     return api("/wireguard-exports?nid=" + encodeURIComponent(nid));
   },
 
-  async deleteWireGuardExport(nid: string, nodeId: string): Promise<void> {
-    await api("/wireguard-exports?nid=" + encodeURIComponent(nid) + "&nodeId=" + encodeURIComponent(nodeId), { method: "DELETE" });
-  },
-
   async updateSettings(params: { nid: string; name: string; subnet: string; approvalRequired: boolean | null }): Promise<void> {
     await api("/settings", jsonPost("/settings", {
       nid: params.nid, name: params.name, subnet: params.subnet, approvalRequired: params.approvalRequired,

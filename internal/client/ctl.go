@@ -733,20 +733,6 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		writeCtlJSON(w, 200, d.WireGuardExports(nid))
 	})
 
-	mux.HandleFunc("DELETE /ctl/wireguard-exports", func(w http.ResponseWriter, r *http.Request) {
-		nid := r.URL.Query().Get("nid")
-		nodeID := r.URL.Query().Get("nodeId")
-		if nid == "" || nodeID == "" {
-			writeCtlErr(w, 400, errors.New("nid and nodeId required"))
-			return
-		}
-		if err := d.DeleteWireGuardExport(nid, nodeID); err != nil {
-			writeCtlErr(w, 500, err)
-			return
-		}
-		w.WriteHeader(204)
-	})
-
 	mux.HandleFunc("GET /ctl/netinfo", func(w http.ResponseWriter, r *http.Request) {
 		nid := r.URL.Query().Get("nid")
 		info, err := d.Info(nid)

@@ -65,7 +65,7 @@ header::after {
 .brand { flex: none; }
 .brand { display: flex; align-items: center; gap: 10px; }
 .brand .logo {
-  width: 40px; height: 40px; flex: none;
+  width: 48px; height: 48px; flex: none;
   display: block; object-fit: contain;
   filter: drop-shadow(0 4px 12px rgba(1,88,255,.35));
 }
@@ -85,6 +85,11 @@ header::after {
 }
 .header-right { display: flex; align-items: center; gap: 10px; flex: none; --wails-draggable: no-drag; }
 .header-actions { display: flex; align-items: center; gap: 10px; }
+header .btn.icon {
+  width: 32px; height: 32px; padding: 0; border-radius: 8px;
+}
+header .btn.icon svg { width: 17px; height: 17px; }
+header .btn.icon[data-size="lg"] svg { width: 18px; height: 18px; }
 header button, header a, header input, header .network-tabs { --wails-draggable: no-drag; }
 #header-svc-btn[hidden] { display: none !important; }
 .network-tabs {
@@ -96,7 +101,8 @@ header button, header a, header input, header .network-tabs { --wails-draggable:
 .network-tab {
   flex: none; border: 1px solid transparent; border-bottom: 0;
   background: rgba(255,255,255,.025); color: var(--dim); font: inherit; font-size: 13px;
-  padding: 8px 13px 7px; cursor: pointer; border-radius: 9px 9px 0 0;
+  display: inline-flex; align-items: center; height: 40px; padding: 0 13px; cursor: pointer;
+  border-radius: 9px 9px 0 0;
   transition: background .12s, color .12s, border-color .12s;
 }
 .network-tab:hover { color: var(--text); background: rgba(255,255,255,.055); }
@@ -122,7 +128,7 @@ header button, header a, header input, header .network-tabs { --wails-draggable:
 .network-dot.warn { background: var(--warn); }
 .network-dot.err { background: var(--err); }
 .network-tab-add {
-  flex: none; width: 30px; height: 30px; margin-bottom: 3px; border-radius: 8px;
+  flex: none; width: 30px; height: 30px; margin-bottom: 4px; border-radius: 8px;
   border: 1px dashed var(--border2); background: transparent; color: var(--dim);
   font-size: 20px; line-height: 1; cursor: pointer;
 }
@@ -445,7 +451,7 @@ body.empty-mode { overflow: hidden; }
 .detail-heading { min-width: 0; flex: 1; }
 .detail-conn-switch { flex: none; margin: 0 2px; }
 .detail-head-actions .btn {
-  height: 24px; padding: 0 11px; border-radius: 999px;
+  height: 32px; padding: 0 14px; border-radius: 999px;
   font-size: 12px; line-height: 1;
 }
 .detail-head-actions .detail-action-label { gap: 5px; }
@@ -1544,14 +1550,14 @@ pre.code { user-select: all; }
 .wg-export-text { min-width: 0; }
 .wg-export-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .wg-export-text textarea {
-  width: 100%; min-height: 330px; resize: vertical; padding: 12px;
+  width: 100%; height: 3.2em; min-height: 3.2em; resize: none; overflow-y: auto; padding: 10px 12px;
   border: 1px solid var(--border); border-radius: var(--radius-s);
   background: var(--bg2); color: var(--text); font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 .wg-export-qr { display: flex; flex-direction: column; align-items: center; gap: 8px; padding-top: 4px; }
 .wg-export-qr .qr {
   width: 320px; max-width: 320px; aspect-ratio: 1; height: auto;
-  padding: 14px; border-radius: 12px; background: #fff; box-sizing: border-box;
+  padding: 14px; border-radius: 12px; background: #fff; box-sizing: border-box; cursor: zoom-in;
 }
 .wg-export-qr .qr svg { width: 100%; height: 100%; display: block; }
 .qr-zoom-backdrop {
