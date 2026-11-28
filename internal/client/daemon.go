@@ -3917,11 +3917,14 @@ func (d *Daemon) DeleteWireGuardExport(nid, nodeID string) error {
 	if err != nil {
 		return err
 	}
-	if nc == nil || !strings.HasPrefix(nodeID, "wg-") {
+	if nc == nil {
 		return nil
 	}
-	// Remove the server-side wg- node (owner-only). Ignore failures: the node
-	// may already be gone or the caller may not own the network.
+	// Remove the server-side node (owner-only). The generated node's ID is
+	// opaque (e.g. 4DBHNGQG); its deviceId carries the "wg-" prefix, so a
+	// prefix check on nodeID would wrongly skip it. Kick only succeeds for
+	// the network owner; non-owner/not-found failures are ignored so the
+	// local export can still be cleaned up.
 	_ = d.Kick(nid, nodeID)
 	return nil
 }
