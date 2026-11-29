@@ -19,9 +19,9 @@ import (
 // unprivileged containers) commonly block.
 const (
 	probePort     = 19433
-	probeCount    = 5
-	probeInterval = 90 * time.Millisecond
-	probeWait     = 1200 * time.Millisecond
+	probeCount    = 4
+	probeInterval = 80 * time.Millisecond
+	probeWait     = 900 * time.Millisecond
 )
 
 var probeMagic = []byte("SNETPRB1")
@@ -202,7 +202,7 @@ func (d *Daemon) Probe(nid, target string) (map[string]any, error) {
 	}
 	method := "probe"
 	if received == 0 {
-		ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
+		ctx, cancel := context.WithTimeout(context.Background(), 1800*time.Millisecond)
 		defer cancel()
 		if ploss, pavg, perr := icmpPing(ctx, target); perr == nil && ploss < 100 {
 			loss, avg, method = ploss, pavg, "icmp"

@@ -163,9 +163,9 @@ func (t *Tunnel) ApplyPeers(peers []protocol.Node, subnet, relayEP string) error
 		}
 		ep := ""
 		if p.Endpoint != "" {
-			ep = resolveEndpoint(p.Endpoint)
+			ep = wgEndpoint(p.Endpoint)
 		} else if relayEP != "" {
-			ep = resolveEndpoint(relayEP)
+			ep = wgEndpoint(relayEP)
 		}
 		if ep != "" {
 			sb.WriteString("endpoint=" + ep + "\n")
@@ -403,6 +403,22 @@ func resolveEndpoint(ep string) string {
 	addr, err := net.ResolveUDPAddr("udp", ep)
 	if err != nil {
 		return ep
+	}
+	return addr.String()
+}
+
+// wgEndpoint resolves ep to a literal ip:port for the WireGuard IPC config.
+// wireguard-go rejects a hostname with a hard error that fails the ENTIRE
+// config apply (IPC error -22), so an unresolvable endpoint is dropped instead
+// of written. The peer simply retries on the next apply. This keeps one bad
+// DNS answer (e.g. a flaky embedded resolver) from tearing down every peer.
+func wgEndpoint(ep string) string {
+	if strings.TrimSpace(ep) == "" {
+		return ""
+	}
+	addr, err := net.ResolveUDPAddr("udp", ep)
+	if err != nil {
+		return ""
 	}
 	return addr.String()
 }

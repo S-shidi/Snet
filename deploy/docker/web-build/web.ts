@@ -103,6 +103,10 @@ function showPage(id: string) {
 const backend: Backend = {
   hasDaemonControl: false,
 
+  async changePassword(current: string, next: string): Promise<void> {
+    await doSetPassword(current, next);
+  },
+
   async status(): Promise<DaemonStatus | null> {
     try { return await api("/status"); } catch { return null; }
   },

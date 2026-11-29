@@ -253,4 +253,6 @@ export interface Backend {
   scanQR?(): Promise<string>;
   /** Whether the backend supports daemon lifecycle management */
   hasDaemonControl: boolean;
+  /** Change the web login password (Docker web client only) */
+  changePassword?(current: string, next: string): Promise<void>;
 }

@@ -2227,6 +2227,41 @@ function aboutNetworksHTML(): string {
   }).join("");
 }
 
+function openChangePasswordModal() {
+  if (!backend.changePassword) return;
+  openModal({
+    title: "修改登录密码",
+    body: `<div class="form-stack">
+      <div class="form-field"><label for="pw-current">当前密码</label><input id="pw-current" type="password" class="form-control" autocomplete="current-password" /></div>
+      <div class="form-field"><label for="pw-new">新密码</label><input id="pw-new" type="password" class="form-control" autocomplete="new-password" /></div>
+      <div class="form-field"><label for="pw-confirm">确认新密码</label><input id="pw-confirm" type="password" class="form-control" autocomplete="new-password" /></div>
+      <p class="msg" id="pw-msg"></p>
+    </div>`,
+    footer: `<button data-close class="btn ghost">取消</button><button id="pw-save" class="btn">保存</button>`,
+    onBody: (body) => {
+      const msg = body.querySelector<HTMLElement>("#pw-msg")!;
+      const save = body.querySelector<HTMLButtonElement>("#pw-save")!;
+      save.addEventListener("click", async () => {
+        const cur = (body.querySelector<HTMLInputElement>("#pw-current")!).value;
+        const next = (body.querySelector<HTMLInputElement>("#pw-new")!).value;
+        const confirm = (body.querySelector<HTMLInputElement>("#pw-confirm")!).value;
+        if (!next) { msg.className = "msg err"; msg.textContent = "新密码不能为空"; return; }
+        if (next !== confirm) { msg.className = "msg err"; msg.textContent = "两次输入的新密码不一致"; return; }
+        save.disabled = true;
+        msg.className = "msg"; msg.textContent = "保存中…";
+        try {
+          await backend.changePassword!(cur, next);
+          toast("登录密码已更新", "ok");
+          closeModal();
+        } catch (e) {
+          msg.className = "msg err"; msg.textContent = String(e).replace(/^Error:\s*/, "");
+          save.disabled = false;
+        }
+      });
+    },
+  });
+}
+
 function openSettingsModal() {
   const nat = status?.natMapping;
   const natEnabled = nat?.enabled !== false;
@@ -2315,6 +2350,13 @@ function openSettingsModal() {
             </div>
             ${backend.hasDaemonControl ? (status ? '<span class="live-dot ok">运行中</span>' : isWailsWindows() ? `<span class="live-dot ${desktopDaemon.error ? "err" : ""}">${desktopDaemon.error ? "启动失败，请点击右上角重试" : "正在连接服务…"}</span>` : '<button id="s-start-daemon" class="btn ghost sm">启动</button>') : '<span class="live-dot ok">snetd</span>'}
           </div>
+          ${backend.changePassword ? `<div class="settings-row" id="s-password-row">
+            <div class="settings-row-main">
+              <div class="settings-row-title">登录密码</div>
+              <div class="settings-row-desc">修改 Web 控制台的登录密码</div>
+            </div>
+            <button id="s-change-password" class="btn ghost sm" type="button">修改</button>
+          </div>` : ""}
         </div>
       </section>
 
@@ -2512,6 +2554,10 @@ function openSettingsModal() {
         } finally {
           btn.disabled = false;
         }
+      });
+
+      body.querySelector("#s-change-password")?.addEventListener("click", () => {
+        openChangePasswordModal();
       });
 
       body.querySelector("#s-start-daemon")?.addEventListener("click", async () => {
@@ -3328,7 +3374,6 @@ function wireGuardConfigHTML(exp: WireGuardExport, name: string): string {
     <div class="wg-export-result">
       <div class="wg-export-qr"><div class="qr wg-config-qr" id="wg-qr" title="点击放大二维码"></div><p class="hint">在 WireGuard App 内扫码导入，点击二维码可放大</p></div>
       <div class="wg-export-text">
-        <div class="wg-export-head"><b>WireGuard 配置</b><button type="button" class="btn ghost sm" id="wg-copy">复制</button></div>
         <textarea id="wg-config" readonly spellcheck="false"></textarea>
       </div>
     </div>
@@ -3363,7 +3408,6 @@ function openWireGuardConfigModal(nid: string, nodeID: string, exp?: WireGuardEx
         overlay.querySelector<HTMLButtonElement>(".qr-zoom-close")?.addEventListener("click", close);
       };
       body.querySelector<HTMLElement>("#wg-qr")?.addEventListener("click", zoom);
-      body.querySelector<HTMLButtonElement>("#wg-copy")?.addEventListener("click", (e) => void copy(e.currentTarget as HTMLButtonElement));
       body.querySelector<HTMLButtonElement>("#wg-copy-foot")?.addEventListener("click", (e) => void copy(e.currentTarget as HTMLButtonElement));
     },
   });
