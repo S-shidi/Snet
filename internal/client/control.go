@@ -375,6 +375,33 @@ func (c *apiClient) UpdateNetworkSettings(nid, token, name, subnet string, appro
 			Description: description, Tags: tags, Visibility: visibility}, nil)
 }
 
+func (c *apiClient) IngressRoutes(nid, token string) ([]protocol.IngressRoute, error) {
+	var out []protocol.IngressRoute
+	err := c.do(http.MethodGet, "/api/v1/networks/"+nid+"/ingress", token, nil, &out)
+	return out, err
+}
+
+func (c *apiClient) CreateIngress(nid, token string, req protocol.CreateIngressReq) (protocol.IngressRoute, error) {
+	var out protocol.IngressRoute
+	err := c.do(http.MethodPost, "/api/v1/networks/"+nid+"/ingress", token, req, &out)
+	return out, err
+}
+
+func (c *apiClient) UpdateIngress(nid, token, routeID string, req protocol.UpdateIngressReq) (protocol.IngressRoute, error) {
+	var out protocol.IngressRoute
+	err := c.do(http.MethodPatch, "/api/v1/networks/"+nid+"/ingress/"+routeID, token, req, &out)
+	return out, err
+}
+
+func (c *apiClient) DeleteIngress(nid, token, routeID string) error {
+	return c.do(http.MethodDelete, "/api/v1/networks/"+nid+"/ingress/"+routeID, token, nil, nil)
+}
+
+func (c *apiClient) SetIngressAllowed(nid, token, nodeID string, allow bool) error {
+	return c.do(http.MethodPut, "/api/v1/networks/"+nid+"/nodes/"+nodeID+"/ingress", token,
+		protocol.SetIngressAllowedReq{Allow: allow}, nil)
+}
+
 func (c *apiClient) SetNodeRole(nid, token, nodeID, role string) error {
 	return c.do(http.MethodPut, "/api/v1/networks/"+nid+"/nodes/"+nodeID+"/role", token,
 		protocol.SetNodeRoleReq{Role: role}, nil)

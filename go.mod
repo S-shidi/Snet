@@ -20,6 +20,6 @@ require (
 
 tool golang.org/x/mobile/cmd/gobind
 
-require github.com/S-shidi/snet/shared v1.2.8
+require github.com/S-shidi/snet/shared v1.3.0
 
 replace github.com/S-shidi/snet/shared => ./shared

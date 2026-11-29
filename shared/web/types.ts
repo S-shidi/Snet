@@ -128,9 +128,26 @@ export type NetInfoDetail = {
   snetServId?: string;
   routes?: RelayRoute[];
   pending?: Array<{ id: string; publicKey: string; deviceId?: string; createdAt?: string; deviceName?: string }>;
-  nodes?: Array<{ id: string; ip: string; deviceId?: string; deviceName?: string; online?: boolean; role?: string; publicKey?: string; allowRelay?: boolean; relayError?: string }>;
+  nodes?: Array<{ id: string; ip: string; deviceId?: string; deviceName?: string; online?: boolean; role?: string; publicKey?: string; allowRelay?: boolean; relayError?: string; allowIngress?: boolean }>;
 };
-export type NetNode = { id: string; ip: string; publicKey?: string; deviceId?: string; deviceName?: string; online?: boolean; role?: string; natType?: string; allowRelay?: boolean; relayError?: string; endpoint?: string; endpointV6?: string; publicIPv4?: string; publicIPv6?: string; isHub?: boolean };
+export type IngressRoute = {
+  id: string;
+  networkId: string;
+  targetNodeId: string;
+  targetDeviceId?: string;
+  domain: string;
+  scheme: string;
+  port: number;
+  enabled: boolean;
+  status?: string;
+  lastError?: string;
+  createdAt?: number;
+  updatedAt?: number;
+};
+export type CreateIngressReq = { targetNodeId: string; domain: string; scheme?: string; port: number };
+export type IngressEdgeRoute = { id: string; domain: string; upstream: string; scheme: string; port: number };
+
+export type NetNode = { id: string; ip: string; publicKey?: string; deviceId?: string; deviceName?: string; online?: boolean; role?: string; natType?: string; allowRelay?: boolean; relayError?: string; endpoint?: string; endpointV6?: string; publicIPv4?: string; publicIPv6?: string; isHub?: boolean; allowIngress?: boolean };
 export type GatewayInfo = { id: string; name: string; canBeGateway: boolean; reason?: string; joined: boolean; online?: boolean; isHub?: boolean };
 export type WireGuardExport = { nodeId: string; networkId: string; gatewayNodeId?: string; gatewayName?: string; config: string; createdAt: string };
 export type WireGuardConfigResp = { nodeId: string; config: string };
@@ -176,6 +193,16 @@ export type UpgradeProgress = {
 export interface Backend {
   /** Get daemon status (returns null on failure) */
   status(): Promise<DaemonStatus | null>;
+  /** Public ingress routes for a network (owner only) */
+  ingressRoutes?(nid: string): Promise<IngressRoute[]>;
+  /** Create a public ingress route (owner only) */
+  createIngress?(params: CreateIngressReq & { nid: string }): Promise<IngressRoute>;
+  /** Update/delete a public ingress route (owner only) */
+  updateIngress?(params: { nid: string; routeId: string; enabled?: boolean; domain?: string; scheme?: string; port?: number }): Promise<IngressRoute>;
+  deleteIngress?(params: { nid: string; routeId: string }): Promise<void>;
+  /** Permit/deny public ingress for this device (device only) */
+  setIngressAllowed?(params: { nid: string; nodeId: string; allow: boolean }): Promise<void>;
+
   /** Create a network */
   create(params: { server: string; port: number; name: string; subnet: string; approvalRequired: boolean; description?: string; tags?: string[]; visibility?: string }): Promise<CreateResp>;
   /** Inspect an invite without joining: decrypts the bound SnetServ. */

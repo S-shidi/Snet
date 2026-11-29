@@ -190,6 +190,9 @@ type Node struct {
 	RelayError string `json:"relayError,omitempty"`
 	// IsHub marks the official relay Hub in member views.
 	IsHub bool `json:"isHub,omitempty"`
+	// AllowIngress is set by the device itself when it permits the network
+	// owner to expose one of its services through the public ingress proxy.
+	AllowIngress bool `json:"allowIngress,omitempty"`
 }
 
 type CreateNetworkReq struct {

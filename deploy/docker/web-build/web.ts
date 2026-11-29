@@ -1,7 +1,7 @@
 /* ── Web adapter: fetch HTTP → shared UI ────────────────────────
  * Thin adapter: provides Backend + auth flow, delegates UI to shared/ui.ts.
  */
-import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo } from "../../../shared/web/types.js";
+import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq } from "../../../shared/web/types.js";
 import { DEFAULT_SERVER } from "../../../shared/web/types.js";
 import { init } from "../../../shared/web/ui.js";
 
@@ -186,6 +186,30 @@ const backend: Backend = {
 
   async setRole(params: { nid: string; nodeId: string; role: string }): Promise<void> {
     await api("/role", jsonPost("/role", { nid: params.nid, nodeId: params.nodeId, role: params.role }));
+  },
+
+  async ingressRoutes(nid: string): Promise<IngressRoute[]> {
+    return api("/ingress?nid=" + encodeURIComponent(nid));
+  },
+
+  async createIngress(params: CreateIngressReq & { nid: string }): Promise<IngressRoute> {
+    return api("/ingress", jsonPost("/ingress", params));
+  },
+
+  async updateIngress(params: { nid: string; routeId: string; enabled?: boolean; domain?: string; scheme?: string; port?: number }): Promise<IngressRoute> {
+    return api("/ingress", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(params),
+    });
+  },
+
+  async deleteIngress(params: { nid: string; routeId: string }): Promise<void> {
+    await api("/ingress?nid=" + encodeURIComponent(params.nid) + "&routeId=" + encodeURIComponent(params.routeId), { method: "DELETE" });
+  },
+
+  async setIngressAllowed(params: { nid: string; nodeId: string; allow: boolean }): Promise<void> {
+    await api("/ingress-allow", jsonPost("/ingress-allow", { nid: params.nid, allow: params.allow }));
   },
 
   async setRouteEnabled(params: { nid: string; cidr: string; enabled: boolean }): Promise<void> {

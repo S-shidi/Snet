@@ -518,6 +518,84 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		w.WriteHeader(http.StatusNoContent)
 	})
 
+	mux.HandleFunc("GET /ctl/ingress", func(w http.ResponseWriter, r *http.Request) {
+		routes, err := d.IngressRoutes(r.URL.Query().Get("nid"))
+		if err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		writeCtlJSON(w, 200, routes)
+	})
+
+	mux.HandleFunc("POST /ctl/ingress", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Nid          string `json:"nid"`
+			TargetNodeID string `json:"targetNodeId"`
+			Domain       string `json:"domain"`
+			Scheme       string `json:"scheme"`
+			Port         int    `json:"port"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		route, err := d.CreateIngress(req.Nid, protocol.CreateIngressReq{
+			TargetNodeID: req.TargetNodeID, Domain: req.Domain, Scheme: req.Scheme, Port: req.Port,
+		})
+		if err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		writeCtlJSON(w, 201, route)
+	})
+
+	mux.HandleFunc("PATCH /ctl/ingress", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Nid     string `json:"nid"`
+			RouteID string `json:"routeId"`
+			Domain  string `json:"domain"`
+			Scheme  string `json:"scheme"`
+			Port    int    `json:"port"`
+			Enabled *bool  `json:"enabled"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		route, err := d.UpdateIngress(req.Nid, req.RouteID, protocol.UpdateIngressReq{
+			Domain: req.Domain, Scheme: req.Scheme, Port: req.Port, Enabled: req.Enabled,
+		})
+		if err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		writeCtlJSON(w, 200, route)
+	})
+
+	mux.HandleFunc("DELETE /ctl/ingress", func(w http.ResponseWriter, r *http.Request) {
+		if err := d.DeleteIngress(r.URL.Query().Get("nid"), r.URL.Query().Get("routeId")); err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	mux.HandleFunc("PUT /ctl/ingress-allow", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Nid   string `json:"nid"`
+			Allow bool   `json:"allow"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.SetIngressAllowed(req.Nid, req.Allow); err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
 	mux.HandleFunc("POST /ctl/rename-device", func(w http.ResponseWriter, r *http.Request) {
 		var req CtlReq
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

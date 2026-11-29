@@ -3643,6 +3643,77 @@ func (d *Daemon) UpdateSettings(nid, name, subnet string, approvalRequired *bool
 	return d.save()
 }
 
+// IngressRoutes returns the owner's public ingress mappings.
+func (d *Daemon) IngressRoutes(nid string) ([]protocol.IngressRoute, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	nc := d.cfg.Networks[nid]
+	if nc == nil {
+		return nil, fmt.Errorf("网络 %s 未找到", nid)
+	}
+	api, _, err := d.apiForNetworkLocked(nid)
+	if err != nil {
+		return nil, err
+	}
+	return api.IngressRoutes(nid, nc.Token)
+}
+
+func (d *Daemon) CreateIngress(nid string, req protocol.CreateIngressReq) (protocol.IngressRoute, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	nc := d.cfg.Networks[nid]
+	if nc == nil {
+		return protocol.IngressRoute{}, fmt.Errorf("网络 %s 未找到", nid)
+	}
+	api, _, err := d.apiForNetworkLocked(nid)
+	if err != nil {
+		return protocol.IngressRoute{}, err
+	}
+	return api.CreateIngress(nid, nc.Token, req)
+}
+
+func (d *Daemon) UpdateIngress(nid, routeID string, req protocol.UpdateIngressReq) (protocol.IngressRoute, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	nc := d.cfg.Networks[nid]
+	if nc == nil {
+		return protocol.IngressRoute{}, fmt.Errorf("网络 %s 未找到", nid)
+	}
+	api, _, err := d.apiForNetworkLocked(nid)
+	if err != nil {
+		return protocol.IngressRoute{}, err
+	}
+	return api.UpdateIngress(nid, nc.Token, routeID, req)
+}
+
+func (d *Daemon) DeleteIngress(nid, routeID string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	nc := d.cfg.Networks[nid]
+	if nc == nil {
+		return fmt.Errorf("网络 %s 未找到", nid)
+	}
+	api, _, err := d.apiForNetworkLocked(nid)
+	if err != nil {
+		return err
+	}
+	return api.DeleteIngress(nid, nc.Token, routeID)
+}
+
+func (d *Daemon) SetIngressAllowed(nid string, allow bool) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	nc := d.cfg.Networks[nid]
+	if nc == nil {
+		return fmt.Errorf("网络 %s 未找到", nid)
+	}
+	api, _, err := d.apiForNetworkLocked(nid)
+	if err != nil {
+		return err
+	}
+	return api.SetIngressAllowed(nid, nc.Token, nc.NodeID, allow)
+}
+
 // SetNodeRole updates a peer node's role within a network this node owns.
 func (d *Daemon) SetNodeRole(nid, nodeID, role string) error {
 	d.mu.Lock()
