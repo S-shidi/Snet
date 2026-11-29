@@ -590,10 +590,24 @@ body.empty-mode { overflow: hidden; }
   box-shadow: 0 0 0 1px rgba(79,140,255,.16), 0 8px 24px rgba(0,0,0,.10);
 }
 .member-card.offline { background: rgba(22,28,41,.62); }
-.member-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-.member-card-name { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; min-width: 0; font-size: 14px; font-weight: 700; line-height: 1.45; }
+.member-card-head {
+  display: grid; grid-template-columns: minmax(0, 1fr) 56px minmax(0, 1fr);
+  align-items: center; gap: 10px;
+}
+.member-card-name { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; min-width: 0; font-size: 14px; font-weight: 700; line-height: 1.45; justify-self: start; }
 .member-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.member-card-status { display: flex; align-items: center; gap: 6px; flex: none; }
+.member-card-status { display: flex; align-items: center; justify-content: center; justify-self: center; flex: none; }
+.member-card-status .member-summary-state svg { width: 18px; height: 18px; display: block; }
+.member-card-right { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; justify-self: end; }
+.member-card-ip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.member-card-toggle {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; padding: 0; flex: none; border: 1px solid transparent; border-radius: 6px;
+  background: transparent; color: var(--faint); cursor: pointer; transition: color .12s, background .12s, transform .12s;
+}
+.member-card-toggle:hover { color: var(--text); background: rgba(255,255,255,.06); }
+.member-card.is-collapsed .member-card-body { display: none; }
+.member-card.is-collapsed .member-card-toggle svg { transform: rotate(-90deg); }
 .member-card.pending-card { border-color: rgba(217,161,58,.42); background: rgba(217,161,58,.045); }
 .pending-request-banner {
   display: flex; align-items: center; gap: 8px; min-height: 38px; margin: 0 0 12px;
@@ -667,6 +681,17 @@ body.empty-mode { overflow: hidden; }
 .member-empty { margin: 4px 0 0; }
 .member-poke { color: var(--warn); border-color: rgba(217,161,58,.28); }
 .member-poke:hover { background: var(--warn-soft); border-color: rgba(217,161,58,.5); }
+
+/* Password inputs with a reveal (eye) toggle. */
+.pw-input-wrap { position: relative; display: flex; align-items: center; }
+.pw-input-wrap .form-control { padding-right: 38px; width: 100%; }
+.pw-eye {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px;
+  background: transparent; color: var(--faint); cursor: pointer;
+}
+.pw-eye:hover { color: var(--text); background: rgba(255,255,255,.06); }
 .ping-modal {
   display: flex; align-items: flex-start; gap: 12px; padding: 4px 0 8px;
 }
@@ -1721,7 +1746,7 @@ pre.code { user-select: all; }
 
 .member-summary-ip {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: var(--text); font-size: 12px;
+  color: var(--text); font-size: 12px; text-align: right;
 }
 .member-summary-state {
   display: inline-flex; align-items: center; justify-content: center;
@@ -1733,8 +1758,8 @@ pre.code { user-select: all; }
 .member-summary-state.relay { color: var(--warn); }
 .member-summary-state.offline { color: var(--faint); }
 .member-summary-name {
-  display: flex; align-items: center; justify-content: flex-end; gap: 4px;
-  min-width: 0; color: var(--dim); font-size: 12px; text-align: right;
+  display: flex; align-items: center; justify-content: flex-start; gap: 4px;
+  min-width: 0; color: var(--dim); font-size: 12px; text-align: left;
 }
 .member-summary-name-text {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

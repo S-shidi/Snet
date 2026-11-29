@@ -584,6 +584,9 @@ const ownerInfo: Record<string, NetInfoDetail> = {};
 // server) and fetched here so each generated device card can reopen its
 // config/QR after a page refresh.
 const wgExports: Record<string, Record<string, WireGuardExport>> = {};
+// Member cards are collapsed by default; remember which ones the user expanded
+// so a background refresh does not snap them shut.
+const expandedCards = new Set<string>();
 let lastOwnerFetch = 0;
 async function refreshOwnerInfo(force = false) {
   const now = Date.now();
@@ -2229,16 +2232,35 @@ function aboutNetworksHTML(): string {
 
 function openChangePasswordModal() {
   if (!backend.changePassword) return;
+  const eye = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const eyeOff = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 10.6a3 3 0 0 0 4.2 4.2"/><path d="M9.9 5.3A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 3.9"/><path d="M6.3 6.3A17 17 0 0 0 2 12s3.6 7 10 7a10.6 10.6 0 0 0 4.1-.8"/></svg>';
+  const field = (id: string, label: string, ac: string) =>
+    `<div class="form-field pw-field"><label for="${id}">${label}</label>
+      <div class="pw-input-wrap">
+        <input id="${id}" type="password" class="form-control" autocomplete="${ac}" />
+        <button type="button" class="pw-eye" data-pw-toggle="${id}" aria-label="显示密码" title="显示密码">${eye}</button>
+      </div>
+    </div>`;
   openModal({
     title: "修改登录密码",
     body: `<div class="form-stack">
-      <div class="form-field"><label for="pw-current">当前密码</label><input id="pw-current" type="password" class="form-control" autocomplete="current-password" /></div>
-      <div class="form-field"><label for="pw-new">新密码</label><input id="pw-new" type="password" class="form-control" autocomplete="new-password" /></div>
-      <div class="form-field"><label for="pw-confirm">确认新密码</label><input id="pw-confirm" type="password" class="form-control" autocomplete="new-password" /></div>
+      ${field("pw-current", "当前密码", "current-password")}
+      ${field("pw-new", "新密码", "new-password")}
+      ${field("pw-confirm", "确认新密码", "new-password")}
       <p class="msg" id="pw-msg"></p>
     </div>`,
     footer: `<button data-close class="btn ghost">取消</button><button id="pw-save" class="btn">保存</button>`,
     onBody: (body) => {
+      body.querySelectorAll<HTMLButtonElement>("[data-pw-toggle]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const input = body.querySelector<HTMLInputElement>("#" + btn.dataset.pwToggle);
+          if (!input) return;
+          const reveal = input.type === "password";
+          input.type = reveal ? "text" : "password";
+          btn.innerHTML = reveal ? eyeOff : eye;
+          btn.setAttribute("aria-label", reveal ? "隐藏密码" : "显示密码");
+        });
+      });
       const msg = body.querySelector<HTMLElement>("#pw-msg")!;
       const save = body.querySelector<HTMLButtonElement>("#pw-save")!;
       save.addEventListener("click", async () => {
@@ -2958,9 +2980,9 @@ function memberSummaryHTML(n: NetInfo, r: PeersResp | undefined, selfRole: strin
     const dotOnline = isSelf ? connected : online;
     const nodeDot = `<span class="status-dot ${dotOnline ? "ok" : "off"}" title="${dotOnline ? "在线" : "离线"}"></span>`;
     return `<div class="member-summary-row${isSelf ? " self" : ""}">
-      <code class="member-summary-ip" title="${esc(nd.ip || "-")}">${esc(nd.ip || "-")}</code>
-      ${stateHTML}
       <span class="member-summary-name" title="${esc(name)}"><span class="member-summary-name-text">${nodeDot}${crown}${esc(name)}</span></span>
+      ${stateHTML}
+      <code class="member-summary-ip" title="${esc(nd.ip || "-")}">${esc(nd.ip || "-")}</code>
     </div>`;
   }).join("");
 
@@ -2987,13 +3009,30 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
   // A stopped network has no live tunnel, so peer snapshots from before the
   // disconnect must not keep rendering "online"/"relay" labels.
   const connected = n.active === true && n.serverState !== "gone";
+  const cardArrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg>';
+  const cardCross = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
+  const chevron = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
   const cards = list.map((nd) => {
     const isSelf = nd.ip === n.ip || (!!self && nd.id === self.id);
     const online = connected && !!nd.online;
     const pd = directMap[nd.id];
+    // Same status symbol as the member view: arrow for online, cross for
+    // offline; a "本设备" pill for the current device.
+    let state: "self" | "direct" | "relay" | "offline";
+    let label: string;
+    if (isSelf) {
+      state = "self"; label = "当前设备";
+    } else if (!online) {
+      state = "offline"; label = connected ? "节点离线" : "当前网络未连接";
+    } else {
+      const p = effectivePath(pd, relayReady);
+      if (p === "direct") { state = "direct"; const kind = directKindLabel(pd); label = `在线 · 与节点直连${kind ? `（${kind}）` : ""}`; }
+      else if (p === "relay") { state = "relay"; label = "在线 · 与节点中继"; }
+      else { state = "relay"; label = "在线 · 正在尝试直连，当前使用中继"; }
+    }
     const path = isSelf
-      ? '<span class="member-summary-self" role="status">本设备</span>'
-      : online ? pathBadge(pd, relayReady) : "";
+      ? '<span class="member-summary-self" role="status" title="当前设备">本设备</span>'
+      : `<span class="member-summary-state ${state}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${state === "offline" ? cardCross : cardArrow}</span>`;
     const role = String(isSelf ? selfRole : (nd.role || "member")).trim().toLowerCase();
     const crown = role === "owner" && !nd.isHub
       ? `<span class="network-owner-mark" title="我创建的网络" aria-label="我创建的网络">${ICON_CROWN}</span>`
@@ -3045,13 +3084,20 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
       <span class="member-card-last">${esc(last)}</span>
       <span class="member-card-actions">${wgConfig}${poke}${diag}${kick}</span>
     </div>`;
-    return `<article class="member-card${isSelf ? " self" : ""}${online ? "" : " offline"}" data-member-id="${esc(nd.id)}">
+    const hasBody = !nd.isHub;
+    const cardKey = `${n.networkId}/${nd.id}`;
+    const collapsed = hasBody && !expandedCards.has(cardKey);
+    return `<article class="member-card${isSelf ? " self" : ""}${online ? "" : " offline"}${hasBody && collapsed ? " is-collapsed" : ""}" data-member-id="${esc(nd.id)}">
       <div class="member-card-head">
         <div class="member-card-name"><span class="member-name-text">${hubName}</span>${rename}</div>
         <div class="member-card-status">${path}</div>
+        <div class="member-card-right">
+          <code class="member-card-ip" title="${esc(nd.ip || "-")}">${esc(nd.ip || "-")}</code>
+          ${editIP}
+          ${hasBody ? `<button type="button" class="member-card-toggle" data-member-toggle aria-expanded="${!collapsed}" aria-label="${collapsed ? "展开详情" : "收起详情"}" title="${collapsed ? "展开" : "收起"}">${chevron}</button>` : ""}
+        </div>
       </div>
       <div class="member-card-body">
-        <div class="member-card-line"><span class="member-card-label">虚拟 IP</span><code>${esc(nd.ip || "-")}</code>${editIP}</div>
         ${nd.isHub ? "" : `
         <div class="member-card-line member-device-line">
           <span class="member-card-label">设备 ID</span>
@@ -3786,6 +3832,20 @@ function bindNetworkDetailEvents() {
     const wgBtn = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-wg-config]");
     if (wgBtn && detailNid) {
       openWireGuardConfigModal(detailNid, wgBtn.dataset.wgConfig || "", undefined, wgBtn.dataset.wgName || "");
+      return;
+    }
+    const toggleBtn = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-member-toggle]");
+    if (toggleBtn) {
+      const card = toggleBtn.closest<HTMLElement>(".member-card");
+      if (card) {
+        const collapsed = card.classList.toggle("is-collapsed");
+        toggleBtn.setAttribute("aria-expanded", String(!collapsed));
+        const title = collapsed ? "展开" : "收起";
+        toggleBtn.title = title;
+        toggleBtn.setAttribute("aria-label", collapsed ? "展开详情" : "收起详情");
+        const key = `${detailNid || ""}/${card.dataset.memberId || ""}`;
+        if (collapsed) expandedCards.delete(key); else expandedCards.add(key);
+      }
       return;
     }
     const el = (e.target as HTMLElement).closest<HTMLElement>("[data-detail-act], [data-detail-kick]");
