@@ -1821,6 +1821,9 @@ async function openTransferModal(nid: string) {
   const filterTargets = (nodes: ReadonlyArray<Partial<NetNode>> | undefined): NetNode[] =>
     ((nodes ?? []) as NetNode[]).filter((nd) =>
       !!nd.deviceId &&
+      // WireGuard-app clients (deviceId "wg-*") are not real Snet peers and
+      // cannot take over ownership.
+      !nd.deviceId.startsWith("wg-") &&
       !nd.isHub &&
       nd.ip !== selfIP &&
       nd.deviceId !== selfDevice &&
