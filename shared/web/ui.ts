@@ -2330,7 +2330,7 @@ function openSettingsModal() {
             </div>
           </div>
           <div class="settings-row" style="gap:8px">
-            <input id="s-server-ip" class="form-control" inputmode="numeric" placeholder="例如 66.187.6.46（留空自动解析）" />
+            <input id="s-server-ip" class="form-control" inputmode="numeric" placeholder="IPv4 地址（留空自动解析）" />
             <button id="s-server-ip-save" type="button" class="btn ghost sm">保存</button>
           </div>` : ""}
         </div>
