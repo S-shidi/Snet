@@ -563,7 +563,7 @@ async function refresh() {
     renderHeader();
     renderNetworks();
     void checkForUpdatesOnce();
-    await Promise.all([refreshOwnerInfo(), refreshPeerSubnets(), refreshWireGuardExports()]);
+    await Promise.all([refreshOwnerInfo(), refreshPeerSubnets(), refreshWireGuardExports(), refreshIngressInfo()]);
     renderHeader();
     renderNetworks();
     renderNetworkDetail();
@@ -580,6 +580,7 @@ async function refresh() {
 
 /* ── Owner info cache ─────────────────────────────────────────── */
 const ownerInfo: Record<string, NetInfoDetail> = {};
+const ingressInfo: Record<string, IngressRoute[]> = {};
 // WireGuard exports are stored by the local daemon (never the coordination
 // server) and fetched here so each generated device card can reopen its
 // config/QR after a page refresh.
@@ -1943,14 +1944,13 @@ async function openIngressModal(nid: string) {
     toast(String(err), "err");
     return;
   }
+  ingressInfo[nid] = routes;
   const nodes: NetNode[] = peers?.self ? [peers.self, ...(peers.peers ?? [])] : (peers?.peers ?? []);
   const nodeByID = new Map(nodes.map((n) => [n.id, n]));
   const targets = nodes.filter((n) => n.allowIngress);
-  const self = peers?.self;
   const targetOpts = targets
     .map((n) => `<option value="${esc(n.id)}">${esc(n.deviceName || n.deviceId || n.id)} · ${esc(n.ip)}</option>`)
     .join("");
-  const selfAllowed = !!self?.allowIngress;
   const rows = routes.map((r) => {
     const target = nodeByID.get(r.targetNodeId);
     const targetLabel = target ? (target.deviceName || target.deviceId || target.ip) : r.targetNodeId;
@@ -1964,37 +1964,40 @@ async function openIngressModal(nid: string) {
       </div>
     </div>`;
   }).join("");
-  const body = `<p class="hint">将域名解析到协调服务器公网入口，Caddy 会自动申请 HTTPS 证书。目标设备必须在本机客户端开启“允许公网访问”。</p>
-    <div class="settings-card" style="margin-bottom:14px">
-      ${rows || '<div class="settings-row"><div class="settings-row-main"><div class="settings-row-desc">暂无公网访问映射</div></div></div>'}
-    </div>
-    <div class="settings-card">
+  let publicHost = "";
+  try { publicHost = new URL(mine.snetServUrl || "").hostname; } catch { publicHost = ""; }
+  const dnsTarget = publicHost || "协调服务器公网 IP";
+  const body = `<div class="settings-card">
       <div class="settings-editor">
-        <label class="settings-row-title" for="ingress-self">本机允许公网访问</label>
-        <p class="hint" style="margin-top:4px">开启后，网络创建者可以把本机端口映射到公网。</p>
-        <label class="subnet-keep" style="margin-top:8px"><input type="checkbox" id="ingress-self" ${selfAllowed ? "checked" : ""} ${self ? "" : "disabled"} /> 允许创建者访问本机服务</label>
-        <div class="form-field" style="margin-top:14px">
-          <label for="ingress-target">目标设备</label>
-          <select id="ingress-target" class="form-control" ${targetOpts ? "" : "disabled"}>
-            ${targetOpts || '<option value="">没有已允许公网访问的设备</option>'}
-          </select>
-        </div>
-        <div class="form-field">
-          <label for="ingress-domain">域名</label>
-          <input id="ingress-domain" type="text" placeholder="例如 camera.example.com" autocomplete="off" spellcheck="false" />
-        </div>
-        <div class="form-row" style="display:flex;gap:8px">
-          <div class="form-field" style="flex:1">
-            <label for="ingress-port">端口</label>
-            <input id="ingress-port" type="number" min="1" max="65535" value="8080" />
-          </div>
-          <div class="form-field" style="flex:1">
+        <div class="ingress-form-row">
+          <div class="form-field" style="width:120px;flex:none">
             <label for="ingress-scheme">上游协议</label>
             <select id="ingress-scheme" class="form-control"><option value="http">HTTP</option><option value="https">HTTPS</option></select>
           </div>
+          <div class="form-field" style="flex:1">
+            <label for="ingress-domain">域名</label>
+            <input id="ingress-domain" class="form-control" type="text" placeholder="例如 camera.example.com" autocomplete="off" spellcheck="false" />
+          </div>
+        </div>
+        <div class="ingress-form-row">
+          <div class="form-field" style="flex:1">
+            <label for="ingress-target">目标设备</label>
+            <select id="ingress-target" class="form-control" ${targetOpts ? "" : "disabled"}>
+              ${targetOpts || '<option value="">没有已允许公网访问的设备</option>'}
+            </select>
+          </div>
+          <div class="form-field" style="width:120px;flex:none">
+            <label for="ingress-port">端口</label>
+            <input id="ingress-port" class="form-control" type="number" min="1" max="65535" value="8080" />
+          </div>
         </div>
         <div class="settings-actions"><button type="button" class="btn sm" id="ingress-add">添加映射</button><span class="msg" id="ingress-msg" style="margin:0"></span></div>
+        <p class="ingress-dns">解析地址：<code>${esc(dnsTarget)}</code></p>
       </div>
+    </div>
+    <div class="settings-card" style="margin-top:14px">
+      <div class="settings-group-head" style="padding:12px 16px 6px"><h3>已配置</h3><span class="hint">${routes.length} 条</span></div>
+      ${rows || '<div class="settings-row"><div class="settings-row-main"><div class="settings-row-desc">暂无公网访问映射</div></div></div>'}
     </div>`;
   openModal({
     title: "公网访问",
@@ -2002,20 +2005,6 @@ async function openIngressModal(nid: string) {
     body,
     footer: `<button data-close class="btn ghost">关闭</button>`,
     onBody: (root) => {
-      const selfBox = root.querySelector<HTMLInputElement>("#ingress-self");
-      selfBox?.addEventListener("change", async () => {
-        if (!self) return;
-        selfBox.disabled = true;
-        try {
-          await backend.setIngressAllowed!({ nid, nodeId: self.id, allow: selfBox.checked });
-          toast(selfBox.checked ? "已允许公网访问" : "已关闭公网访问");
-          await openIngressModal(nid);
-        } catch (err) {
-          selfBox.checked = !selfBox.checked;
-          toast(String(err), "err");
-          selfBox.disabled = false;
-        }
-      });
       root.querySelectorAll<HTMLButtonElement>("[data-ingress-delete]").forEach((btn) => {
         btn.addEventListener("click", async () => {
           const id = btn.dataset.ingressDelete || "";
@@ -2025,6 +2014,8 @@ async function openIngressModal(nid: string) {
           try {
             await backend.deleteIngress!({ nid, routeId: id });
             toast("已删除");
+            await refreshIngressInfo();
+            renderNetworkDetail();
             await openIngressModal(nid);
           } catch (err) {
             toast(String(err), "err");
@@ -2034,10 +2025,10 @@ async function openIngressModal(nid: string) {
       });
       const add = root.querySelector<HTMLButtonElement>("#ingress-add");
       add?.addEventListener("click", async () => {
+        const scheme = root.querySelector<HTMLSelectElement>("#ingress-scheme")!;
         const target = root.querySelector<HTMLSelectElement>("#ingress-target")!;
         const domain = root.querySelector<HTMLInputElement>("#ingress-domain")!;
         const port = root.querySelector<HTMLInputElement>("#ingress-port")!;
-        const scheme = root.querySelector<HTMLSelectElement>("#ingress-scheme")!;
         const msg = root.querySelector<HTMLElement>("#ingress-msg")!;
         if (!target.value) { msg.className = "msg"; msg.textContent = "请选择目标设备"; return; }
         if (!domain.value.trim()) { msg.className = "msg"; msg.textContent = "请输入域名"; return; }
@@ -2046,6 +2037,8 @@ async function openIngressModal(nid: string) {
         try {
           await backend.createIngress!({ nid, targetNodeId: target.value, domain: domain.value.trim(), scheme: scheme.value, port: Number(port.value) });
           toast("已添加公网访问");
+          await refreshIngressInfo();
+          renderNetworkDetail();
           await openIngressModal(nid);
         } catch (err) {
           msg.className = "msg err"; msg.textContent = String(err);
@@ -2954,7 +2947,7 @@ function pathMonitorHTML(n: NetInfo, r?: PeersResp, includeHead = true): { html:
 function cgnatCompactHTML(): string {
   if (!hasCGNAT()) return "";
   return `<details class="cgnat-compact">
-    <summary><span class="cgnat-mark">!</span><span>检测到运营商多层 NAT（CGNAT），已启用中继保障连通</span><span class="cgnat-more">详情</span></summary>
+    <summary><span class="cgnat-mark">!</span><span class="cgnat-text">检测到运营商多层 NAT（CGNAT），已启用中继保障连通</span><svg class="warn-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></summary>
     <p>P2P 直连受限，客户端已自动选择中继路径；如需直连，请检查路由器 NAT 类型或 IPv6 连通性。</p>
   </details>`;
 }
@@ -3169,6 +3162,38 @@ function memberSummaryHTML(n: NetInfo, r: PeersResp | undefined, selfRole: strin
   </section>`;
 }
 
+function ingressSummaryHTML(n: NetInfo, routes: IngressRoute[] | undefined, canManage: boolean): string {
+  if (!canManage) return "";
+  const list = routes ?? [];
+  const nodes = new Map<string, NetNode>();
+  if (peerDetails[n.networkId]?.self) nodes.set(peerDetails[n.networkId]!.self!.id, peerDetails[n.networkId]!.self!);
+  for (const nd of peerDetails[n.networkId]?.peers ?? []) nodes.set(nd.id, nd);
+  for (const nd of ownerInfo[n.networkId]?.nodes ?? []) {
+    if (!nodes.has(nd.id)) nodes.set(nd.id, nd as NetNode);
+  }
+  const arrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg>';
+  const cross = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
+  const rows = list.map((r) => {
+    const nd = nodes.get(r.targetNodeId);
+    const name = nd?.deviceName?.trim() || nd?.deviceId || r.targetNodeId;
+    const online = !!nd?.online;
+    const state = r.status === "active" ? "direct" : r.status === "error" ? "offline" : "relay";
+    const label = r.status === "active" ? "已生效" : r.status === "error" ? (r.lastError || "配置失败") : "等待生效";
+    const icon = r.status === "error" ? cross : arrow;
+    return `<div class="subnet-route-row ingress-route-row">
+      <span class="subnet-route-node" title="${esc(name)}:${r.port}"><span class="status-dot ${online ? "ok" : "off"}" title="${online ? "在线" : "离线"}"></span>${esc(name)}:${r.port}</span>
+      <span class="subnet-route-state ${state}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${icon}</span>
+      <code class="subnet-route-cidr" title="https://${esc(r.domain)}">https://${esc(r.domain)}</code>
+    </div>`;
+  }).join("");
+  const config = `<button type="button" class="btn ghost subnet-route-config" data-ingress-config title="管理公网访问" aria-label="管理公网访问"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>`;
+  const empty = routes === undefined ? "加载中…" : "暂未配置公网访问，点击右上角配置";
+  return `<section class="subnet-route-summary" aria-label="公网访问">
+    <div class="subnet-route-summary-head"><h3>公网访问</h3><span class="hint">${list.length} 条</span>${config}</div>
+    <div class="subnet-route-list">${rows || `<div class="subnet-route-empty">${empty}</div>`}</div>
+  </section>`;
+}
+
 function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolean, selfRole: string): string {
   if (!r) return `<p class="hint member-empty">${peerErrors[n.networkId] ? "该网络已失效或加载失败" : "正在获取成员信息…"}</p>`;
   const self = r.self;
@@ -3258,7 +3283,19 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
       <span class="member-card-last">${esc(last)}</span>
       <span class="member-card-actions">${editIP}${wgConfig}${diag}${kick}</span>
     </div>`;
-    const hasBody = !nd.isHub;
+    const hubRole = nd.isHub
+      ? `<div class="member-hub-role">
+          <b>官方 WireGuard Hub（公网访问数据面）</b>
+          <p>为处于 NAT 或防火墙后的设备提供稳定的公网接入点。</p>
+          <ul>
+            <li>公网访问（域名 → 设备 SNET IP:port）经 Hub 的 WireGuard 接口转发到目标设备。</li>
+            <li>只转发端到端加密的 WireGuard 流量，不解析业务内容，也不保存流量。</li>
+            <li>由协调服务自动加入网络；移除后公网访问会停止，重新创建公网映射会自动恢复。</li>
+          </ul>
+          <p class="member-hub-meta">节点 ID <code>${esc(nd.id || "-")}</code> · 虚拟 IP <code>${esc(nd.ip || "-")}</code></p>
+        </div>`
+      : "";
+    const hasBody = true;
     const cardKey = `${n.networkId}/${nd.id}`;
     const collapsed = hasBody && !expandedCards.has(cardKey);
     return `<article class="member-card${isSelf ? " self" : ""}${online ? "" : " offline"}${hasBody && collapsed ? " is-collapsed" : ""}" data-member-id="${esc(nd.id)}">
@@ -3271,7 +3308,7 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
         </div>
       </div>
       <div class="member-card-body">
-        ${nd.isHub ? "" : `
+        ${nd.isHub ? hubRole : `
         <div class="member-card-line member-device-line">
           <span class="member-card-label">设备 ID</span>
           <button type="button" class="member-device-id" data-copy-device-id="${esc(nd.deviceId || "")}" title="${nd.deviceId ? "点击复制设备 ID" : "无设备 ID"}" ${nd.deviceId ? "" : "disabled"}>
@@ -3571,6 +3608,18 @@ async function deleteNetworkFromDetail(nid: string, btn: HTMLButtonElement) {
   }
 }
 
+async function refreshIngressInfo(): Promise<void> {
+  if (!backend.ingressRoutes) return;
+  const owned = (status?.networks ?? []).filter((n) => n.owner && n.serverState !== "gone");
+  await Promise.all(owned.map(async (n) => {
+    try {
+      ingressInfo[n.networkId] = await withTimeout(backend.ingressRoutes!(n.networkId), 5000, "公网访问加载超时");
+    } catch {
+      // Keep the last known list; retry on the next refresh.
+    }
+  }));
+}
+
 async function refreshWireGuardExports(force = false): Promise<void> {
   if (!force && !status) return;
   const ownerNets = (status?.networks ?? []).filter((n) => n.owner);
@@ -3720,6 +3769,18 @@ async function openWireGuardExportModal(nid: string) {
   });
 }
 
+function ingressExposureBannerHTML(): string {
+  return `<details class="cgnat-compact ingress-exposure-banner">
+    <summary>
+      <span class="cgnat-mark">!</span>
+      <span class="cgnat-text">当前设备已开启“允许公网访问”</span>
+      <button type="button" class="btn ghost sm ingress-exposure-manage" data-ingress-allow-open>管理</button>
+      <svg class="warn-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+    </summary>
+    <p>网络创建者可将本机端口映射到公网。请确认对外服务安全，不再需要时及时关闭授权。</p>
+  </details>`;
+}
+
 function networkDetailHTML(n: NetInfo): string {
   const r = peerDetails[n.networkId];
   const self = r?.self;
@@ -3773,9 +3834,11 @@ function networkDetailHTML(n: NetInfo): string {
       </div>
     </div>
   </div>
+  ${self?.allowIngress ? ingressExposureBannerHTML() : ""}
   ${canManage ? pendingBannersHTML(n.networkId, ownerInfo[n.networkId]?.pending) : ""}
   ${cgnatCompactHTML()}
   ${subnetRouteSummaryHTML(n, r, routes)}
+  ${canManage && backend.ingressRoutes ? ingressSummaryHTML(n, ingressInfo[n.networkId], canManage) : ""}
   ${canManage ? memberCardsHTML(n, r, canManage, role) : memberSummaryHTML(n, r, role)}`;
 }
 
@@ -3886,6 +3949,19 @@ function bindNetworkDetailEvents() {
     const subnetConfig = target.closest<HTMLButtonElement>("[data-subnet-route-config]");
     if (subnetConfig && detailNid) {
       void openSubnetRouteModal(detailNid);
+      return;
+    }
+    const ingressConfig = target.closest<HTMLButtonElement>("[data-ingress-config]");
+    if (ingressConfig && detailNid) {
+      void openIngressModal(detailNid);
+      return;
+    }
+    const ingressAllowOpen = target.closest<HTMLButtonElement>("[data-ingress-allow-open]");
+    if (ingressAllowOpen && detailNid) {
+      // Keep the button from toggling the parent <details> summary.
+      e.preventDefault();
+      e.stopPropagation();
+      void openIngressAllowModal(detailNid);
       return;
     }
     const moreBtn = target.closest<HTMLButtonElement>("#detail-more-btn");
@@ -4015,7 +4091,7 @@ function bindNetworkDetailEvents() {
       const isHub = el.dataset.hub === "1";
       const title = isHub ? "移除官方 Hub" : "移除成员";
       const message = isHub
-        ? "移除官方 Hub 后，通过该 Hub 接入的第三方设备将断开连接，确定吗？"
+        ? "移除官方 Hub 后，公网访问将停止，通过该 Hub 接入的第三方设备将断开连接。确定吗？"
         : "移除该成员？该设备将立即断开。";
       if (!(await confirmDialog(title, message, true))) return;
       const btn = el as HTMLButtonElement;
