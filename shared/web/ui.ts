@@ -3043,9 +3043,6 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
     const wgConfig = canManage && wgExport
       ? `<button type="button" class="btn ghost sm" data-wg-config="${esc(nd.id)}" data-wg-name="${esc(nd.deviceName || "WireGuard 客户端")}">查看配置</button>`
       : "";
-    const poke = !isSelf && canManage
-      ? `<button type="button" class="btn ghost sm member-poke" data-detail-poke="${esc(nd.id)}" data-poke-target="${esc(nd.ip || "")}" title="发送探测包唤醒节点"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></svg>唤醒</button>`
-      : "";
     const diag = !isSelf && canManage
       ? `<button type="button" class="btn ghost sm" data-detail-ping="${esc(nd.id)}" data-ping-nid="${esc(n.networkId)}" data-ping-target="${esc(nd.ip || "")}" title="测试与该设备的连接响应速度与丢包">测试</button>`
       : "";
@@ -3059,11 +3056,11 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
         ? `<button type="button" class="member-edit" data-detail-rename="${esc(nd.deviceName || "")}" title="重命名设备" aria-label="重命名设备">${renameIcon}</button>`
         : `<button type="button" class="member-edit" data-detail-rename-node="${esc(nd.id)}" data-rename-name="${esc(nd.deviceName || "")}" data-rename-nid="${esc(n.networkId)}" title="重命名设备" aria-label="重命名设备">${renameIcon}</button>`;
     const editIP = canManage && !nd.isHub
-      ? `<button type="button" class="member-edit" data-detail-edit-ip="${esc(nd.id)}" data-edit-ip-nid="${esc(n.networkId)}" data-current-ip="${esc(nd.ip || "")}" title="修改虚拟 IP" aria-label="修改虚拟 IP">${renameIcon}</button>`
+      ? `<button type="button" class="btn ghost sm" data-detail-edit-ip="${esc(nd.id)}" data-edit-ip-nid="${esc(n.networkId)}" data-current-ip="${esc(nd.ip || "")}" title="修改虚拟 IP">修改IP</button>`
       : "";
     const foot = `<div class="member-card-foot">
       <span class="member-card-last">${esc(last)}</span>
-      <span class="member-card-actions">${wgConfig}${poke}${diag}${kick}</span>
+      <span class="member-card-actions">${editIP}${wgConfig}${diag}${kick}</span>
     </div>`;
     const hasBody = !nd.isHub;
     const cardKey = `${n.networkId}/${nd.id}`;
@@ -3074,7 +3071,6 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
         <div class="member-card-status">${path}</div>
         <div class="member-card-right">
           <code class="member-card-ip" title="${esc(nd.ip || "-")}">${esc(nd.ip || "-")}</code>
-          ${editIP}
           ${hasBody ? `<button type="button" class="member-card-toggle" data-member-toggle aria-expanded="${!collapsed}" aria-label="${collapsed ? "展开详情" : "收起详情"}" title="${collapsed ? "展开" : "收起"}">${chevron}</button>` : ""}
         </div>
       </div>
@@ -3299,29 +3295,6 @@ async function runPeerTest(btn: HTMLButtonElement) {
   } catch (e) {
     const msg = String(e).replace(/^Error:\s*/, "") || "未知错误";
     showTestResultModal(`测试失败：${msg}`, "err");
-  } finally {
-    btn.disabled = false;
-    btn.innerHTML = original;
-  }
-}
-
-async function runPoke(btn: HTMLButtonElement) {
-  const target = btn.dataset.pokeTarget || "";
-  if (!target) {
-    toast("唤醒失败：目标 IP 为空", "err");
-    return;
-  }
-  const original = btn.innerHTML;
-  btn.disabled = true;
-  btn.innerHTML = `${SPIN} 唤醒中…`;
-  toast("正在尝试唤醒该节点…");
-  try {
-    await backend.poke(target);
-    await new Promise((resolve) => window.setTimeout(resolve, 1200));
-    await refresh();
-    toast("已发送唤醒探测包");
-  } catch (e) {
-    toast(`唤醒失败：${e}`, "err");
   } finally {
     btn.disabled = false;
     btn.innerHTML = original;
@@ -3780,11 +3753,6 @@ function bindNetworkDetailEvents() {
     if (copyNodeEl) {
       const id = copyNodeEl.dataset.copyNodeId || "";
       if (id) await copyText(id, copyNodeEl);
-      return;
-    }
-    const pokeEl = target.closest<HTMLButtonElement>("[data-detail-poke]");
-    if (pokeEl) {
-      await runPoke(pokeEl);
       return;
     }
     const pingEl = target.closest<HTMLButtonElement>("[data-detail-ping]");
