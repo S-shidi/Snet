@@ -102,7 +102,7 @@ Snet 的协调服务端以 Docker 运行，按职责分为三个组件；管理�
 - **relay**：多个 relay 可共用一组密钥组成中继池；同一 Cell 的 `snetserv` 与 `relay` 必须使用一致的密钥，指标端口不对公网开放。
 - **snet-edge**：把发往本 Cell 域名的 `80/443` 请求交给协调服务，负责入口与证书，无需外部 Caddy / nginx。
 - 一个可独立运行、备份、升级与故障隔离的单元称为一个 **Cell**：`snetserv` + `relay` + `snet-edge`。同一主机可运行多个 Cell，但 Compose 项目名、容器名、端口、数据目录与密钥必须互不相同。
-- 镜像版本与客户端保持一致，使用 `vX.Y.Z`；`latest` 跟随最新稳定版。完整的部署参数（TLS、密钥、备份升级、多 Cell）由私有服务端仓库的 `deploy-prod/cell/README.md` 维护。
+- 镜像版本与客户端保持一致，使用 `vX.Y.Z`；`latest` 跟随最新稳定版。完整部署步骤（Compose、TLS、密钥、备份升级、多 Cell）见 [协调服务端部署](docs/server-deployment.md)。
 
 ```text
 客户端 ──443/80──► snet-edge (Caddy ingress) ──► snetserv:8090

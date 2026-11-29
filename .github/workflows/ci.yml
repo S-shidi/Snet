@@ -19,8 +19,15 @@ jobs:
 
       - name: Reject private references
         run: |
-          if git grep -nE 'crpi-|10\.255\.|10\.10\.11\.|66\.187\.6\.46|SNET_RELAY_SECRET|SNET_INTERNAL_ADMIN_TOKEN|snet/internal/(server|relay|adminclient|adminstore|adminui)' -- . ':(exclude).github/workflows/ci.yml'; then
-            echo "Private server/deployment references are forbidden in the public client repository." >&2
+          set -euo pipefail
+          # Private infrastructure and server import paths are forbidden everywhere.
+          if git grep -nE 'crpi-|10\.255\.|10\.10\.11\.|66\.187\.6\.46|snet/internal/(server|relay|adminclient|adminstore|adminui)' -- . ':(exclude).github/workflows/ci.yml'; then
+            echo "Private infrastructure/import references are forbidden in the public repository." >&2
+            exit 1
+          fi
+          # Secret variable NAMES are allowed only in the public deployment guide.
+          if git grep -nE 'SNET_RELAY_SECRET|SNET_INTERNAL_ADMIN_TOKEN' -- . ':(exclude).github/workflows/ci.yml' ':(exclude)docs/server-deployment.md'; then
+            echo "Secret variable names are only allowed in docs/server-deployment.md." >&2
             exit 1
           fi
           echo "No private references found."
