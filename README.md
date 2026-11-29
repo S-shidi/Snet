@@ -33,7 +33,7 @@ Snet 是一个开箱即用的私有网络。离开公司或家之后，你仍然
 - **标准 WireGuard 接入**：一键生成 `.conf` 和二维码，手机、软路由、任何标准 WireGuard 客户端都能直接导入。
 - **官方 Hub / 原生网关**：无需改造现有 LAN，通过 Hub 或委派路由访问内网网段。
 
-> 本仓库只包含客户端和硬件固件。服务端、管理台和 relay 是独立私有组件，不在此仓库发布；客户端通过邀请链接加入已有网络。
+> 本仓库包含客户端与硬件固件。协调服务端（`snetserv`）、Relay（`relay`）与公网 ingress（`snet-edge`）为独立服务端组件，其职责与端口见下文；管理台 `admin-server` 为私有组件，不在本说明内。
 
 ## 安装客户端
 
@@ -87,6 +87,28 @@ http://<主机IP>:8081
 ```
 
 完整说明见 [`deploy-prod/docker-client/README.md`](deploy-prod/docker-client/README.md)。
+
+## 服务端组件（协调服务 / Relay / Ingress）
+
+Snet 的协调服务端以 Docker 运行，按职责分为三个组件；管理台 `admin-server` 为私有组件，不在本说明内。
+
+| 组件 | 镜像 | 职责 | 端口 |
+|---|---|---|---|
+| `snetserv` | `ghcr.io/s-shidi/snet-snetserv:vX.Y.Z` | 协调 API、设备 / 网络 / IP 分配、成员与公钥、子网路由；内嵌 Hub | `8090/tcp`、`8091/udp`、`51821/udp`、内部 `8096/tcp` |
+| `relay` | `ghcr.io/s-shidi/snet-relay:vX.Y.Z` | Relay v2 中继数据面，直连 / 打洞失败时回退 | `8092/udp`；指标与健康检查 `8094/tcp`（仅本机） |
+| `snet-edge` | `ghcr.io/s-shidi/snet-edge:vX.Y.Z` | Go 内嵌 Caddy 的公网 ingress（80/443、TLS 入口），与 `snetserv` 共享网络命名空间 | `80/tcp`、`443/tcp` |
+
+- **snetserv**：签发邀请与成员令牌、分配虚拟 IP、维护成员在线状态与子网路由；直接使用 `-tls-cert` / `-tls-key` 提供 HTTPS，无需额外反向代理。内嵌 Hub 在内核 WireGuard 上创建 `snet-hub0` 并监听 `51821/udp`，标准 WireGuard 客户端可直接接入。
+- **relay**：多个 relay 可共用一组密钥组成中继池；同一 Cell 的 `snetserv` 与 `relay` 必须使用一致的密钥，指标端口不对公网开放。
+- **snet-edge**：把发往本 Cell 域名的 `80/443` 请求交给协调服务，负责入口与证书，无需外部 Caddy / nginx。
+- 一个可独立运行、备份、升级与故障隔离的单元称为一个 **Cell**：`snetserv` + `relay` + `snet-edge`。同一主机可运行多个 Cell，但 Compose 项目名、容器名、端口、数据目录与密钥必须互不相同。
+- 镜像版本与客户端保持一致，使用 `vX.Y.Z`；`latest` 跟随最新稳定版。完整的部署参数（TLS、密钥、备份升级、多 Cell）由私有服务端仓库的 `deploy-prod/cell/README.md` 维护。
+
+```text
+客户端 ──443/80──► snet-edge (Caddy ingress) ──► snetserv:8090
+客户端 ──8092/udp─► relay (Relay v2)
+WireGuard App ──51821/udp─► snetserv (内嵌 Hub, snet-hub0)
+```
 
 ## 硬件固件
 
