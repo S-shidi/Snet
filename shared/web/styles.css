@@ -601,6 +601,8 @@ body.empty-mode { overflow: hidden; }
 .member-card-status .member-summary-state svg { width: 18px; height: 18px; display: block; }
 .member-card-right { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; justify-self: end; }
 .member-card-ip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.member-card.offline .member-card-name,
+.member-card.offline .member-card-ip { color: var(--faint); }
 .member-card-toggle {
   display: inline-flex; align-items: center; justify-content: center;
   width: 24px; height: 24px; padding: 0; flex: none; border: 1px solid transparent; border-radius: 6px;
@@ -1669,6 +1671,8 @@ pre.code { user-select: all; }
   border-top: 1px solid rgba(148,163,184,.1);
 }
 .subnet-route-row:first-child { border-top: 0; }
+.subnet-route-row.inactive .subnet-route-cidr,
+.subnet-route-row.inactive .subnet-route-node { color: var(--faint); }
 .subnet-route-cidr {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   padding-right: 46px;
@@ -1753,6 +1757,8 @@ pre.code { user-select: all; }
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .member-summary-name .network-owner-mark { vertical-align: -2px; }
+.member-summary-row.offline .member-summary-name,
+.member-summary-row.offline .member-summary-ip { color: var(--faint); }
 .member-summary-self {
   display: inline-flex; align-items: center; justify-content: center;
   justify-self: center;

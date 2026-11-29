@@ -1126,6 +1126,12 @@ async function onToggle(card: HTMLElement, checked: boolean) {
       input.checked = false;
       return;
     }
+  } else {
+    const label = status?.networks?.find((n) => n.networkId === nid)?.name || nid;
+    if (!(await confirmDialog("关闭网络", `关闭「${label}」将断开该网络连接，确定继续？`, true))) {
+      input.checked = true;
+      return;
+    }
   }
   input.disabled = true;
   card.classList.add("busy");
@@ -2880,8 +2886,9 @@ function subnetRouteSummaryHTML(n: NetInfo, r: PeersResp | undefined, routes: Re
     const nodeTitle = nd?.deviceName?.trim() || nd?.id || rt.targetNodeId;
     const icon = state === "direct" || state === "relay" || state === "self" || state === "local-conflict" ? arrow : cross;
     const localSkipped = state === "self" || state === "local-conflict";
+    const inactive = rt.enabled === false || localSkipped || state === "offline" || state === "no-relay";
     const nodeDot = `<span class="status-dot ${online ? "ok" : "off"}" title="${online ? "在线" : "离线"}"></span>`;
-    return `<div class="subnet-route-row">
+    return `<div class="subnet-route-row${inactive ? " inactive" : ""}">
       <span class="subnet-route-node" title="${esc(nodeTitle)}">${nodeDot}${esc(nodeName)}</span>
       <span class="subnet-route-state ${state}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${icon}</span>
       <code class="subnet-route-cidr" title="${esc(rt.cidr)}">${esc(rt.cidr)}</code>
@@ -2960,7 +2967,7 @@ function memberSummaryHTML(n: NetInfo, r: PeersResp | undefined, selfRole: strin
       : `<span class="member-summary-state ${state}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${icon}</span>`;
     const dotOnline = isSelf ? connected : online;
     const nodeDot = `<span class="status-dot ${dotOnline ? "ok" : "off"}" title="${dotOnline ? "在线" : "离线"}"></span>`;
-    return `<div class="member-summary-row${isSelf ? " self" : ""}">
+    return `<div class="member-summary-row${isSelf ? " self" : ""}${online ? "" : " offline"}">
       <span class="member-summary-name" title="${esc(name)}"><span class="member-summary-name-text">${nodeDot}${crown}${esc(name)}</span></span>
       ${stateHTML}
       <code class="member-summary-ip" title="${esc(nd.ip || "-")}">${esc(nd.ip || "-")}</code>
@@ -3880,6 +3887,12 @@ function bindNetworkDetailEvents() {
       }
       if (!(await confirmSubnetSwitch(detailNid, label))) {
         input.checked = false;
+        return;
+      }
+    } else {
+      const label = status?.networks?.find((n) => n.networkId === detailNid)?.name || detailNid;
+      if (!(await confirmDialog("关闭网络", `关闭「${label}」将断开该网络连接，确定继续？`, true))) {
+        input.checked = true;
         return;
       }
     }
