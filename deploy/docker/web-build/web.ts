@@ -209,7 +209,11 @@ const backend: Backend = {
   },
 
   async setIngressAllowed(params: { nid: string; nodeId: string; allow: boolean }): Promise<void> {
-    await api("/ingress-allow", jsonPost("/ingress-allow", { nid: params.nid, allow: params.allow }));
+    await api("/ingress-allow", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nid: params.nid, allow: params.allow }),
+    });
   },
 
   async setRouteEnabled(params: { nid: string; cidr: string; enabled: boolean }): Promise<void> {
