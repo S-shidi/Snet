@@ -594,6 +594,7 @@ body.empty-mode { overflow: hidden; }
   display: grid; grid-template-columns: minmax(0, 1fr) 56px minmax(0, 1fr);
   align-items: center; gap: 10px;
 }
+.member-card-head[data-member-toggle] { cursor: pointer; }
 .member-card-name { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; min-width: 0; font-size: 14px; font-weight: 700; line-height: 1.45; justify-self: start; }
 .member-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .member-card-status { display: flex; align-items: center; justify-content: center; justify-self: center; flex: none; }
@@ -664,7 +665,7 @@ body.empty-mode { overflow: hidden; }
 .member-device-id svg { flex: none; color: var(--faint); }
 .member-device-id:hover { color: var(--text); }
 .member-device-id:disabled { cursor: default; opacity: .55; }
-.member-card-line .member-endpoint { color: var(--dim); overflow-wrap: anywhere; }
+.member-card-line .member-endpoint { color: var(--text); overflow-wrap: anywhere; }
 .member-card-line .member-endpoint-v6 { display: block; margin-top: 2px; }
 .member-card-public .member-card-value { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; }
 .member-card-value { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0; }
@@ -681,17 +682,6 @@ body.empty-mode { overflow: hidden; }
 .member-empty { margin: 4px 0 0; }
 .member-poke { color: var(--warn); border-color: rgba(217,161,58,.28); }
 .member-poke:hover { background: var(--warn-soft); border-color: rgba(217,161,58,.5); }
-
-/* Password inputs with a reveal (eye) toggle. */
-.pw-input-wrap { position: relative; display: flex; align-items: center; }
-.pw-input-wrap .form-control { padding-right: 38px; width: 100%; }
-.pw-eye {
-  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px;
-  background: transparent; color: var(--faint); cursor: pointer;
-}
-.pw-eye:hover { color: var(--text); background: rgba(255,255,255,.06); }
 .ping-modal {
   display: flex; align-items: flex-start; gap: 12px; padding: 4px 0 8px;
 }
@@ -1701,7 +1691,7 @@ pre.code { user-select: all; }
 .subnet-route-node {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   padding-right: 46px;
-  color: var(--dim); font-size: 12px; text-align: right;
+  color: var(--text); font-size: 12px; text-align: right;
 }
 .subnet-route-switch {
   position: absolute; right: 0; top: 50%; z-index: 1;
@@ -1759,7 +1749,7 @@ pre.code { user-select: all; }
 .member-summary-state.offline { color: var(--faint); }
 .member-summary-name {
   display: flex; align-items: center; justify-content: flex-start; gap: 4px;
-  min-width: 0; color: var(--dim); font-size: 12px; text-align: left;
+  min-width: 0; color: var(--text); font-size: 12px; text-align: left;
 }
 .member-summary-name-text {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

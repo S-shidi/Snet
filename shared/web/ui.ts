@@ -2232,35 +2232,16 @@ function aboutNetworksHTML(): string {
 
 function openChangePasswordModal() {
   if (!backend.changePassword) return;
-  const eye = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
-  const eyeOff = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 10.6a3 3 0 0 0 4.2 4.2"/><path d="M9.9 5.3A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 3.9"/><path d="M6.3 6.3A17 17 0 0 0 2 12s3.6 7 10 7a10.6 10.6 0 0 0 4.1-.8"/></svg>';
-  const field = (id: string, label: string, ac: string) =>
-    `<div class="form-field pw-field"><label for="${id}">${label}</label>
-      <div class="pw-input-wrap">
-        <input id="${id}" type="password" class="form-control" autocomplete="${ac}" />
-        <button type="button" class="pw-eye" data-pw-toggle="${id}" aria-label="显示密码" title="显示密码">${eye}</button>
-      </div>
-    </div>`;
   openModal({
     title: "修改登录密码",
     body: `<div class="form-stack">
-      ${field("pw-current", "当前密码", "current-password")}
-      ${field("pw-new", "新密码", "new-password")}
-      ${field("pw-confirm", "确认新密码", "new-password")}
+      <div class="form-field"><label for="pw-current">当前密码</label><input id="pw-current" type="password" class="form-control" autocomplete="current-password" /></div>
+      <div class="form-field"><label for="pw-new">新密码</label><input id="pw-new" type="password" class="form-control" autocomplete="new-password" /></div>
+      <div class="form-field"><label for="pw-confirm">确认新密码</label><input id="pw-confirm" type="password" class="form-control" autocomplete="new-password" /></div>
       <p class="msg" id="pw-msg"></p>
     </div>`,
     footer: `<button data-close class="btn ghost">取消</button><button id="pw-save" class="btn">保存</button>`,
     onBody: (body) => {
-      body.querySelectorAll<HTMLButtonElement>("[data-pw-toggle]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const input = body.querySelector<HTMLInputElement>("#" + btn.dataset.pwToggle);
-          if (!input) return;
-          const reveal = input.type === "password";
-          input.type = reveal ? "text" : "password";
-          btn.innerHTML = reveal ? eyeOff : eye;
-          btn.setAttribute("aria-label", reveal ? "隐藏密码" : "显示密码");
-        });
-      });
       const msg = body.querySelector<HTMLElement>("#pw-msg")!;
       const save = body.querySelector<HTMLButtonElement>("#pw-save")!;
       save.addEventListener("click", async () => {
@@ -3088,7 +3069,7 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
     const cardKey = `${n.networkId}/${nd.id}`;
     const collapsed = hasBody && !expandedCards.has(cardKey);
     return `<article class="member-card${isSelf ? " self" : ""}${online ? "" : " offline"}${hasBody && collapsed ? " is-collapsed" : ""}" data-member-id="${esc(nd.id)}">
-      <div class="member-card-head">
+      <div class="member-card-head"${hasBody ? ' data-member-toggle="1"' : ""}>
         <div class="member-card-name"><span class="member-name-text">${hubName}</span>${rename}</div>
         <div class="member-card-status">${path}</div>
         <div class="member-card-right">
@@ -3834,15 +3815,17 @@ function bindNetworkDetailEvents() {
       openWireGuardConfigModal(detailNid, wgBtn.dataset.wgConfig || "", undefined, wgBtn.dataset.wgName || "");
       return;
     }
-    const toggleBtn = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-member-toggle]");
+    const toggleBtn = (e.target as HTMLElement).closest<HTMLElement>("[data-member-toggle]");
     if (toggleBtn) {
       const card = toggleBtn.closest<HTMLElement>(".member-card");
       if (card) {
         const collapsed = card.classList.toggle("is-collapsed");
-        toggleBtn.setAttribute("aria-expanded", String(!collapsed));
-        const title = collapsed ? "展开" : "收起";
-        toggleBtn.title = title;
-        toggleBtn.setAttribute("aria-label", collapsed ? "展开详情" : "收起详情");
+        const arrow = card.querySelector<HTMLButtonElement>(".member-card-toggle");
+        if (arrow) {
+          arrow.setAttribute("aria-expanded", String(!collapsed));
+          arrow.title = collapsed ? "展开" : "收起";
+          arrow.setAttribute("aria-label", collapsed ? "展开详情" : "收起详情");
+        }
         const key = `${detailNid || ""}/${card.dataset.memberId || ""}`;
         if (collapsed) expandedCards.delete(key); else expandedCards.add(key);
       }
