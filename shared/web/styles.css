@@ -1671,7 +1671,8 @@ pre.code { user-select: all; }
 .subnet-route-row:first-child { border-top: 0; }
 .subnet-route-cidr {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: var(--text); font-size: 12px;
+  padding-right: 46px;
+  color: var(--text); font-size: 12px; text-align: right;
 }
 .subnet-route-state {
   display: inline-flex; align-items: center; justify-content: center;
@@ -1688,8 +1689,7 @@ pre.code { user-select: all; }
 .subnet-route-state.local-conflict { color: var(--faint); opacity: .8; }
 .subnet-route-node {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  padding-right: 46px;
-  color: var(--text); font-size: 12px; text-align: right;
+  color: var(--text); font-size: 12px; text-align: left;
 }
 .subnet-route-switch {
   position: absolute; right: 0; top: 50%; z-index: 1;

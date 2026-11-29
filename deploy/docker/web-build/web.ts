@@ -252,7 +252,17 @@ const backend: Backend = {
   },
 
   async saveLog(text: string): Promise<string> {
-    if (!isWailsDesktop()) throw new Error("当前环境不支持保存日志到本地");
+    if (!isWailsDesktop()) {
+      // Docker/browser web: hand the log to the browser as a file download.
+      const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "snet-diagnostic.log";
+      a.click();
+      URL.revokeObjectURL(url);
+      return "浏览器下载目录（snet-diagnostic.log）";
+    }
     const res = await fetch("/desktop/save-log", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
