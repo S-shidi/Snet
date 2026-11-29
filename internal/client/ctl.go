@@ -85,14 +85,14 @@ func icmpPing(ctx context.Context, target string) (float64, float64, error) {
 	if bin == "" {
 		return 0, 0, errors.New("未找到 ping 命令")
 	}
-	args := []string{"-c", "3", "-W", "2"}
+	args := []string{"-c", "3", "-i", "0.3", "-W", "1"}
 	switch runtime.GOOS {
 	case "darwin":
-		// macOS ping waits in milliseconds.
-		args = []string{"-c", "3", "-W", "2000"}
+		// macOS ping waits in milliseconds; sub-second intervals need root.
+		args = []string{"-c", "3", "-W", "1000"}
 	case "windows":
 		// Windows uses -n for count and -w for timeout, both in milliseconds.
-		args = []string{"-n", "3", "-w", "2000"}
+		args = []string{"-n", "3", "-w", "1000"}
 	}
 	out, err := exec.CommandContext(ctx, bin, append(args, target)...).CombinedOutput()
 	if err != nil && len(out) == 0 {

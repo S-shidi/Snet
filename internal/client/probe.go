@@ -202,7 +202,7 @@ func (d *Daemon) Probe(nid, target string) (map[string]any, error) {
 	}
 	method := "probe"
 	if received == 0 {
-		ctx, cancel := context.WithTimeout(context.Background(), 1800*time.Millisecond)
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		if ploss, pavg, perr := icmpPing(ctx, target); perr == nil && ploss < 100 {
 			loss, avg, method = ploss, pavg, "icmp"
