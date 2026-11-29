@@ -552,6 +552,35 @@ func (d *Daemon) SaveConfig() error {
 	return d.save()
 }
 
+// DefaultServerIP returns the pinned dial IP for the official coordination
+// server (empty when unset).
+func (d *Daemon) DefaultServerIP() string {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.cfg.DefaultServerIP
+}
+
+// SetDefaultServerIP pins the dial address of the official server to ip (or
+// clears it with an empty string). The URL hostname is kept for TLS; only the
+// TCP destination changes, so the control plane can run without DNS.
+func (d *Daemon) SetDefaultServerIP(ip string) error {
+	ip = strings.TrimSpace(ip)
+	if ip != "" && net.ParseIP(ip) == nil {
+		return fmt.Errorf("无效的 IP 地址")
+	}
+	d.mu.Lock()
+	prev := d.cfg.DefaultServerIP
+	d.cfg.DefaultServerIP = ip
+	setServerDialIP(constants.DefaultServer, ip)
+	err := d.save()
+	if err != nil {
+		d.cfg.DefaultServerIP = prev
+		setServerDialIP(constants.DefaultServer, prev)
+	}
+	d.mu.Unlock()
+	return err
+}
+
 // SetNATMapping enables or disables automatic inbound port mapping and
 // persists the choice. Disabling immediately tears down established rules.
 func (d *Daemon) SetNATMapping(enabled bool) error {
@@ -606,6 +635,9 @@ func (d *Daemon) apiForNetworkLocked(nid string) (*apiClient, string, error) {
 	server, err := d.serverForNetworkLocked(nid)
 	if err != nil {
 		return nil, "", err
+	}
+	if nc := d.cfg.Networks[nid]; nc != nil {
+		setServerDialIP(server, nc.SnetServIP)
 	}
 	if d.apiManager != nil {
 		return d.apiManager.Get(server), server, nil
@@ -1404,6 +1436,18 @@ func (d *Daemon) Start() error {
 		}
 		if err := d.save(); err != nil {
 			return err
+		}
+	}
+	// Seed server dial pinning so the control plane can run without DNS. The
+	// explicit DefaultServerIP overrides the official server's dial address;
+	// per-network SnetServIP does the same for other servers. The URL hostname
+	// stays intact for TLS SNI and certificate verification.
+	if d.cfg.DefaultServerIP != "" {
+		setServerDialIP(constants.DefaultServer, d.cfg.DefaultServerIP)
+	}
+	for _, nc := range d.cfg.Networks {
+		if nc.SnetServIP != "" {
+			setServerDialIP(serverForConfig(nc), nc.SnetServIP)
 		}
 	}
 	// Relay gateway mode: when the user allowed this device to act as a

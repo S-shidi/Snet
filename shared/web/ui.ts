@@ -2311,6 +2311,16 @@ function openSettingsModal() {
           </div>
           <p class="settings-note" id="s-nat-state">${!status ? "后台服务未运行" : !natEnabled ? "已关闭" : natLines.length ? `已映射 ${natLines.length} 个端口` : "正在等待路由器分配映射…"}</p>
           <div class="settings-note muted settings-nat-list" id="s-nat-list">${natLines.map(esc).join("<br>")}${natErr ? `<div class="err">端口 ${natErr.port}: ${esc(natErr.error)}</div>` : ""}</div>
+          ${backend.setServerIP ? `<div class="settings-row" id="s-server-ip-row">
+            <div class="settings-row-main">
+              <div class="settings-row-title">控制面服务器 IP</div>
+              <div class="settings-row-desc">可选：固定官方服务器的拨号 IP，避免依赖本地 DNS</div>
+            </div>
+          </div>
+          <div class="settings-row" style="gap:8px">
+            <input id="s-server-ip" class="form-control" inputmode="numeric" placeholder="例如 66.187.6.46（留空自动解析）" />
+            <button id="s-server-ip-save" type="button" class="btn ghost sm">保存</button>
+          </div>` : ""}
         </div>
       </section>
 
@@ -2559,6 +2569,24 @@ function openSettingsModal() {
       body.querySelector("#s-change-password")?.addEventListener("click", () => {
         openChangePasswordModal();
       });
+
+      if (backend.getServerIP) {
+        const ipInput = body.querySelector<HTMLInputElement>("#s-server-ip");
+        if (ipInput) void backend.getServerIP().then((v) => { ipInput.value = v || ""; }).catch(() => {});
+        body.querySelector<HTMLButtonElement>("#s-server-ip-save")?.addEventListener("click", async (e) => {
+          const btn = e.currentTarget as HTMLButtonElement;
+          const ip = body.querySelector<HTMLInputElement>("#s-server-ip")?.value.trim() ?? "";
+          btn.disabled = true;
+          try {
+            await backend.setServerIP!(ip);
+            toast(ip ? "已固定服务器 IP" : "已恢复自动解析", "ok");
+          } catch (err) {
+            toast(String(err), "err");
+          } finally {
+            btn.disabled = false;
+          }
+        });
+      }
 
       body.querySelector("#s-start-daemon")?.addEventListener("click", async () => {
         msg.className = "msg";

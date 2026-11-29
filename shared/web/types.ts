@@ -204,6 +204,9 @@ export interface Backend {
   updateSettings(params: { nid: string; name: string; subnet: string; approvalRequired: boolean | null }): Promise<void>;
   /** Enable or disable automatic inbound NAT mapping for this device */
   setNATMapping(enabled: boolean): Promise<void>;
+  /** Pin the official server's dial IP (empty clears); optional per backend */
+  getServerIP?(): Promise<string>;
+  setServerIP?(ip: string): Promise<void>;
   /** Set a peer node's role (owner only) */
   setRole?(params: { nid: string; nodeId: string; role: string }): Promise<void>;
   /** Set whether this device acts as a relay gateway. */

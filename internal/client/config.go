@@ -48,6 +48,10 @@ type NetworkCfg struct {
 	// SnetServURL is the coordination server this network is bound to.
 	// Empty on legacy records; migrated to the official default.
 	SnetServURL string `json:"snetServUrl,omitempty"`
+	// SnetServIP optionally pins the TCP dial address (an IP) for that server
+	// while SnetServURL keeps the hostname for TLS SNI/cert verification. Use
+	// it to run the control plane without client-side DNS.
+	SnetServIP string `json:"snetServIp,omitempty"`
 	// SnetServID is the stable identity of that coordination server.
 	SnetServID string `json:"snetServId,omitempty"`
 }
@@ -96,6 +100,11 @@ type Config struct {
 	// WebPasswordHash is the bcrypt hash of the web console login password.
 	// Empty means no password is set (authentication disabled).
 	WebPasswordHash string `json:"webPasswordHash,omitempty"`
+
+	// DefaultServerIP optionally pins the TCP dial address for the official
+	// coordination server (DefaultServer) to a literal IP, so the control
+	// plane works without client-side DNS. The URL hostname is kept for TLS.
+	DefaultServerIP string `json:"defaultServerIp,omitempty"`
 
 	// NATMapping enables automatic inbound port mapping (UPnP-IGD /
 	// NAT-PMP / PCP) for this device's WireGuard ports. nil means enabled:

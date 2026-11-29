@@ -175,6 +175,15 @@ const backend: Backend = {
     await api("/nat", jsonPost("/nat", { enabled }));
   },
 
+  async getServerIP(): Promise<string> {
+    const r = await api("/server-ip");
+    return (r && r.ip) || "";
+  },
+
+  async setServerIP(ip: string): Promise<void> {
+    await api("/server-ip", jsonPost("/server-ip", { ip }));
+  },
+
   async setRole(params: { nid: string; nodeId: string; role: string }): Promise<void> {
     await api("/role", jsonPost("/role", { nid: params.nid, nodeId: params.nodeId, role: params.role }));
   },

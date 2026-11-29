@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +18,83 @@ import (
 
 	"github.com/S-shidi/snet/shared/protocol"
 )
+
+// Dial pinning: the coordination server's URL keeps its hostname so TLS SNI
+// and certificate verification stay valid, but the TCP dial targets a pinned
+// IP (explicit override from config, or a cached DNS resolution). This removes
+// a per-request DNS dependency — flaky resolvers in containers otherwise make
+// the control plane drop out ("正在启动 Snet") even though the host resolves.
+var (
+	serverDialOverrides sync.Map // host -> ip (set from NetworkCfg.ServerIP)
+	serverDialCache     sync.Map // host -> dialCacheEntry
+)
+
+type dialCacheEntry struct {
+	ip string
+	at time.Time
+}
+
+const serverDialCacheTTL = 5 * time.Minute
+
+// setServerDialIP pins host (a URL hostname) to ip for future dials. An empty
+// ip clears the override.
+func setServerDialIP(serverURL, ip string) {
+	host := urlHost(serverURL)
+	if host == "" {
+		return
+	}
+	ip = strings.TrimSpace(ip)
+	if ip == "" {
+		serverDialOverrides.Delete(host)
+		return
+	}
+	serverDialOverrides.Store(host, ip)
+}
+
+func urlHost(serverURL string) string {
+	u, err := url.Parse(normalizeServer(serverURL))
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
+}
+
+// dialIPForHost returns the IP to dial for a hostname: an explicit override
+// first, then a cached resolution, then a fresh lookup. On lookup failure it
+// reuses the last good cached IP rather than returning empty.
+func dialIPForHost(host string) string {
+	if v, ok := serverDialOverrides.Load(host); ok {
+		if ip, _ := v.(string); ip != "" {
+			return ip
+		}
+	}
+	if v, ok := serverDialCache.Load(host); ok {
+		if e, ok := v.(dialCacheEntry); ok && time.Since(e.at) < serverDialCacheTTL && e.ip != "" {
+			return e.ip
+		}
+	}
+	ips, err := net.LookupHost(host)
+	if err != nil || len(ips) == 0 {
+		if v, ok := serverDialCache.Load(host); ok {
+			if e, ok := v.(dialCacheEntry); ok {
+				return e.ip
+			}
+		}
+		return ""
+	}
+	pick := ""
+	for _, h := range ips {
+		if ip := net.ParseIP(h); ip != nil && ip.To4() != nil {
+			pick = h
+			break
+		}
+	}
+	if pick == "" {
+		pick = ips[0]
+	}
+	serverDialCache.Store(host, dialCacheEntry{ip: pick, at: time.Now()})
+	return pick
+}
 
 // httpStatusErr carries the HTTP status code from the server so callers can
 // match on the code instead of parsing error strings.
@@ -53,6 +132,23 @@ func newAPIClient(server string, ctx context.Context) *apiClient {
 		MaxIdleConnsPerHost: 4,
 		IdleConnTimeout:     90 * time.Second,
 		ForceAttemptHTTP2:   false, // disabled to avoid HTTP/2 stream errors
+	}
+	// Dial the pinned/cached IP when the URL host is a hostname. The request
+	// URL still carries the hostname, so TLS SNI and certificate verification
+	// are unchanged — only the TCP destination is pinned.
+	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+	transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil || host == "" {
+			return dialer.DialContext(ctx, network, addr)
+		}
+		if net.ParseIP(host) != nil {
+			return dialer.DialContext(ctx, network, addr)
+		}
+		if ip := dialIPForHost(host); ip != "" {
+			return dialer.DialContext(ctx, network, net.JoinHostPort(ip, port))
+		}
+		return dialer.DialContext(ctx, network, addr)
 	}
 	httpClient := &http.Client{Transport: transport, Timeout: 30 * time.Second}
 	return &apiClient{server: strings.TrimRight(server, "/"), http: httpClient, ctx: ctx}

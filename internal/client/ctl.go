@@ -550,6 +550,25 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		w.WriteHeader(204)
 	})
 
+	mux.HandleFunc("GET /ctl/server-ip", func(w http.ResponseWriter, r *http.Request) {
+		writeCtlJSON(w, 200, map[string]string{"ip": d.DefaultServerIP()})
+	})
+
+	mux.HandleFunc("POST /ctl/server-ip", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			IP string `json:"ip"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.SetDefaultServerIP(req.IP); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		w.WriteHeader(204)
+	})
+
 	// Relay switches are device-wide: allowRelay makes this device a relay
 	// gateway for the networks it belongs to, useRelay controls whether it
 	// honours the network's delegated routes.
