@@ -1689,7 +1689,7 @@ async function showMembers(nid: string) {
   if (mine?.owner) {
     const r = await backend.netinfo(nid);
     ownerInfo[nid] = r;
-    const rows = (r.nodes ?? []).map((nd) => {
+    const rows = onlineFirst(r.nodes ?? [], (nd) => nd.ip === myIp || !!nd.online).map((nd) => {
       const online = nd.online ? '<span class="pill ok">在线</span>' : '<span class="pill off">离线</span>';
       const isSelf = nd.ip === myIp || nd.deviceId === (status?.deviceId ?? "");
       const kick = nd.ip === myIp ? `<span class="muted">自己</span>` : `<button data-node="${esc(nd.id)}" class="btn danger ghost sm">踢出</button>`;
@@ -1788,7 +1788,7 @@ async function showMembers(nid: string) {
   }
   // Non-owner: read-only peers view
   const [r, info] = await Promise.all([backend.peers(nid), backend.netinfo(nid)]);
-  const all = r.self ? [r.self, ...(r.peers ?? [])] : (r.peers ?? []);
+  const all = onlineFirst(r.self ? [r.self, ...(r.peers ?? [])] : (r.peers ?? []), (nd) => nd.ip === myIp || !!nd.online);
   const rows = all.map((nd) => {
     const isSelf = nd.ip === myIp;
     const online = nd.online ? '<span class="pill ok">在线</span>' : '<span class="pill off">离线</span>';
@@ -3060,21 +3060,40 @@ function subnetRouteSummaryHTML(n: NetInfo, r: PeersResp | undefined, routes: Re
 }
 
 
+function onlineFirst<T>(list: T[], isOnline: (item: T) => boolean): T[] {
+  return list
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => {
+      const aOnline = isOnline(a.item) ? 0 : 1;
+      const bOnline = isOnline(b.item) ? 0 : 1;
+      return aOnline - bOnline || a.index - b.index;
+    })
+    .map((entry) => entry.item);
+}
+
+function sortMemberList(list: NetNode[], self: NetNode | undefined, connected: boolean): NetNode[] {
+  const isSelf = (nd: NetNode) => !!self && nd.id === self.id;
+  const isOnline = (nd: NetNode) => isSelf(nd) || (connected && !!nd.online);
+  return list.slice().sort((a, b) => {
+    const aSelf = isSelf(a) ? 0 : 1;
+    const bSelf = isSelf(b) ? 0 : 1;
+    if (aSelf !== bSelf) return aSelf - bSelf;
+    const aOnline = isOnline(a) ? 0 : 1;
+    const bOnline = isOnline(b) ? 0 : 1;
+    if (aOnline !== bOnline) return aOnline - bOnline;
+    return String(a.id).localeCompare(String(b.id));
+  });
+}
+
 function memberSummaryHTML(n: NetInfo, r: PeersResp | undefined, selfRole: string): string {
   if (!r) return `<p class="hint member-empty">${peerErrors[n.networkId] ? "该网络已失效或加载失败" : "正在获取成员信息…"}</p>`;
   const self = r.self;
-  const list: NetNode[] = (self ? [self, ...(r.peers ?? [])] : (r.peers ?? []))
-    .slice()
-    .sort((a, b) => {
-      const aSelf = !!self && a.id === self.id ? 0 : 1;
-      const bSelf = !!self && b.id === self.id ? 0 : 1;
-      return aSelf - bSelf || String(a.id).localeCompare(String(b.id));
-    });
+  const connected = n.active === true && n.serverState !== "gone";
+  const list = sortMemberList(self ? [self, ...(r.peers ?? [])] : (r.peers ?? []), self, connected);
   if (!list.length) return `<section class="member-summary"><div class="member-summary-head"><h3>成员</h3></div><p class="hint member-empty">暂无其他成员</p></section>`;
 
   const directMap: Record<string, PeerDirect> = n.relayPath?.peerDirect ?? {};
   const relayReady = (n.relayPath?.relayReady ?? 0) > 0;
-  const connected = n.active === true && n.serverState !== "gone";
   const arrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg>';
   const cross = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
 
@@ -3177,20 +3196,14 @@ function ingressSummaryHTML(n: NetInfo, routes: IngressRoute[] | undefined, canM
 function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolean, selfRole: string): string {
   if (!r) return `<p class="hint member-empty">${peerErrors[n.networkId] ? "该网络已失效或加载失败" : "正在获取成员信息…"}</p>`;
   const self = r.self;
-  const list: NetNode[] = (self ? [self, ...(r.peers ?? [])] : (r.peers ?? []))
-    .slice()
-    .sort((a, b) => {
-      const aSelf = !!self && a.id === self.id ? 0 : 1;
-      const bSelf = !!self && b.id === self.id ? 0 : 1;
-      return aSelf - bSelf || String(a.id).localeCompare(String(b.id));
-    });
-  if (!list.length) return `<p class="hint member-empty">暂无成员信息</p>`;
-  const directMap: Record<string, PeerDirect> = n.relayPath?.peerDirect ?? {};
-  const relayReady = (n.relayPath?.relayReady ?? 0) > 0;
 
   // A stopped network has no live tunnel, so peer snapshots from before the
   // disconnect must not keep rendering "online"/"relay" labels.
   const connected = n.active === true && n.serverState !== "gone";
+  const list = sortMemberList(self ? [self, ...(r.peers ?? [])] : (r.peers ?? []), self, connected);
+  if (!list.length) return `<p class="hint member-empty">暂无成员信息</p>`;
+  const directMap: Record<string, PeerDirect> = n.relayPath?.peerDirect ?? {};
+  const relayReady = (n.relayPath?.relayReady ?? 0) > 0;
   const cardArrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg>';
   const cardCross = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
   const chevron = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
