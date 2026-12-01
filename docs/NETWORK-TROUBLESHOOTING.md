@@ -72,6 +72,14 @@ Relay v2 模式下 `probeLoop` 会跳过公网 IP 探测，`d.selfPub` / `Networ
 
 没有全局 IPv6 地址的主机不应创建 `directConn6`，也不应把 `ipv6` 候选加入探测轮转；否则会持续产生 `sendDrops`，并挤占 IPv4 打洞窗口。`PathManager` 只有在存在全局 IPv6 时才应启用 IPv6 候选。
 
+## 中继HUB 开关
+
+网络创建者可在「网络详情 → 更多 → 中继HUB」启用或关闭官方中继。Hub 是协调服务端创建的官方节点，不出现在成员列表中；公网访问和 WireGuard 出口依赖它。
+
+- 启用：客户端调用 `POST /api/v1/networks/<nid>/hub`，服务端创建或复用官方 Hub 节点并设置 `useHubNode`。
+- 关闭：客户端先读取 `GET /api/v1/networks/<nid>` 的 `hubNodeId`，再通过 `DELETE /api/v1/networks/<nid>/members/<hubNodeId>` 移除 Hub；服务端同时清除 `useHubNode` 并把依赖它的公网访问标记为不可用。
+- Web 控制台通过本地守护进程的 `POST /ctl/hub`（`{nid, enabled}`）完成上述操作；Android、macOS、Windows 等独立前端未暴露该开关。
+
 ## 相关代码
 
 - `internal/client/pathmanager.go`

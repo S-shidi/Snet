@@ -701,6 +701,23 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		w.WriteHeader(204)
 	})
 
+	mux.HandleFunc("POST /ctl/hub", func(w http.ResponseWriter, r *http.Request) {
+		var req CtlReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if req.Enabled == nil {
+			writeCtlErr(w, 400, errors.New("缺少 enabled"))
+			return
+		}
+		if err := d.SetOfficialHub(req.Nid, *req.Enabled); err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		w.WriteHeader(204)
+	})
+
 	mux.HandleFunc("POST /ctl/approve", func(w http.ResponseWriter, r *http.Request) {
 		var req CtlReq
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

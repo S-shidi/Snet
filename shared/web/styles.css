@@ -581,14 +581,6 @@ details.cgnat-compact[open] .warn-chevron { transform: rotate(180deg); }
   display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   gap: 16px; align-items: start;
 }
-.member-section { margin: 0 0 14px; }
-.member-section-head {
-  display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px;
-}
-.member-section-head h3 {
-  margin: 0; color: var(--text); font-size: 13px; font-weight: 700;
-}
-.member-section-head .hint { font-size: 11px; }
 .member-card {
   display: flex; flex-direction: column; gap: 12px; min-width: 0;
   padding: 15px 16px; border: 1px solid var(--border); border-radius: 14px;
@@ -1969,6 +1961,12 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
 .settings-card .settings-editor .hint { margin: 7px 0 0; }
 .settings-card .settings-editor .settings-actions { margin: 10px 0 0; }
 .settings-card .settings-editor .msg { margin: 10px 0 0; }
+.settings-card > .hub-status,
+.settings-card > .hub-result {
+  margin: 8px 0 0;
+  padding: 0 16px 12px;
+}
+.settings-card > .hub-result:empty { display: none; }
 .settings-card > .settings-note {
   margin: 0; padding: 0 16px 13px; color: #8795ad; font-size: 11px;
 }
@@ -2136,4 +2134,36 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
   display: inline-flex; align-items: center; justify-content: center;
   width: 16px; height: 16px; flex: 0 0 16px; margin-top: 1px; border-radius: 50%;
   background: var(--warn); color: #1b1408; font-size: 11px; font-weight: 800;
+}
+
+/* ── member card group (owner view) ─────────────────────────── */
+.member-section { padding-bottom: 4px; }
+.member-section .member-grid {
+  display: flex; flex-direction: column; gap: 0;
+  align-items: stretch;
+  margin: 0 -14px;
+}
+.member-section .member-card {
+  padding: 12px 14px;
+  border: 0;
+  border-top: 1px solid rgba(154,170,197,.1);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.member-section .member-card:first-child { border-top: 0; }
+.member-section .member-card-foot {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.member-section .member-card.self {
+  border-color: transparent;
+  background: rgba(79,140,255,.06);
+  box-shadow: none;
+}
+.member-section .member-card:hover {
+  border-color: transparent;
+  background: rgba(255,255,255,.02);
+  box-shadow: none;
 }

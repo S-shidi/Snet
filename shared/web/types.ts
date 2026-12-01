@@ -126,9 +126,11 @@ export type NetInfoDetail = {
   visibility?: string;
   snetServUrl?: string;
   snetServId?: string;
+  hubNodeId?: string;
+  useHubNode?: boolean;
   routes?: RelayRoute[];
   pending?: Array<{ id: string; publicKey: string; deviceId?: string; createdAt?: string; deviceName?: string }>;
-  nodes?: Array<{ id: string; ip: string; deviceId?: string; deviceName?: string; online?: boolean; role?: string; publicKey?: string; allowRelay?: boolean; relayError?: string; allowIngress?: boolean }>;
+  nodes?: Array<{ id: string; ip: string; deviceId?: string; deviceName?: string; online?: boolean; role?: string; publicKey?: string; allowRelay?: boolean; relayError?: string; allowIngress?: boolean; isHub?: boolean }>;
 };
 export type IngressRoute = {
   id: string;
@@ -285,4 +287,8 @@ export interface Backend {
   hasDaemonControl: boolean;
   /** Change the web login password (Docker web client only) */
   changePassword?(current: string, next: string): Promise<void>;
+  /** Enable the official relay Hub for a network (owner only) */
+  enableHub?(nid: string): Promise<void>;
+  /** Disable the official relay Hub for a network (owner only) */
+  disableHub?(nid: string): Promise<void>;
 }

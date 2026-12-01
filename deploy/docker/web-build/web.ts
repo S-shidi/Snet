@@ -171,6 +171,14 @@ const backend: Backend = {
     }));
   },
 
+  async enableHub(nid: string): Promise<void> {
+    await api("/hub", jsonPost("/hub", { nid, enabled: true }));
+  },
+
+  async disableHub(nid: string): Promise<void> {
+    await api("/hub", jsonPost("/hub", { nid, enabled: false }));
+  },
+
   async setNATMapping(enabled: boolean): Promise<void> {
     await api("/nat", jsonPost("/nat", { enabled }));
   },

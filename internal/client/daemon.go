@@ -3605,6 +3605,47 @@ func (d *Daemon) Remove(nid string) error {
 	return d.save()
 }
 
+// SetOfficialHub enables or disables the coordination server's official relay
+// Hub for a network this node owns. Disabling removes the Hub node, which also
+// stops any public ingress that depends on it.
+func (d *Daemon) SetOfficialHub(nid string, enabled bool) error {
+	d.mu.Lock()
+	nc := d.cfg.Networks[nid]
+	if nc == nil {
+		d.mu.Unlock()
+		return fmt.Errorf("网络 %s 未找到", nid)
+	}
+	api, _, err := d.apiForNetworkLocked(nid)
+	token := nc.Token
+	d.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if enabled {
+		if err := api.EnableOfficialHub(nid, token); err != nil {
+			var se *httpStatusErr
+			if errors.As(err, &se) && se.code == 404 {
+				return fmt.Errorf("服务端不支持中继HUB，请检查服务端版本")
+			}
+			return wrapNetGone(err)
+		}
+		return nil
+	}
+	info, err := api.NetworkInfo(nid, token)
+	if err != nil {
+		return wrapNetGone(err)
+	}
+	if info.HubNodeID == "" {
+		return nil
+	}
+	for _, node := range info.Nodes {
+		if node.ID == info.HubNodeID {
+			return wrapNetGone(api.KickNode(nid, token, info.HubNodeID))
+		}
+	}
+	return nil
+}
+
 // UpdateSettings updates the network name, subnet and/or join-approval
 // requirement for a network this node owns. Changing the subnet re-allocates
 // every member's IP on the server; this node itself picks the new IP up via

@@ -375,6 +375,10 @@ func (c *apiClient) UpdateNetworkSettings(nid, token, name, subnet string, appro
 			Description: description, Tags: tags, Visibility: visibility}, nil)
 }
 
+func (c *apiClient) EnableOfficialHub(nid, token string) error {
+	return c.do(http.MethodPost, "/api/v1/networks/"+nid+"/hub", token, nil, nil)
+}
+
 func (c *apiClient) IngressRoutes(nid, token string) ([]protocol.IngressRoute, error) {
 	var out []protocol.IngressRoute
 	err := c.do(http.MethodGet, "/api/v1/networks/"+nid+"/ingress", token, nil, &out)

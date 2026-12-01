@@ -515,6 +515,8 @@ let desktopDaemon = { running: false, starting: false, error: "" };
 let desktopPollTimer: number | undefined;
 let detailNid: string | null = null;
 let detailPendingId: string | null = null;
+let detailMoreOpen = false;
+let lastDetailHTML = "";
 let lastNetHTML = "";
 let lastEmptyHTML = "";
 let lastTabsHTML = "";
@@ -671,7 +673,7 @@ function renderHeader() {
   if (ver) {
     const v = status?.version;
     if (v) {
-      ver.textContent = "客户端 v" + v;
+      ver.textContent = /^v/i.test(v) ? v : "v" + v;
       ver.hidden = false;
     } else {
       ver.hidden = true;
@@ -852,6 +854,8 @@ function sortedNetworks(): NetInfo[] {
 }
 
 const ICON_CROWN = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m3 7 4.4 3.7L12 4l4.6 6.7L21 7l-2.1 11H5.1L3 7Z"/><path d="M5 20h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+const ICON_INVITE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M16 11h6"/></svg>';
+const ICON_CONFIG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
 
 function networkTabStatus(n: NetInfo): { cls: string; label: string } {
   if (n.state === "error") {
@@ -906,7 +910,7 @@ function openNetworkChooser() {
       </button>
       <button type="button" class="network-choice-card" id="choice-join">
         <span class="choice-icon">→</span>
-        <b>加入现有网络</b>
+        <b>加入网络</b>
         <small>粘贴邀请链接加入已有网络</small>
       </button>
     </div>`,
@@ -1255,12 +1259,14 @@ async function openNetworkSettings(nid: string) {
     </div>`,
     footer: `<button data-close class="btn ghost">取消</button><button id="m-submit" class="btn">保存</button>`,
     onBody: (body) => {
-      const subnetWidget = subnetWidgetInit(body.querySelector<HTMLElement>(".subnet-wrap")!);
+      const subnetWrap = body.querySelector<HTMLElement>(".subnet-wrap")!;
+      const subnetWidget = subnetWidgetInit(subnetWrap);
       const warn = body.querySelector<HTMLElement>("#s-warn")!;
-      const subnetInput = body.querySelector<HTMLInputElement>("#s-subnet")!;
-      subnetInput.addEventListener("input", () => {
+      const syncWarn = () => {
         warn.hidden = subnetWidget.get() === "" || subnetWidget.get() === curSubnet;
-      });
+      };
+      subnetWrap.addEventListener("input", syncWarn);
+      subnetWrap.addEventListener("change", syncWarn);
       body.querySelector("#m-submit")!.addEventListener("click", async () => {
         const name = (body.querySelector("#s-name") as HTMLInputElement).value.trim();
         const chk = subnetWidget.check();
@@ -1689,7 +1695,7 @@ async function showMembers(nid: string) {
   if (mine?.owner) {
     const r = await backend.netinfo(nid);
     ownerInfo[nid] = r;
-    const rows = onlineFirst(r.nodes ?? [], (nd) => nd.ip === myIp || !!nd.online).map((nd) => {
+    const rows = onlineFirst((r.nodes ?? []).filter((nd) => !nd.isHub), (nd) => nd.ip === myIp || !!nd.online).map((nd) => {
       const online = nd.online ? '<span class="pill ok">在线</span>' : '<span class="pill off">离线</span>';
       const isSelf = nd.ip === myIp || nd.deviceId === (status?.deviceId ?? "");
       const kick = nd.ip === myIp ? `<span class="muted">自己</span>` : `<button data-node="${esc(nd.id)}" class="btn danger ghost sm">踢出</button>`;
@@ -1788,7 +1794,7 @@ async function showMembers(nid: string) {
   }
   // Non-owner: read-only peers view
   const [r, info] = await Promise.all([backend.peers(nid), backend.netinfo(nid)]);
-  const all = onlineFirst(r.self ? [r.self, ...(r.peers ?? [])] : (r.peers ?? []), (nd) => nd.ip === myIp || !!nd.online);
+  const all = onlineFirst((r.self ? [r.self, ...(r.peers ?? [])] : (r.peers ?? [])).filter((nd) => !nd.isHub), (nd) => nd.ip === myIp || !!nd.online);
   const rows = all.map((nd) => {
     const isSelf = nd.ip === myIp;
     const online = nd.online ? '<span class="pill ok">在线</span>' : '<span class="pill off">离线</span>';
@@ -1925,6 +1931,117 @@ function ingressStatusClass(status?: string): string {
   return status === "active" ? "ok" : status === "error" ? "err" : "warn";
 }
 
+function hubNodeFor(nid: string): NetNode | undefined {
+  const n = (status?.networks ?? []).find((x) => x.networkId === nid);
+  const info = ownerInfo[nid];
+  const hubID = info?.hubNodeId || n?.hubNodeId || "";
+  return (info?.nodes ?? []).find((nd) => (hubID && nd.id === hubID) || nd.isHub) as NetNode | undefined;
+}
+
+async function promptEnableHub(nid: string, reason: string): Promise<void> {
+  const n = (status?.networks ?? []).find((x) => x.networkId === nid);
+  if (!n?.owner || !backend.enableHub) return;
+  let enabled = n.useHubNode ?? ownerInfo[nid]?.useHubNode;
+  if (enabled === undefined) {
+    try {
+      const info = await backend.netinfo(nid);
+      ownerInfo[nid] = info;
+      enabled = info.useHubNode;
+    } catch {
+      // If the server is unreachable, leave it to the action that follows.
+    }
+  }
+  if (enabled) return;
+  const ok = await confirmDialog("启用中继HUB", `${reason}需要中继HUB。是否现在启用？`);
+  if (!ok) return;
+  try {
+    await backend.enableHub(nid);
+    await refreshAfterDeviceChange();
+    toast("中继HUB已启用", "ok");
+  } catch (e) {
+    toast(`启用中继HUB失败: ${e}`, "err");
+  }
+}
+
+async function openHubModal(nid: string) {
+  const n = (status?.networks ?? []).find((x) => x.networkId === nid);
+  if (!n?.owner) {
+    toast("只有创建者可以管理中继HUB", "err");
+    return;
+  }
+  if (!backend.enableHub || !backend.disableHub) {
+    toast("当前平台不支持中继HUB", "err");
+    return;
+  }
+  let detail = ownerInfo[nid];
+  if (!detail) {
+    try {
+      detail = await backend.netinfo(nid);
+      ownerInfo[nid] = detail;
+    } catch {
+      // Keep the local status snapshot; the switch still reflects useHubNode.
+    }
+  }
+  const enabled = !!(n.useHubNode ?? detail?.useHubNode);
+  const hubNode = hubNodeFor(nid);
+  const statusHTML = (on: boolean, ip?: string) =>
+    on ? `已启用${ip ? ` · 虚拟 IP <code>${esc(ip)}</code>` : " · 正在分配虚拟 IP…"}` : "未启用";
+  openModal({
+    title: "中继HUB",
+    body: `<div class="settings-card">
+      <div class="settings-row">
+        <div class="settings-row-main">
+          <div class="settings-row-title">启用中继HUB</div>
+          <div class="settings-row-desc">由协调服务提供的公网中继节点，用于公网访问和 WireGuard 出口。</div>
+        </div>
+        <label class="switch"><input id="hub-enabled" type="checkbox" ${enabled ? "checked" : ""} /><span class="slider"></span></label>
+      </div>
+      <p class="msg hub-status ${enabled ? "ok" : ""}" id="hub-status">${statusHTML(enabled, hubNode?.ip)}</p>
+      <p class="msg hub-result" id="hub-result"></p>
+    </div>`,
+    footer: `<button data-close class="btn ghost">关闭</button>`,
+    onBody: (body) => {
+      const input = body.querySelector<HTMLInputElement>("#hub-enabled")!;
+      const status = body.querySelector<HTMLElement>("#hub-status")!;
+      const result = body.querySelector<HTMLElement>("#hub-result")!;
+      const setStatus = (on: boolean, ip?: string) => {
+        status.className = `msg${on ? " ok" : ""}`;
+        status.innerHTML = statusHTML(on, ip);
+      };
+      input.addEventListener("change", async () => {
+        const want = input.checked;
+        input.disabled = true;
+        result.className = "msg";
+        result.textContent = want ? "正在启用…" : "正在关闭…";
+        try {
+          if (want) await backend.enableHub!(nid);
+          else await backend.disableHub!(nid);
+          await refreshAfterDeviceChange();
+          const hub = hubNodeFor(nid);
+          setStatus(want, hub?.ip);
+          result.className = "msg ok";
+          result.textContent = want ? "中继HUB已启用" : "中继HUB已关闭";
+          toast(want ? "中继HUB已启用" : "中继HUB已关闭", "ok");
+        } catch (e) {
+          input.checked = !want;
+          setStatus(!want, hubNode?.ip);
+          result.className = "msg err";
+          result.textContent = `操作失败: ${String(e).replace(/^Error:\s*/, "")}`;
+        } finally {
+          input.disabled = false;
+        }
+      });
+      if (enabled && !hubNode?.ip) {
+        void backend.netinfo(nid).then((info) => {
+          ownerInfo[nid] = info;
+          const hub = hubNodeFor(nid);
+          if (hub?.ip) setStatus(true, hub.ip);
+        }).catch(() => {});
+      }
+    },
+  });
+}
+
 async function openIngressModal(nid: string) {
   const mine = (status?.networks ?? []).find((n) => n.networkId === nid);
   if (!mine) return;
@@ -1936,6 +2053,7 @@ async function openIngressModal(nid: string) {
     toast("当前平台不支持公网访问", "err");
     return;
   }
+  await promptEnableHub(nid, "公网访问");
   let routes: IngressRoute[] = [];
   let peers: PeersResp | undefined;
   try {
@@ -2387,7 +2505,7 @@ function aboutNetworksHTML(): string {
 }
 
 function openChangePasswordModal() {
-  if (!backend.changePassword) return;
+  if (!isDockerOrWebClient() || !backend.changePassword) return;
   openModal({
     title: "修改登录密码",
     body: `<div class="form-stack">
@@ -2519,7 +2637,7 @@ function openSettingsModal() {
             </div>
             ${backend.hasDaemonControl ? (status ? '<span class="live-dot ok">运行中</span>' : isWailsWindows() ? `<span class="live-dot ${desktopDaemon.error ? "err" : ""}">${desktopDaemon.error ? "启动失败，请点击右上角重试" : "正在连接服务…"}</span>` : '<button id="s-start-daemon" class="btn ghost sm">启动</button>') : '<span class="live-dot ok">snetd</span>'}
           </div>
-          ${backend.changePassword ? `<div class="settings-row" id="s-password-row">
+          ${isDockerOrWebClient() && backend.changePassword ? `<div class="settings-row" id="s-password-row">
             <div class="settings-row-main">
               <div class="settings-row-title">登录密码</div>
               <div class="settings-row-desc">修改 Web 控制台的登录密码</div>
@@ -3050,11 +3168,11 @@ function subnetRouteSummaryHTML(n: NetInfo, r: PeersResp | undefined, routes: Re
   }).join("");
 
   const config = canManage
-    ? `<button type="button" class="btn ghost subnet-route-config" style="width:24px;height:24px;padding:0;border-radius:50%" data-subnet-route-config title="管理子网路由" aria-label="管理子网路由"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>`
+    ? `<button type="button" class="btn ghost sm detail-action-label" data-subnet-route-config title="管理子网路由" aria-label="管理子网路由">${ICON_CONFIG}<span>配置</span></button>`
     : "";
   const emptyText = canManage ? "暂未配置任何路由信息，请点击右上角按钮配置" : "暂无已生效路由";
   return `<section class="subnet-route-summary" aria-label="子网路由">
-    <div class="subnet-route-summary-head"><h3>子网路由</h3><span class="hint">网络已下发</span>${config}</div>
+    <div class="subnet-route-summary-head"><h3>子网路由</h3><span class="hint">网络已下发</span><div class="detail-head-actions">${config}</div></div>
     <div class="subnet-route-list">${rows || `<div class="subnet-route-empty">${emptyText}</div>`}</div>
   </section>`;
 }
@@ -3089,7 +3207,8 @@ function memberSummaryHTML(n: NetInfo, r: PeersResp | undefined, selfRole: strin
   if (!r) return `<p class="hint member-empty">${peerErrors[n.networkId] ? "该网络已失效或加载失败" : "正在获取成员信息…"}</p>`;
   const self = r.self;
   const connected = n.active === true && n.serverState !== "gone";
-  const list = sortMemberList(self ? [self, ...(r.peers ?? [])] : (r.peers ?? []), self, connected);
+  const list = sortMemberList(self ? [self, ...(r.peers ?? [])] : (r.peers ?? []), self, connected)
+    .filter((nd) => !nd.isHub);
   if (!list.length) return `<section class="member-summary"><div class="member-summary-head"><h3>成员</h3></div><p class="hint member-empty">暂无其他成员</p></section>`;
 
   const directMap: Record<string, PeerDirect> = n.relayPath?.peerDirect ?? {};
@@ -3177,7 +3296,7 @@ function ingressSummaryHTML(n: NetInfo, routes: IngressRoute[] | undefined, canM
     </div>`;
   }).join("");
   const config = canManage
-    ? `<button type="button" class="btn ghost subnet-route-config" data-ingress-config title="管理公网访问" aria-label="管理公网访问"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>`
+    ? `<button type="button" class="btn ghost sm detail-action-label" data-ingress-config title="管理公网访问" aria-label="管理公网访问">${ICON_CONFIG}<span>配置</span></button>`
     : "";
   const allowControl = selfTarget && self
     ? `<div class="ingress-allow-control"><span class="ingress-allow-text">允许公网访问</span><label class="switch ingress-allow-switch" title="允许公网访问"><input type="checkbox" data-ingress-allow-toggle="1" data-ingress-allow-nid="${esc(n.networkId)}" data-ingress-allow-node="${esc(self.id)}" ${self.allowIngress ? "checked" : ""} ${ingressAllowBusy.has(`${n.networkId}/${self.id}`) ? "disabled" : ""} /><span class="slider"></span></label></div>`
@@ -3187,21 +3306,26 @@ function ingressSummaryHTML(n: NetInfo, routes: IngressRoute[] | undefined, canM
     ? `<div class="ingress-exposure-note" role="note"><span class="ingress-exposure-mark">!</span><span>本设备已允许公网访问，创建者可将本机端口映射到公网。请确认对外服务安全，不再需要时请关闭“允许公网访问”。</span></div>`
     : "";
   return `<section class="subnet-route-summary${exposed ? " ingress-exposed" : ""}" aria-label="公网访问">
-    <div class="subnet-route-summary-head"><h3>公网访问</h3><span class="hint">${list.length} 条</span><div class="ingress-head-actions">${allowControl}${config}</div></div>
+    <div class="subnet-route-summary-head"><h3>公网访问</h3><span class="hint">${list.length} 条</span><div class="ingress-head-actions detail-head-actions">${allowControl}${config}</div></div>
     ${security}
     <div class="subnet-route-list">${rows || `<div class="subnet-route-empty">${empty}</div>`}</div>
   </section>`;
 }
 
 function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolean, selfRole: string): string {
-  if (!r) return `<p class="hint member-empty">${peerErrors[n.networkId] ? "该网络已失效或加载失败" : "正在获取成员信息…"}</p>`;
+  const invite = canManage
+    ? `<button type="button" class="btn ghost sm detail-action-label" data-detail-act="invite" title="邀请成员" aria-label="邀请成员">${ICON_INVITE}<span>邀请</span></button>`
+    : "";
+  const sectionHead = (count: string) => `<div class="subnet-route-summary-head"><h3>成员</h3><span class="hint">${count}</span><div class="detail-head-actions">${invite}</div></div>`;
+  if (!r) return `<section class="subnet-route-summary member-section" aria-label="成员">${sectionHead("加载中…")}<p class="hint member-empty">${peerErrors[n.networkId] ? "该网络已失效或加载失败" : "正在获取成员信息…"}</p></section>`;
   const self = r.self;
 
   // A stopped network has no live tunnel, so peer snapshots from before the
   // disconnect must not keep rendering "online"/"relay" labels.
   const connected = n.active === true && n.serverState !== "gone";
-  const list = sortMemberList(self ? [self, ...(r.peers ?? [])] : (r.peers ?? []), self, connected);
-  if (!list.length) return `<p class="hint member-empty">暂无成员信息</p>`;
+  const list = sortMemberList(self ? [self, ...(r.peers ?? [])] : (r.peers ?? []), self, connected)
+    .filter((nd) => !nd.isHub);
+  if (!list.length) return `<section class="subnet-route-summary member-section" aria-label="成员">${sectionHead("0 位")}<p class="hint member-empty">暂无成员信息</p></section>`;
   const directMap: Record<string, PeerDirect> = n.relayPath?.peerDirect ?? {};
   const relayReady = (n.relayPath?.relayReady ?? 0) > 0;
   const cardArrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg>';
@@ -3321,8 +3445,8 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
       ${foot}
     </article>`;
   }).join("");
-  return `<section class="member-section" aria-label="成员">
-    <div class="member-section-head"><h3>成员</h3><span class="hint">${list.length} 位</span></div>
+  return `<section class="subnet-route-summary member-section" aria-label="成员">
+    ${sectionHead(`${list.length} 位`)}
     <div class="member-grid">${cards}</div>
   </section>`;
 }
@@ -3688,6 +3812,8 @@ function wireGuardExportName(nid: string, exp: WireGuardExport): string {
 }
 
 async function openWireGuardExportModal(nid: string) {
+  const mine = (status?.networks ?? []).find((x) => x.networkId === nid);
+  if (mine?.owner) await promptEnableHub(nid, "生成 WireGuard 配置");
   let gateways: GatewayInfo[] = [];
   try {
     gateways = await backend.gateways(nid);
@@ -3773,7 +3899,6 @@ function networkDetailHTML(n: NetInfo): string {
   const selfIp = n.ip || self?.ip || "-";
   const nat = n.relayPath?.natType || self?.natType || "unknown";
   const routes = ownerInfo[n.networkId]?.routes ?? r?.routes ?? [];
-  const iconInvite = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M16 11h6"/></svg>';
   const iconMore = '<svg viewBox="0 0 24 24" fill="currentColor" width="15" height="15"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>';
   const snetServUrl = String(n.snetServUrl || "").trim();
   const customSnetServ = !!snetServUrl && !isOfficialServer(snetServUrl);
@@ -3785,13 +3910,14 @@ function networkDetailHTML(n: NetInfo): string {
     : "";
   const more = `<div class="detail-more">
     <button type="button" class="btn ghost sm detail-action-label" id="detail-more-btn" title="更多" aria-label="更多">${iconMore}<span>更多</span></button>
-    <div class="detail-more-menu" id="detail-more-menu" hidden>
+    <div class="detail-more-menu" id="detail-more-menu" ${detailMoreOpen ? "" : "hidden"}>
       <button type="button" data-detail-act="detail">网络详情</button>
       ${canManage ? '<button type="button" data-detail-act="wg-export">生成 WireGuard 配置</button>' : ""}
       ${canManage ? '<button type="button" data-detail-act="settings">编辑网络</button>' : ""}
       ${canManage ? '<button type="button" data-detail-act="subnets">子网路由管理</button>' : ""}
       ${canManage ? '<button type="button" data-detail-act="transfer">移交网络</button>' : ""}
       ${canManage ? '<button type="button" data-detail-act="ingress">公网访问</button>' : ""}
+      ${canManage ? '<button type="button" data-detail-act="hub">中继HUB</button>' : ""}
       ${canManage ? "" : '<button type="button" data-detail-act="leave">退出网络</button>'}
       ${canManage ? '<button type="button" class="danger" data-detail-act="delete">删除网络</button>' : ""}
     </div>
@@ -3802,7 +3928,6 @@ function networkDetailHTML(n: NetInfo): string {
         <div class="detail-title">${esc(n.name || n.networkId)}</div>
         ${serverBadge}
         <div class="detail-head-actions">
-          ${canManage ? `<button type="button" class="btn ghost sm detail-action-label" id="detail-invite" data-detail-act="invite" title="邀请" aria-label="邀请">${iconInvite}<span>邀请</span></button>` : ""}
           ${more}
           <label class="switch detail-conn-switch" title="连接 / 断开" aria-label="连接 / 断开">
             <input id="detail-net-toggle" type="checkbox" ${n.active ? "checked" : ""} ${n.serverState === "gone" ? "disabled" : ""} />
@@ -3848,8 +3973,12 @@ function renderNetworkDetail() {
       box.hidden = true;
       return;
     }
+    const html = pendingDetailHTML(p);
     box.hidden = false;
-    box.innerHTML = pendingDetailHTML(p);
+    if (html !== lastDetailHTML) {
+      box.innerHTML = html;
+      lastDetailHTML = html;
+    }
     return;
   }
   if (!detailNid) {
@@ -3857,10 +3986,14 @@ function renderNetworkDetail() {
     return;
   }
   if (!status) {
-    box.hidden = false;
-    box.innerHTML = `<div class="net-detail-head">
+    const html = `<div class="net-detail-head">
       <div class="detail-heading"><div class="detail-title">网络详情</div></div>
     </div><p class="muted">后台服务未运行，无法读取网络详情</p>`;
+    box.hidden = false;
+    if (html !== lastDetailHTML) {
+      box.innerHTML = html;
+      lastDetailHTML = html;
+    }
     return;
   }
   const n = (status.networks ?? []).find((x) => x.networkId === detailNid);
@@ -3868,8 +4001,12 @@ function renderNetworkDetail() {
     closeNetworkDetail();
     return;
   }
+  const html = networkDetailHTML(n);
   box.hidden = false;
-  box.innerHTML = networkDetailHTML(n);
+  if (html !== lastDetailHTML) {
+    box.innerHTML = html;
+    lastDetailHTML = html;
+  }
 }
 
 async function openNetworkDetail(nid: string) {
@@ -3877,6 +4014,8 @@ async function openNetworkDetail(nid: string) {
   if (!n || n.serverState === "gone") return;
   detailPendingId = null;
   detailNid = nid;
+  detailMoreOpen = false;
+  lastDetailHTML = "";
   renderNetworkTabs(sortedNetworks());
   const detail = $("#net-detail");
   if (detail) detail.hidden = false;
@@ -3901,6 +4040,8 @@ function openPendingDetail(pid: string) {
   if (!p) return;
   detailNid = null;
   detailPendingId = pid;
+  detailMoreOpen = false;
+  lastDetailHTML = "";
   renderNetworkTabs(sortedNetworks());
   renderNetworkDetail();
 }
@@ -3908,6 +4049,8 @@ function openPendingDetail(pid: string) {
 function closeNetworkDetail() {
   detailNid = null;
   detailPendingId = null;
+  detailMoreOpen = false;
+  lastDetailHTML = "";
   const detail = $("#net-detail");
   if (detail) {
     detail.hidden = true;
@@ -3942,13 +4085,17 @@ function bindNetworkDetailEvents() {
     if (moreBtn) {
       e.stopPropagation();
       const menu = document.getElementById("detail-more-menu");
-      if (menu) menu.hidden = !menu.hidden;
+      if (menu) {
+        menu.hidden = !menu.hidden;
+        detailMoreOpen = !menu.hidden;
+      }
       return;
     }
     const moreAction = target.closest<HTMLElement>(".detail-more-menu [data-detail-act]");
     if (moreAction) {
       const menu = document.getElementById("detail-more-menu");
       if (menu) menu.hidden = true;
+      detailMoreOpen = false;
     }
     if (moreAction && detailNid) {
       const act = moreAction.dataset.detailAct;
@@ -4090,6 +4237,7 @@ function bindNetworkDetailEvents() {
         case "wg-export": await openWireGuardExportModal(nid); break;
         case "invite": await openInviteModal(nid); break;
         case "settings": await openNetworkSettings(nid); break;
+        case "hub": await openHubModal(nid); break;
         case "subnets": await openSubnetRouteModal(nid); break;
         case "rotate-invite": await rotateInviteLink(nid); break;
         case "leave": await leaveNetworkFromDetail(nid); break;
@@ -4103,6 +4251,7 @@ function bindNetworkDetailEvents() {
     if (!(e.target as HTMLElement).closest(".detail-more")) {
       const menu = document.getElementById("detail-more-menu");
       if (menu) menu.hidden = true;
+      detailMoreOpen = false;
     }
   });
   detail.addEventListener("change", async (e) => {
