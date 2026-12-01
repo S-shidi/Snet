@@ -2,8 +2,9 @@
 
 ## Scope
 
-- This repository contains the Snet client, shared Web UI, Android/macOS/Windows clients, Docker/NAS client packaging, and OpenWrt firmware tooling.
-- Server, relay, admin-server, Cell deployment, and server operations live in the separate private `S-shidi/Snet-Server` repository. Do not add them here.
+- This repository contains the Snet client, shared Web UI, Android/macOS/Windows clients, Docker/NAS client packaging, OpenWrt firmware tooling, and a public Cell one-command installer (`deploy-prod/server/`).
+- Server source, relay, admin-server, and server operations live in the separate private `S-shidi/Snet-Server` repository. Do not add server source code here.
+- `deploy-prod/server/` is the deliberate public deployment kit (installer + Cell compose template + `.env.example`). It must use public GHCR images and must never reference private ACR, private IPs, admin-server internals, or server secrets.
 - Shared wire protocol code lives in the nested Go module `shared/` and must stay compatible with the private server.
 
 ## Layout
@@ -26,7 +27,7 @@ Follow `docs/RELEASING.md` for tags, GHCR images, and rollback.
   - `latest` in both registries
 - Docker image tags are always `vX.Y.Z` (with the `v`). Never push a bare `X.Y.Z` image tag.
 - Do not hardcode the ACR host: it comes from the `SNET_ACR_REGISTRY` secret.
-- Do not reference private registries, private IPs, server deployment paths, or server secrets in this repository.
+- Do not reference private registries, private IPs, admin-server internals, or server secrets in this repository. The public Cell kit in `deploy-prod/server/` targets GHCR only.
 - Do not commit `.env` files, tokens, private keys, WireGuard exports, signing keystores, or generated binaries.
 
 ## Checks

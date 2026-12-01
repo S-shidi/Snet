@@ -14,6 +14,13 @@
 | [`NETWORK-TROUBLESHOOTING.md`](NETWORK-TROUBLESHOOTING.md) | 直连、中继、NAT、路由排障；中继HUB 开关；成员测试 UDP `19433` |
 | [`ONLINE-STATUS-LOGIC.md`](ONLINE-STATUS-LOGIC.md) | 在线状态判定 |
 
+## 服务端（Cell）
+
+| 文档 | 用途 |
+|---|---|
+| [`server-deployment.md`](server-deployment.md) | 协调服务端（Cell）一键部署、Compose、TLS、备份升级、多 Cell |
+| [`../deploy-prod/server/README.md`](../deploy-prod/server/README.md) | 一键部署脚本、模板与手动部署 |
+
 ## 硬件固件
 
 | 文档 | 用途 |
@@ -30,5 +37,6 @@
 ## 维护规则
 
 - 结构变化（新包、端口、配置字段、平台契约）→ 同步更新 `README.md` 和本索引。
-- 不把服务端部署、管理台、Cell、内部 RPC、私有 registry 或生产凭据写进本仓库。
+- 不把服务端源码、管理台、内部 RPC、私有 registry 或生产凭据写进本仓库。
+- `deploy-prod/server/` 是公开的一键部署工具包（脚本 + Cell 模板），仅使用 GHCR 公开镜像，不得引用私有 ACR、私有 IP 或服务端密钥。
 - 过时但仍需保留的客户端文档放入 `archive/` 或 `docs/archive/`，不要留在当前文档目录。
