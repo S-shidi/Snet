@@ -2398,9 +2398,10 @@ function openJoinModal() {
           }
           linkInput.value = text;
           syncSubmit();
-          scheduleInspect();
-          toast("已读取邀请链接");
-          submit.focus();
+          toast("已读取邀请链接，正在加入…");
+          // Scanning is the confirmation: join immediately instead of making
+          // the user tap the join button again.
+          submit.click();
         } catch (e) {
           toast(String(e), "err");
         } finally {
@@ -3258,7 +3259,7 @@ function memberSummaryHTML(n: NetInfo, r: PeersResp | undefined, selfRole: strin
     return `<div class="member-summary-row${isSelf ? " self" : ""}${online ? "" : " offline"}">
       <span class="member-summary-name" title="${esc(name)}"><span class="member-summary-name-text">${nodeDot}${crown}${esc(name)}</span></span>
       ${stateHTML}
-      <code class="member-summary-ip" title="${esc(nd.ip || "-")}">${esc(nd.ip || "-")}</code>
+      <button type="button" class="member-summary-ip-btn" data-copy-ip="${esc(nd.ip || "")}" title="${nd.ip ? "点击复制虚拟 IP" : "无虚拟 IP"}" ${nd.ip ? "" : "disabled"}><code class="member-summary-ip">${esc(nd.ip || "-")}</code></button>
     </div>`;
   }).join("");
 
@@ -3292,7 +3293,7 @@ function ingressSummaryHTML(n: NetInfo, routes: IngressRoute[] | undefined, canM
     return `<div class="subnet-route-row ingress-route-row">
       <span class="subnet-route-node" title="${esc(name)}:${r.port}"><span class="status-dot ${online ? "ok" : "off"}" title="${online ? "在线" : "离线"}"></span>${esc(name)}:${r.port}</span>
       <span class="subnet-route-state ${state}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${icon}</span>
-      <code class="subnet-route-cidr" title="https://${esc(r.domain)}">https://${esc(r.domain)}</code>
+      <button type="button" class="subnet-route-cidr ingress-route-url" data-copy-ingress-url="https://${esc(r.domain)}" title="点击复制公网地址">https://${esc(r.domain)}</button>
     </div>`;
   }).join("");
   const config = canManage
@@ -3420,7 +3421,7 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
         <div class="member-card-name"><span class="member-name-text">${hubName}</span>${rename}</div>
         <div class="member-card-status">${path}</div>
         <div class="member-card-right">
-          <code class="member-card-ip" title="${esc(nd.ip || "-")}">${esc(nd.ip || "-")}</code>
+          <button type="button" class="member-card-ip-btn" data-copy-ip="${esc(nd.ip || "")}" title="${nd.ip ? "点击复制虚拟 IP" : "无虚拟 IP"}" ${nd.ip ? "" : "disabled"}><code class="member-card-ip">${esc(nd.ip || "-")}</code></button>
           ${hasBody ? `<button type="button" class="member-card-toggle" data-member-toggle aria-expanded="${!collapsed}" aria-label="${collapsed ? "展开详情" : "收起详情"}" title="${collapsed ? "展开" : "收起"}">${chevron}</button>` : ""}
         </div>
       </div>
@@ -3633,6 +3634,33 @@ async function runPeerTest(btn: HTMLButtonElement) {
   }
   if (!nid) {
     showTestResultModal("测试失败：未找到网络", "err");
+    return;
+  }
+  if (isAndroidClient()) {
+    // Android's VpnService disallows the daemon app from using the VPN, so
+    // virtual-IP UDP/ICMP probes cannot leave the tunnel. Use the live peer
+    // path state instead of reporting a misleading 100% loss.
+    const nodeID = btn.dataset.detailPing || "";
+    const peers = peerDetails[nid];
+    const node = peers?.peers?.find((p) => p.id === nodeID) || (peers?.self?.id === nodeID ? peers.self : undefined);
+    const net = status?.networks?.find((n) => n.networkId === nid);
+    if (!net || net.active !== true || net.serverState === "gone") {
+      showTestResultModal("测试失败：网络未连接", "err");
+      return;
+    }
+    if (!node) {
+      showTestResultModal("测试失败：未找到成员", "err");
+      return;
+    }
+    const name = node.deviceName?.trim() || node.deviceId || node.id;
+    if (!node.online) {
+      showTestResultModal(`设备「${name}」当前离线，无法测试。`, "err");
+      return;
+    }
+    const relayReady = (net.relayPath?.relayReady ?? 0) > 0;
+    const path = effectivePath(net.relayPath?.peerDirect?.[node.id], relayReady);
+    const pathLabel = path === "direct" ? "直连" : path === "relay" ? "中继" : "正在发现路径";
+    showTestResultModal(`设备「${name}」在线，当前路径：${pathLabel}。\nAndroid 端暂不支持虚拟网 RTT 探测，已用当前隧道路径判定。`, path === "direct" ? "ok" : "warn");
     return;
   }
   const original = btn.innerHTML;
@@ -3914,9 +3942,7 @@ function networkDetailHTML(n: NetInfo): string {
       <button type="button" data-detail-act="detail">网络详情</button>
       ${canManage ? '<button type="button" data-detail-act="wg-export">生成 WireGuard 配置</button>' : ""}
       ${canManage ? '<button type="button" data-detail-act="settings">编辑网络</button>' : ""}
-      ${canManage ? '<button type="button" data-detail-act="subnets">子网路由管理</button>' : ""}
       ${canManage ? '<button type="button" data-detail-act="transfer">移交网络</button>' : ""}
-      ${canManage ? '<button type="button" data-detail-act="ingress">公网访问</button>' : ""}
       ${canManage ? '<button type="button" data-detail-act="hub">中继HUB</button>' : ""}
       ${canManage ? "" : '<button type="button" data-detail-act="leave">退出网络</button>'}
       ${canManage ? '<button type="button" class="danger" data-detail-act="delete">删除网络</button>' : ""}
@@ -4143,6 +4169,18 @@ function bindNetworkDetailEvents() {
         pendingAction.disabled = false;
         pendingAction.innerHTML = original;
       }
+      return;
+    }
+    const copyIPEl = target.closest<HTMLButtonElement>("[data-copy-ip]");
+    if (copyIPEl) {
+      const ip = copyIPEl.dataset.copyIp || "";
+      if (ip) await copyText(ip, copyIPEl);
+      return;
+    }
+    const copyIngressEl = target.closest<HTMLButtonElement>("[data-copy-ingress-url]");
+    if (copyIngressEl) {
+      const url = copyIngressEl.dataset.copyIngressUrl || "";
+      if (url) await copyText(url, copyIngressEl);
       return;
     }
     const copyDeviceEl = target.closest<HTMLButtonElement>("[data-copy-device-id]");

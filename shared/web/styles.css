@@ -603,6 +603,14 @@ details.cgnat-compact[open] .warn-chevron { transform: rotate(180deg); }
 .member-card-status .member-summary-state svg { width: 18px; height: 18px; display: block; }
 .member-card-right { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; justify-self: end; }
 .member-card-ip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.member-card-ip-btn {
+  display: inline-flex; min-width: 0; max-width: 100%;
+  border: 0; background: none; margin: 0; padding: 0;
+  color: inherit; font: inherit; text-align: right; cursor: pointer;
+}
+.member-card-ip-btn:disabled { cursor: default; }
+.member-card-ip-btn:hover .member-card-ip,
+.ingress-route-url:hover { text-decoration: underline; text-underline-offset: 2px; }
 .member-card.offline .member-card-name,
 .member-card.offline .member-card-ip { color: var(--faint); }
 .member-card-toggle {
@@ -1759,6 +1767,13 @@ pre.code { user-select: all; }
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--text); font-size: 12px; text-align: right;
 }
+.member-summary-ip-btn {
+  display: flex; justify-content: flex-end; min-width: 0;
+  border: 0; background: none; margin: 0; padding: 0;
+  color: inherit; font: inherit; cursor: pointer;
+}
+.member-summary-ip-btn:disabled { cursor: default; }
+.member-summary-ip-btn:hover .member-summary-ip { text-decoration: underline; text-underline-offset: 2px; }
 .member-summary-state {
   display: inline-flex; align-items: center; justify-content: center;
   justify-self: center;
@@ -2100,6 +2115,10 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
 
 /* ── public ingress summary + form ───────────────────────────── */
 .ingress-route-row .subnet-route-cidr { padding-right: 0; }
+.ingress-route-url {
+  border: 0; background: none; margin: 0; padding: 0;
+  color: var(--text); font: inherit; text-align: right; cursor: pointer;
+}
 .ingress-form-row {
   display: flex;
   gap: 8px;
