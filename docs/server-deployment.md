@@ -6,6 +6,27 @@
 > 本文只使用示例域名 `snet.example.com` 与示例公网 IP `203.0.113.10`，请替换为你自己的值。
 > 不要把真实的密钥、令牌、证书私钥或 WireGuard 私钥提交到仓库或粘贴到公开渠道。
 
+## 快速部署（一键脚本，推荐）
+
+协调服务端的部署脚本维护在私有服务端仓库 `S-shidi/Snet-Server`
+（`scripts/install-cell.sh`）。具备该仓库访问权限的运维人员只需提供域名即可：
+
+```bash
+git clone <Snet-Server 仓库> Snet-Server
+cd Snet-Server
+sudo ./scripts/install-cell.sh --domain snet.example.com --email you@example.com
+```
+
+脚本自动完成：探测公网 IP；按仓库 `VERSION` 推导服务端镜像（可用
+`SNET_ACR_PREFIX` / `SNET_REGISTRY` 覆盖，或显式传 `--image-*` 指向下方 GHCR 镜像）；创建
+`/opt/stacks/snet/{compose.yaml,.env,data}`；随机生成 `SNET_RELAY_SECRET`、
+`SNET_INTERNAL_ADMIN_TOKEN`、`SNET_EDGE_TOKEN`（`.env` 权限 `0600`，不打印密钥）；校验
+Compose 后拉取并启动；**证书缺失时自动用 certbot standalone 签发**（要求域名 A 记录
+已指向本机、`80/tcp` 空闲）并安装续期 deploy hook；结束打印关键信息与后续步骤。
+
+没有私有仓库访问权限的用户，可跳过本节，按下方「手动部署」用本仓库提供的 Compose 文件
+与 GHCR 镜像自行部署。
+
 ## 组件与拓扑
 
 | 组件 | 镜像 | 职责 | 端口 |
@@ -37,7 +58,7 @@ WireGuard App ──51821/udp─► snetserv（内嵌 Hub, snet-hub0）
 - 防火墙放行：`443/tcp`、`80/tcp`、`8090/tcp`、`8091/udp`、`8092/udp`、`51821/udp`。
   `8094/tcp` 与 `8096/tcp` **不要暴露公网**。
 
-## 目录与文件
+## 手动部署
 
 ```bash
 sudo mkdir -p /opt/stacks/snet/data
@@ -155,6 +176,8 @@ volumes:
 ```
 
 > 请把镜像 `v1.3.0` 替换为目标版本；客户端与服务端使用相同的 `vX.Y.Z` 版本号。
+> 也可以直接复用私有服务端仓库提供的 Cell 模板 `deploy-prod/cell/compose.yaml` 与
+> `.env.example`（镜像默认 ACR；在 `.env` 改回 GHCR 即可）。
 
 创建 `.env`（权限 `0600`）：
 
