@@ -32,8 +32,38 @@ Snet 是一个开箱即用的私有网络。离开公司或家之后，你仍然
 - **成员连通性测试**：在网络详情对任意成员执行「测试」，通过隧道内 UDP 测试包报告响应速度与丢包，不依赖系统 ICMP。
 - **标准 WireGuard 接入**：一键生成 `.conf` 和二维码，手机、软路由、任何标准 WireGuard 客户端都能直接导入。
 - **官方 Hub / 原生网关**：无需改造现有 LAN，通过 Hub 或委派路由访问内网网段；网络创建者可在「网络详情 → 更多 → 中继HUB」启用或关闭官方中继，关闭会移除 Hub 节点并停用依赖它的公网访问。
+- **冲突网段强制覆盖**：委派子网与本机局域网重叠时默认跳过；桌面/Linux 可显式“强制”并确认覆盖（本地该网段将不可达，覆盖协调/中继地址会被拒绝）。Android 暂不支持强制覆盖。
+- **自托管协调服务器**：客户端不内置官方默认协调服务器；在设置中填写默认地址后，创建网络会自动带入，并可直接打开部署说明。
+
+### 典型场景
+
+- **远程办公 / 回家**：在外访问家里 NAS、路由器管理页与公司内网服务。
+- **多设备互联**：笔记本、台式机、手机、NAS 组成一个随时在线的私有局域网。
+- **标准 WireGuard 接入**：iPhone / iPad / 软路由等标准客户端一键导入 `.conf` 或扫码接入。
+- **异地组网**：把分布在不同城市、不同 NAT 后的机器拉进同一个网段。
+- **小团队办公网络**：自建一套协调服务端，数据与链路都掌握在自己手里。
 
 > 本仓库包含客户端与硬件固件。协调服务端（`snetserv`）、Relay（`relay`）与公网 ingress（`snet-edge`）为独立服务端组件，其职责与端口见下文；管理台 `admin-server` 为私有组件，不在本说明内。
+
+## 架构一览
+
+![SNET 架构](docs/assets/snet-architecture.png)
+
+客户端（`snetd` + Web 控制台 + `snetctl`）只连接你自己的 Cell；服务端按职责拆成三个容器，一个 Cell 即可独立运行、备份、升级与故障隔离。
+
+```text
+客户端 ──443/80──► snet-edge (Caddy ingress) ──► snetserv:8090
+客户端 ──8090/tcp─► snetserv（协调 API / TLS）
+客户端 ──8091/udp─► snetserv（公网 IP 探测）
+客户端 ──8092/udp─► relay（Relay v2）
+WireGuard App ──51821/udp─► snetserv（内嵌 Hub, snet-hub0）
+```
+
+| 组件 | 镜像 | 职责 | 端口 |
+|---|---|---|---|
+| `snetserv` | `ghcr.io/s-shidi/snet-snetserv:vX.Y.Z` | 协调 API、设备 / 网络 / IP 分配、成员与公钥、子网路由；内嵌 Hub | `8090/tcp`、`8091/udp`、`51821/udp`、内部 `8096/tcp` |
+| `relay` | `ghcr.io/s-shidi/snet-relay:vX.Y.Z` | Relay v2 中继数据面，直连 / 打洞失败时回退 | `8092/udp`；指标与健康检查 `8094/tcp`（仅本机） |
+| `snet-edge` | `ghcr.io/s-shidi/snet-edge:vX.Y.Z` | Go 内嵌 Caddy 的公网 ingress（80/443、TLS 入口），与 `snetserv` 共享网络命名空间 | `80/tcp`、`443/tcp` |
 
 ## 安装客户端
 
@@ -42,7 +72,7 @@ Snet 是一个开箱即用的私有网络。离开公司或家之后，你仍然
 - **Android**：从 [Latest Release](https://github.com/S-shidi/Snet/releases/latest) 下载 APK。当前为单网络模式。
 - **NAS / Linux**：[Docker 客户端部署](deploy-prod/docker-client/README.md)。
 
-客户端首次启动后打开 Web 控制台，设置管理密码，然后通过邀请链接加入网络。在「设置 → 关于与更新」中可检查最新版本并一键升级（macOS 自动挂载 `.dmg` 替换应用并重启，Windows 静默运行 NSIS 安装器并重启，Android 自动下载 `.apk` 并调起系统安装器，Docker / Linux Web 端展示宿主机 `docker compose pull && docker compose up -d` 一键复制命令）。
+客户端首次启动后打开 Web 控制台，设置管理密码，然后通过邀请链接加入网络。使用自建服务端时，在「设置 → 协调服务器」填写 `https://snet.example.com:8090`（或预置 `config.json` 的 `defaultServerUrl`）。在「设置 → 关于与更新」中可检查最新版本并一键升级（macOS 自动挂载 `.dmg` 替换应用并重启，Windows 静默运行 NSIS 安装器并重启，Android 自动下载 `.apk` 并调起系统安装器，Docker / Linux Web 端展示宿主机 `docker compose pull && docker compose up -d` 一键复制命令）。
 
 ### 命令行（snetctl）
 
@@ -78,7 +108,7 @@ docker compose up -d
 ghcr.io/s-shidi/snet-client:latest
 ```
 
-镜像 tag 统一为 `vX.Y.Z`（与 Git tag 相同，带 `v` 前缀），`latest` 跟随最新稳定版。生产环境建议固定版本，例如 `ghcr.io/s-shidi/snet-client:v1.3.0`。自 `v1.2.4` 起不再提供无 `v` 前缀的镜像 tag，旧 compose 里的 `snet-client:1.2.3` 需改为 `snet-client:v1.3.0`。
+镜像 tag 统一为 `vX.Y.Z`（与 Git tag 相同，带 `v` 前缀），`latest` 跟随最新稳定版。生产环境建议固定版本，例如 `ghcr.io/s-shidi/snet-client:v1.3.4`。自 `v1.2.4` 起不再提供无 `v` 前缀的镜像 tag，旧 compose 里的 `snet-client:1.2.3` 需改为 `snet-client:v1.3.4`。
 
 Web 控制台：
 
@@ -88,27 +118,43 @@ http://<主机IP>:8081
 
 完整说明见 [`deploy-prod/docker-client/README.md`](deploy-prod/docker-client/README.md)。
 
-## 服务端组件（协调服务 / Relay / Ingress）
+## 快速开始：部署协调服务端（Cell）
 
-Snet 的协调服务端以 Docker 运行，按职责分为三个组件；管理台 `admin-server` 为私有组件，不在本说明内。
-
-| 组件 | 镜像 | 职责 | 端口 |
-|---|---|---|---|
-| `snetserv` | `ghcr.io/s-shidi/snet-snetserv:vX.Y.Z` | 协调 API、设备 / 网络 / IP 分配、成员与公钥、子网路由；内嵌 Hub | `8090/tcp`、`8091/udp`、`51821/udp`、内部 `8096/tcp` |
-| `relay` | `ghcr.io/s-shidi/snet-relay:vX.Y.Z` | Relay v2 中继数据面，直连 / 打洞失败时回退 | `8092/udp`；指标与健康检查 `8094/tcp`（仅本机） |
-| `snet-edge` | `ghcr.io/s-shidi/snet-edge:vX.Y.Z` | Go 内嵌 Caddy 的公网 ingress（80/443、TLS 入口），与 `snetserv` 共享网络命名空间 | `80/tcp`、`443/tcp` |
+Snet 的协调服务端以 Docker 运行，按职责分为三个组件（见上方架构与端口表）；管理台 `admin-server` 为私有组件，不在本说明内。
 
 - **snetserv**：签发邀请与成员令牌、分配虚拟 IP、维护成员在线状态与子网路由；直接使用 `-tls-cert` / `-tls-key` 提供 HTTPS，无需额外反向代理。内嵌 Hub 在内核 WireGuard 上创建 `snet-hub0` 并监听 `51821/udp`，标准 WireGuard 客户端可直接接入。
 - **relay**：多个 relay 可共用一组密钥组成中继池；同一 Cell 的 `snetserv` 与 `relay` 必须使用一致的密钥，指标端口不对公网开放。
 - **snet-edge**：把发往本 Cell 域名的 `80/443` 请求交给协调服务，负责入口与证书，无需外部 Caddy / nginx。
 - 一个可独立运行、备份、升级与故障隔离的单元称为一个 **Cell**：`snetserv` + `relay` + `snet-edge`。同一主机可运行多个 Cell，但 Compose 项目名、容器名、端口、数据目录与密钥必须互不相同。
-- 镜像版本与客户端保持一致，使用 `vX.Y.Z`；`latest` 跟随最新稳定版。一键部署脚本见 [`deploy-prod/server/install-cell.sh`](deploy-prod/server/install-cell.sh)，完整步骤（Compose、TLS、密钥、备份升级、多 Cell）见 [协调服务端部署](docs/server-deployment.md)。
+- 镜像版本与客户端保持一致，使用 `vX.Y.Z`；`latest` 跟随最新稳定版。
 
-```text
-客户端 ──443/80──► snet-edge (Caddy ingress) ──► snetserv:8090
-客户端 ──8092/udp─► relay (Relay v2)
-WireGuard App ──51821/udp─► snetserv (内嵌 Hub, snet-hub0)
+**前置条件**：Linux + Docker Compose v2、内核 `wireguard` 模块（`modprobe wireguard`）、公网域名 A 记录指向本机；放行 `443/tcp`、`80/tcp`、`8090/tcp`、`8091/udp`、`8092/udp`、`51821/udp`（`8094/tcp` 与 `8096/tcp` 不暴露公网）。
+
+**一键部署（推荐，只需提供域名）**：
+
+```bash
+git clone https://github.com/S-shidi/Snet.git
+cd Snet
+sudo ./deploy-prod/server/install-cell.sh \
+  --domain snet.example.com \
+  --email you@example.com \
+  --version v1.3.2
 ```
+
+脚本自动完成：探测公网 IP；从 GHCR 拉取 `snet-{snetserv,relay,edge}` 镜像；创建 `/opt/stacks/snet/{compose.yaml,.env,data}`；随机生成 `SNET_RELAY_SECRET`、`SNET_INTERNAL_ADMIN_TOKEN`、`SNET_EDGE_TOKEN`（`.env` 权限 `0600`，不打印密钥）；校验 Compose 后拉取并启动；证书缺失时自动用 certbot standalone 签发并安装续期 deploy hook。
+
+常用选项：`--name`（默认 `snet`）、`--version`、`--email`、`--snet-port`、`--probe-port`、`--relay-port`、`--cert`、`--key`、`--no-pull`、`--no-start`、`--force`。自定义镜像可用 `--image-snetserv` / `--image-relay` / `--image-edge`。
+
+**验证部署**：
+
+```bash
+docker compose -p snet ps
+curl -fsS https://snet.example.com:8090/healthz        # 协调 API
+curl -fsS http://127.0.0.1:8094/healthz                # relay（仅本机）
+docker exec snet-server sh -c 'wg show snet-hub0'      # 内嵌 Hub
+```
+
+手动部署（Compose + `.env`）、TLS 与续期、同机多 Cell、备份升级回滚与故障排查见 [协调服务端部署](docs/server-deployment.md)。
 
 ## 硬件固件
 
@@ -148,6 +194,7 @@ macOS / Windows 的完整打包流程见 [`docs/MAC-DEV-NOTES.md`](docs/MAC-DEV-
 - [客户端部署入口](deploy-prod/README-client.md)
 - [Docker 客户端 / NAS](deploy-prod/docker-client/README.md)
 - [二进制 + systemd 客户端](deploy-prod/manual-client/README.md)
+- [协调服务端部署（Cell）](docs/server-deployment.md)
 - [硬件固件](scripts/hardware/README.md)
 - [网络排障](docs/NETWORK-TROUBLESHOOTING.md)
 - [在线状态逻辑](docs/ONLINE-STATUS-LOGIC.md)

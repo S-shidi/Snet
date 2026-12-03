@@ -1,11 +1,5 @@
 /* ── Shared types for SNET client UI ────────────────────────────── */
 
-/** Official coordination server used when the user leaves SnetServ empty. */
-export const DEFAULT_SERVER = "https://snet.uizhi.eu.org:8090";
-
-/** Compatibility alias for older UI code. */
-export const FIXED_SERVER = DEFAULT_SERVER;
-
 export type PeerStats = { RxBytes?: number; TxBytes?: number; LastHandshakeSec?: number };
 export type PeerDirect = {
   path?: string;
@@ -84,7 +78,7 @@ export type RelayRoute = {
   /** Client-local preference; missing means enabled. */
   enabled?: boolean;
   /** Why an active route is not installed on this client. */
-  localState?: "self" | "local-conflict";
+  localState?: "self" | "local-conflict" | "local-conflict-forced";
   /** User-facing explanation for localState. */
   localReason?: string;
 };
@@ -92,6 +86,8 @@ export type RelayRoute = {
 export type DaemonStatus = {
   deviceId?: string;
   deviceName?: string;
+  /** User-configured coordination server for new networks (empty when unset) */
+  defaultServer?: string;
   wgPort?: number;
   rxSpeed?: number;
   txSpeed?: number;
@@ -236,12 +232,16 @@ export interface Backend {
   /** Pin the official server's dial IP (empty clears); optional per backend */
   getServerIP?(): Promise<string>;
   setServerIP?(ip: string): Promise<void>;
+  /** Set the default coordination server for new networks (empty clears) */
+  setDefaultServer?(server: string): Promise<void>;
   /** Set a peer node's role (owner only) */
   setRole?(params: { nid: string; nodeId: string; role: string }): Promise<void>;
   /** Set whether this device acts as a relay gateway. */
   setRelayOptions(params: { allowRelay: boolean; useRelay?: boolean }): Promise<void>;
   /** Enable or disable one delegated CIDR on this device. */
   setRouteEnabled(params: { nid: string; cidr: string; enabled: boolean }): Promise<void>;
+  /** Force a delegated CIDR over a conflicting local LAN (requires confirmation). */
+  setRouteForced(params: { nid: string; cidr: string; force: boolean }): Promise<void>;
   /** Rename this device on every joined network. */
   renameDevice(name: string): Promise<void>;
   /** Rename another device in a network (owner only). */

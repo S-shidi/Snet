@@ -29,6 +29,11 @@ var ErrRouteConflict = errors.New("route conflict")
 var addSubnetRouteFn = addSubnetRoute
 var removeSubnetRouteFn = removeSubnetRoute
 
+// addForcedRouteFn / removeForcedRouteFn install and remove routes that
+// deliberately override an existing physical-LAN route. Tests override them.
+var addForcedRouteFn = addForcedRoute
+var removeForcedRouteFn = removeForcedRoute
+
 // Tunnel owns the utun interface and the WireGuard device.
 type Tunnel struct {
 	dev   *device.Device
@@ -36,9 +41,11 @@ type Tunnel struct {
 	iface string
 	ip    string
 
-	mu     sync.Mutex
-	peers  map[string]protocol.Node // nodeID -> node
-	subnet string                   // tunnel subnet routed through iface
+	mu        sync.Mutex
+	peers     map[string]protocol.Node // nodeID -> node
+	subnet    string                   // tunnel subnet routed through iface
+	forced    map[string]bool          // CIDRs the user forced over the local LAN
+	forcedSet map[string]bool          // forced CIDRs currently installed by us
 
 	// Dynamic keepalive: track last activity to adjust interval
 	lastActivity time.Time
@@ -133,6 +140,52 @@ func mergeHubOnlyPeers(peers []protocol.Node) []protocol.Node {
 	return out
 }
 
+// SetForcedRoutes records which delegated CIDRs must use the conflict-override
+// installer. When the set changes, existing peer routes are torn down so the
+// next ApplyPeers re-installs them with the new policy. Repeated calls with the
+// same set are no-ops, so the poll loop stays quiet.
+func (t *Tunnel) SetForcedRoutes(forced map[string]bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if sameForcedSet(t.forced, forced) {
+		return
+	}
+	for _, p := range t.peers {
+		removePeerRoutesForced(t.iface, p, t.forcedSet)
+	}
+	t.forced = cloneForcedSet(forced)
+	t.forcedSet = make(map[string]bool)
+	t.peers = make(map[string]protocol.Node)
+}
+
+func sameForcedSet(a, b map[string]bool) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if b[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
+func cloneForcedSet(in map[string]bool) map[string]bool {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]bool, len(in))
+	for k, v := range in {
+		if v {
+			out[k] = true
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 func (t *Tunnel) ApplyPeers(peers []protocol.Node, subnet, relayEP string) error {
 	peers = mergeHubOnlyPeers(peers)
 	t.mu.Lock()
@@ -200,7 +253,7 @@ func (t *Tunnel) ApplyPeers(peers []protocol.Node, subnet, relayEP string) error
 	// OS route diff: remove routes for departed peers.
 	for id, old := range t.peers {
 		if _, ok := next[id]; !ok {
-			removePeerRoutes(t.iface, old)
+			removePeerRoutesForced(t.iface, old, t.forcedSet)
 		}
 	}
 	// OS route diff: add/change routes for current peers. The first failure is
@@ -210,12 +263,12 @@ func (t *Tunnel) ApplyPeers(peers []protocol.Node, subnet, relayEP string) error
 	for id, p := range next {
 		old, existed := t.peers[id]
 		if !existed {
-			if err := addPeerRoutes(t.iface, p); err != nil && routeErr == nil {
+			if err := addPeerRoutesForced(t.iface, p, t.forced, t.forcedSet); err != nil && routeErr == nil {
 				routeErr = err
 			}
 		} else if subnetsChanged(old.AllowedIPs, p.AllowedIPs) || old.IP != p.IP {
-			removePeerRoutes(t.iface, old)
-			if err := addPeerRoutes(t.iface, p); err != nil && routeErr == nil {
+			removePeerRoutesForced(t.iface, old, t.forcedSet)
+			if err := addPeerRoutesForced(t.iface, p, t.forced, t.forcedSet); err != nil && routeErr == nil {
 				routeErr = err
 			}
 		}
@@ -270,8 +323,9 @@ func (t *Tunnel) RemoveAllPeers() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, p := range t.peers {
-		removePeerRoutes(t.iface, p)
+		removePeerRoutesForced(t.iface, p, t.forcedSet)
 	}
+	t.forcedSet = nil
 	if t.subnet != "" {
 		removeSubnetRouteFn(t.iface, t.subnet)
 		t.subnet = ""
@@ -290,6 +344,46 @@ func addPeerRoutes(iface string, p protocol.Node) error {
 		return nil
 	}
 	return addHostRoute(iface, p.IP)
+}
+
+// addPeerRoutesForced installs OS routes for a peer, using the platform's
+// conflict-override installer for CIDRs the user explicitly forced.
+func addPeerRoutesForced(iface string, p protocol.Node, forced, installed map[string]bool) error {
+	if len(p.AllowedIPs) > 0 {
+		for _, sub := range p.AllowedIPs {
+			if forced[sub] {
+				if err := addForcedRouteFn(iface, sub); err != nil {
+					return err
+				}
+				if installed != nil {
+					installed[sub] = true
+				}
+				continue
+			}
+			if err := addSubnetRouteFn(iface, sub); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return addHostRoute(iface, p.IP)
+}
+
+// removePeerRoutesForced removes a peer's routes, using the override remover
+// for CIDRs previously installed through the forced path.
+func removePeerRoutesForced(iface string, p protocol.Node, installed map[string]bool) {
+	if len(p.AllowedIPs) > 0 {
+		for _, sub := range p.AllowedIPs {
+			if installed != nil && installed[sub] {
+				removeForcedRouteFn(iface, sub)
+				delete(installed, sub)
+				continue
+			}
+			removeSubnetRoute(iface, sub)
+		}
+	}
+	// Always remove the host route (might exist from before subnets were added).
+	removeHostRoute(iface, p.IP)
 }
 
 // removePeerRoutes removes OS routes for a peer's IP and any advertised subnets.

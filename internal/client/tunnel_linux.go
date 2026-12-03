@@ -4,8 +4,10 @@ package client
 
 import (
 	"fmt"
+	"hash/fnv"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 )
 
@@ -82,6 +84,57 @@ func routeDevice(prefix string) (string, bool) {
 // removeSubnetRoute removes a subnet route.
 func removeSubnetRoute(iface, cidr string) error {
 	return runCmd("ip", "route", "del", cidr, "dev", iface)
+}
+
+// Forced routes use a dedicated policy-routing table plus a rule with a
+// priority above main. This overrides a physical-LAN connected route without
+// mutating the main table, so disabling the override restores local access by
+// simply deleting the rule/table entry.
+const forcedRoutePref = "1000"
+
+func forcedRouteTable(iface string) string {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(iface))
+	return strconv.Itoa(10000 + int(h.Sum32()%50000))
+}
+
+func addForcedRoute(iface, cidr string) error {
+	table := forcedRouteTable(iface)
+	if err := runCmd("ip", "rule", "add", "to", cidr, "lookup", table, "pref", forcedRoutePref); err != nil && !routeErrHas(err, "File exists") {
+		return fmt.Errorf("ip rule add forced: %w", err)
+	}
+	if err := runCmd("ip", "route", "add", cidr, "dev", iface, "table", table); err != nil && !routeErrHas(err, "File exists") {
+		return fmt.Errorf("ip route add forced: %w", err)
+	}
+	return nil
+}
+
+func removeForcedRoute(iface, cidr string) error {
+	table := forcedRouteTable(iface)
+	errRule := runCmd("ip", "rule", "del", "to", cidr, "lookup", table, "pref", forcedRoutePref)
+	if errRule != nil && !routeErrHas(errRule, "No such file or directory", "No such process") {
+		return fmt.Errorf("ip rule del forced: %w", errRule)
+	}
+	errRoute := runCmd("ip", "route", "del", cidr, "dev", iface, "table", table)
+	if errRoute != nil && !routeErrHas(errRoute, "No such file or directory", "No such process") {
+		return fmt.Errorf("ip route del forced: %w", errRoute)
+	}
+	return nil
+}
+
+// routeErrHas reports whether a command error mentions one of the expected
+// idempotency messages.
+func routeErrHas(err error, needles ...string) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	for _, n := range needles {
+		if strings.Contains(msg, n) {
+			return true
+		}
+	}
+	return false
 }
 
 // enableIPForwarding enables IP forwarding on Linux (requires root)

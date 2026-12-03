@@ -6,6 +6,9 @@
 > 本文只使用示例域名 `snet.example.com` 与示例公网 IP `203.0.113.10`，请替换为你自己的值。
 > 不要把真实的密钥、令牌、证书私钥或 WireGuard 私钥提交到仓库或粘贴到公开渠道。
 
+> 客户端不内置官方默认协调服务器。部署完成后，在客户端「设置 → 协调服务器」填写
+> `https://snet.example.com:8090`（替换为你的实际域名），创建网络时会自动带入该地址。
+
 ## 快速部署（一键脚本，推荐）
 
 本仓库自带一键部署脚本 `deploy-prod/server/install-cell.sh`，任何用户 clone 本仓库即可使用：
@@ -282,6 +285,7 @@ curl -fsS -H "X-Internal-Admin-Token: $TOKEN" \
 - `.env` 权限保持 `0600`。
 - `8094/tcp` 与 `8096/tcp` 不要暴露公网；内部 RPC 仅绑定 loopback 或管理网，并限制来源 CIDR。
 - 每个 Cell 使用独立密钥；不同 Cell 不要复用同一个密钥。
+- URL 不是密钥：默认 `SNET_PUBLIC_CREATE=open` 时，知道地址即可创建网络。私有/企业部署建议设为 `disabled`（仅管理台创建 managed 网络并分发邀请码）或 `token`（客户端需带 `X-Snet-Create-Token`），并用 `SNET_MAX_NETWORKS`、`SNET_CREATE_PER_HOUR` 限制资源占用。
 
 ## 故障排查
 

@@ -79,3 +79,29 @@ func TestRemoveAllPeersRemovesSubnetRoute(t *testing.T) {
 		t.Fatalf("subnet not cleared: %q", tn.subnet)
 	}
 }
+
+func TestAddAndRemovePeerRoutesForced(t *testing.T) {
+	origAdd, origRemove, origSubnet := addForcedRouteFn, removeForcedRouteFn, addSubnetRouteFn
+	addForcedRouteFn = func(iface, cidr string) error { return nil }
+	addSubnetRouteFn = func(iface, cidr string) error { return nil }
+	removeForcedRouteFn = func(iface, cidr string) error { return nil }
+	t.Cleanup(func() {
+		addForcedRouteFn, removeForcedRouteFn, addSubnetRouteFn = origAdd, origRemove, origSubnet
+	})
+
+	node := protocol.Node{IP: "10.88.0.2", AllowedIPs: []string{"192.168.1.0/24", "192.168.2.0/24"}}
+	installed := make(map[string]bool)
+	if err := addPeerRoutesForced("tun0", node, map[string]bool{"192.168.1.0/24": true}, installed); err != nil {
+		t.Fatal(err)
+	}
+	if !installed["192.168.1.0/24"] {
+		t.Fatalf("forced CIDR not tracked: %+v", installed)
+	}
+	if installed["192.168.2.0/24"] {
+		t.Fatalf("normal CIDR wrongly tracked: %+v", installed)
+	}
+	removePeerRoutesForced("tun0", node, installed)
+	if len(installed) != 0 {
+		t.Fatalf("forced tracking not cleared: %+v", installed)
+	}
+}

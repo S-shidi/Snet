@@ -73,6 +73,22 @@ func removeSubnetRoute(iface, cidr string) error {
 	return runCmd("netsh", "interface", "ipv4", "delete", "route", cidr, "interface="+iface)
 }
 
+// addForcedRoute installs a low-metric route so it wins over the existing
+// on-link LAN route. Deleting it on disable lets Windows fall back to the
+// original connected route.
+func addForcedRoute(iface, cidr string) error {
+	_ = runCmd("netsh", "interface", "ipv4", "delete", "route", cidr, "interface="+iface)
+	if err := runCmd("netsh", "interface", "ipv4", "add", "route", cidr, "interface="+iface, "metric=1", "store=active"); err != nil {
+		return fmt.Errorf("netsh add forced route: %w", err)
+	}
+	return nil
+}
+
+// removeForcedRoute removes the override route.
+func removeForcedRoute(iface, cidr string) error {
+	return runCmd("netsh", "interface", "ipv4", "delete", "route", cidr, "interface="+iface)
+}
+
 // enableIPForwarding enables IP forwarding on Windows (requires admin).
 func enableIPForwarding() error {
 	return runCmd("reg", "add",

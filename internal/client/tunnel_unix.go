@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 )
 
 // tunDeviceName returns the TUN adapter name used by tun.CreateTUN. macOS
@@ -87,6 +88,48 @@ func darwinRouteDevice(target string, host bool) (string, bool) {
 // removeSubnetRoute removes a subnet route.
 func removeSubnetRoute(iface, cidr string) error {
 	return runCmd("route", "delete", "-net", cidr, "-interface", iface)
+}
+
+// Forced routes use "route change" to move an existing exact prefix onto the
+// tunnel and remember the original interface so disabling the override can
+// restore local access. This is best-effort: macOS has no per-destination
+// policy table equivalent to Linux.
+var (
+	darwinForcedMu   sync.Mutex
+	darwinForcedOrig = map[string]string{}
+)
+
+func forcedRouteKey(iface, cidr string) string { return iface + "|" + cidr }
+
+func addForcedRoute(iface, cidr string) error {
+	key := forcedRouteKey(iface, cidr)
+	if orig, ok := darwinRouteDevice(cidr, false); ok && orig != iface {
+		darwinForcedMu.Lock()
+		darwinForcedOrig[key] = orig
+		darwinForcedMu.Unlock()
+	}
+	if err := runCmd("route", "change", "-net", cidr, "-interface", iface); err == nil {
+		return nil
+	}
+	if err := runCmd("route", "add", "-net", cidr, "-interface", iface); err != nil {
+		return fmt.Errorf("route add forced: %w", err)
+	}
+	return nil
+}
+
+func removeForcedRoute(iface, cidr string) error {
+	key := forcedRouteKey(iface, cidr)
+	_ = runCmd("route", "delete", "-net", cidr, "-interface", iface)
+	darwinForcedMu.Lock()
+	orig := darwinForcedOrig[key]
+	delete(darwinForcedOrig, key)
+	darwinForcedMu.Unlock()
+	if orig != "" && orig != iface {
+		if err := runCmd("route", "add", "-net", cidr, "-interface", orig); err != nil {
+			_ = runCmd("route", "change", "-net", cidr, "-interface", orig)
+		}
+	}
+	return nil
 }
 
 // enableIPForwarding enables IP forwarding on macOS/Linux (requires root)

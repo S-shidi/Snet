@@ -26,8 +26,9 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// resolveServer returns a normalized SnetServ address, falling back to the
-// official server when the caller leaves it empty.
+// resolveServer normalizes a server embedded in an invite link. Legacy links
+// without a server binding fall back to the legacy official server so old
+// invites keep working; new networks never use this fallback.
 func resolveServer(server string) string {
 	if strings.TrimSpace(server) == "" {
 		return constants.DefaultServer
@@ -212,7 +213,9 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		if req.ApprovalRequired != nil {
 			approval = *req.ApprovalRequired
 		}
-		server := resolveServer(req.Server)
+		// An empty address is resolved by Daemon.Create from the user's
+		// configured default server; there is no bundled official fallback.
+		server := req.Server
 		var tags []string
 		if req.Tags != nil {
 			tags = *req.Tags
@@ -628,6 +631,25 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		w.WriteHeader(204)
 	})
 
+	mux.HandleFunc("GET /ctl/default-server", func(w http.ResponseWriter, r *http.Request) {
+		writeCtlJSON(w, 200, map[string]string{"server": d.DefaultServerURL()})
+	})
+
+	mux.HandleFunc("POST /ctl/default-server", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Server string `json:"server"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.SetDefaultServerURL(req.Server); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		w.WriteHeader(204)
+	})
+
 	mux.HandleFunc("GET /ctl/server-ip", func(w http.ResponseWriter, r *http.Request) {
 		writeCtlJSON(w, 200, map[string]string{"ip": d.DefaultServerIP()})
 	})
@@ -662,6 +684,23 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		}
 		if err := d.SetRouteEnabled(req.Nid, req.CIDR, req.Enabled); err != nil {
 			writeCtlErr(w, 500, err)
+			return
+		}
+		w.WriteHeader(204)
+	})
+
+	mux.HandleFunc("POST /ctl/route-force", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Nid   string `json:"nid"`
+			CIDR  string `json:"cidr"`
+			Force bool   `json:"force"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.SetRouteForced(req.Nid, req.CIDR, req.Force); err != nil {
+			writeCtlErr(w, 409, err)
 			return
 		}
 		w.WriteHeader(204)

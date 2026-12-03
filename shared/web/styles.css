@@ -1648,9 +1648,40 @@ pre.code { user-select: all; }
   .member-grid { grid-template-columns: 1fr; }
   .net-detail-head { gap: 10px; }
   .empty-state-actions { grid-template-columns: 1fr; max-width: 100%; }
-  .detail-title-row { flex-wrap: nowrap; gap: 6px; }
-  .detail-title-row > .detail-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .detail-head-actions { width: auto; justify-content: flex-end; gap: 6px; }
+}
+
+/* Above the phone breakpoint the name, coordination server and actions share
+   one row; the name shrinks first so the URL never jumps past the actions. */
+@media (min-width: 561px) {
+  .detail-title-row > .detail-title {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* Phone / Android WebView: keep the name and its actions on one row and
+   move only the coordination-server badge to a second row. */
+@media (max-width: 560px) {
+  .detail-title-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "title actions" "server server";
+    align-items: center;
+    gap: 6px 8px;
+  }
+  .detail-title-row > .detail-title {
+    grid-area: title;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .detail-title-row > .detail-head-actions { grid-area: actions; justify-self: end; margin-left: 0; }
+  .detail-title-row > .custom-snet-serv { grid-area: server; justify-self: start; min-width: 0; max-width: 100%; }
 }
 /* ── Subnet route summary ────────────────────────────────────── */
 .subnet-route-summary {
@@ -1718,6 +1749,18 @@ pre.code { user-select: all; }
 .subnet-route-state.disabled,
 .subnet-route-state.self,
 .subnet-route-state.local-conflict { color: var(--faint); opacity: .8; }
+.subnet-route-state.local-conflict-forced { color: var(--warn); }
+.subnet-route-row.has-force .subnet-route-cidr { padding-right: 86px; }
+.subnet-route-force-btn {
+  position: absolute; right: 50px; top: 50%; transform: translateY(-50%);
+  z-index: 1; padding: 1px 5px; border-radius: 5px; font-size: 10px; line-height: 16px;
+  color: var(--warn); background: transparent; border: 1px solid rgba(245,158,11,.45);
+  cursor: pointer;
+}
+.subnet-route-force-btn:hover { background: rgba(245,158,11,.12); }
+.subnet-route-force-btn.active { color: var(--faint); border-color: rgba(148,163,184,.4); }
+.subnet-route-force-btn.active:hover { color: var(--text); }
+.subnet-route-force-btn:disabled { opacity: .5; cursor: not-allowed; }
 .subnet-route-node {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--text); font-size: 12px; text-align: left;
@@ -1992,6 +2035,8 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
 .settings-card > .settings-note:empty, .settings-nat-list:empty { display: none; }
 .settings-card > .settings-note.ok { color: var(--ok); }
 .settings-card > .settings-note.err { color: var(--err); }
+.settings-link { color: var(--accent2); text-decoration: none; }
+.settings-link:hover { text-decoration: underline; }
 .settings-nat-list { line-height: 1.65; font-variant-numeric: tabular-nums; }
 .settings-about { padding: 16px; }
 .settings-about .about-intro { max-width: 430px; font-size: 12.5px; color: #9aa7bc; }

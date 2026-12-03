@@ -2,7 +2,6 @@
  * Thin adapter: provides Backend + auth flow, delegates UI to shared/ui.ts.
  */
 import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq } from "../../../shared/web/types.js";
-import { DEFAULT_SERVER } from "../../../shared/web/types.js";
 import { init } from "../../../shared/web/ui.js";
 
 const NS = "/ctl";
@@ -192,6 +191,10 @@ const backend: Backend = {
     await api("/server-ip", jsonPost("/server-ip", { ip }));
   },
 
+  async setDefaultServer(server: string): Promise<void> {
+    await api("/default-server", jsonPost("/default-server", { server }));
+  },
+
   async setRole(params: { nid: string; nodeId: string; role: string }): Promise<void> {
     await api("/role", jsonPost("/role", { nid: params.nid, nodeId: params.nodeId, role: params.role }));
   },
@@ -226,6 +229,10 @@ const backend: Backend = {
 
   async setRouteEnabled(params: { nid: string; cidr: string; enabled: boolean }): Promise<void> {
     await api("/route-enabled", jsonPost("/route-enabled", params));
+  },
+
+  async setRouteForced(params: { nid: string; cidr: string; force: boolean }): Promise<void> {
+    await api("/route-force", jsonPost("/route-force", params));
   },
 
   async setRelayOptions(params: { allowRelay: boolean; useRelay?: boolean }): Promise<void> {

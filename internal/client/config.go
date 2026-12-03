@@ -106,6 +106,12 @@ type Config struct {
 	// plane works without client-side DNS. The URL hostname is kept for TLS.
 	DefaultServerIP string `json:"defaultServerIp,omitempty"`
 
+	// DefaultServerURL is the coordination server used for new networks when
+	// the create request leaves the address empty. It is configured by the
+	// user in the client settings; empty means no bundled/default server and
+	// the user must enter one explicitly.
+	DefaultServerURL string `json:"defaultServerUrl,omitempty"`
+
 	// NATMapping enables automatic inbound port mapping (UPnP-IGD /
 	// NAT-PMP / PCP) for this device's WireGuard ports. nil means enabled:
 	// the product is zero-config, and a device whose gateway cooperates gets
@@ -131,6 +137,12 @@ type Config struct {
 	// A missing key means enabled, preserving the original all-routes-on
 	// behavior when upgrading an existing config.
 	RouteEnabled map[string]bool `json:"routeEnabled,omitempty"`
+
+	// RouteForce stores per-route explicit overrides for CIDRs that overlap
+	// this machine's physical LAN. A missing or false entry keeps the safe
+	// default: the conflicting route is skipped. True means the user accepted
+	// the warning and wants the SNET gateway route to take precedence.
+	RouteForce map[string]bool `json:"routeForce,omitempty"`
 }
 
 // RelayAllowed reports whether this device may act as a relay gateway.
@@ -167,6 +179,35 @@ func (c *Config) SetRouteAllowed(nid, cidr string, enabled bool) bool {
 		return false
 	}
 	c.RouteEnabled[key] = enabled
+	return true
+}
+
+// RouteForced reports whether the user explicitly overrode the local-LAN
+// conflict for a delegated route.
+func (c *Config) RouteForced(nid, cidr string) bool {
+	if c == nil || c.RouteForce == nil {
+		return false
+	}
+	return c.RouteForce[nid+"|"+cidr]
+}
+
+// SetRouteForced updates and returns whether the stored value changed.
+func (c *Config) SetRouteForced(nid, cidr string, force bool) bool {
+	if c == nil {
+		return false
+	}
+	key := nid + "|" + cidr
+	if c.RouteForce == nil {
+		c.RouteForce = make(map[string]bool)
+	}
+	if old, ok := c.RouteForce[key]; ok && old == force {
+		return false
+	}
+	if force {
+		c.RouteForce[key] = true
+	} else {
+		delete(c.RouteForce, key)
+	}
 	return true
 }
 

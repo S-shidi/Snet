@@ -26,6 +26,13 @@ func removeHostRoute(_, _ string) error   { return nil }
 func addSubnetRoute(_, _ string) error    { return nil }
 func removeSubnetRoute(_, _ string) error { return nil }
 
+// Android routes are installed by VpnService.Builder, so a per-prefix
+// conflict override cannot be applied from the Go daemon yet.
+func addForcedRoute(_, _ string) error {
+	return fmt.Errorf("当前平台不支持强制覆盖本地局域网冲突")
+}
+func removeForcedRoute(_, _ string) error { return nil }
+
 // enableIPForwarding is a no-op on Android; the kernel handles it.
 func enableIPForwarding() error { return nil }
 

@@ -4,7 +4,7 @@
  * Platform adapters (Desktop/Web/Android) provide a Backend implementation
  * and call init() to wire everything up.
  */
-import { DEFAULT_SERVER, type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo, type WireGuardExport, type NetInfoDetail, type PeersResp, type CreateResp, type JoinResp, type PeerDirect, type NetInfo, type NetNode, type RelayRoute, type IngressRoute, type CreateIngressReq } from "./types.js";
+import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo, type WireGuardExport, type NetInfoDetail, type PeersResp, type CreateResp, type JoinResp, type PeerDirect, type NetInfo, type NetNode, type RelayRoute, type IngressRoute, type CreateIngressReq } from "./types.js";
 import { $, esc, SPIN, fmtBytes, onlineCount, toast, copyText, renderQR, loadQR, openModal, closeModal, confirmDialog, initTabs } from "./utils.js";
 import { subnetCheck, subnetWidgetHTML, subnetWidgetInit } from "./subnet.js";
 
@@ -47,27 +47,17 @@ function loadSettings(): Settings {
     wgport = DEFAULT_SETTINGS.wgport;
   }
   const s = { wgport };
-  // Drop stale settings from older builds, including the removed global server.
+  // Only the local WireGuard port lives here; the default coordination server
+  // is stored in the daemon config so all client surfaces share it.
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); } catch { /* storage unavailable */ }
   return s;
 }
-function isOfficialServer(addr: string): boolean {
-  const v = String(addr || "").trim().replace(/\/+$/, "");
-  return !v || v === DEFAULT_SERVER.replace(/\/+$/, "");
-}
 
-function serverKey(addr: string): string {
-  let v = String(addr || "").trim() || DEFAULT_SERVER;
-  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(v)) v = "https://" + v;
-  return v.replace(/\/+$/, "").toLowerCase();
-}
-
-// One owned network per device per SnetServ: the same device may create
-// another network only on a different coordination server.
-function ownedNetworkOnServer(server: string): NetInfo | undefined {
-  const key = serverKey(server);
-  return (status?.networks ?? []).find((n) =>
-    n.owner && n.serverState !== "gone" && serverKey(n.snetServUrl || "") === key);
+// A client may own only one default network. Network tiers (default,
+// enhanced, enterprise, ...) will get separate limits later; for now every
+// client has a single default network regardless of coordination server.
+function ownedDefaultNetwork(): NetInfo | undefined {
+  return (status?.networks ?? []).find((n) => n.owner && n.serverState !== "gone");
 }
 
 function compareClientVersions(a: string, b: string): number {
@@ -906,7 +896,7 @@ function openNetworkChooser() {
       <button type="button" class="network-choice-card" id="choice-create">
         <span class="choice-icon">+</span>
         <b>创建新网络</b>
-        <small>创建一个新的虚拟网络并邀请设备加入（每个协调服务仅能创建一个）</small>
+        <small>创建一个新的默认网络并邀请设备加入（每个客户端仅能创建一个默认网络）</small>
       </button>
       <button type="button" class="network-choice-card" id="choice-join">
         <span class="choice-icon">→</span>
@@ -2093,16 +2083,16 @@ async function openIngressModal(nid: string) {
         <p class="hint" style="margin:0 0 8px">可以选择尚未开启“允许公网访问”的设备；映射会保留，待设备开启后自动生效。</p>
         <p class="hint" style="margin:0 0 8px">同一协调服务下多个网络共享公网入口；域名全局唯一，网段不能与已配置公网访问的网络重复。</p>
         <div class="ingress-form-row">
-          <div class="form-field" style="width:120px;flex:none">
-            <label for="ingress-scheme">上游协议</label>
-            <select id="ingress-scheme" class="form-control"><option value="http">HTTP</option><option value="https">HTTPS</option></select>
-          </div>
           <div class="form-field" style="flex:1">
             <label for="ingress-domain">域名</label>
             <input id="ingress-domain" class="form-control" type="text" placeholder="例如 camera.example.com" autocomplete="off" spellcheck="false" />
           </div>
         </div>
         <div class="ingress-form-row">
+          <div class="form-field" style="width:120px;flex:none">
+            <label for="ingress-scheme">上游协议</label>
+            <select id="ingress-scheme" class="form-control"><option value="http">HTTP</option><option value="https">HTTPS</option></select>
+          </div>
           <div class="form-field" style="flex:1">
             <label for="ingress-target">目标设备</label>
             <select id="ingress-target" class="form-control" ${targetOpts ? "" : "disabled"}>
@@ -2188,6 +2178,7 @@ function suggestedCreateSubnet(): string {
 
 function openCreateModal() {
   const s = loadSettings();
+  const defaultServer = String(status?.defaultServer || "").trim();
   openModal({
     title: "创建网络",
     body: `<div class="network-form">
@@ -2206,9 +2197,9 @@ function openCreateModal() {
       <details class="form-advanced">
         <summary>高级设置</summary>
         <div class="form-field">
-          <label for="m-server">协调服务（可选）</label>
-          <input id="m-server" class="form-control" type="url" placeholder="留空使用官方 SnetServ" autocomplete="off" />
-          <p class="hint">每个协调服务仅能创建一个网络；如需再创建，请更换协调服务。</p>
+          <label for="m-server">协调服务器</label>
+          <input id="m-server" class="form-control" type="url" value="${esc(defaultServer)}" placeholder="例如 https://snet.example.com:8090" autocomplete="off" />
+          <p class="hint"><a class="settings-link" href="https://github.com/S-shidi/Snet/blob/master/docs/server-deployment.md" target="_blank" rel="noopener noreferrer">如何快速部署协调服务器 ↗</a></p>
         </div>
       </details>
       <p class="msg" id="m-result"></p>
@@ -2238,10 +2229,11 @@ function openCreateModal() {
           const subnet = chk.value;
           const server = (body.querySelector("#m-server") as HTMLInputElement)?.value.trim() || "";
           if (!name) throw new Error("请输入网络名称");
-          const owned = ownedNetworkOnServer(server);
+          if (!server) throw new Error("请填写协调服务器地址，或先在设置中配置默认协调服务器");
+          const owned = ownedDefaultNetwork();
           if (owned) {
             const label = owned.name || owned.networkId;
-            throw new Error(`该协调服务上你已创建网络「${label}」，每个协调服务仅能创建一个；请更换协调服务或先删除现有网络`);
+            throw new Error(`本设备已创建默认网络「${label}」，每个客户端仅允许创建一个默认网络；如需再创建，请先删除现有网络`);
           }
           if (!(await confirmAndroidSingleNetwork("创建新网络"))) {
             submit.disabled = false;
@@ -2342,7 +2334,7 @@ function openJoinModal() {
           const info = await backend.inspectInvite(link);
           if (seq !== inspectSeq) return;
           inviteServer = String(info.server || "").trim();
-          if (!inviteServer || isOfficialServer(inviteServer)) return;
+          if (!inviteServer) return;
           const known = (status?.networks ?? []).some((n) => {
             const s = String(n.snetServUrl || "").trim().replace(/\/+$/, "");
             return s && s === inviteServer.replace(/\/+$/, "");
@@ -2427,7 +2419,7 @@ function openJoinModal() {
             throw new Error("已向该网络发起申请，请勿重复请求！");
           }
           if (!inviteServer) await updateServerNote();
-          if (inviteServer && !isOfficialServer(inviteServer)) {
+          if (inviteServer) {
             const known = (status?.networks ?? []).some((n) => {
               const s = String(n.snetServUrl || "").trim().replace(/\/+$/, "");
               return s && s === inviteServer.replace(/\/+$/, "");
@@ -2493,12 +2485,12 @@ function aboutNetworksHTML(): string {
     const state = networkTabStatus(n);
     const name = n.name || n.networkId;
     const id = String(n.networkId || "").slice(0, 8);
-    const server = String(n.snetServUrl || "").trim() || DEFAULT_SERVER;
+    const server = String(n.snetServUrl || "").trim();
     return `<div class="settings-network-row">
       <span class="network-dot ${state.cls}" title="${esc(state.label)}"></span>
       <div class="settings-network-main">
         <div class="settings-network-title">${esc(name)}</div>
-        <div class="settings-network-meta" title="${esc(server)}">ID ${esc(id)} · ${esc(server)}</div>
+        <div class="settings-network-meta" title="${esc(server)}">ID ${esc(id)} · ${esc(server || "未配置服务器")}</div>
       </div>
       <span class="settings-network-state ${state.cls}">${esc(state.label)}</span>
     </div>`;
@@ -2589,16 +2581,18 @@ function openSettingsModal() {
           </div>
           <p class="settings-note" id="s-nat-state">${!status ? "后台服务未运行" : !natEnabled ? "已关闭" : natLines.length ? `已映射 ${natLines.length} 个端口` : "正在等待路由器分配映射…"}</p>
           <div class="settings-note muted settings-nat-list" id="s-nat-list">${natLines.map(esc).join("<br>")}${natErr ? `<div class="err">端口 ${natErr.port}: ${esc(natErr.error)}</div>` : ""}</div>
-          ${backend.setServerIP ? `<div class="settings-row" id="s-server-ip-row">
-            <div class="settings-row-main">
-              <div class="settings-row-title">控制面服务器 IP</div>
-              <div class="settings-row-desc">可选：固定官方服务器的拨号 IP，避免依赖本地 DNS</div>
-            </div>
-          </div>
+        </div>
+      </section>
+
+      <section class="settings-group">
+        <div class="settings-group-head"><h3>协调服务器</h3><span>新建网络的默认地址</span></div>
+        <div class="settings-card">
           <div class="settings-row" style="gap:8px">
-            <input id="s-server-ip" class="form-control" inputmode="numeric" placeholder="IPv4 地址（留空自动解析）" />
-            <button id="s-server-ip-save" type="button" class="btn ghost sm">保存</button>
-          </div>` : ""}
+            <input id="s-default-server" class="form-control" type="url" value="${esc(status?.defaultServer || "")}" placeholder="例如 https://snet.example.com:8090" autocomplete="off" ${!status ? "disabled" : ""} />
+            <button id="s-default-server-save" type="button" class="btn ghost sm" ${!status ? "disabled" : ""}>保存</button>
+          </div>
+          <p class="settings-note" id="s-default-server-state">${status?.defaultServer ? "创建网络时会默认使用此地址" : "未配置；创建网络时需手动填写地址"}</p>
+          <p class="settings-note"><a class="settings-link" href="https://github.com/S-shidi/Snet/blob/master/docs/server-deployment.md" target="_blank" rel="noopener noreferrer">如何快速部署协调服务器 ↗</a></p>
         </div>
       </section>
 
@@ -2848,16 +2842,18 @@ function openSettingsModal() {
         openChangePasswordModal();
       });
 
-      if (backend.getServerIP) {
-        const ipInput = body.querySelector<HTMLInputElement>("#s-server-ip");
-        if (ipInput) void backend.getServerIP().then((v) => { ipInput.value = v || ""; }).catch(() => {});
-        body.querySelector<HTMLButtonElement>("#s-server-ip-save")?.addEventListener("click", async (e) => {
+      if (backend.setDefaultServer) {
+        body.querySelector<HTMLButtonElement>("#s-default-server-save")?.addEventListener("click", async (e) => {
           const btn = e.currentTarget as HTMLButtonElement;
-          const ip = body.querySelector<HTMLInputElement>("#s-server-ip")?.value.trim() ?? "";
+          const input = body.querySelector<HTMLInputElement>("#s-default-server");
+          const state = body.querySelector<HTMLElement>("#s-default-server-state");
+          const server = input?.value.trim() ?? "";
           btn.disabled = true;
           try {
-            await backend.setServerIP!(ip);
-            toast(ip ? "已固定服务器 IP" : "已恢复自动解析", "ok");
+            await backend.setDefaultServer!(server);
+            if (state) state.textContent = server ? "创建网络时会默认使用此地址" : "未配置；创建网络时需手动填写地址";
+            toast(server ? "默认协调服务器已保存" : "已清除默认协调服务器", "ok");
+            await refresh();
           } catch (err) {
             toast(String(err), "err");
           } finally {
@@ -3116,7 +3112,7 @@ function subnetRouteSummaryHTML(n: NetInfo, r: PeersResp | undefined, routes: Re
     const nd = nodes.get(rt.targetNodeId);
     const isSelf = !!r?.self?.id && rt.targetNodeId === r.self.id;
     const online = connected && (isSelf || !!nd?.online);
-    let state: "direct" | "relay" | "no-relay" | "offline" | "disabled" | "self" | "local-conflict";
+    let state: "direct" | "relay" | "no-relay" | "offline" | "disabled" | "self" | "local-conflict" | "local-conflict-forced";
     let label: string;
 
     if (rt.enabled === false) {
@@ -3125,6 +3121,9 @@ function subnetRouteSummaryHTML(n: NetInfo, r: PeersResp | undefined, routes: Re
     } else if (rt.localState === "self") {
       state = "self";
       label = rt.localReason || "本机即该网段网关，无需安装隧道路由";
+    } else if (rt.localState === "local-conflict-forced") {
+      state = "local-conflict-forced";
+      label = rt.localReason || "已强制覆盖本地局域网冲突";
     } else if (rt.localState === "local-conflict") {
       state = "local-conflict";
       label = rt.localReason || "与本地局域网冲突，已跳过";
@@ -3153,16 +3152,24 @@ function subnetRouteSummaryHTML(n: NetInfo, r: PeersResp | undefined, routes: Re
 
     const nodeName = nd?.deviceName?.trim() || (nd?.id || rt.targetNodeId).slice(0, 8);
     const nodeTitle = nd?.deviceName?.trim() || nd?.id || rt.targetNodeId;
-    const icon = state === "direct" || state === "relay" || state === "self" || state === "local-conflict" ? arrow : cross;
+    const icon = state === "direct" || state === "relay" || state === "self" || state === "local-conflict" || state === "local-conflict-forced" ? arrow : cross;
     const localSkipped = state === "self" || state === "local-conflict";
     const inactive = rt.enabled === false || localSkipped || state === "offline" || state === "no-relay";
+    const forceControl = isAndroidClient()
+      ? ""
+      : state === "local-conflict"
+        ? `<button type="button" class="subnet-route-force-btn" data-route-force="1" data-route-nid="${esc(n.networkId)}" data-route-cidr="${esc(rt.cidr)}" title="强制覆盖本地局域网冲突">强制</button>`
+        : state === "local-conflict-forced"
+          ? `<button type="button" class="subnet-route-force-btn active" data-route-force="0" data-route-nid="${esc(n.networkId)}" data-route-cidr="${esc(rt.cidr)}" title="取消强制并恢复本地路由">恢复</button>`
+          : "";
     const nodeDot = `<span class="status-dot ${online ? "ok" : "off"}" title="${online ? "在线" : "离线"}"></span>`;
-    return `<div class="subnet-route-row${inactive ? " inactive" : ""}">
+    return `<div class="subnet-route-row${inactive ? " inactive" : ""}${forceControl ? " has-force" : ""}">
       <span class="subnet-route-node" title="${esc(nodeTitle)}">${nodeDot}${esc(nodeName)}</span>
       <span class="subnet-route-state ${state}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${icon}</span>
       <code class="subnet-route-cidr" title="${esc(rt.cidr)}">${esc(rt.cidr)}</code>
+      ${forceControl}
       <label class="switch subnet-route-switch" title="${localSkipped ? esc(label) : "启用 / 停用该路由"}">
-        <input type="checkbox" aria-label="启用路由 ${esc(rt.cidr)}" data-route-toggle="1" data-route-nid="${esc(n.networkId)}" data-route-cidr="${esc(rt.cidr)}" ${rt.enabled !== false ? "checked" : ""} ${localSkipped ? "disabled" : ""} />
+        <input type="checkbox" aria-label="启用路由 ${esc(rt.cidr)}" data-route-toggle="1" data-route-nid="${esc(n.networkId)}" data-route-cidr="${esc(rt.cidr)}" ${rt.enabled !== false ? "checked" : ""} ${state === "self" ? "disabled" : ""} />
         <span class="slider"></span>
       </label>
     </div>`;
@@ -3929,11 +3936,10 @@ function networkDetailHTML(n: NetInfo): string {
   const routes = ownerInfo[n.networkId]?.routes ?? r?.routes ?? [];
   const iconMore = '<svg viewBox="0 0 24 24" fill="currentColor" width="15" height="15"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>';
   const snetServUrl = String(n.snetServUrl || "").trim();
-  const customSnetServ = !!snetServUrl && !isOfficialServer(snetServUrl);
   const snetServLabel = (() => {
     try { return new URL(snetServUrl).host; } catch { return snetServUrl; }
   })();
-  const serverBadge = customSnetServ
+  const serverBadge = snetServUrl
     ? `<span class="pill custom-snet-serv" title="协调服务：${esc(snetServUrl)}">${esc(snetServLabel)}</span>`
     : "";
   const more = `<div class="detail-more">
@@ -4092,6 +4098,21 @@ function applyRouteEnabledToCaches(nid: string, cidr: string, enabled: boolean) 
   }
 }
 
+function applyRouteForcedToCaches(nid: string, cidr: string, force: boolean) {
+  for (const routes of [peerDetails[nid]?.routes, ownerInfo[nid]?.routes]) {
+    const route = routes?.find((r) => r.cidr === cidr);
+    if (!route) continue;
+    if (force) {
+      route.enabled = true;
+      route.localState = "local-conflict-forced";
+      route.localReason = "已强制覆盖本地局域网冲突，本地该网段可能不可达";
+    } else if (route.localState === "local-conflict-forced") {
+      route.localState = "local-conflict";
+      route.localReason = "与本地局域网冲突，已跳过";
+    }
+  }
+}
+
 function bindNetworkDetailEvents() {
   const detail = $("#net-detail");
   if (!detail) return;
@@ -4105,6 +4126,29 @@ function bindNetworkDetailEvents() {
     const ingressConfig = target.closest<HTMLButtonElement>("[data-ingress-config]");
     if (ingressConfig && detailNid) {
       void openIngressModal(detailNid);
+      return;
+    }
+    const forceBtn = target.closest<HTMLButtonElement>("[data-route-force]");
+    if (forceBtn) {
+      const nid = forceBtn.dataset.routeNid || detailNid || "";
+      const cidr = forceBtn.dataset.routeCidr || "";
+      const force = forceBtn.dataset.routeForce === "1";
+      if (!nid || !cidr) return;
+      const msg = force
+        ? `强制让 ${cidr} 经由 SNET 网关转发，会覆盖本机物理局域网中的同网段地址，本地该网段设备将不可达；若该网段包含协调/中继地址，操作会被拒绝。确定继续？`
+        : `取消强制后，${cidr} 将按本地局域网冲突规则跳过。确定继续？`;
+      if (!(await confirmDialog(force ? "强制覆盖本地网段" : "取消强制覆盖", msg, force))) return;
+      forceBtn.disabled = true;
+      try {
+        await backend.setRouteForced({ nid, cidr, force });
+        applyRouteForcedToCaches(nid, cidr, force);
+        renderNetworkDetail();
+        void refreshAfterDeviceChange();
+      } catch (err) {
+        toast(String(err), "err");
+      } finally {
+        forceBtn.disabled = false;
+      }
       return;
     }
     const moreBtn = target.closest<HTMLButtonElement>("#detail-more-btn");

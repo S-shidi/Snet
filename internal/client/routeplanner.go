@@ -27,11 +27,22 @@ type RoutePlanner struct {
 	// overlap this machine's physical LAN. The caller surfaces these in the
 	// network status so the user knows a route was deliberately ignored.
 	skipped []string
+	// forced holds delegated CIDRs that overlap the physical LAN but were
+	// explicitly overridden by the user. The route installer must use the
+	// platform's override path for these.
+	forced []string
+	// allowForce decides whether a conflicting CIDR may be forced.
+	allowForce func(cidr string) bool
 }
 
 // NewRoutePlanner returns a planner for the given node and switch state.
-func NewRoutePlanner(selfID string, useRelay bool) *RoutePlanner {
-	return &RoutePlanner{selfID: selfID, useRelay: useRelay}
+// An optional force predicate may be supplied to honour per-route overrides.
+func NewRoutePlanner(selfID string, useRelay bool, forceFn ...func(string) bool) *RoutePlanner {
+	p := &RoutePlanner{selfID: selfID, useRelay: useRelay}
+	if len(forceFn) > 0 {
+		p.allowForce = forceFn[0]
+	}
+	return p
 }
 
 // Apply returns the peer list with the delegated routes injected. The input
@@ -45,6 +56,7 @@ func (p *RoutePlanner) Apply(peers []protocol.Node, routes []protocol.Route) []p
 		return peers
 	}
 	p.skipped = nil
+	p.forced = nil
 	if !p.useRelay || len(routes) == 0 || len(peers) == 0 {
 		return peers
 	}
@@ -60,8 +72,12 @@ func (p *RoutePlanner) Apply(peers []protocol.Node, routes []protocol.Route) []p
 			continue
 		}
 		if localLANConflict(r.CIDR) {
-			p.skipped = append(p.skipped, r.CIDR)
-			continue
+			if p.allowForce != nil && p.allowForce(r.CIDR) {
+				p.forced = append(p.forced, r.CIDR)
+			} else {
+				p.skipped = append(p.skipped, r.CIDR)
+				continue
+			}
 		}
 		byTarget[r.TargetNodeID] = append(byTarget[r.TargetNodeID], r.CIDR)
 	}
@@ -95,6 +111,16 @@ func (p *RoutePlanner) Skipped() []string {
 		return nil
 	}
 	return p.skipped
+}
+
+// Forced returns the delegated CIDRs that overlap this machine's physical LAN
+// but were installed because the user explicitly forced them. It is only
+// populated by the most recent Apply.
+func (p *RoutePlanner) Forced() []string {
+	if p == nil {
+		return nil
+	}
+	return p.forced
 }
 
 // ServedBySelf returns the CIDRs that are delegated to this node itself. The
