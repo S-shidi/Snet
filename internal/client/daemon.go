@@ -3494,19 +3494,49 @@ func globalIPv6Endpoint(port int) (string, bool) {
 // so the owner can still see this device. Empty nid leaves all networks.
 func (d *Daemon) Leave(nid string) error {
 	d.mu.Lock()
-	defer d.mu.Unlock()
-
 	if nid == "" {
+		ids := make([]string, 0, len(d.cfg.Networks))
 		for id := range d.cfg.Networks {
+			ids = append(ids, id)
 			d.leaveLocked(id)
 		}
-		return d.save()
+		err := d.save()
+		d.mu.Unlock()
+		for _, id := range ids {
+			go d.markNodeOfflineBestEffort(id)
+		}
+		return err
 	}
 	if _, ok := d.cfg.Networks[nid]; !ok {
+		d.mu.Unlock()
 		return fmt.Errorf("网络 %s 未找到", nid)
 	}
 	d.leaveLocked(nid)
-	return d.save()
+	err := d.save()
+	d.mu.Unlock()
+	go d.markNodeOfflineBestEffort(nid)
+	return err
+}
+
+// markNodeOfflineBestEffort tells the server this node is offline right away,
+// instead of leaving peers to wait for the 60s LastSeen TTL. It is best-effort:
+// leaving the tunnel still succeeds if the coordination server is unreachable.
+func (d *Daemon) markNodeOfflineBestEffort(nid string) {
+	d.mu.Lock()
+	nc := d.cfg.Networks[nid]
+	if nc == nil || nc.Active || nc.Token == "" {
+		d.mu.Unlock()
+		return
+	}
+	api, _, err := d.apiForNetworkLocked(nid)
+	token := nc.Token
+	d.mu.Unlock()
+	if err != nil {
+		return
+	}
+	if err := api.MarkNodeOffline(nid, token); err != nil {
+		log.Printf("mark node offline %s: %v", nid, err)
+	}
 }
 
 func (d *Daemon) leaveLocked(nid string) {

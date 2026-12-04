@@ -509,6 +509,12 @@ func (c *apiClient) Gateways(nid, token string) ([]protocol.GatewayInfo, error) 
 
 // MarkNodesSeen refreshes LastSeen for peers this node has recently seen at
 // the WireGuard data plane.
+// MarkNodeOffline clears this node's presence on the coordination server so
+// peers see it offline immediately after the user switches the network off.
+func (c *apiClient) MarkNodeOffline(nid, token string) error {
+	return c.do(http.MethodPost, "/api/v1/networks/"+nid+"/nodes/offline", token, nil, nil)
+}
+
 func (c *apiClient) MarkNodesSeen(nid, token string, nodeIDs []string) error {
 	if len(nodeIDs) == 0 {
 		return nil

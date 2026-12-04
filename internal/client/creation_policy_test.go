@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/S-shidi/snet/shared/protocol"
 )
@@ -64,5 +65,31 @@ func TestCreateNetworkSendsVerificationCode(t *testing.T) {
 	}
 	if got.CreateCode != "SNET-TEST-26" {
 		t.Fatalf("createCode = %q", got.CreateCode)
+	}
+}
+
+func TestLeaveMarksNodeOffline(t *testing.T) {
+	hit := make(chan struct{}, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/networks/NET1/nodes/offline" && r.Header.Get("Authorization") == "Bearer tok" {
+			hit <- struct{}{}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	d, _ := newTestDaemon(t)
+	d.cfg.Networks = map[string]*NetworkCfg{
+		"NET1": {NodeID: "self", Token: "tok", IP: "10.88.0.2", Subnet: "10.88.0.0/24", Active: true, SnetServURL: srv.URL},
+	}
+	if err := d.Leave("NET1"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-hit:
+	case <-time.After(2 * time.Second):
+		t.Fatal("offline endpoint was not called")
 	}
 }
