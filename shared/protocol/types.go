@@ -25,6 +25,37 @@ const APIVersion = 1
 // version. Absent header (legacy clients/servers) means "no enforcement".
 const VersionHeader = "X-Snet-Api-Version"
 
+// CreateCodeHeader lets clients present the public network-creation code
+// without changing the request body. CreateNetworkReq.CreateCode is the
+// preferred path; the header remains for CLI/curl compatibility.
+const CreateCodeHeader = "X-Snet-Create-Code"
+
+// Network creation policy modes. The server seeds the policy once from
+// deployment flags/env and then lets the admin console change it at runtime.
+const (
+	NetworkCreationOpen     = "open"
+	NetworkCreationCode     = "code"
+	NetworkCreationDisabled = "disabled"
+)
+
+// NetworkCreationPolicy is returned by the public policy endpoint and the
+// internal admin RPC. It never contains the configured code itself.
+type NetworkCreationPolicy struct {
+	Mode         string `json:"mode"`
+	CodeRequired bool   `json:"codeRequired"`
+	CodeSet      bool   `json:"codeSet,omitempty"`
+	UpdatedAt    int64  `json:"updatedAt,omitempty"`
+}
+
+// SetNetworkCreationPolicyReq is the admin-only request used to change the
+// creation policy. Code is accepted only on write and is stored hashed.
+type SetNetworkCreationPolicyReq struct {
+	Mode string `json:"mode"`
+	// Code sets or rotates the verification code. Empty keeps an existing
+	// code when Mode is "code"; switching to open/disabled clears it.
+	Code string `json:"code,omitempty"`
+}
+
 // RelayCtrlPrefix leads each control packet a client sends to a network's
 // relay port. WireGuard messages start with a type byte of 1..4, so this
 // prefix cannot collide with real tunnel traffic. Old relays merely fan the
@@ -210,6 +241,9 @@ type CreateNetworkReq struct {
 	// AllowOverlap permits an explicitly chosen subnet that overlaps an
 	// existing network. Default false: overlapping networks are rejected.
 	AllowOverlap bool `json:"allowOverlap,omitempty"`
+	// CreateCode is required when the server's creation policy is "code".
+	// It is normalized and compared against a stored hash server-side.
+	CreateCode string `json:"createCode,omitempty"`
 }
 
 type CreateNetworkResp struct {
