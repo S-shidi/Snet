@@ -44,14 +44,3 @@ func TestCreateWithoutDefaultServerIsRejected(t *testing.T) {
 		t.Fatalf("Create without a server error = %v, want missing default server", err)
 	}
 }
-
-func TestCreateRejectsSecondOwnedDefaultNetwork(t *testing.T) {
-	d, _ := newTestDaemon(t)
-	d.cfg.Networks = map[string]*NetworkCfg{
-		"NET1": {Owner: true, SnetServURL: "https://other.example.com:8090"},
-	}
-	_, err := d.Create("https://cell.example.com:8090", 51820, "second", "10.88.0.0/24", false)
-	if err == nil || !strings.Contains(err.Error(), "仅允许创建一个默认网络") {
-		t.Fatalf("second Create error = %v, want default-network limit", err)
-	}
-}

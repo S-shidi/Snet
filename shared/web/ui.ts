@@ -53,13 +53,6 @@ function loadSettings(): Settings {
   return s;
 }
 
-// A client may own only one default network. Network tiers (default,
-// enhanced, enterprise, ...) will get separate limits later; for now every
-// client has a single default network regardless of coordination server.
-function ownedDefaultNetwork(): NetInfo | undefined {
-  return (status?.networks ?? []).find((n) => n.owner && n.serverState !== "gone");
-}
-
 function compareClientVersions(a: string, b: string): number {
   const norm = (v: string) => v.replace(/^v/i, "").split(/[.-]/).map((x) => Number(x) || 0);
   const av = norm(a), bv = norm(b);
@@ -896,7 +889,7 @@ function openNetworkChooser() {
       <button type="button" class="network-choice-card" id="choice-create">
         <span class="choice-icon">+</span>
         <b>创建新网络</b>
-        <small>创建一个新的默认网络并邀请设备加入（每个客户端仅能创建一个默认网络）</small>
+        <small>创建一个新的默认网络并邀请设备加入（每台设备在每个协调服务器上可创建一个）</small>
       </button>
       <button type="button" class="network-choice-card" id="choice-join">
         <span class="choice-icon">→</span>
@@ -1892,6 +1885,15 @@ async function openTransferModal(nid: string) {
           await backend.setRole!({ nid, nodeId: sel.value, role: "owner" });
           closeModal();
           toast("已移交网络创建者身份");
+          // Ownership changed: drop the cached owner/member snapshots so the
+          // detail view re-renders as a member immediately instead of waiting
+          // for the background poll throttle to expire.
+          delete ownerInfo[nid];
+          delete peerDetails[nid];
+          delete peerSummary[nid];
+          delete peerErrors[nid];
+          lastOwnerFetch = 0;
+          lastPeerSubnetsFetch = 0;
           await refresh();
         } catch (err) {
           submitting = false;
@@ -2247,6 +2249,12 @@ function openCreateModal() {
         <input id="m-name" class="form-control" type="text" placeholder="例如：家庭网络" maxlength="64" autofocus />
       </div>
       <div class="form-field">
+        <label for="m-server">协调服务器</label>
+        <input id="m-server" class="form-control" type="url" value="${esc(defaultServer)}" placeholder="例如 https://snet.example.com:8090" autocomplete="off" />
+        <p class="hint"><a class="settings-link" href="https://github.com/S-shidi/Snet/blob/master/docs/server-deployment.md" target="_blank" rel="noopener noreferrer">如何快速部署协调服务器 ↗</a></p>
+      </div>
+      <p class="hint" id="m-policy-note"></p>
+      <div class="form-field">
         <label>虚拟网段</label>
         ${subnetWidgetHTML({ id: "m-subnet", value: suggestedCreateSubnet(), placeholder: "如 10.88.1.0/24", emptyHint: "" })}
       </div>
@@ -2254,15 +2262,6 @@ function openCreateModal() {
         <div><div class="form-toggle-title">需要审批新成员</div><div class="form-toggle-desc">加入时需你确认</div></div>
         <label class="switch"><input id="m-approval" type="checkbox" /><span class="slider"></span></label>
       </div>
-      <p class="hint" id="m-policy-note"></p>
-      <details class="form-advanced">
-        <summary>高级设置</summary>
-        <div class="form-field">
-          <label for="m-server">协调服务器</label>
-          <input id="m-server" class="form-control" type="url" value="${esc(defaultServer)}" placeholder="例如 https://snet.example.com:8090" autocomplete="off" />
-          <p class="hint"><a class="settings-link" href="https://github.com/S-shidi/Snet/blob/master/docs/server-deployment.md" target="_blank" rel="noopener noreferrer">如何快速部署协调服务器 ↗</a></p>
-        </div>
-      </details>
       <p class="msg" id="m-result"></p>
     </div>`,
     footer: `<button data-close class="btn ghost">取消</button><button id="m-submit" class="btn">创建网络</button>`,
@@ -2278,18 +2277,23 @@ function openCreateModal() {
       let policySeq = 0;
       let policyTimer: ReturnType<typeof setTimeout> | null = null;
 
+      const setPolicyNote = (text: string, error = false) => {
+        if (!policyNote) return;
+        policyNote.textContent = text;
+        policyNote.className = error ? "msg err" : "hint";
+      };
       const applyPolicy = () => {
         if (!policy) return;
         if (policy.mode === "disabled") {
-          if (policyNote) policyNote.textContent = "该服务器未开放创建网络，请联系管理员获取邀请链接。";
+          setPolicyNote("该服务器未开放创建网络，请联系管理员获取邀请链接。", true);
           submit.disabled = true;
           return;
         }
         submit.disabled = false;
         if (policy.mode === "code") {
-          if (policyNote) policyNote.textContent = "该服务器要求验证码，点击创建后会弹出输入框。";
-        } else if (policyNote) {
-          policyNote.textContent = "";
+          setPolicyNote("该服务器要求验证码，点击创建后会弹出输入框。");
+        } else {
+          setPolicyNote("");
         }
       };
 
@@ -2298,7 +2302,7 @@ function openCreateModal() {
         if (!server) {
           policy = null;
           policyServer = "";
-          if (policyNote) policyNote.textContent = "请填写协调服务器地址";
+          setPolicyNote("请填写协调服务器地址");
           submit.disabled = false;
           return;
         }
@@ -2313,7 +2317,7 @@ function openCreateModal() {
           if (seq !== policySeq) return;
           policy = null;
           policyServer = "";
-          if (policyNote) policyNote.textContent = "无法读取服务器创建策略，仍可尝试创建。";
+          setPolicyNote("无法读取服务器创建策略，仍可尝试创建。", true);
           submit.disabled = false;
         }
       };
@@ -2325,7 +2329,7 @@ function openCreateModal() {
 
       nameInput.focus();
       if (defaultServer) void refreshPolicy();
-      else if (policyNote) policyNote.textContent = "请填写协调服务器地址";
+      else setPolicyNote("请填写协调服务器地址");
       nameInput.addEventListener("keydown", (e) => {
         if (e.key === "Enter" && !submit.disabled) {
           e.preventDefault();
@@ -2356,11 +2360,6 @@ function openCreateModal() {
               return;
             }
             createCode = entered;
-          }
-          const owned = ownedDefaultNetwork();
-          if (owned) {
-            const label = owned.name || owned.networkId;
-            throw new Error(`本设备已创建默认网络「${label}」，每个客户端仅允许创建一个默认网络；如需再创建，请先删除现有网络`);
           }
           if (!(await confirmAndroidSingleNetwork("创建新网络"))) {
             submit.disabled = false;

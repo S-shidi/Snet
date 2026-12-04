@@ -1022,17 +1022,6 @@ func (d *Daemon) Create(serverAddr string, port int, name, subnet string, approv
 	if serverAddr == "" {
 		return protocol.CreateNetworkResp{}, errors.New("未配置默认协调服务器，请先在设置中填写")
 	}
-	for nid, nc := range d.cfg.Networks {
-		if !nc.Owner {
-			continue
-		}
-		// A network already known to be deleted on the server must not keep
-		// blocking a replacement.
-		if st := d.serverState[nid]; st != nil && *st == "gone" {
-			continue
-		}
-		return protocol.CreateNetworkResp{}, errors.New("本设备已创建默认网络（每个客户端仅允许创建一个默认网络）；如需再创建，请先删除现有网络")
-	}
 	if err := d.ensureKeys(port); err != nil {
 		return protocol.CreateNetworkResp{}, err
 	}

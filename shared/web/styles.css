@@ -1664,24 +1664,38 @@ pre.code { user-select: all; }
   }
 }
 
-/* Phone / Android WebView: name and server badge stay adjacent; actions wrap
-   to the right only when there is not enough room. */
+/* Phone / Android WebView: name + actions stay on the first row without
+   wrapping; the coordination-server URL moves to its own second row. */
 @media (max-width: 560px) {
   .detail-title-row {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "title actions" "server server";
     align-items: center;
     gap: 6px 8px;
   }
   .detail-title-row > .detail-title {
-    flex: 0 1 auto;
+    grid-area: title;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .detail-title-row > .custom-snet-serv { flex: 0 1 auto; min-width: 0; max-width: 100%; }
-  .detail-title-row > .detail-head-actions { margin-left: auto; flex: none; }
+  .detail-title-row > .detail-head-actions {
+    grid-area: actions;
+    justify-self: end;
+    margin-left: 0;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+  .detail-title-row > .custom-snet-serv {
+    grid-area: server;
+    justify-self: start;
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 /* ── Subnet route summary ────────────────────────────────────── */
 .subnet-route-summary {
