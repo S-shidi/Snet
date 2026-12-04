@@ -475,7 +475,7 @@ body.empty-mode { overflow: hidden; }
 .info-json { margin-top: 16px; }
 .info-json .card { margin-bottom: 0; }
 .detail-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
-.detail-title { font-size: 19px; font-weight: 700; min-width: 0; word-break: break-all; }
+.detail-title { font-size: 19px; font-weight: 700; min-width: 0; flex: 0 1 auto; word-break: break-all; }
 .detail-title-row > .pill { flex: none; }
 .detail-title-row > .detail-head-actions { margin-left: auto; }
 .detail-sub { margin-top: 3px; color: var(--dim); font-size: 11.5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
@@ -1652,10 +1652,11 @@ pre.code { user-select: all; }
 }
 
 /* Above the phone breakpoint the name, coordination server and actions share
-   one row; the name shrinks first so the URL never jumps past the actions. */
+   one row. The server badge stays immediately to the right of the name; only
+   the actions are pushed to the far right. */
 @media (min-width: 561px) {
   .detail-title-row > .detail-title {
-    flex: 1 1 0;
+    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1663,25 +1664,24 @@ pre.code { user-select: all; }
   }
 }
 
-/* Phone / Android WebView: keep the name and its actions on one row and
-   move only the coordination-server badge to a second row. */
+/* Phone / Android WebView: name and server badge stay adjacent; actions wrap
+   to the right only when there is not enough room. */
 @media (max-width: 560px) {
   .detail-title-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "title actions" "server server";
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px 8px;
   }
   .detail-title-row > .detail-title {
-    grid-area: title;
+    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .detail-title-row > .detail-head-actions { grid-area: actions; justify-self: end; margin-left: 0; }
-  .detail-title-row > .custom-snet-serv { grid-area: server; justify-self: start; min-width: 0; max-width: 100%; }
+  .detail-title-row > .custom-snet-serv { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+  .detail-title-row > .detail-head-actions { margin-left: auto; flex: none; }
 }
 /* ── Subnet route summary ────────────────────────────────────── */
 .subnet-route-summary {

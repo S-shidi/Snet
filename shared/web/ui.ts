@@ -2176,6 +2176,66 @@ function suggestedCreateSubnet(): string {
   return "10.88.0.0/24";
 }
 
+function promptCreateCode(server: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const backdrop = document.createElement("div");
+    backdrop.className = "modal-backdrop";
+    backdrop.style.zIndex = "120";
+    backdrop.innerHTML = `
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="m-code-title">
+        <div class="modal-head">
+          <h3 id="m-code-title">输入创建验证码</h3>
+          <button type="button" class="btn icon" data-code-cancel title="关闭">✕</button>
+        </div>
+        <div class="modal-body">
+          <p class="hint">服务器 <code>${esc(server)}</code> 要求验证码；验证码由协调服务器管理员提供。</p>
+          <div class="form-field">
+            <label for="m-code-prompt">创建验证码</label>
+            <input id="m-code-prompt" class="form-control" type="text" autocomplete="off" spellcheck="false" />
+          </div>
+          <p class="msg" id="m-code-error"></p>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn ghost" data-code-cancel>取消</button>
+          <button type="button" class="btn" id="m-code-confirm">验证并创建</button>
+        </div>
+      </div>`;
+    const done = (value: string | null) => {
+      backdrop.remove();
+      resolve(value);
+    };
+    const input = backdrop.querySelector<HTMLInputElement>("#m-code-prompt")!;
+    const error = backdrop.querySelector<HTMLElement>("#m-code-error")!;
+    const submit = () => {
+      const code = input.value.trim();
+      if (!code) {
+        error.textContent = "请输入创建验证码";
+        input.focus();
+        return;
+      }
+      done(code);
+    };
+    backdrop.querySelectorAll("[data-code-cancel]").forEach((btn) => {
+      btn.addEventListener("click", () => done(null));
+    });
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop) done(null);
+    });
+    backdrop.querySelector<HTMLButtonElement>("#m-code-confirm")!.addEventListener("click", submit);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        submit();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        done(null);
+      }
+    });
+    document.body.appendChild(backdrop);
+    setTimeout(() => input.focus(), 30);
+  });
+}
+
 function openCreateModal() {
   const s = loadSettings();
   const defaultServer = String(status?.defaultServer || "").trim();
@@ -2194,11 +2254,6 @@ function openCreateModal() {
         <div><div class="form-toggle-title">需要审批新成员</div><div class="form-toggle-desc">加入时需你确认</div></div>
         <label class="switch"><input id="m-approval" type="checkbox" /><span class="slider"></span></label>
       </div>
-      <div class="form-field" id="m-code-field" hidden>
-        <label for="m-create-code">创建验证码</label>
-        <input id="m-create-code" class="form-control" type="text" autocomplete="off" spellcheck="false" placeholder="请输入管理员提供的创建验证码" />
-        <p class="hint">该协调服务器要求验证码，验证码只用于本次创建。</p>
-      </div>
       <p class="hint" id="m-policy-note"></p>
       <details class="form-advanced">
         <summary>高级设置</summary>
@@ -2216,8 +2271,6 @@ function openCreateModal() {
       const result = body.querySelector<HTMLElement>("#m-result")!;
       const nameInput = body.querySelector<HTMLInputElement>("#m-name")!;
       const serverInput = body.querySelector<HTMLInputElement>("#m-server");
-      const codeField = body.querySelector<HTMLElement>("#m-code-field");
-      const codeInput = body.querySelector<HTMLInputElement>("#m-create-code");
       const policyNote = body.querySelector<HTMLElement>("#m-policy-note");
       const subnetWidget = subnetWidgetInit(body.querySelector<HTMLElement>(".subnet-wrap")!);
       let policy: NetworkCreationPolicy | null = null;
@@ -2226,21 +2279,17 @@ function openCreateModal() {
       let policyTimer: ReturnType<typeof setTimeout> | null = null;
 
       const applyPolicy = () => {
-        if (!codeField) return;
-        if (!policy) { codeField.hidden = true; return; }
+        if (!policy) return;
         if (policy.mode === "disabled") {
-          codeField.hidden = true;
           if (policyNote) policyNote.textContent = "该服务器未开放创建网络，请联系管理员获取邀请链接。";
           submit.disabled = true;
           return;
         }
         submit.disabled = false;
         if (policy.mode === "code") {
-          codeField.hidden = false;
-          if (policyNote) policyNote.textContent = "该服务器要求创建验证码。";
-        } else {
-          codeField.hidden = true;
-          if (policyNote) policyNote.textContent = "";
+          if (policyNote) policyNote.textContent = "该服务器要求验证码，点击创建后会弹出输入框。";
+        } else if (policyNote) {
+          policyNote.textContent = "";
         }
       };
 
@@ -2249,7 +2298,6 @@ function openCreateModal() {
         if (!server) {
           policy = null;
           policyServer = "";
-          if (codeField) codeField.hidden = true;
           if (policyNote) policyNote.textContent = "请填写协调服务器地址";
           submit.disabled = false;
           return;
@@ -2265,7 +2313,6 @@ function openCreateModal() {
           if (seq !== policySeq) return;
           policy = null;
           policyServer = "";
-          if (codeField) codeField.hidden = true;
           if (policyNote) policyNote.textContent = "无法读取服务器创建策略，仍可尝试创建。";
           submit.disabled = false;
         }
@@ -2300,8 +2347,16 @@ function openCreateModal() {
           if (!server) throw new Error("请填写协调服务器地址，或先在设置中配置默认协调服务器");
           if (policyServer !== server || !policy) await refreshPolicy();
           if (policy?.mode === "disabled") throw new Error("该服务器未开放创建网络，请联系管理员获取邀请链接");
-          const createCode = (codeInput?.value || "").trim();
-          if (policy?.mode === "code" && !createCode) throw new Error("请输入创建验证码");
+          let createCode = "";
+          if (policy?.mode === "code") {
+            const entered = await promptCreateCode(server);
+            if (entered === null) {
+              submit.disabled = false;
+              submit.innerHTML = "创建网络";
+              return;
+            }
+            createCode = entered;
+          }
           const owned = ownedDefaultNetwork();
           if (owned) {
             const label = owned.name || owned.networkId;
@@ -2664,8 +2719,6 @@ function openSettingsModal() {
             <input id="s-default-server" class="form-control" type="url" value="${esc(status?.defaultServer || "")}" placeholder="例如 https://snet.example.com:8090" autocomplete="off" ${!status ? "disabled" : ""} />
             <button id="s-default-server-save" type="button" class="btn ghost sm" ${!status ? "disabled" : ""}>保存</button>
           </div>
-          <p class="settings-note" id="s-default-server-state">${status?.defaultServer ? "创建网络时会默认使用此地址" : "未配置；创建网络时需手动填写地址"}</p>
-          <p class="settings-note"><a class="settings-link" href="https://github.com/S-shidi/Snet/blob/master/docs/server-deployment.md" target="_blank" rel="noopener noreferrer">如何快速部署协调服务器 ↗</a></p>
         </div>
       </section>
 
@@ -2919,12 +2972,10 @@ function openSettingsModal() {
         body.querySelector<HTMLButtonElement>("#s-default-server-save")?.addEventListener("click", async (e) => {
           const btn = e.currentTarget as HTMLButtonElement;
           const input = body.querySelector<HTMLInputElement>("#s-default-server");
-          const state = body.querySelector<HTMLElement>("#s-default-server-state");
           const server = input?.value.trim() ?? "";
           btn.disabled = true;
           try {
             await backend.setDefaultServer!(server);
-            if (state) state.textContent = server ? "创建网络时会默认使用此地址" : "未配置；创建网络时需手动填写地址";
             toast(server ? "默认协调服务器已保存" : "已清除默认协调服务器", "ok");
             await refresh();
           } catch (err) {
