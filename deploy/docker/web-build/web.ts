@@ -1,7 +1,7 @@
 /* ── Web adapter: fetch HTTP → shared UI ────────────────────────
  * Thin adapter: provides Backend + auth flow, delegates UI to shared/ui.ts.
  */
-import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq } from "../../../shared/web/types.js";
+import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq, NetworkCreationPolicy } from "../../../shared/web/types.js";
 import { init } from "../../../shared/web/ui.js";
 
 const NS = "/ctl";
@@ -110,15 +110,20 @@ const backend: Backend = {
     try { return await api("/status"); } catch { return null; }
   },
 
-  async create(params: { server: string; port: number; name: string; subnet: string; approvalRequired: boolean; description?: string; tags?: string[]; visibility?: string }): Promise<CreateResp> {
+  async create(params: { server: string; port: number; name: string; subnet: string; approvalRequired: boolean; createCode?: string; description?: string; tags?: string[]; visibility?: string }): Promise<CreateResp> {
     const r = await api("/create", jsonPost("/create", {
       server: params.server,
       name: params.name, subnet: params.subnet, port: params.port,
       approvalRequired: params.approvalRequired,
+      createCode: params.createCode ?? "",
     }));
     // The daemon builds the link so the encrypted coordination-server
     // reference is identical to the one used by invite/rotate flows.
     return { ...r, link: r.link || "" };
+  },
+
+  async createPolicy(params: { server: string }): Promise<NetworkCreationPolicy> {
+    return api("/create-policy", jsonPost("/create-policy", { server: params.server }));
   },
 
   async inspectInvite(link: string): Promise<InviteInfo> {

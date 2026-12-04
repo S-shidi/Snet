@@ -121,9 +121,21 @@ func main() {
 		name := fs.String("name", "", "network display name")
 		subnet := fs.String("subnet", "", "network subnet (default: server auto-assigns)")
 		approval := fs.Bool("approval", false, "require owner approval for new members")
+		server := fs.String("server", "", "coordination server (default: configured default server)")
+		code := fs.String("code", "", "network-creation verification code when the server requires one")
 		fs.Parse(args[1:])
 		var out map[string]any
-		if err := c.do(http.MethodPost, "/ctl/create", map[string]any{"port": *port, "name": *name, "subnet": *subnet, "approvalRequired": *approval}, &out); err != nil {
+		if err := c.do(http.MethodPost, "/ctl/create", map[string]any{"port": *port, "name": *name, "subnet": *subnet, "approvalRequired": *approval, "server": *server, "createCode": *code}, &out); err != nil {
+			fatal(err)
+		}
+		printJSON(out)
+
+	case "create-policy":
+		fs := flag.NewFlagSet("create-policy", flag.ExitOnError)
+		server := fs.String("server", "", "coordination server (default: configured default server)")
+		fs.Parse(args[1:])
+		var out map[string]any
+		if err := c.do(http.MethodPost, "/ctl/create-policy", map[string]any{"server": *server}, &out); err != nil {
 			fatal(err)
 		}
 		printJSON(out)
@@ -397,7 +409,8 @@ func usage() {
 
 commands:
   version
-  create     [--port N] [--name NAME] [--subnet CIDR] [--approval]
+  create     [--port N] [--name NAME] [--subnet CIDR] [--approval] [--server URL] [--code CODE]
+  create-policy [--server URL]
   join       --link 'snet://join?nid=...&code=...'
   status
   networks

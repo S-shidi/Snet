@@ -150,7 +150,15 @@ export type GatewayInfo = { id: string; name: string; canBeGateway: boolean; rea
 export type WireGuardExport = { nodeId: string; networkId: string; gatewayNodeId?: string; gatewayName?: string; config: string; createdAt: string };
 export type WireGuardConfigResp = { nodeId: string; config: string };
 export type PeersResp = { peers?: NetNode[]; self?: NetNode; subnet?: string; approvalRequired?: boolean; routes?: RelayRoute[] };
-export type CreateResp = { networkId: string; ip: string; pairingCode: string; link: string };  
+export type CreateResp = { networkId: string; ip: string; pairingCode: string; link: string };
+
+/** Public network-creation policy fetched before showing the create form. */
+export type NetworkCreationPolicy = {
+  mode: "open" | "code" | "disabled";
+  codeRequired: boolean;
+  codeSet?: boolean;
+  updatedAt?: number;
+};  
 export type JoinResp = { ip?: string; networkId?: string; status?: string; pendingId?: string };
 /** The current invite link of a network. The pairing code behind it is never
  *  exposed: the link is the only thing a member needs to join. */
@@ -202,7 +210,9 @@ export interface Backend {
   setIngressAllowed?(params: { nid: string; nodeId: string; allow: boolean }): Promise<void>;
 
   /** Create a network */
-  create(params: { server: string; port: number; name: string; subnet: string; approvalRequired: boolean; description?: string; tags?: string[]; visibility?: string }): Promise<CreateResp>;
+  create(params: { server: string; port: number; name: string; subnet: string; approvalRequired: boolean; createCode?: string; description?: string; tags?: string[]; visibility?: string }): Promise<CreateResp>;
+  /** Fetch the target server's public network-creation policy. */
+  createPolicy(params: { server: string }): Promise<NetworkCreationPolicy>;
   /** Inspect an invite without joining: decrypts the bound SnetServ. */
   inspectInvite(link: string): Promise<InviteInfo>;
   /** Join a network */

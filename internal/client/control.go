@@ -250,13 +250,33 @@ func (c *apiClient) noteServerVersion(v string) {
 }
 
 func (c *apiClient) CreateNetwork(publicKey, deviceID, name, subnet string, approvalRequired bool,
-	description string, tags []string, visibility string, allowOverlap bool) (protocol.CreateNetworkResp, error) {
+	description string, tags []string, visibility string, allowOverlap bool, createCode string) (protocol.CreateNetworkResp, error) {
 	var out protocol.CreateNetworkResp
 	err := c.do(http.MethodPost, "/api/v1/networks", "",
 		protocol.CreateNetworkReq{PublicKey: publicKey, DeviceID: deviceID, Name: name, Subnet: subnet,
 			ApprovalRequired: approvalRequired, Description: description, Tags: tags, Visibility: visibility,
-			AllowOverlap: allowOverlap}, &out)
+			AllowOverlap: allowOverlap, CreateCode: createCode}, &out)
 	return out, err
+}
+
+// NetworkCreationPolicy fetches the server's public create policy. A legacy
+// server without the endpoint is treated as "open" so old deployments keep
+// working.
+func (c *apiClient) NetworkCreationPolicy() (protocol.NetworkCreationPolicy, error) {
+	var out protocol.NetworkCreationPolicy
+	err := c.do(http.MethodGet, "/api/v1/network-creation-policy", "", nil, &out)
+	if err != nil {
+		var se *httpStatusErr
+		if errors.As(err, &se) && se.code == http.StatusNotFound {
+			return protocol.NetworkCreationPolicy{Mode: protocol.NetworkCreationOpen}, nil
+		}
+		return out, err
+	}
+	if out.Mode == "" {
+		out.Mode = protocol.NetworkCreationOpen
+	}
+	out.CodeRequired = out.Mode == protocol.NetworkCreationCode
+	return out, nil
 }
 
 func (c *apiClient) Join(nid, code, publicKey, deviceID string) (protocol.JoinResp, error) {

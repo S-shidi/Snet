@@ -4,7 +4,7 @@
  * Platform adapters (Desktop/Web/Android) provide a Backend implementation
  * and call init() to wire everything up.
  */
-import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo, type WireGuardExport, type NetInfoDetail, type PeersResp, type CreateResp, type JoinResp, type PeerDirect, type NetInfo, type NetNode, type RelayRoute, type IngressRoute, type CreateIngressReq } from "./types.js";
+import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo, type WireGuardExport, type NetInfoDetail, type PeersResp, type CreateResp, type JoinResp, type PeerDirect, type NetInfo, type NetNode, type RelayRoute, type IngressRoute, type CreateIngressReq, type NetworkCreationPolicy } from "./types.js";
 import { $, esc, SPIN, fmtBytes, onlineCount, toast, copyText, renderQR, loadQR, openModal, closeModal, confirmDialog, initTabs } from "./utils.js";
 import { subnetCheck, subnetWidgetHTML, subnetWidgetInit } from "./subnet.js";
 
@@ -2194,6 +2194,12 @@ function openCreateModal() {
         <div><div class="form-toggle-title">需要审批新成员</div><div class="form-toggle-desc">加入时需你确认</div></div>
         <label class="switch"><input id="m-approval" type="checkbox" /><span class="slider"></span></label>
       </div>
+      <div class="form-field" id="m-code-field" hidden>
+        <label for="m-create-code">创建验证码</label>
+        <input id="m-create-code" class="form-control" type="text" autocomplete="off" spellcheck="false" placeholder="请输入管理员提供的创建验证码" />
+        <p class="hint">该协调服务器要求验证码，验证码只用于本次创建。</p>
+      </div>
+      <p class="hint" id="m-policy-note"></p>
       <details class="form-advanced">
         <summary>高级设置</summary>
         <div class="form-field">
@@ -2209,8 +2215,70 @@ function openCreateModal() {
       const submit = body.querySelector<HTMLButtonElement>("#m-submit")!;
       const result = body.querySelector<HTMLElement>("#m-result")!;
       const nameInput = body.querySelector<HTMLInputElement>("#m-name")!;
+      const serverInput = body.querySelector<HTMLInputElement>("#m-server");
+      const codeField = body.querySelector<HTMLElement>("#m-code-field");
+      const codeInput = body.querySelector<HTMLInputElement>("#m-create-code");
+      const policyNote = body.querySelector<HTMLElement>("#m-policy-note");
       const subnetWidget = subnetWidgetInit(body.querySelector<HTMLElement>(".subnet-wrap")!);
+      let policy: NetworkCreationPolicy | null = null;
+      let policyServer = "";
+      let policySeq = 0;
+      let policyTimer: ReturnType<typeof setTimeout> | null = null;
+
+      const applyPolicy = () => {
+        if (!codeField) return;
+        if (!policy) { codeField.hidden = true; return; }
+        if (policy.mode === "disabled") {
+          codeField.hidden = true;
+          if (policyNote) policyNote.textContent = "该服务器未开放创建网络，请联系管理员获取邀请链接。";
+          submit.disabled = true;
+          return;
+        }
+        submit.disabled = false;
+        if (policy.mode === "code") {
+          codeField.hidden = false;
+          if (policyNote) policyNote.textContent = "该服务器要求创建验证码。";
+        } else {
+          codeField.hidden = true;
+          if (policyNote) policyNote.textContent = "";
+        }
+      };
+
+      const refreshPolicy = async () => {
+        const server = serverInput?.value.trim() || "";
+        if (!server) {
+          policy = null;
+          policyServer = "";
+          if (codeField) codeField.hidden = true;
+          if (policyNote) policyNote.textContent = "请填写协调服务器地址";
+          submit.disabled = false;
+          return;
+        }
+        const seq = ++policySeq;
+        try {
+          const next = await backend.createPolicy({ server });
+          if (seq !== policySeq) return;
+          policy = next;
+          policyServer = server;
+          applyPolicy();
+        } catch (err) {
+          if (seq !== policySeq) return;
+          policy = null;
+          policyServer = "";
+          if (codeField) codeField.hidden = true;
+          if (policyNote) policyNote.textContent = "无法读取服务器创建策略，仍可尝试创建。";
+          submit.disabled = false;
+        }
+      };
+
+      serverInput?.addEventListener("input", () => {
+        if (policyTimer) clearTimeout(policyTimer);
+        policyTimer = setTimeout(() => void refreshPolicy(), 400);
+      });
+
       nameInput.focus();
+      if (defaultServer) void refreshPolicy();
+      else if (policyNote) policyNote.textContent = "请填写协调服务器地址";
       nameInput.addEventListener("keydown", (e) => {
         if (e.key === "Enter" && !submit.disabled) {
           e.preventDefault();
@@ -2227,9 +2295,13 @@ function openCreateModal() {
           const chk = subnetWidget.check();
           if (!chk.ok) throw new Error(`网段无效：${chk.error}`);
           const subnet = chk.value;
-          const server = (body.querySelector("#m-server") as HTMLInputElement)?.value.trim() || "";
+          const server = serverInput?.value.trim() || "";
           if (!name) throw new Error("请输入网络名称");
           if (!server) throw new Error("请填写协调服务器地址，或先在设置中配置默认协调服务器");
+          if (policyServer !== server || !policy) await refreshPolicy();
+          if (policy?.mode === "disabled") throw new Error("该服务器未开放创建网络，请联系管理员获取邀请链接");
+          const createCode = (codeInput?.value || "").trim();
+          if (policy?.mode === "code" && !createCode) throw new Error("请输入创建验证码");
           const owned = ownedDefaultNetwork();
           if (owned) {
             const label = owned.name || owned.networkId;
@@ -2237,11 +2309,11 @@ function openCreateModal() {
           }
           if (!(await confirmAndroidSingleNetwork("创建新网络"))) {
             submit.disabled = false;
-            submit.innerHTML = "创建";
+            submit.innerHTML = "创建网络";
             return;
           }
           const approvalRequired = (body.querySelector("#m-approval") as HTMLInputElement)?.checked ?? false;
-          const r: CreateResp = await backend.create({ server, port: s.wgport, name, subnet, approvalRequired });
+          const r: CreateResp = await backend.create({ server, port: s.wgport, name, subnet, approvalRequired, createCode });
           const modalEl = body;
           const mBody = modalEl.querySelector<HTMLElement>(".modal-body")!;
           const mFoot = modalEl.querySelector<HTMLElement>(".modal-foot")!;
@@ -2272,7 +2344,8 @@ function openCreateModal() {
           result.className = "msg";
           result.textContent = `创建失败: ${e}`;
           submit.disabled = false;
-          submit.innerHTML = "创建";
+          submit.innerHTML = "创建网络";
+          void refreshPolicy();
         }
       });
     },

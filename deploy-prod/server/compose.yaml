@@ -52,8 +52,11 @@ services:
       SNET_CREATE_PER_HOUR: ${SNET_CREATE_PER_HOUR:-50}
       SNET_JOIN_PER_MINUTE: ${SNET_JOIN_PER_MINUTE:-60}
       SNET_REGISTER_PER_MINUTE: ${SNET_REGISTER_PER_MINUTE:-30}
-      SNET_PUBLIC_CREATE: ${SNET_PUBLIC_CREATE:-open}
-      SNET_PUBLIC_CREATE_TOKEN: ${SNET_PUBLIC_CREATE_TOKEN:-}
+      # open = URL is enough; code = verification code required;
+      # disabled = only admin-console managed networks. The first start seeds
+      # from .env; the admin console value wins afterwards.
+      SNET_PUBLIC_CREATE: ${SNET_PUBLIC_CREATE:-disabled}
+      SNET_PUBLIC_CREATE_CODE: ${SNET_PUBLIC_CREATE_CODE:-}
       SNET_MAX_NETWORKS: ${SNET_MAX_NETWORKS:-0}
       SNETSERV_ID: ${SNETSERV_ID:-}
       SNET_HUB_NODE_ID: ${SNET_HUB_NODE_ID:-}

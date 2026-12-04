@@ -141,6 +141,7 @@ type CtlReq struct {
 
 	ApprovalRequired *bool    `json:"approvalRequired"`
 	AllowOverlap     *bool    `json:"allowOverlap"`
+	CreateCode       string   `json:"createCode"`
 	PendingID        string   `json:"pendingId"`
 	Subnets          []string `json:"subnets"`
 	Enabled          *bool    `json:"enabled"`
@@ -222,12 +223,29 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		}
 		resp, err := d.Create(server, req.Port, req.Name, req.Subnet, approval,
 			ShareOpt(req.Description, tags, req.Visibility),
-			AllowOverlapOpt(req.AllowOverlap != nil && *req.AllowOverlap))
+			AllowOverlapOpt(req.AllowOverlap != nil && *req.AllowOverlap),
+			CreateCodeOpt(req.CreateCode))
 		if err != nil {
 			writeCtlErr(w, 500, err)
 			return
 		}
 		writeCtlJSON(w, 200, resp)
+	})
+
+	mux.HandleFunc("POST /ctl/create-policy", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Server string `json:"server"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		policy, err := d.CreatePolicy(req.Server)
+		if err != nil {
+			writeCtlErr(w, 502, err)
+			return
+		}
+		writeCtlJSON(w, 200, policy)
 	})
 
 	mux.HandleFunc("POST /ctl/join", func(w http.ResponseWriter, r *http.Request) {

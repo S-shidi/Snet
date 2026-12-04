@@ -36,6 +36,8 @@ SERVER_ID=""
 START=1
 FORCE=0
 PULL=1
+PUBLIC_CREATE_MODE=""
+PUBLIC_CREATE_CODE=""
 
 usage() {
   cat <<'EOF'
@@ -64,6 +66,8 @@ Options:
   --key PATH                   TLS private key (default: /etc/letsencrypt/live/DOMAIN/privkey.pem)
   --db-source PATH             Copy an existing bbolt DB into data/snet.db
   --server-id ID               Preserve a stable snetserv identity
+  --public-create MODE         Network creation policy: open|code|disabled
+  --create-code CODE           Verification code for code mode (default: generate)
   --pull                       Pull images before starting (default)
   --no-pull                    Do not pull images
   --no-start                   Prepare files only
@@ -96,6 +100,8 @@ while [[ $# -gt 0 ]]; do
     --key) KEY="${2:?missing value}"; shift 2 ;;
     --db-source) DB_SOURCE="${2:?missing value}"; shift 2 ;;
     --server-id) SERVER_ID="${2:?missing value}"; shift 2 ;;
+    --public-create) PUBLIC_CREATE_MODE="${2:?missing value}"; shift 2 ;;
+    --create-code) PUBLIC_CREATE_CODE="${2:?missing value}"; shift 2 ;;
     --pull) PULL=1; shift ;;
     --no-pull) PULL=0; shift ;;
     --no-start) START=0; shift ;;
@@ -153,6 +159,34 @@ else
   SECRET="$(openssl rand -hex 32)"
   TOKEN="$(openssl rand -hex 32)"
   EDGE_TOKEN="$(openssl rand -hex 32)"
+
+  # Public network creation policy. Default is "not open": use a verification
+  # code. Flags skip the prompt; non-interactive installs also default to code.
+  if [[ -z "$PUBLIC_CREATE_MODE" ]]; then
+    if [[ -t 0 ]]; then
+      read -r -p "是否开放网络创建（无需验证码）？[y/N] " _answer
+      case "${_answer:-N}" in
+        y|Y|yes|YES) PUBLIC_CREATE_MODE=open ;;
+        *) PUBLIC_CREATE_MODE=code ;;
+      esac
+    else
+      PUBLIC_CREATE_MODE=code
+    fi
+  fi
+  case "$PUBLIC_CREATE_MODE" in
+    open|code|disabled) ;;
+    token) PUBLIC_CREATE_MODE=code ;;
+    *) echo "invalid --public-create: $PUBLIC_CREATE_MODE (open|code|disabled)" >&2; exit 2 ;;
+  esac
+  if [[ "$PUBLIC_CREATE_MODE" == "code" && -z "$PUBLIC_CREATE_CODE" ]]; then
+    if [[ -t 0 ]]; then
+      read -r -p "创建验证码（留空自动生成）：" _code
+      PUBLIC_CREATE_CODE="${_code:-$(openssl rand -hex 4 | tr '[:lower:]' '[:upper:]')}"
+    else
+      PUBLIC_CREATE_CODE="$(openssl rand -hex 4 | tr '[:lower:]' '[:upper:]')"
+    fi
+    CODE_PRINT="$PUBLIC_CREATE_CODE"
+  fi
   umask 077
   cat > "$DIR/.env" <<EOF
 SNET_CELL_NAME=$NAME
@@ -192,10 +226,12 @@ SNET_INGRESS_MAX_ROUTES_PER_DEVICE=32
 SNET_INGRESS_RATE_PER_HOUR=120
 SNET_INGRESS_BLOCKED_DOMAINS=
 
-# Public network creation admission. Keep "open" for self-serve, or use
-# "disabled" / "token" for invitation-only or enterprise deployments.
-SNET_PUBLIC_CREATE=open
-SNET_PUBLIC_CREATE_TOKEN=
+# Public network creation admission: open | code | disabled.
+# Default is code: clients must enter the verification code below.
+# After the first start, change it in the admin console; that value is
+# authoritative and the .env value is only the initial seed.
+SNET_PUBLIC_CREATE=$PUBLIC_CREATE_MODE
+SNET_PUBLIC_CREATE_CODE=$PUBLIC_CREATE_CODE
 SNET_CREATE_PER_HOUR=50
 SNET_JOIN_PER_MINUTE=60
 SNET_REGISTER_PER_MINUTE=30
@@ -296,6 +332,8 @@ SNET Cell deployed successfully.
     edge         $EDGE_IMAGE
   Public URL:    https://$DOMAIN:$SNET_PORT
   Relay v2:      $DOMAIN:$RELAY_PORT/udp
+  Create policy: $(sed -n 's/^SNET_PUBLIC_CREATE=//p' "$DIR/.env" | tail -1)
+  Create code:   ${CODE_PRINT:-see SNET_PUBLIC_CREATE_CODE in $DIR/.env}
   Internal RPC:  $INTERNAL_BIND_IP:$INTERNAL_PORT
   TLS cert:      $CERT
   DNS:           $DOMAIN -> ${PUBLIC_IP:-<public-ip>}

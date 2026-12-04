@@ -74,6 +74,7 @@ type shareOpt struct {
 	tags         []string
 	visibility   *string
 	allowOverlap bool
+	createCode   *string
 }
 
 // ShareOpt builds a shareOpt for Create/UpdateSettings. Nil description or
@@ -86,6 +87,11 @@ func ShareOpt(description *string, tags []string, visibility *string) shareOpt {
 // existing network. Combine it with ShareOpt; Create merges all options.
 func AllowOverlapOpt(allow bool) shareOpt {
 	return shareOpt{allowOverlap: allow}
+}
+
+// CreateCodeOpt supplies the server's network-creation verification code.
+func CreateCodeOpt(code string) shareOpt {
+	return shareOpt{createCode: &code}
 }
 
 // wrapNetGone converts a server 404 error into netGoneErr so callers can
@@ -963,6 +969,26 @@ func normalizeServer(s string) string {
 // binding layers to compare a caller-supplied address against the fixed one.
 func NormalizeServer(s string) string { return normalizeServer(s) }
 
+// CreatePolicy resolves the target coordination server (falling back to the
+// configured default) and returns its public network-creation policy.
+func (d *Daemon) CreatePolicy(serverAddr string) (protocol.NetworkCreationPolicy, error) {
+	d.mu.Lock()
+	serverAddr = normalizeServer(strings.TrimSpace(serverAddr))
+	if serverAddr == "" {
+		serverAddr = normalizeServer(strings.TrimSpace(d.cfg.DefaultServerURL))
+	}
+	if serverAddr == "" {
+		d.mu.Unlock()
+		return protocol.NetworkCreationPolicy{}, errors.New("未配置默认协调服务器，请先在设置中填写")
+	}
+	api, err := d.apiForServerLocked(serverAddr)
+	d.mu.Unlock()
+	if err != nil {
+		return protocol.NetworkCreationPolicy{}, err
+	}
+	return api.NetworkCreationPolicy()
+}
+
 // Create makes a new network on the server and joins this node as owner.
 // Optional share metadata (description, tags, visibility) may be passed via
 // the variadic shareOpt, keeping existing callers source-compatible.
@@ -983,6 +1009,9 @@ func (d *Daemon) Create(serverAddr string, port int, name, subnet string, approv
 		}
 		if o.allowOverlap {
 			so.allowOverlap = true
+		}
+		if o.createCode != nil {
+			so.createCode = o.createCode
 		}
 	}
 
@@ -1029,7 +1058,11 @@ func (d *Daemon) Create(serverAddr string, port int, name, subnet string, approv
 	if so.visibility != nil {
 		vis = *so.visibility
 	}
-	resp, err := api.CreateNetwork(d.publicKeyLocked(), d.cfg.DeviceID, name, subnet, approvalRequired, desc, so.tags, vis, so.allowOverlap)
+	createCode := ""
+	if so.createCode != nil {
+		createCode = strings.TrimSpace(*so.createCode)
+	}
+	resp, err := api.CreateNetwork(d.publicKeyLocked(), d.cfg.DeviceID, name, subnet, approvalRequired, desc, so.tags, vis, so.allowOverlap, createCode)
 	if err != nil {
 		return resp, err
 	}
