@@ -56,6 +56,12 @@ type SetNetworkCreationPolicyReq struct {
 	Code string `json:"code,omitempty"`
 }
 
+// VerifyNetworkCreationCodeReq asks the public API to validate a creation
+// code without creating a network (used by client settings validation).
+type VerifyNetworkCreationCodeReq struct {
+	Code string `json:"code"`
+}
+
 // RelayCtrlPrefix leads each control packet a client sends to a network's
 // relay port. WireGuard messages start with a type byte of 1..4, so this
 // prefix cannot collide with real tunnel traffic. Old relays merely fan the
