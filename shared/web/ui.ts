@@ -2178,7 +2178,10 @@ function suggestedCreateSubnet(): string {
   return "10.88.0.0/24";
 }
 
-function promptCreateCode(server: string): Promise<string | null> {
+function promptCreateCode(server: string, opts: { title?: string; confirmText?: string; hint?: string; errorText?: string } = {}): Promise<string | null> {
+  const title = opts.title || "输入创建验证码";
+  const confirmText = opts.confirmText || "验证并创建";
+  const hint = opts.hint || "验证码由协调服务器管理员提供。";
   return new Promise((resolve) => {
     const backdrop = document.createElement("div");
     backdrop.className = "modal-backdrop";
@@ -2186,20 +2189,20 @@ function promptCreateCode(server: string): Promise<string | null> {
     backdrop.innerHTML = `
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="m-code-title">
         <div class="modal-head">
-          <h3 id="m-code-title">输入创建验证码</h3>
+          <h3 id="m-code-title">${esc(title)}</h3>
           <button type="button" class="btn icon" data-code-cancel title="关闭">✕</button>
         </div>
         <div class="modal-body">
-          <p class="hint">服务器 <code>${esc(server)}</code> 要求验证码；验证码由协调服务器管理员提供。</p>
+          <p class="hint">服务器 <code>${esc(server)}</code> ${esc(hint)}</p>
           <div class="form-field">
             <label for="m-code-prompt">创建验证码</label>
             <input id="m-code-prompt" class="form-control" type="text" autocomplete="off" spellcheck="false" />
           </div>
-          <p class="msg" id="m-code-error"></p>
+          <p class="msg" id="m-code-error">${esc(opts.errorText || "")}</p>
         </div>
         <div class="modal-foot">
           <button type="button" class="btn ghost" data-code-cancel>取消</button>
-          <button type="button" class="btn" id="m-code-confirm">验证并创建</button>
+          <button type="button" class="btn" id="m-code-confirm">${esc(confirmText)}</button>
         </div>
       </div>`;
     const done = (value: string | null) => {
@@ -2249,14 +2252,16 @@ function openCreateModal() {
         <input id="m-name" class="form-control" type="text" placeholder="例如：家庭网络" maxlength="64" autofocus />
       </div>
       <div class="form-field">
-        <label for="m-server">协调服务器</label>
+        <div class="form-label-row">
+          <label for="m-server">协调服务器</label>
+          <a class="settings-link" href="https://github.com/S-shidi/Snet/blob/master/docs/server-deployment.md" target="_blank" rel="noopener noreferrer">如何创建协调服务器？</a>
+        </div>
         <input id="m-server" class="form-control" type="url" value="${esc(defaultServer)}" placeholder="例如 https://snet.example.com:8090" autocomplete="off" />
-        <p class="hint"><a class="settings-link" href="https://github.com/S-shidi/Snet/blob/master/docs/server-deployment.md" target="_blank" rel="noopener noreferrer">如何快速部署协调服务器 ↗</a></p>
+        <p class="hint" id="m-policy-note"></p>
       </div>
-      <p class="hint" id="m-policy-note"></p>
       <div class="form-field">
         <label>虚拟网段</label>
-        ${subnetWidgetHTML({ id: "m-subnet", value: suggestedCreateSubnet(), placeholder: "如 10.88.1.0/24", emptyHint: "" })}
+        ${subnetWidgetHTML({ id: "m-subnet", value: suggestedCreateSubnet(), placeholder: "如 10.88.1.0/24", emptyHint: "", chips: false })}
       </div>
       <div class="form-toggle-row">
         <div><div class="form-toggle-title">需要审批新成员</div><div class="form-toggle-desc">加入时需你确认</div></div>
@@ -2277,21 +2282,21 @@ function openCreateModal() {
       let policySeq = 0;
       let policyTimer: ReturnType<typeof setTimeout> | null = null;
 
-      const setPolicyNote = (text: string, error = false) => {
+      const setPolicyNote = (text: string, kind: "hint" | "warn" | "error" = "hint") => {
         if (!policyNote) return;
         policyNote.textContent = text;
-        policyNote.className = error ? "msg err" : "hint";
+        policyNote.className = kind === "error" ? "msg err" : kind === "warn" ? "msg warn" : "hint";
       };
       const applyPolicy = () => {
         if (!policy) return;
         if (policy.mode === "disabled") {
-          setPolicyNote("该服务器未开放创建网络，请联系管理员获取邀请链接。", true);
+          setPolicyNote("该服务器未开放创建网络，请联系管理员获取邀请链接。", "error");
           submit.disabled = true;
           return;
         }
         submit.disabled = false;
         if (policy.mode === "code") {
-          setPolicyNote("该服务器要求验证码，点击创建后会弹出输入框。");
+          setPolicyNote("该服务器要求验证码，点击创建后会弹出输入框。", "warn");
         } else {
           setPolicyNote("");
         }
@@ -2317,7 +2322,7 @@ function openCreateModal() {
           if (seq !== policySeq) return;
           policy = null;
           policyServer = "";
-          setPolicyNote("无法读取服务器创建策略，仍可尝试创建。", true);
+          setPolicyNote("无法读取服务器创建策略，仍可尝试创建。", "error");
           submit.disabled = false;
         }
       };
@@ -2718,6 +2723,7 @@ function openSettingsModal() {
             <input id="s-default-server" class="form-control" type="url" value="${esc(status?.defaultServer || "")}" placeholder="例如 https://snet.example.com:8090" autocomplete="off" ${!status ? "disabled" : ""} />
             <button id="s-default-server-save" type="button" class="btn ghost sm" ${!status ? "disabled" : ""}>保存</button>
           </div>
+          <p class="msg" id="s-default-server-msg"></p>
         </div>
       </section>
 
@@ -2968,17 +2974,67 @@ function openSettingsModal() {
       });
 
       if (backend.setDefaultServer) {
+        const input = body.querySelector<HTMLInputElement>("#s-default-server");
+        const state = body.querySelector<HTMLElement>("#s-default-server-msg");
+        const setState = (text: string, kind: "" | "ok" | "warn" | "err" = "") => {
+          if (!state) return;
+          state.textContent = text;
+          state.className = kind ? `msg ${kind}` : "msg";
+        };
+        input?.addEventListener("input", () => setState(""));
         body.querySelector<HTMLButtonElement>("#s-default-server-save")?.addEventListener("click", async (e) => {
           const btn = e.currentTarget as HTMLButtonElement;
-          const input = body.querySelector<HTMLInputElement>("#s-default-server");
           const server = input?.value.trim() ?? "";
           btn.disabled = true;
+          setState("");
           try {
+            if (!server) {
+              await backend.setDefaultServer!("");
+              setState("已清除默认协调服务器", "ok");
+              toast("已清除默认协调服务器", "ok");
+              await refresh();
+              return;
+            }
+            let policy: NetworkCreationPolicy;
+            try {
+              policy = await backend.createPolicy({ server });
+            } catch (err) {
+              setState(`无法连接协调服务器：${String(err).replace(/^Error:\s*/, "")}`, "err");
+              return;
+            }
+            if (policy.mode === "disabled") {
+              setState("该服务器未开放创建网络权限", "err");
+              return;
+            }
+            let needsCode = false;
+            if (policy.mode === "code") {
+              needsCode = true;
+              let errorText = "";
+              for (;;) {
+                const code = await promptCreateCode(server, {
+                  title: "验证创建验证码",
+                  confirmText: "验证",
+                  hint: "要求创建验证码；请输入管理员提供的验证码。",
+                  errorText,
+                });
+                if (code === null) {
+                  setState("未验证验证码，默认协调服务器未保存", "warn");
+                  return;
+                }
+                try {
+                  await backend.verifyCreateCode({ server, code });
+                  break;
+                } catch {
+                  errorText = "验证码无效，请重新输入";
+                }
+              }
+            }
             await backend.setDefaultServer!(server);
-            toast(server ? "默认协调服务器已保存" : "已清除默认协调服务器", "ok");
+            setState(needsCode ? "默认协调服务器已保存（创建网络时需要验证码）" : "默认协调服务器已保存", "ok");
+            toast("默认协调服务器已保存", "ok");
             await refresh();
           } catch (err) {
-            toast(String(err), "err");
+            setState(`保存失败：${String(err).replace(/^Error:\s*/, "")}`, "err");
           } finally {
             btn.disabled = false;
           }

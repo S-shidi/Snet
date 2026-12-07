@@ -248,6 +248,27 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		writeCtlJSON(w, 200, policy)
 	})
 
+	mux.HandleFunc("POST /ctl/verify-create-code", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Server string `json:"server"`
+			Code   string `json:"code"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.VerifyCreateCode(req.Server, req.Code); err != nil {
+			var se *httpStatusErr
+			if errors.As(err, &se) && se.code == http.StatusUnauthorized {
+				writeCtlErr(w, 401, err)
+			} else {
+				writeCtlErr(w, 502, err)
+			}
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
 	mux.HandleFunc("POST /ctl/join", func(w http.ResponseWriter, r *http.Request) {
 		var req CtlJoinReq
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

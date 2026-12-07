@@ -213,6 +213,8 @@ export interface Backend {
   create(params: { server: string; port: number; name: string; subnet: string; approvalRequired: boolean; createCode?: string; description?: string; tags?: string[]; visibility?: string }): Promise<CreateResp>;
   /** Fetch the target server's public network-creation policy. */
   createPolicy(params: { server: string }): Promise<NetworkCreationPolicy>;
+  /** Validate a creation code without creating a network. */
+  verifyCreateCode(params: { server: string; code: string }): Promise<void>;
   /** Inspect an invite without joining: decrypts the bound SnetServ. */
   inspectInvite(link: string): Promise<InviteInfo>;
   /** Join a network */

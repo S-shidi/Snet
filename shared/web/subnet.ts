@@ -119,7 +119,7 @@ function prefixOptions(first: number, current: number): number[] {
   return allowed.includes(current) ? allowed : [...allowed, current].sort((a, b) => b - a);
 }
 
-export function subnetWidgetHTML(opts: { id?: string; value?: string; placeholder?: string; emptyHint?: string }): string {
+export function subnetWidgetHTML(opts: { id?: string; value?: string; placeholder?: string; emptyHint?: string; chips?: boolean }): string {
   const v = parseValue(opts.value || "");
   const keep = opts.emptyHint || "";
   const firstOpts = FIRST_OCTETS.map((o) => `<option value="${o}" ${o === v.first ? "selected" : ""}>${o}</option>`).join("");
@@ -144,7 +144,7 @@ export function subnetWidgetHTML(opts: { id?: string; value?: string; placeholde
         <span class="subnet-sep">/</span>
         <select class="subnet-prefix" aria-label="前缀">${prefixOpts}</select>
       </div>
-      <div class="subnet-chips">${chips}</div>
+      ${opts.chips === false ? "" : `<div class="subnet-chips">${chips}</div>`}
       <p class="subnet-status"></p>
     </div>`;
 }

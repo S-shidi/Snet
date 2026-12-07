@@ -989,6 +989,26 @@ func (d *Daemon) CreatePolicy(serverAddr string) (protocol.NetworkCreationPolicy
 	return api.NetworkCreationPolicy()
 }
 
+// VerifyCreateCode validates a network-creation code against the target
+// coordination server (falling back to the configured default server).
+func (d *Daemon) VerifyCreateCode(serverAddr, code string) error {
+	d.mu.Lock()
+	serverAddr = normalizeServer(strings.TrimSpace(serverAddr))
+	if serverAddr == "" {
+		serverAddr = normalizeServer(strings.TrimSpace(d.cfg.DefaultServerURL))
+	}
+	if serverAddr == "" {
+		d.mu.Unlock()
+		return errors.New("未配置默认协调服务器，请先在设置中填写")
+	}
+	api, err := d.apiForServerLocked(serverAddr)
+	d.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return api.VerifyCreateCode(code)
+}
+
 // Create makes a new network on the server and joins this node as owner.
 // Optional share metadata (description, tags, visibility) may be passed via
 // the variadic shareOpt, keeping existing callers source-compatible.

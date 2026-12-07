@@ -279,6 +279,12 @@ func (c *apiClient) NetworkCreationPolicy() (protocol.NetworkCreationPolicy, err
 	return out, nil
 }
 
+// VerifyCreateCode asks the server to validate a network-creation code without
+// creating anything. The settings panel uses it before saving a default server.
+func (c *apiClient) VerifyCreateCode(code string) error {
+	return c.do(http.MethodPost, "/api/v1/network-creation-policy/verify", "", protocol.VerifyNetworkCreationCodeReq{Code: code}, nil)
+}
+
 func (c *apiClient) Join(nid, code, publicKey, deviceID string) (protocol.JoinResp, error) {
 	var out protocol.JoinResp
 	err := c.do(http.MethodPost, "/api/v1/networks/"+nid+"/join", "",

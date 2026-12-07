@@ -125,6 +125,9 @@ const backend: Backend = {
   async createPolicy(params: { server: string }): Promise<NetworkCreationPolicy> {
     return api("/create-policy", jsonPost("/create-policy", { server: params.server }));
   },
+  async verifyCreateCode(params: { server: string; code: string }): Promise<void> {
+    await api("/verify-create-code", jsonPost("/verify-create-code", params));
+  },
 
   async inspectInvite(link: string): Promise<InviteInfo> {
     return api("/inspect-invite", jsonPost("/inspect-invite", { link }));
