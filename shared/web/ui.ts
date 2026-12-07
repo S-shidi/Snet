@@ -6,7 +6,7 @@
  */
 import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo, type WireGuardExport, type NetInfoDetail, type PeersResp, type CreateResp, type JoinResp, type PeerDirect, type NetInfo, type NetNode, type RelayRoute, type IngressRoute, type CreateIngressReq, type NetworkCreationPolicy } from "./types.js";
 import { $, esc, SPIN, fmtBytes, onlineCount, toast, copyText, renderQR, loadQR, openModal, closeModal, confirmDialog, initTabs } from "./utils.js";
-import { subnetCheck, subnetWidgetHTML, subnetWidgetInit } from "./subnet.js";
+import { routeCheck, subnetCheck, subnetWidgetHTML, subnetWidgetInit } from "./subnet.js";
 
 // Optional hook: a platform adapter (Android WebView) can call refresh from
 // native code after a background daemon op completes, to reconcile the
@@ -1351,7 +1351,7 @@ async function openSubnetRouteModal(nid: string) {
             : "";
         return `<tr>
           <td class="route-target">${target}</td>
-          <td><code class="route-cidr">${esc(rt.cidr)}</code>${why}</td>
+          <td><code class="route-cidr">${esc(rt.cidr)}</code>${(() => { const c = routeCheck(rt.cidr); return c.ok && c.scope === "public" ? `<span class="pill warn route-scope">公网出口</span>` : ""; })()}${why}</td>
           <td><span class="route-badge ${badgeClass}">${badgeText}</span></td>
           <td class="route-actions"><button type="button" class="route-del" data-del-route="${esc(rt.targetNodeId)}|${esc(rt.cidr)}" title="删除该路由" aria-label="删除该路由">🗑️</button></td>
         </tr>`;
@@ -1361,6 +1361,7 @@ async function openSubnetRouteModal(nid: string) {
 
   const ownerSection = canManage
     ? `<div class="route-config">
+        <p class="hint">私有网段/单 IP 经目标节点访问局域网；公网单 IP（/32）将作为目标节点的互联网出口。与本地局域网冲突的网段会自动跳过。</p>
         <div class="route-form">
           <div class="route-field route-field-node">
             <label for="sr-target">目标节点</label>
@@ -1377,8 +1378,8 @@ async function openSubnetRouteModal(nid: string) {
             </select>
           </div>
           <div class="route-field route-field-cidr">
-            <label for="sr-cidr">委派网段 (CIDR)</label>
-            <input type="text" id="sr-cidr" class="form-control" placeholder="例如: 192.168.50.0/24" autocomplete="off" spellcheck="false" />
+            <label for="sr-cidr">目标 IP / 网段</label>
+            <input type="text" id="sr-cidr" class="form-control" placeholder="例如: 192.168.50.0/24 或 1.1.1.1" autocomplete="off" spellcheck="false" />
           </div>
           <button id="sr-route-add" class="btn route-add-btn" type="button" ${targets.length ? "" : "disabled"}><span class="route-add-plus">+</span> 添加委派</button>
         </div>
@@ -1449,8 +1450,8 @@ async function openSubnetRouteModal(nid: string) {
           const target = targetEl.value;
           if (!target) { if (routeResult) routeResult.textContent = "请选择目标节点"; return; }
           const raw = cidrEl.value.trim();
-          if (!raw) { if (routeResult) routeResult.textContent = "请输入委派网段"; return; }
-          const chk = subnetCheck(raw, 24);
+          if (!raw) { if (routeResult) routeResult.textContent = "请输入目标 IP 或网段"; return; }
+          const chk = routeCheck(raw);
           if (!chk.ok) {
             if (routeResult) { routeResult.className = "msg"; routeResult.textContent = `无效: ${chk.error}`; }
             return;
@@ -3245,7 +3246,7 @@ function subnetRouteSummaryHTML(n: NetInfo, r: PeersResp | undefined, routes: Re
     const nd = nodes.get(rt.targetNodeId);
     const isSelf = !!r?.self?.id && rt.targetNodeId === r.self.id;
     const online = connected && (isSelf || !!nd?.online);
-    let state: "direct" | "relay" | "no-relay" | "offline" | "disabled" | "self" | "local-conflict" | "local-conflict-forced";
+    let state: "direct" | "relay" | "no-relay" | "offline" | "disabled" | "self" | "local-conflict";
     let label: string;
 
     if (rt.enabled === false) {
@@ -3254,10 +3255,7 @@ function subnetRouteSummaryHTML(n: NetInfo, r: PeersResp | undefined, routes: Re
     } else if (rt.localState === "self") {
       state = "self";
       label = rt.localReason || "本机即该网段网关，无需安装隧道路由";
-    } else if (rt.localState === "local-conflict-forced") {
-      state = "local-conflict-forced";
-      label = rt.localReason || "已强制覆盖本地局域网冲突";
-    } else if (rt.localState === "local-conflict") {
+    } else if (rt.localState === "local-conflict" || rt.localState === "local-conflict-forced") {
       state = "local-conflict";
       label = rt.localReason || "与本地局域网冲突，已跳过";
     } else if (!online) {
@@ -3285,22 +3283,14 @@ function subnetRouteSummaryHTML(n: NetInfo, r: PeersResp | undefined, routes: Re
 
     const nodeName = nd?.deviceName?.trim() || (nd?.id || rt.targetNodeId).slice(0, 8);
     const nodeTitle = nd?.deviceName?.trim() || nd?.id || rt.targetNodeId;
-    const icon = state === "direct" || state === "relay" || state === "self" || state === "local-conflict" || state === "local-conflict-forced" ? arrow : cross;
+    const icon = state === "direct" || state === "relay" || state === "self" || state === "local-conflict" ? arrow : cross;
     const localSkipped = state === "self" || state === "local-conflict";
     const inactive = rt.enabled === false || localSkipped || state === "offline" || state === "no-relay";
-    const forceControl = isAndroidClient()
-      ? ""
-      : state === "local-conflict"
-        ? `<button type="button" class="subnet-route-force-btn" data-route-force="1" data-route-nid="${esc(n.networkId)}" data-route-cidr="${esc(rt.cidr)}" title="强制覆盖本地局域网冲突">强制</button>`
-        : state === "local-conflict-forced"
-          ? `<button type="button" class="subnet-route-force-btn active" data-route-force="0" data-route-nid="${esc(n.networkId)}" data-route-cidr="${esc(rt.cidr)}" title="取消强制并恢复本地路由">恢复</button>`
-          : "";
     const nodeDot = `<span class="status-dot ${online ? "ok" : "off"}" title="${online ? "在线" : "离线"}"></span>`;
-    return `<div class="subnet-route-row${inactive ? " inactive" : ""}${forceControl ? " has-force" : ""}">
+    return `<div class="subnet-route-row${inactive ? " inactive" : ""}">
       <span class="subnet-route-node" title="${esc(nodeTitle)}">${nodeDot}${esc(nodeName)}</span>
       <span class="subnet-route-state ${state}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${icon}</span>
       <code class="subnet-route-cidr" title="${esc(rt.cidr)}">${esc(rt.cidr)}</code>
-      ${forceControl}
       <label class="switch subnet-route-switch" title="${localSkipped ? esc(label) : "启用 / 停用该路由"}">
         <input type="checkbox" aria-label="启用路由 ${esc(rt.cidr)}" data-route-toggle="1" data-route-nid="${esc(n.networkId)}" data-route-cidr="${esc(rt.cidr)}" ${rt.enabled !== false ? "checked" : ""} ${state === "self" ? "disabled" : ""} />
         <span class="slider"></span>
@@ -4231,21 +4221,6 @@ function applyRouteEnabledToCaches(nid: string, cidr: string, enabled: boolean) 
   }
 }
 
-function applyRouteForcedToCaches(nid: string, cidr: string, force: boolean) {
-  for (const routes of [peerDetails[nid]?.routes, ownerInfo[nid]?.routes]) {
-    const route = routes?.find((r) => r.cidr === cidr);
-    if (!route) continue;
-    if (force) {
-      route.enabled = true;
-      route.localState = "local-conflict-forced";
-      route.localReason = "已强制覆盖本地局域网冲突，本地该网段可能不可达（默认网关已保留）";
-    } else if (route.localState === "local-conflict-forced") {
-      route.localState = "local-conflict";
-      route.localReason = "与本地局域网冲突，已跳过";
-    }
-  }
-}
-
 function bindNetworkDetailEvents() {
   const detail = $("#net-detail");
   if (!detail) return;
@@ -4259,29 +4234,6 @@ function bindNetworkDetailEvents() {
     const ingressConfig = target.closest<HTMLButtonElement>("[data-ingress-config]");
     if (ingressConfig && detailNid) {
       void openIngressModal(detailNid);
-      return;
-    }
-    const forceBtn = target.closest<HTMLButtonElement>("[data-route-force]");
-    if (forceBtn) {
-      const nid = forceBtn.dataset.routeNid || detailNid || "";
-      const cidr = forceBtn.dataset.routeCidr || "";
-      const force = forceBtn.dataset.routeForce === "1";
-      if (!nid || !cidr) return;
-      const msg = force
-        ? `强制让 ${cidr} 经由 SNET 网关转发，会覆盖本机物理局域网中的同网段地址，本地该网段设备将不可达；默认网关会自动保留，互联网访问不受影响。若该网段包含协调/中继地址，操作会被拒绝。确定继续？`
-        : `取消强制后，${cidr} 将按本地局域网冲突规则跳过。确定继续？`;
-      if (!(await confirmDialog(force ? "强制覆盖本地网段" : "取消强制覆盖", msg, force))) return;
-      forceBtn.disabled = true;
-      try {
-        await backend.setRouteForced({ nid, cidr, force });
-        applyRouteForcedToCaches(nid, cidr, force);
-        renderNetworkDetail();
-        void refreshAfterDeviceChange();
-      } catch (err) {
-        toast(String(err), "err");
-      } finally {
-        forceBtn.disabled = false;
-      }
       return;
     }
     const moreBtn = target.closest<HTMLButtonElement>("#detail-more-btn");

@@ -15,8 +15,7 @@ func defaultGatewayIP() string {
 
 // defaultRouteInfo returns the IPv4 default gateway and its interface alias.
 // PowerShell's object fields are locale-independent, unlike parsing localized
-// `route print` / `netsh` text. The alias can be passed straight to netsh when
-// pinning the gateway outside a forced conflicting route.
+// `route print` / `netsh` text. The alias identifies the physical adapter.
 func defaultRouteInfo() (string, string) {
 	script := "$r = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | " +
 		"Sort-Object RouteMetric | Select-Object -First 1; " +

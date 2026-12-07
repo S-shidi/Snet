@@ -78,6 +78,7 @@ export type RelayRoute = {
   /** Client-local preference; missing means enabled. */
   enabled?: boolean;
   /** Why an active route is not installed on this client. */
+  /** Deprecated: "local-conflict-forced" is accepted from older daemons. */
   localState?: "self" | "local-conflict" | "local-conflict-forced";
   /** User-facing explanation for localState. */
   localReason?: string;
@@ -254,8 +255,6 @@ export interface Backend {
   setRelayOptions(params: { allowRelay: boolean; useRelay?: boolean }): Promise<void>;
   /** Enable or disable one delegated CIDR on this device. */
   setRouteEnabled(params: { nid: string; cidr: string; enabled: boolean }): Promise<void>;
-  /** Force a delegated CIDR over a conflicting local LAN (requires confirmation). */
-  setRouteForced(params: { nid: string; cidr: string; force: boolean }): Promise<void>;
   /** Rename this device on every joined network. */
   renameDevice(name: string): Promise<void>;
   /** Rename another device in a network (owner only). */

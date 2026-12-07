@@ -30,26 +30,6 @@ func subnetsOverlap(a, b string) bool {
 	return an.Contains(bn.IP) || bn.Contains(an.IP)
 }
 
-// defaultRouteInfoFn is the platform resolver for the physical default route.
-// Tests override it to exercise gateway pinning without depending on the host.
-var defaultRouteInfoFn = defaultRouteInfo
-
-// forcedGatewayFor reports the physical default gateway that a forced CIDR
-// would capture. The route installer pins that gateway outside the tunnel,
-// otherwise forcing a subnet that contains the gateway also removes the
-// machine's path to the Internet (DNS and the default route recurse through
-// the gateway). ok is false when the gateway is unknown or lies elsewhere.
-func forcedGatewayFor(cidr string) (gateway, iface string, ok bool) {
-	gw, dev := defaultRouteInfoFn()
-	if gw == "" || dev == "" {
-		return "", "", false
-	}
-	if !subnetsOverlap(cidr, gw+"/32") {
-		return "", "", false
-	}
-	return gw, dev, true
-}
-
 // writeFile0600 persists data with owner-only permissions using a temp file
 // and rename, so a crash or power loss cannot leave a truncated identity or
 // config file behind.

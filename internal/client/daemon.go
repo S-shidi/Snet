@@ -379,9 +379,6 @@ type Daemon struct {
 	// routeSkipLogged remembers the last logged LAN-conflict set per network so
 	// the poll loop only reports a change, not every two seconds.
 	routeSkipLogged map[string]string
-	// routeForcedLogged remembers the last logged force-overridden set per
-	// network so deliberate overrides are reported once, not every poll.
-	routeForcedLogged map[string]string
 	// androidTunFD holds the TUN file descriptor from VpnService on Android.
 	// When non-zero, bringUp uses NewTunnelFromFD instead of NewTunnel.
 	androidTunFD int
@@ -2867,7 +2864,6 @@ func (d *Daemon) pollLoop(nid string) {
 			// Inject the network's delegated relay routes: the CIDR an owner
 			// delegated to a node must travel through that node's tunnel.
 			d.pruneRouteEnabledLocked(nid, st.Routes)
-			rt.tun.SetForcedRoutes(d.forcedRoutesLocked(nid, st.Routes))
 			peers, skipped := d.planRelayRoutesLocked(nid, nc, st.Routes, peers)
 			if err := rt.tun.ApplyPeers(peers, nc.Subnet, ""); err != nil {
 				log.Printf("apply relay-v2 peers %s: %v", nid, err)
@@ -2898,7 +2894,6 @@ func (d *Daemon) pollLoop(nid string) {
 		// Inject the network's delegated relay routes into the peer routing
 		// entries so the delegated CIDRs travel through their gateway node.
 		d.pruneRouteEnabledLocked(nid, st.Routes)
-		rt.tun.SetForcedRoutes(d.forcedRoutesLocked(nid, st.Routes))
 		peers, skipped := d.planRelayRoutesLocked(nid, nc, st.Routes, peers)
 		// Per-peer WireGuard tunnel stats straight from the engine, so the
 		// poll line distinguishes a real data-plane handshake from the
@@ -4235,6 +4230,37 @@ func (d *Daemon) WireGuardExports(nid string) []WireGuardExport {
 	return out
 }
 
+// routeHitsKnownControlPlaneLocked reports whether a route captures a
+// coordination server or relay address already known as a literal IP.
+// Hostname endpoints are checked by the server after resolution.
+func (d *Daemon) routeHitsKnownControlPlaneLocked(nid, cidr string, nc *NetworkCfg) bool {
+	if _, _, err := net.ParseCIDR(cidr); err != nil {
+		return false
+	}
+	candidates := []string{nc.SnetServIP, nc.SnetServURL, d.cfg.DefaultServerIP, d.cfg.DefaultServerURL, d.relayEP[nid]}
+	candidates = append(candidates, d.relayCands[nid]...)
+	for _, raw := range candidates {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		host := raw
+		if u, err := url.Parse(raw); err == nil && u.Host != "" {
+			host = u.Hostname()
+		} else if h, _, err := net.SplitHostPort(raw); err == nil {
+			host = strings.Trim(h, "[]")
+		}
+		ip := net.ParseIP(host)
+		if ip == nil || ip.To4() == nil {
+			continue
+		}
+		if subnetsOverlap(cidr, ip.String()+"/32") {
+			return true
+		}
+	}
+	return false
+}
+
 // SetRoutes replaces the network's delegated relay routes. Only the network
 // SetRoutes replaces the network's delegated relay routes. Only the network
 // owner may delegate routes; the server keeps them pending until the target
@@ -4245,6 +4271,15 @@ func (d *Daemon) SetRoutes(nid string, routes []protocol.Route) error {
 	nc := d.cfg.Networks[nid]
 	if nc == nil {
 		return fmt.Errorf("网络 %s 未找到", nid)
+	}
+	for _, r := range routes {
+		cidr := strings.TrimSpace(r.CIDR)
+		if !strings.Contains(cidr, "/") {
+			cidr += "/32"
+		}
+		if d.routeHitsKnownControlPlaneLocked(nid, cidr, nc) {
+			return fmt.Errorf("路由 %s 包含协调服务器或中继地址", cidr)
+		}
 	}
 	api, _, err := d.apiForNetworkLocked(nid)
 	if err != nil {
@@ -4283,57 +4318,10 @@ func (d *Daemon) planRelayRoutesLocked(nid string, nc *NetworkCfg, routes []prot
 	if nc != nil {
 		selfID = nc.NodeID
 	}
-	planner := NewRoutePlanner(selfID, true, func(cidr string) bool {
-		return d.cfg.RouteForced(nid, cidr)
-	})
+	planner := NewRoutePlanner(selfID, true)
 	d.logRelayGatewayRolesLocked(nc, planner.ServedBySelf(enabled))
 	out := planner.Apply(peers, enabled)
-	d.logForcedRoutesLocked(nid, planner.Forced())
 	return out, planner.Skipped()
-}
-
-// forcedRoutesLocked returns the set of delegated CIDRs that must use the
-// platform's conflict-override installer. Caller must hold d.mu.
-func (d *Daemon) forcedRoutesLocked(nid string, routes []protocol.Route) map[string]bool {
-	if len(routes) == 0 {
-		return nil
-	}
-	out := make(map[string]bool)
-	for _, route := range routes {
-		if route.Status != protocol.RouteStatusActive || route.CIDR == "" {
-			continue
-		}
-		if !d.cfg.RouteAllowed(nid, route.CIDR) || !d.cfg.RouteForced(nid, route.CIDR) {
-			continue
-		}
-		// Trust the explicit user override. The forced route installer moves
-		// the physical prefix onto the tunnel, so re-checking localLANConflict
-		// here would flip the set back to empty on the next poll and tear the
-		// route down in a loop.
-		out[route.CIDR] = true
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
-}
-
-// logForcedRoutesLocked reports CIDRs the user explicitly forced over the
-// local LAN. Only changes are logged so polling stays quiet.
-func (d *Daemon) logForcedRoutesLocked(nid string, forced []string) {
-	if len(forced) == 0 {
-		delete(d.routeForcedLogged, nid)
-		return
-	}
-	sig := strings.Join(forced, ", ")
-	if d.routeForcedLogged == nil {
-		d.routeForcedLogged = make(map[string]string)
-	}
-	if d.routeForcedLogged[nid] == sig {
-		return
-	}
-	d.routeForcedLogged[nid] = sig
-	log.Printf("network %s: 已强制覆盖本地局域网冲突: %s", nid, sig)
 }
 
 // pruneRouteEnabledLocked drops preferences for routes that no longer exist
@@ -4356,7 +4344,6 @@ func (d *Daemon) pruneRouteEnabledLocked(nid string, routes []protocol.Route) {
 		}
 	}
 	prune(d.cfg.RouteEnabled)
-	prune(d.cfg.RouteForce)
 	if changed {
 		if err := d.save(); err != nil {
 			log.Printf("save pruned route preferences %s: %v", nid, err)
@@ -4379,9 +4366,6 @@ func (d *Daemon) SetRouteEnabled(nid, cidr string, enabled bool) error {
 		return fmt.Errorf("网络 %s 未找到", nid)
 	}
 	changed := d.cfg.SetRouteAllowed(nid, cidr, enabled)
-	if !enabled && d.cfg.SetRouteForced(nid, cidr, false) {
-		changed = true
-	}
 	if !changed {
 		d.mu.Unlock()
 		return nil
@@ -4401,84 +4385,6 @@ func (d *Daemon) SetRouteEnabled(nid, cidr string, enabled bool) error {
 	return nil
 }
 
-// SetRouteForced enables or disables an explicit override for a delegated
-// CIDR that overlaps this machine's physical LAN. Enabling the override also
-// enables the route; the caller is expected to have shown a confirmation.
-func (d *Daemon) SetRouteForced(nid, cidr string, force bool) error {
-	cidr = strings.TrimSpace(cidr)
-	if _, _, err := net.ParseCIDR(cidr); err != nil {
-		return fmt.Errorf("无效的 CIDR: %w", err)
-	}
-	d.mu.Lock()
-	nc := d.cfg.Networks[nid]
-	if nc == nil {
-		d.mu.Unlock()
-		return fmt.Errorf("网络 %s 未找到", nid)
-	}
-	active := nc.Active
-	serverIP := nc.SnetServIP
-	serverURL := nc.SnetServURL
-	d.mu.Unlock()
-
-	if force {
-		if err := refuseControlPlaneOverride(cidr, serverIP, serverURL); err != nil {
-			return err
-		}
-	}
-
-	d.mu.Lock()
-	if force {
-		d.cfg.SetRouteAllowed(nid, cidr, true)
-	}
-	if !d.cfg.SetRouteForced(nid, cidr, force) {
-		d.mu.Unlock()
-		return nil
-	}
-	if err := d.save(); err != nil {
-		d.mu.Unlock()
-		return err
-	}
-	d.mu.Unlock()
-	if active && d.routeWake != nil {
-		select {
-		case d.routeWake <- struct{}{}:
-		default:
-		}
-	}
-	return nil
-}
-
-// refuseControlPlaneOverride rejects a force override that would capture the
-// coordination server's own address into the tunnel, breaking the control
-// plane and relay underlay.
-func refuseControlPlaneOverride(cidr, serverIP, serverURL string) error {
-	var ips []net.IP
-	add := func(ip net.IP) {
-		if ip != nil && ip.To4() != nil {
-			ips = append(ips, ip.To4())
-		}
-	}
-	add(net.ParseIP(serverIP))
-	if serverURL != "" {
-		if u, err := url.Parse(serverURL); err == nil {
-			host := u.Hostname()
-			if ip := net.ParseIP(host); ip != nil {
-				add(ip)
-			} else if resolved, err := net.LookupIP(host); err == nil {
-				for _, ip := range resolved {
-					add(ip)
-				}
-			}
-		}
-	}
-	for _, ip := range ips {
-		if subnetsOverlap(cidr, ip.String()+"/32") {
-			return fmt.Errorf("该网段包含协调服务器地址 %s，强制覆盖会导致控制面失联", ip.String())
-		}
-	}
-	return nil
-}
-
 // routeEnabledCopy annotates server routes with the local preference without
 // mutating the server response. Caller must not hold d.mu.
 func (d *Daemon) routeEnabledCopy(nid string, routes []protocol.Route) []protocol.Route {
@@ -4487,10 +4393,8 @@ func (d *Daemon) routeEnabledCopy(nid string, routes []protocol.Route) []protoco
 	}
 	d.mu.Lock()
 	enabled := make([]bool, len(routes))
-	forced := make([]bool, len(routes))
 	for i, route := range routes {
 		enabled[i] = d.cfg.RouteAllowed(nid, route.CIDR)
-		forced[i] = d.cfg.RouteForced(nid, route.CIDR)
 	}
 	nc := d.cfg.Networks[nid]
 	selfID := ""
@@ -4510,12 +4414,6 @@ func (d *Daemon) routeEnabledCopy(nid string, routes []protocol.Route) []protoco
 		case selfID != "" && route.TargetNodeID == selfID:
 			out[i].LocalState = protocol.RouteLocalSelf
 			out[i].LocalReason = "本机即该网段网关，无需安装隧道路由"
-		case forced[i]:
-			// Keep the forced annotation and the "恢复" control even when the
-			// physical route has already been moved onto the tunnel and the
-			// live conflict probe can no longer see it.
-			out[i].LocalState = protocol.RouteLocalLANConflictForced
-			out[i].LocalReason = "已强制覆盖本地局域网冲突，本地该网段可能不可达（默认网关已保留）"
 		case localLANConflict(route.CIDR):
 			out[i].LocalState = protocol.RouteLocalLANConflict
 			out[i].LocalReason = "与本地局域网冲突，已跳过"

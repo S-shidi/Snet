@@ -1769,18 +1769,6 @@ pre.code { user-select: all; }
 .subnet-route-state.disabled,
 .subnet-route-state.self,
 .subnet-route-state.local-conflict { color: var(--faint); opacity: .8; }
-.subnet-route-state.local-conflict-forced { color: var(--warn); }
-.subnet-route-row.has-force .subnet-route-cidr { padding-right: 86px; }
-.subnet-route-force-btn {
-  position: absolute; right: 50px; top: 50%; transform: translateY(-50%);
-  z-index: 1; padding: 1px 5px; border-radius: 5px; font-size: 10px; line-height: 16px;
-  color: var(--warn); background: transparent; border: 1px solid rgba(245,158,11,.45);
-  cursor: pointer;
-}
-.subnet-route-force-btn:hover { background: rgba(245,158,11,.12); }
-.subnet-route-force-btn.active { color: var(--faint); border-color: rgba(148,163,184,.4); }
-.subnet-route-force-btn.active:hover { color: var(--text); }
-.subnet-route-force-btn:disabled { opacity: .5; cursor: not-allowed; }
 .subnet-route-node {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--text); font-size: 12px; text-align: left;

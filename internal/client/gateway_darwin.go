@@ -15,7 +15,7 @@ func defaultGatewayIP() string {
 }
 
 // defaultRouteInfo returns the IPv4 default gateway and the interface that
-// carries it, so a forced conflicting route can keep that gateway local.
+// carries it.
 func defaultRouteInfo() (string, string) {
 	out, err := exec.Command("/sbin/route", "-n", "get", "default").Output()
 	if err != nil {

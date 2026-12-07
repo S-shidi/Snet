@@ -130,11 +130,9 @@ type Route struct {
 	// client ctl API; the coordination server never sets it.
 	Enabled *bool `json:"enabled,omitempty"`
 	// LocalState explains why an otherwise active route is not installed on
-	// this client. It is populated only by the client ctl API:
-	// "self" means this node is the gateway, "local-conflict" means the CIDR
-	// overlaps a physical LAN and was skipped, "local-conflict-forced" means
-	// the user explicitly overrode that conflict. The coordination server
-	// never sets it.
+	// this client. It is populated only by the client ctl API: "self" means
+	// this node is the gateway, "local-conflict" means the CIDR overlaps a
+	// physical LAN and was skipped. The coordination server never sets it.
 	LocalState string `json:"localState,omitempty"`
 	// LocalReason is the user-facing explanation for LocalState.
 	LocalReason string `json:"localReason,omitempty"`
@@ -145,8 +143,10 @@ const (
 	RouteStatusPending = "pending"
 	RouteStatusActive  = "active"
 
-	RouteLocalSelf              = "self"
-	RouteLocalLANConflict       = "local-conflict"
+	RouteLocalSelf        = "self"
+	RouteLocalLANConflict = "local-conflict"
+	// RouteLocalLANConflictForced is kept for compatibility with older
+	// clients that still report a forced override. New clients never emit it.
 	RouteLocalLANConflictForced = "local-conflict-forced"
 )
 

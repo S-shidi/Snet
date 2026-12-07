@@ -90,6 +90,73 @@ export function subnetCheck(raw: string, selectPrefix: number): SubnetCheck {
   return { ok: true, value, text: `✓ ${value} · 私有网段，可容纳 ${capacity} 台` };
 }
 
+
+export type RouteCheck =
+  | { ok: true; value: string; scope: "private" | "public"; fix?: boolean; text: string }
+  | { ok: false; error: string };
+
+function isReservedPublic(u32: number): boolean {
+  const first = u32 >>> 24;
+  if (first === 0 || first === 127 || first >= 224) return true;
+  if (first === 169 && ((u32 >>> 16) & 255) === 254) return true;
+  return false;
+}
+
+/**
+ * Validate a delegated route target. A bare address is a /32. Private routes
+ * may be /8-/32; public routes are accepted only as a single /32 internet-exit
+ * IP. Keep the server-side validateRoutePrefix in sync.
+ */
+export function routeCheck(raw: string): RouteCheck {
+  const s = raw.trim();
+  if (!s) return { ok: false, error: "请输入目标 IP 或网段" };
+  let host = s;
+  let prefix = 32;
+  const slash = s.indexOf("/");
+  if (slash >= 0) {
+    host = s.slice(0, slash);
+    const p = Number(s.slice(slash + 1).trim());
+    if (!Number.isInteger(p) || p < 0 || p > 32) {
+      return { ok: false, error: "前缀需为 /0–/32" };
+    }
+    prefix = p;
+  }
+  const parts = host.split(".");
+  if (parts.length !== 4) return { ok: false, error: "格式无效，如 192.168.50.0/24 或 1.1.1.1" };
+  const oct = parts.map((o) => {
+    if (!/^\d{1,3}$/.test(o)) return NaN;
+    return Number(o);
+  });
+  if (oct.some((o) => Number.isNaN(o) || o < 0 || o > 255)) {
+    return { ok: false, error: "IPv4 地址段需在 0–255" };
+  }
+  const u32 = ((oct[0] << 24) | (oct[1] << 16) | (oct[2] << 8) | oct[3]) >>> 0;
+  const base = subnetBaseU32(u32, prefix);
+  const last = (base + 2 ** (32 - prefix) - 1) >>> 0;
+  const privateStart = subnetIsPrivate(base);
+  const privateEnd = subnetIsPrivate(last);
+  if (privateStart !== privateEnd) {
+    return { ok: false, error: "网段不能同时跨私有和公网地址范围" };
+  }
+  if (privateStart) {
+    if (prefix < 8) return { ok: false, error: "私有网段前缀需在 /8–/32" };
+  } else {
+    if (prefix !== 32) return { ok: false, error: "公网仅支持单个 IP（/32）" };
+    if (isReservedPublic(base)) return { ok: false, error: "该地址不能作为公网出口 IP" };
+  }
+  const value = `${u32ToIp(base)}/${prefix}`;
+  const scope: "private" | "public" = privateStart ? "private" : "public";
+  const text = scope === "public"
+    ? `✓ ${value} · 公网出口 IP，流量将从目标节点公网 IP 发出`
+    : prefix === 32
+      ? `✓ ${value} · 私有单 IP`
+      : `✓ ${value} · 私有网段`;
+  if (base !== u32) {
+    return { ok: true, value, scope, fix: true, text: `主机位应为 0，已修正为 ${value}` };
+  }
+  return { ok: true, value, scope, text };
+}
+
 export type SubnetWidget = {
   check: () => SubnetCheck;
   get: () => string;

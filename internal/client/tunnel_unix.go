@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"sync"
 )
 
 // tunDeviceName returns the TUN adapter name used by tun.CreateTUN. macOS
@@ -38,8 +37,25 @@ func removeHostRoute(iface, ip string) error {
 	return runCmd("route", "delete", "-host", ip, "-interface", iface)
 }
 
+// hostCIDR returns the address when cidr is a single-host IPv4 prefix.
+// macOS needs a -host route for /32; -net with a /32 is not portable.
+func hostCIDR(cidr string) (string, bool) {
+	ip, ipnet, err := net.ParseCIDR(cidr)
+	if err != nil || ip.To4() == nil {
+		return "", false
+	}
+	ones, bits := ipnet.Mask.Size()
+	if bits != 32 || ones != 32 {
+		return "", false
+	}
+	return ipnet.IP.String(), true
+}
+
 // addSubnetRoute installs a subnet route through the TUN interface.
 func addSubnetRoute(iface, cidr string) error {
+	if ip, ok := hostCIDR(cidr); ok {
+		return addHostRoute(iface, ip)
+	}
 	return ensureDarwinRoute(iface, cidr, false)
 }
 
@@ -87,163 +103,10 @@ func darwinRouteDevice(target string, host bool) (string, bool) {
 
 // removeSubnetRoute removes a subnet route.
 func removeSubnetRoute(iface, cidr string) error {
+	if ip, ok := hostCIDR(cidr); ok {
+		return removeHostRoute(iface, ip)
+	}
 	return runCmd("route", "delete", "-net", cidr, "-interface", iface)
-}
-
-// Forced routes use "route change" to move an existing exact prefix onto the
-// tunnel and remember the original interface so disabling the override can
-// restore local access. A forced CIDR that contains the physical default
-// gateway would also send DNS and the default route into the tunnel, so the
-// gateway gets a more-specific /32 route pinned to its physical interface.
-var (
-	darwinForcedMu   sync.Mutex
-	darwinForcedOrig = map[string]string{}
-	darwinForcedPins = map[string]string{} // iface|cidr -> dev|gateway
-	darwinPinRefs    = map[string]int{}    // dev|gateway -> forced CIDRs using it
-	darwinPinOwned   = map[string]bool{}   // dev|gateway -> host route created by us
-)
-
-// darwinPhysicalOwner returns the physical interface whose configured subnet
-// exactly matches cidr. darwinRouteDevice only reads the live routing table,
-// which stops showing the physical prefix once a forced route has moved it to
-// the tunnel. The interface address remains, so it can still restore the LAN
-// route after a restart or a failed teardown.
-func darwinPhysicalOwner(cidr string) string {
-	_, want, err := net.ParseCIDR(cidr)
-	if err != nil {
-		return ""
-	}
-	ifaces, err := net.Interfaces()
-	if err != nil {
-		return ""
-	}
-	for _, iface := range ifaces {
-		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 || iface.Flags&net.FlagPointToPoint != 0 {
-			continue
-		}
-		if isVirtualIface(iface.Name) {
-			continue
-		}
-		addrs, err := iface.Addrs()
-		if err != nil {
-			continue
-		}
-		for _, addr := range addrs {
-			ipNet, ok := addr.(*net.IPNet)
-			if !ok || ipNet.IP.To4() == nil {
-				continue
-			}
-			if ipNetCIDR(ipNet) == want.String() {
-				return iface.Name
-			}
-		}
-	}
-	return ""
-}
-
-// darwinPinGateway keeps the default gateway reachable through its physical
-// interface when a forced CIDR covers it. Pinning before the route change
-// means a failure leaves the machine's Internet access untouched.
-func darwinPinGateway(cidr, iface string) (string, error) {
-	gw, dev, ok := forcedGatewayFor(cidr)
-	if !ok || dev == iface {
-		return "", nil
-	}
-	pinKey := dev + "|" + gw
-	darwinForcedMu.Lock()
-	defer darwinForcedMu.Unlock()
-	if darwinPinRefs[pinKey] == 0 {
-		owned := false
-		if err := runCmd("route", "add", "-host", gw, "-interface", dev); err != nil {
-			if !strings.Contains(err.Error(), "File exists") {
-				return "", fmt.Errorf("保留默认网关 %s 路由失败: %w", gw, err)
-			}
-		} else {
-			owned = true
-		}
-		darwinPinOwned[pinKey] = owned
-	}
-	darwinPinRefs[pinKey]++
-	return pinKey, nil
-}
-
-func darwinUnpinGateway(pinKey string) {
-	if pinKey == "" {
-		return
-	}
-	parts := strings.SplitN(pinKey, "|", 2)
-	if len(parts) != 2 {
-		return
-	}
-	darwinForcedMu.Lock()
-	defer darwinForcedMu.Unlock()
-	if darwinPinRefs[pinKey] > 1 {
-		darwinPinRefs[pinKey]--
-		return
-	}
-	owned := darwinPinOwned[pinKey]
-	delete(darwinPinRefs, pinKey)
-	delete(darwinPinOwned, pinKey)
-	if owned {
-		_ = runCmd("route", "delete", "-host", parts[1], "-interface", parts[0])
-	}
-}
-
-func addForcedRoute(iface, cidr string) error {
-	key := forcedRouteKey(iface, cidr)
-	orig := ""
-	if dev, ok := darwinRouteDevice(cidr, false); ok && dev != iface {
-		orig = dev
-	}
-	if orig == "" {
-		if dev := darwinPhysicalOwner(cidr); dev != "" && dev != iface {
-			orig = dev
-		}
-	}
-	darwinForcedMu.Lock()
-	if orig != "" {
-		darwinForcedOrig[key] = orig
-	}
-	darwinForcedMu.Unlock()
-	pinKey, err := darwinPinGateway(cidr, iface)
-	if err != nil {
-		return err
-	}
-	if err := runCmd("route", "change", "-net", cidr, "-interface", iface); err == nil {
-		darwinForcedMu.Lock()
-		darwinForcedPins[key] = pinKey
-		darwinForcedMu.Unlock()
-		return nil
-	}
-	if err := runCmd("route", "add", "-net", cidr, "-interface", iface); err != nil {
-		darwinUnpinGateway(pinKey)
-		return fmt.Errorf("route add forced: %w", err)
-	}
-	darwinForcedMu.Lock()
-	darwinForcedPins[key] = pinKey
-	darwinForcedMu.Unlock()
-	return nil
-}
-
-func removeForcedRoute(iface, cidr string) error {
-	key := forcedRouteKey(iface, cidr)
-	_ = runCmd("route", "delete", "-net", cidr, "-interface", iface)
-	darwinForcedMu.Lock()
-	orig := darwinForcedOrig[key]
-	pinKey := darwinForcedPins[key]
-	delete(darwinForcedOrig, key)
-	delete(darwinForcedPins, key)
-	darwinForcedMu.Unlock()
-	if orig == "" {
-		orig = darwinPhysicalOwner(cidr)
-	}
-	if orig != "" && orig != iface {
-		if err := runCmd("route", "add", "-net", cidr, "-interface", orig); err != nil {
-			_ = runCmd("route", "change", "-net", cidr, "-interface", orig)
-		}
-	}
-	darwinUnpinGateway(pinKey)
-	return nil
 }
 
 // enableIPForwarding enables IP forwarding on macOS/Linux (requires root)

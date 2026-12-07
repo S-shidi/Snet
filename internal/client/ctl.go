@@ -728,23 +728,6 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		w.WriteHeader(204)
 	})
 
-	mux.HandleFunc("POST /ctl/route-force", func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Nid   string `json:"nid"`
-			CIDR  string `json:"cidr"`
-			Force bool   `json:"force"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeCtlErr(w, 400, err)
-			return
-		}
-		if err := d.SetRouteForced(req.Nid, req.CIDR, req.Force); err != nil {
-			writeCtlErr(w, 409, err)
-			return
-		}
-		w.WriteHeader(204)
-	})
-
 	mux.HandleFunc("POST /ctl/relay", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			AllowRelay bool `json:"allowRelay"`

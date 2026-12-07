@@ -239,29 +239,6 @@ const backend: Backend = {
     await api("/route-enabled", jsonPost("/route-enabled", params));
   },
 
-  async setRouteForced(params: { nid: string; cidr: string; force: boolean }): Promise<void> {
-    await api("/route-force", jsonPost("/route-force", params));
-  },
-
-  async setRelayOptions(params: { allowRelay: boolean; useRelay?: boolean }): Promise<void> {
-    await api("/relay", jsonPost("/relay", { allowRelay: params.allowRelay, useRelay: params.useRelay ?? true }));
-  },
-
-  async renameDevice(name: string): Promise<void> {
-    await api("/rename-device", jsonPost("/rename-device", { name }));
-  },
-  async renameNodeDevice(params: { nid: string; nodeId: string; name: string }): Promise<void> {
-    await api("/rename-node-device", jsonPost("/rename-node-device", params));
-  },
-
-  async setNodeIP(params: { nid: string; nodeId: string; ip: string }): Promise<void> {
-    await api("/set-node-ip", jsonPost("/set-node-ip", params));
-  },
-
-  async setRoutes(params: { nid: string; routes: RelayRoute[] }): Promise<void> {
-    await api("/routes", jsonPost("/routes", { nid: params.nid, routes: params.routes }));
-  },
-
   async kick(params: { nid: string; nodeId: string }): Promise<void> {
     await api("/kick", jsonPost("/kick", { nid: params.nid, nodeId: params.nodeId }));
   },

@@ -15,10 +15,9 @@ import (
 var physicalSubnetsFn = physicalSubnets
 
 // physicalSubnets returns the IPv4 CIDRs of the machine's real interfaces.
-// It combines the OS routing table with the interfaces' own addresses: a
-// forced route moves the physical prefix onto the tunnel, so the route table
-// alone stops proving that the local LAN exists. Keeping the interface
-// subnet in the set makes conflict detection stable across forced overrides.
+// It combines the OS routing table with the interfaces' own addresses so a
+// delegated prefix remains detectable even when a route-table entry is moved
+// or missing.
 func physicalSubnets() []string {
 	switch runtime.GOOS {
 	case "linux":

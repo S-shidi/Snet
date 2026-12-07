@@ -165,22 +165,16 @@ func TestRoutePlannerServedBySelf(t *testing.T) {
 	}
 }
 
-func TestRoutePlannerForcesExplicitConflict(t *testing.T) {
-	withPhysicalSubnets(t, []string{"192.168.1.0/24"})
-	peers := []protocol.Node{{ID: "node-b", IP: "10.88.1.3"}}
-	routes := []protocol.Route{
-		{TargetNodeID: "node-b", CIDR: "192.168.1.0/24", Status: protocol.RouteStatusActive},
-		{TargetNodeID: "node-b", CIDR: "192.168.1.128/25", Status: protocol.RouteStatusActive},
-	}
-	p := NewRoutePlanner("node-self", true, func(cidr string) bool { return cidr == "192.168.1.0/24" })
-	out := p.Apply(peers, routes)
-	if len(out[0].AllowedIPs) != 1 || out[0].AllowedIPs[0] != "192.168.1.0/24" {
-		t.Fatalf("forced conflict not injected: %+v", out[0].AllowedIPs)
-	}
-	if skipped := p.Skipped(); len(skipped) != 1 || skipped[0] != "192.168.1.128/25" {
-		t.Fatalf("unforced conflict should be skipped: %+v", skipped)
-	}
-	if forced := p.Forced(); len(forced) != 1 || forced[0] != "192.168.1.0/24" {
-		t.Fatalf("forced = %+v, want the explicit override", forced)
+func TestRoutePlannerInjectsPublicHost(t *testing.T) {
+	withPhysicalSubnets(t, nil)
+	peers := []protocol.Node{{ID: "gateway", IP: "10.88.1.3"}}
+	routes := []protocol.Route{{
+		TargetNodeID: "gateway",
+		CIDR:         "1.1.1.1/32",
+		Status:       protocol.RouteStatusActive,
+	}}
+	out := NewRoutePlanner("self", true).Apply(peers, routes)
+	if len(out) != 1 || len(out[0].AllowedIPs) != 1 || out[0].AllowedIPs[0] != "1.1.1.1/32" {
+		t.Fatalf("public host route not injected: %+v", out)
 	}
 }

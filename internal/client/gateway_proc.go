@@ -17,8 +17,7 @@ func defaultGatewayIP() string {
 }
 
 // defaultRouteInfo returns the IPv4 default gateway and its interface from
-// the Linux route table (also present on Android), so a forced conflicting
-// route can keep the gateway reachable outside the tunnel.
+// the Linux route table (also present on Android).
 func defaultRouteInfo() (string, string) {
 	b, err := os.ReadFile("/proc/net/route")
 	if err != nil {
