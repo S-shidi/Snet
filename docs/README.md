@@ -33,6 +33,7 @@
 |---|---|
 | [`RELEASING.md`](RELEASING.md) | 客户端与 shared 发布流程、tag、GHCR 与回滚 |
 | [`release-notes-v1.3.7.md`](release-notes-v1.3.7.md) | v1.3.7 发布说明（CI 自动追加到 Release） |
+| [`release-notes-v1.3.6.md`](release-notes-v1.3.6.md) | v1.3.6 发布说明（CI 自动追加到 Release） |
 | [`release-notes-v1.3.5.md`](release-notes-v1.3.5.md) | v1.3.5 发布说明（CI 自动追加到 Release） |
 | [`release-notes-v1.3.0.md`](release-notes-v1.3.0.md) | v1.3.0 发布说明（CI 自动追加到 Release） |
 
