@@ -23,7 +23,7 @@ func runDaemon(cfg *client.Config, configPath, ctlAddr, deviceIDFile string) {
 		log.Printf("start: %v", err)
 	}
 
-	log.Printf("snetd daemon control API on %s", ctlAddr)
+	log.Printf("snetd daemon control API on %s (pid %d)", ctlAddr, os.Getpid())
 	ctlToken, err := client.LoadOrCreateCtlToken(client.CtlTokenPath(configPath))
 	if err != nil {
 		log.Fatalf("ctl token: %v", err)

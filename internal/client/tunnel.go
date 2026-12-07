@@ -45,11 +45,12 @@ type Tunnel struct {
 	iface string
 	ip    string
 
-	mu        sync.Mutex
-	peers     map[string]protocol.Node // nodeID -> node
-	subnet    string                   // tunnel subnet routed through iface
-	forced    map[string]bool          // CIDRs the user forced over the local LAN
-	forcedSet map[string]bool          // forced CIDRs currently installed by us
+	mu         sync.Mutex
+	peers      map[string]protocol.Node // nodeID -> node
+	subnet     string                   // tunnel subnet routed through iface
+	forced     map[string]bool          // CIDRs the user forced over the local LAN
+	forcedSet  map[string]bool          // forced CIDRs currently installed by us
+	routeRetry bool                     // a previous route install failed; reapply next poll
 
 	// Dynamic keepalive: track last activity to adjust interval
 	lastActivity time.Time
@@ -125,6 +126,13 @@ func mergeHubOnlyPeers(peers []protocol.Node) []protocol.Node {
 			add(p.IP + "/32")
 			if p.IPv6 != "" {
 				add(p.IPv6 + "/128")
+			}
+			// A generated WireGuard client can be the gateway for a delegated
+			// subnet. Those CIDRs were merged into its AllowedIPs by the route
+			// planner; fold them into the Hub too, otherwise the route is
+			// silently dropped together with the wg-only peer.
+			for _, sub := range p.AllowedIPs {
+				add(sub)
 			}
 			continue
 		}
@@ -262,19 +270,26 @@ func (t *Tunnel) ApplyPeers(peers []protocol.Node, subnet, relayEP string) error
 	}
 	// OS route diff: add/change routes for current peers. The first failure is
 	// kept and returned so the daemon can mark the network as errored instead
-	// of silently blackholing traffic.
+	// of silently blackholing traffic. A failed install must be retried on the
+	// next poll: otherwise t.peers already records the peer, the AllowedIPs no
+	// longer look changed, and the missing route would never be installed.
+	retry := t.routeRetry
+	t.routeRetry = false
 	var routeErr error
 	for id, p := range next {
 		old, existed := t.peers[id]
-		if !existed {
-			if err := addPeerRoutesForced(t.iface, p, t.forced, t.forcedSet); err != nil && routeErr == nil {
-				routeErr = err
-			}
-		} else if subnetsChanged(old.AllowedIPs, p.AllowedIPs) || old.IP != p.IP {
+		changed := !existed || retry || subnetsChanged(old.AllowedIPs, p.AllowedIPs) || old.IP != p.IP
+		if !changed {
+			continue
+		}
+		// On a retry the previous attempt already removed the old routes;
+		// re-adding is idempotent, so avoid tearing them down again and
+		// flapping the tunnel when a route command keeps failing.
+		if existed && !retry {
 			removePeerRoutesForced(t.iface, old, t.forcedSet)
-			if err := addPeerRoutesForced(t.iface, p, t.forced, t.forcedSet); err != nil && routeErr == nil {
-				routeErr = err
-			}
+		}
+		if err := addPeerRoutesForced(t.iface, p, t.forced, t.forcedSet); err != nil && routeErr == nil {
+			routeErr = err
 		}
 	}
 	// Ensure the tunnel subnet is routed through the interface so that
@@ -293,6 +308,7 @@ func (t *Tunnel) ApplyPeers(peers []protocol.Node, subnet, relayEP string) error
 	}
 	t.peers = next
 	if routeErr != nil {
+		t.routeRetry = true
 		return fmt.Errorf("%w: %v", ErrRouteConflict, routeErr)
 	}
 	return nil
@@ -330,6 +346,7 @@ func (t *Tunnel) RemoveAllPeers() {
 		removePeerRoutesForced(t.iface, p, t.forcedSet)
 	}
 	t.forcedSet = nil
+	t.routeRetry = false
 	if t.subnet != "" {
 		removeSubnetRouteFn(t.iface, t.subnet)
 		t.subnet = ""

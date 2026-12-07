@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -78,10 +77,24 @@ do shell script "sh " & quoted form of installScript & " " & quoted form of appB
 	if err != nil {
 		return fmt.Errorf("安装系统服务失败: %v %s", err, strings.TrimSpace(string(out)))
 	}
-	if err := waitForCtl(20 * time.Second); err != nil {
+	expected := ""
+	if appBinary, findErr := findDaemonBinary(); findErr == nil {
+		if v, verr := binaryVersion(appBinary); verr == nil {
+			expected = v
+		}
+	}
+	if err := waitForCtlVersion(20*time.Second, expected); err != nil {
 		return fmt.Errorf("系统服务安装后未就绪: %w", err)
 	}
 	return nil
+}
+
+func (s *SnetService) reinstallDaemon() error {
+	scriptPath, appBundle, err := installPaths()
+	if err != nil {
+		return err
+	}
+	return installDaemon(scriptPath, appBundle)
 }
 
 func (s *SnetService) ShutdownDaemon() {
@@ -99,36 +112,50 @@ func (s *SnetService) ShutdownDaemon() {
 		}
 		_ = exec.Command("launchctl", "kill", "SIGTERM", "system/"+daemonLabel).Run()
 		_ = exec.Command("pkill", "-f", "/usr/local/bin/snetd").Run()
+		_ = exec.Command("pkill", "-f", "/usr/local/snet/bin/snetd").Run()
+		_ = exec.Command("pkill", "-x", "snetd").Run()
 		log.Printf("snetd: shutdown cleanup complete")
 	})
 }
 
 func (s *SnetService) ensureDaemon() error {
-	if _, err := findDaemonBinary(); err != nil {
+	appBinary, err := findDaemonBinary()
+	if err != nil {
 		return err
+	}
+	appVersion, err := binaryVersion(appBinary)
+	if err != nil {
+		return fmt.Errorf("读取应用内 snetd 版本失败: %w", err)
 	}
 
 	if _, err := os.Stat(daemonPlist); err == nil {
+		// An older Tauri/legacy install can leave KeepAlive/RunAtLoad or a
+		// different ProgramArguments behind. With KeepAlive set, a daemon that
+		// exits (for example because another snetd still owns the ctl port)
+		// is restarted forever. Rewrite the plist before trusting the job.
+		if daemonPlistNeedsRepair() {
+			log.Printf("[Snet] repairing legacy LaunchDaemon plist")
+			return s.reinstallDaemon()
+		}
 		if err := s.upgradeDaemonIfNeeded(); err != nil {
 			return err
 		}
-		if ctlPortOpen() {
+		if ctlStatusMatches(appVersion) {
 			return nil
 		}
 		if err := exec.Command("launchctl", "kickstart", "-k", "system/"+daemonLabel).Run(); err != nil {
 			_ = exec.Command("launchctl", "load", "-w", daemonPlist).Run()
 		}
-		if err := waitForCtl(10 * time.Second); err != nil {
-			return fmt.Errorf("系统服务未就绪: %w", err)
+		if err := waitForCtlVersion(10*time.Second, appVersion); err != nil {
+			// The port may be held by an older snetd from a different path or
+			// label. Run the installer once to terminate it and rewrite the job.
+			log.Printf("[Snet] daemon not ready after kickstart: %v", err)
+			return s.reinstallDaemon()
 		}
 		return nil
 	}
 
-	scriptPath, appBundle, err := installPaths()
-	if err != nil {
-		return err
-	}
-	return installDaemon(scriptPath, appBundle)
+	return s.reinstallDaemon()
 }
 
 func findDaemonBinary() (string, error) {
@@ -165,24 +192,78 @@ func appBundlePath() (string, error) {
 	return filepath.Clean(filepath.Join(filepath.Dir(execPath), "..", "..")), nil
 }
 
-func ctlPortOpen() bool {
-	conn, err := net.DialTimeout("tcp", ctlAddr, 300*time.Millisecond)
+type ctlStatusInfo struct {
+	Version string `json:"version"`
+	Commit  string `json:"commit"`
+}
+
+// readCtlStatus asks the daemon for its status with the shared ctl token.
+// A listener on 19432 is not enough: an old snetd from a different install
+// path can own the port and reject the new token, which previously made the
+// app believe the service was ready.
+func readCtlStatus() (ctlStatusInfo, bool) {
+	token, err := readCtlToken()
 	if err != nil {
+		return ctlStatusInfo{}, false
+	}
+	req, err := http.NewRequest(http.MethodGet, "http://"+ctlAddr+"/ctl/status", nil)
+	if err != nil {
+		return ctlStatusInfo{}, false
+	}
+	req.Header.Set("X-Ctl-Token", token)
+	resp, err := (&http.Client{Timeout: 2 * time.Second}).Do(req)
+	if err != nil {
+		return ctlStatusInfo{}, false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return ctlStatusInfo{}, false
+	}
+	var st ctlStatusInfo
+	if err := json.NewDecoder(resp.Body).Decode(&st); err != nil {
+		return ctlStatusInfo{}, false
+	}
+	return st, true
+}
+
+func ctlStatusMatches(expected string) bool {
+	st, ok := readCtlStatus()
+	if !ok {
 		return false
 	}
-	_ = conn.Close()
+	if expected == "" {
+		return true
+	}
+	if st.Version != "" && !strings.Contains(expected, st.Version) {
+		return false
+	}
+	if st.Commit != "" && !strings.Contains(expected, st.Commit) {
+		return false
+	}
 	return true
 }
 
-func waitForCtl(timeout time.Duration) error {
+func waitForCtlVersion(timeout time.Duration, expected string) error {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		if ctlPortOpen() {
+		if ctlStatusMatches(expected) {
 			return nil
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	return errors.New("127.0.0.1:19432 未就绪")
+	return errors.New("127.0.0.1:19432 未就绪或版本不匹配")
+}
+
+func daemonPlistNeedsRepair() bool {
+	b, err := os.ReadFile(daemonPlist)
+	if err != nil {
+		return false
+	}
+	s := string(b)
+	return strings.Contains(s, "<key>KeepAlive</key>") ||
+		strings.Contains(s, "<key>RunAtLoad</key>") ||
+		!strings.Contains(s, "<string>/usr/local/bin/snetd</string>") ||
+		!strings.Contains(s, "127.0.0.1:19432")
 }
 
 func ctlTokenPath() string { return filepath.Join(sandboxConfigDir, "ctl-token") }

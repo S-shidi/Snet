@@ -58,11 +58,35 @@ chmod 0644 "$PLIST"
 
 launchctl bootout "system/$LABEL" 2>/dev/null || launchctl bootout system "$PLIST" 2>/dev/null || true
 launchctl unload "$PLIST" 2>/dev/null || true
+# Legacy vnet migration: an old com.vnet.daemon job may still own the ctl port.
+launchctl bootout system/com.vnet.daemon 2>/dev/null || true
+pkill -x vnetd 2>/dev/null || true
+# Kill any snetd, including one left by an older Tauri/legacy install at a
+# different path or label. A stale process would keep port 19432 and make the
+# new daemon exit immediately (and, with an old KeepAlive plist, loop).
 pkill -f "$SNETD_DST" 2>/dev/null || true
+pkill -f "/usr/local/snet/bin/snetd" 2>/dev/null || true
+pkill -x snetd 2>/dev/null || true
+sleep 1
 if ! launchctl load -w "$PLIST"; then
   launchctl bootstrap system "$PLIST"
   launchctl enable "system/$LABEL" 2>/dev/null || true
 fi
 launchctl kickstart -k "system/$LABEL" 2>/dev/null || true
 
-echo "installed $LABEL"
+# Verify the ctl endpoint with the new token, not just the TCP port: an old
+# daemon can hold 19432 and reject this token. curl is present on macOS.
+i=0
+while [ "$i" -lt 50 ]; do
+  if [ -f "$DATA_DIR/ctl-token" ] && \
+     curl -fsS -m 2 -H "X-Ctl-Token: $(cat "$DATA_DIR/ctl-token")" \
+       "http://127.0.0.1:19432/ctl/status" >/dev/null 2>&1; then
+    echo "installed $LABEL (ctl ready)"
+    exit 0
+  fi
+  i=$((i + 1))
+  sleep 0.2
+done
+
+echo "installed $LABEL, but ctl is not ready; check $DATA_DIR/snetd.log" >&2
+exit 1
