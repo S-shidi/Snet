@@ -239,6 +239,10 @@ const backend: Backend = {
     await api("/route-enabled", jsonPost("/route-enabled", params));
   },
 
+  async setRoutes(params: { nid: string; routes: RelayRoute[] }): Promise<void> {
+    await api("/routes", jsonPost("/routes", { nid: params.nid, routes: params.routes }));
+  },
+
   async kick(params: { nid: string; nodeId: string }): Promise<void> {
     await api("/kick", jsonPost("/kick", { nid: params.nid, nodeId: params.nodeId }));
   },

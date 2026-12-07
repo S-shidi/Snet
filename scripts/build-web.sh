@@ -26,6 +26,10 @@ NODE_PATH="$WEB_BUILD/node_modules" npx --yes esbuild@0.25.12 "$WEB_BUILD/web.ts
   --bundle --format=iife --target=es2022 --minify \
   --outfile="$DOCKER_OUT/app.js"
 echo "      → $DOCKER_OUT/app.js ($(wc -c < "$DOCKER_OUT/app.js") bytes)"
+if ! grep -q "setRoutes" "$DOCKER_OUT/app.js"; then
+  echo "ERROR: Docker web bundle is missing the setRoutes backend method" >&2
+  exit 1
+fi
 
 # 2. Sync index.html and styles.css to the Docker target
 echo "[2/2] Syncing index.html + styles.css ..."

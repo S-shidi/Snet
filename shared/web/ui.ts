@@ -1422,6 +1422,10 @@ async function openSubnetRouteModal(nid: string) {
 
       const persist = async (list: RelayRoute[], okText: string): Promise<boolean> => {
         if (!addBtn) return false;
+        if (typeof backend.setRoutes !== "function") {
+          if (routeResult) { routeResult.className = "msg err"; routeResult.textContent = "当前客户端不支持子网路由，请更新客户端"; }
+          return false;
+        }
         addBtn.disabled = true;
         if (routeResult) { routeResult.className = "msg"; routeResult.textContent = "保存中…"; }
         try {
