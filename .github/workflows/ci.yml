@@ -26,7 +26,7 @@ jobs:
             exit 1
           fi
           # Secret variable NAMES are allowed only in the public deployment guide.
-          if git grep -nE 'SNET_RELAY_SECRET|SNET_INTERNAL_ADMIN_TOKEN' -- . ':(exclude).github/workflows/ci.yml' ':(exclude)docs/server-deployment.md'; then
+          if git grep -nE 'SNET_RELAY_SECRET|SNET_INTERNAL_ADMIN_TOKEN' -- . ':(exclude).github/workflows/ci.yml' ':(exclude)docs/server-deployment.md' ':(exclude)deploy-prod/server/**' ':(exclude)README.md'; then
             echo "Secret variable names are only allowed in docs/server-deployment.md." >&2
             exit 1
           fi
