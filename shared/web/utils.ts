@@ -177,25 +177,66 @@ document.addEventListener("keydown", (e) => {
 });
 
 /* ── Confirm dialog ───────────────────────────────────────────── */
+// A confirmation is an overlay of its own, not a replacement for the modal
+// that asked for it: the join/create/members modals keep their DOM (and the
+// closures bound to it) while the user decides. Using openModal here would
+// wipe the caller's modal and silently swallow whatever it did next.
+type ConfirmLayer = { done: (v: boolean) => void };
+const confirmLayers: ConfirmLayer[] = [];
+
+// Intercept Escape before the modal-level handler so only the topmost
+// confirmation closes; without this the underlying dialog would vanish too.
+document.addEventListener(
+  "keydown",
+  (e) => {
+    if (e.key !== "Escape") return;
+    const top = confirmLayers[confirmLayers.length - 1];
+    if (!top) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    top.done(false);
+  },
+  true,
+);
+
 export function confirmDialog(title: string, message: string, danger = false): Promise<boolean> {
   return new Promise((resolve) => {
+    const backdrop = document.createElement("div");
+    backdrop.className = "modal-backdrop";
+    backdrop.style.zIndex = "120";
+    backdrop.innerHTML = `
+      <div class="modal confirm-modal" role="alertdialog" aria-modal="true" aria-label="${esc(title)}">
+        <div class="modal-head">
+          <h3>${esc(title)}</h3>
+          <button type="button" class="btn icon" data-cd-cancel title="关闭">✕</button>
+        </div>
+        <div class="modal-body"><p class="confirm-msg">${esc(message)}</p></div>
+        <div class="modal-foot">
+          <button id="cd-no" class="btn ghost" type="button">取消</button>
+          <button id="cd-yes" class="${danger ? "btn danger" : "btn"}" type="button">确定</button>
+        </div>
+      </div>`;
     let settled = false;
-    const done = (v: boolean) => {
-      if (settled) return;
-      settled = true;
-      resolve(v);
-      closeModal();
-    };
-    openModal({
-      title,
-      body: `<p class="confirm-msg">${esc(message)}</p>`,
-      footer: `<button id="cd-no" class="btn ghost">取消</button><button id="cd-yes" class="${danger ? "btn danger" : "btn"}">确定</button>`,
-      onClose: () => done(false),
-      onBody: (m) => {
-        m.querySelector("#cd-no")!.addEventListener("click", () => done(false));
-        m.querySelector("#cd-yes")!.addEventListener("click", () => done(true));
+    const layer: ConfirmLayer = {
+      done: (v: boolean) => {
+        if (settled) return;
+        settled = true;
+        const i = confirmLayers.indexOf(layer);
+        if (i >= 0) confirmLayers.splice(i, 1);
+        backdrop.remove();
+        resolve(v);
       },
+    };
+    confirmLayers.push(layer);
+    backdrop.addEventListener("mousedown", (e) => {
+      if (e.target === backdrop) layer.done(false);
     });
+    backdrop.querySelectorAll("[data-cd-cancel], #cd-no").forEach((b) =>
+      b.addEventListener("click", () => layer.done(false)),
+    );
+    backdrop.querySelector<HTMLButtonElement>("#cd-yes")!.addEventListener("click", () => layer.done(true));
+    document.body.appendChild(backdrop);
+    setTimeout(() => backdrop.querySelector<HTMLButtonElement>("#cd-yes")?.focus(), 30);
   });
 }
 

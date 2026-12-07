@@ -2412,7 +2412,7 @@ function openCreateModal() {
 }
 
 /* ── Join modal ───────────────────────────────────────────────── */
-function joinErrorMessage(err: unknown, server: string): string {
+function joinErrorMessage(err: unknown, server = ""): string {
   const msg = String(err || "").trim();
   const status = msg.match(/\b(404|401|403|409|429)\b/);
   if (status) {
@@ -2442,7 +2442,6 @@ function openJoinModal() {
         ${backend.scanQR ? '<button id="m-scan" class="btn ghost" type="button" title="扫描二维码加入">扫码</button>' : ""}
       </div>
       <p class="hint join-tip">向网络创建者索取邀请链接，粘贴后点击「加入」。</p>
-      <p class="join-server-note" id="m-server-note" hidden></p>
       <p class="msg" id="m-result"></p>
     </div>`,
     footer: `<button data-close class="btn ghost">取消</button><button id="m-submit" class="btn join-submit">加入</button>`,
@@ -2451,47 +2450,11 @@ function openJoinModal() {
       const result = body.querySelector<HTMLElement>("#m-result")!;
       const linkInput = body.querySelector<HTMLInputElement>("#m-link")!;
       const scanBtn = body.querySelector<HTMLButtonElement>("#m-scan");
-      const serverNote = body.querySelector<HTMLElement>("#m-server-note")!;
-      let inviteServer = "";
-      let inspectSeq = 0;
-
-      const updateServerNote = async () => {
-        const seq = ++inspectSeq;
-        inviteServer = "";
-        serverNote.hidden = true;
-        serverNote.textContent = "";
-        const link = linkInput.value.trim();
-        if (!link || !/^snet:\/\/join\?/i.test(link)) return;
-        try {
-          const info = await backend.inspectInvite(link);
-          if (seq !== inspectSeq) return;
-          inviteServer = String(info.server || "").trim();
-          if (!inviteServer) return;
-          const known = (status?.networks ?? []).some((n) => {
-            const s = String(n.snetServUrl || "").trim().replace(/\/+$/, "");
-            return s && s === inviteServer.replace(/\/+$/, "");
-          });
-          if (!known) {
-            let host = inviteServer;
-            try { host = new URL(inviteServer).host; } catch { /* keep raw */ }
-            serverNote.textContent = `此网络位于 ${host} 服务器，加入后将绑定到该服务器。`;
-            serverNote.hidden = false;
-          }
-        } catch {
-          // Invalid links are reported by the join request itself.
-        }
-      };
-      let inspectTimer: number | undefined;
-      const scheduleInspect = () => {
-        if (inspectTimer !== undefined) window.clearTimeout(inspectTimer);
-        inspectTimer = window.setTimeout(() => void updateServerNote(), 250);
-      };
 
       // The join button only makes sense with a link in the field.
       const syncSubmit = () => { submit.disabled = !linkInput.value.trim(); };
-      linkInput.addEventListener("input", () => { syncSubmit(); scheduleInspect(); });
+      linkInput.addEventListener("input", syncSubmit);
       syncSubmit();
-      scheduleInspect();
 
       // People copy the invite link right before pasting it, so offer the
       // clipboard content once the field gets the focus.
@@ -2505,7 +2468,6 @@ function openJoinModal() {
           if (!text || !/^snet:\/\//i.test(text)) return;
           linkInput.value = text;
           syncSubmit();
-          scheduleInspect();
           toast("已粘贴剪贴板中的邀请链接");
         } catch { /* clipboard read not permitted */ }
       });
@@ -2550,27 +2512,6 @@ function openJoinModal() {
           if (inviteNID && (status?.pendingJoins ?? []).some((p) => p.networkId === inviteNID && p.status !== "denied")) {
             throw new Error("已向该网络发起申请，请勿重复请求！");
           }
-          if (!inviteServer) await updateServerNote();
-          if (inviteServer) {
-            const known = (status?.networks ?? []).some((n) => {
-              const s = String(n.snetServUrl || "").trim().replace(/\/+$/, "");
-              return s && s === inviteServer.replace(/\/+$/, "");
-            });
-            if (!known) {
-              let host = inviteServer;
-              try { host = new URL(inviteServer).host; } catch { /* keep raw */ }
-              if (!(await confirmDialog(
-                "绑定到其他服务器",
-                `此网络位于 ${host} 服务器，加入后将绑定到该服务器。是否继续？`,
-                false,
-              ))) {
-                submit.disabled = false;
-                submit.innerHTML = "加入";
-                syncSubmit();
-                return;
-              }
-            }
-          }
           if (!(await confirmAndroidSingleNetwork("加入新网络"))) {
             submit.disabled = false;
             submit.innerHTML = "加入";
@@ -2593,7 +2534,7 @@ function openJoinModal() {
           closeModal();
         } catch (e) {
           result.className = "msg";
-          result.textContent = joinErrorMessage(e, inviteServer);
+          result.textContent = joinErrorMessage(e);
           submit.innerHTML = "加入";
           syncSubmit();
         }
@@ -4297,7 +4238,7 @@ function applyRouteForcedToCaches(nid: string, cidr: string, force: boolean) {
     if (force) {
       route.enabled = true;
       route.localState = "local-conflict-forced";
-      route.localReason = "已强制覆盖本地局域网冲突，本地该网段可能不可达";
+      route.localReason = "已强制覆盖本地局域网冲突，本地该网段可能不可达（默认网关已保留）";
     } else if (route.localState === "local-conflict-forced") {
       route.localState = "local-conflict";
       route.localReason = "与本地局域网冲突，已跳过";
@@ -4327,7 +4268,7 @@ function bindNetworkDetailEvents() {
       const force = forceBtn.dataset.routeForce === "1";
       if (!nid || !cidr) return;
       const msg = force
-        ? `强制让 ${cidr} 经由 SNET 网关转发，会覆盖本机物理局域网中的同网段地址，本地该网段设备将不可达；若该网段包含协调/中继地址，操作会被拒绝。确定继续？`
+        ? `强制让 ${cidr} 经由 SNET 网关转发，会覆盖本机物理局域网中的同网段地址，本地该网段设备将不可达；默认网关会自动保留，互联网访问不受影响。若该网段包含协调/中继地址，操作会被拒绝。确定继续？`
         : `取消强制后，${cidr} 将按本地局域网冲突规则跳过。确定继续？`;
       if (!(await confirmDialog(force ? "强制覆盖本地网段" : "取消强制覆盖", msg, force))) return;
       forceBtn.disabled = true;

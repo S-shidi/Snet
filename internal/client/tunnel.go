@@ -34,6 +34,10 @@ var removeSubnetRouteFn = removeSubnetRoute
 var addForcedRouteFn = addForcedRoute
 var removeForcedRouteFn = removeForcedRoute
 
+// forcedRouteKey identifies a forced route installation per tunnel interface
+// and destination prefix.
+func forcedRouteKey(iface, cidr string) string { return iface + "|" + cidr }
+
 // Tunnel owns the utun interface and the WireGuard device.
 type Tunnel struct {
 	dev   *device.Device

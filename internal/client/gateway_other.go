@@ -1,4 +1,4 @@
-//go:build !linux && !android && !darwin
+//go:build !linux && !android && !darwin && !windows
 
 package client
 
@@ -7,4 +7,10 @@ package client
 // mapping still works anywhere the router answers SSDP.
 func defaultGatewayIP() string {
 	return ""
+}
+
+// defaultRouteInfo is unavailable on this platform. Forced routes still work,
+// but a route that captures the default gateway cannot be pinned.
+func defaultRouteInfo() (string, string) {
+	return "", ""
 }

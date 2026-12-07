@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // tunDeviceName returns the TUN adapter name used by tun.CreateTUN on Linux.
@@ -98,14 +99,78 @@ func forcedRouteTable(iface string) string {
 	return strconv.Itoa(10000 + int(h.Sum32()%50000))
 }
 
+// A forced CIDR that contains the physical default gateway also captures DNS
+// and the default route, so keep the gateway on its physical interface with a
+// more-specific host route in the forced table. Without this the machine
+// installs the override successfully and then loses Internet access.
+var (
+	linuxForcedMu   sync.Mutex
+	linuxForcedPins = map[string]string{} // iface|cidr -> table|dev|gateway
+	linuxPinRefs    = map[string]int{}    // table|dev|gateway -> forced CIDRs
+)
+
+func linuxPinGateway(iface, cidr string) (string, error) {
+	gw, dev, ok := forcedGatewayFor(cidr)
+	if !ok || dev == iface {
+		return "", nil
+	}
+	table := forcedRouteTable(iface)
+	pinKey := table + "|" + dev + "|" + gw
+	linuxForcedMu.Lock()
+	defer linuxForcedMu.Unlock()
+	if linuxPinRefs[pinKey] == 0 {
+		if err := runCmd("ip", "route", "add", gw+"/32", "dev", dev, "table", table); err != nil && !routeErrHas(err, "File exists") {
+			return "", fmt.Errorf("保留默认网关 %s 路由失败: %w", gw, err)
+		}
+	}
+	linuxPinRefs[pinKey]++
+	return pinKey, nil
+}
+
+func linuxUnpinGateway(pinKey string) {
+	if pinKey == "" {
+		return
+	}
+	parts := strings.SplitN(pinKey, "|", 3)
+	if len(parts) != 3 {
+		return
+	}
+	table, dev, gw := parts[0], parts[1], parts[2]
+	linuxForcedMu.Lock()
+	defer linuxForcedMu.Unlock()
+	if linuxPinRefs[pinKey] > 1 {
+		linuxPinRefs[pinKey]--
+		return
+	}
+	delete(linuxPinRefs, pinKey)
+	_ = runCmd("ip", "route", "del", gw+"/32", "dev", dev, "table", table)
+}
+
 func addForcedRoute(iface, cidr string) error {
 	table := forcedRouteTable(iface)
-	if err := runCmd("ip", "rule", "add", "to", cidr, "lookup", table, "pref", forcedRoutePref); err != nil && !routeErrHas(err, "File exists") {
-		return fmt.Errorf("ip rule add forced: %w", err)
+	pinKey, err := linuxPinGateway(iface, cidr)
+	if err != nil {
+		return err
+	}
+	ruleAdded := false
+	if err := runCmd("ip", "rule", "add", "to", cidr, "lookup", table, "pref", forcedRoutePref); err != nil {
+		if !routeErrHas(err, "File exists") {
+			linuxUnpinGateway(pinKey)
+			return fmt.Errorf("ip rule add forced: %w", err)
+		}
+	} else {
+		ruleAdded = true
 	}
 	if err := runCmd("ip", "route", "add", cidr, "dev", iface, "table", table); err != nil && !routeErrHas(err, "File exists") {
+		linuxUnpinGateway(pinKey)
+		if ruleAdded {
+			_ = runCmd("ip", "rule", "del", "to", cidr, "lookup", table, "pref", forcedRoutePref)
+		}
 		return fmt.Errorf("ip route add forced: %w", err)
 	}
+	linuxForcedMu.Lock()
+	linuxForcedPins[forcedRouteKey(iface, cidr)] = pinKey
+	linuxForcedMu.Unlock()
 	return nil
 }
 
@@ -119,6 +184,11 @@ func removeForcedRoute(iface, cidr string) error {
 	if errRoute != nil && !routeErrHas(errRoute, "No such file or directory", "No such process") {
 		return fmt.Errorf("ip route del forced: %w", errRoute)
 	}
+	linuxForcedMu.Lock()
+	pinKey := linuxForcedPins[forcedRouteKey(iface, cidr)]
+	delete(linuxForcedPins, forcedRouteKey(iface, cidr))
+	linuxForcedMu.Unlock()
+	linuxUnpinGateway(pinKey)
 	return nil
 }
 

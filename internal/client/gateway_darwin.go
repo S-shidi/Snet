@@ -10,18 +10,31 @@ import (
 // defaultGatewayIP returns the IPv4 default gateway from the BSD routing
 // table as reported by netstat. An empty result simply skips NAT-PMP/PCP.
 func defaultGatewayIP() string {
-	out, err := exec.Command("/usr/sbin/netstat", "-rn", "-f", "inet").Output()
+	gw, _ := defaultRouteInfo()
+	return gw
+}
+
+// defaultRouteInfo returns the IPv4 default gateway and the interface that
+// carries it, so a forced conflicting route can keep that gateway local.
+func defaultRouteInfo() (string, string) {
+	out, err := exec.Command("/sbin/route", "-n", "get", "default").Output()
 	if err != nil {
-		return ""
+		out, err = exec.Command("route", "-n", "get", "default").Output()
 	}
+	if err != nil {
+		return "", ""
+	}
+	gw, dev := "", ""
 	for _, line := range strings.Split(string(out), "\n") {
-		f := strings.Fields(line)
-		if len(f) >= 2 && f[0] == "default" {
-			if strings.Contains(f[1], ":") {
-				continue
-			}
-			return f[1]
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "gateway:") {
+			gw = strings.TrimSpace(strings.TrimPrefix(line, "gateway:"))
+		} else if strings.HasPrefix(line, "interface:") {
+			dev = strings.TrimSpace(strings.TrimPrefix(line, "interface:"))
 		}
 	}
-	return ""
+	if strings.Contains(gw, ":") || gw == "" {
+		return "", ""
+	}
+	return gw, dev
 }

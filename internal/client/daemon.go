@@ -4511,7 +4511,7 @@ func (d *Daemon) routeEnabledCopy(nid string, routes []protocol.Route) []protoco
 		case localLANConflict(route.CIDR):
 			if enabled[i] && forced[i] {
 				out[i].LocalState = protocol.RouteLocalLANConflictForced
-				out[i].LocalReason = "已强制覆盖本地局域网冲突，本地该网段可能不可达"
+				out[i].LocalReason = "已强制覆盖本地局域网冲突，本地该网段可能不可达（默认网关已保留）"
 			} else {
 				out[i].LocalState = protocol.RouteLocalLANConflict
 				out[i].LocalReason = "与本地局域网冲突，已跳过"

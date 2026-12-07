@@ -92,14 +92,53 @@ func removeSubnetRoute(iface, cidr string) error {
 
 // Forced routes use "route change" to move an existing exact prefix onto the
 // tunnel and remember the original interface so disabling the override can
-// restore local access. This is best-effort: macOS has no per-destination
-// policy table equivalent to Linux.
+// restore local access. A forced CIDR that contains the physical default
+// gateway would also send DNS and the default route into the tunnel, so the
+// gateway gets a more-specific /32 route pinned to its physical interface.
 var (
 	darwinForcedMu   sync.Mutex
 	darwinForcedOrig = map[string]string{}
+	darwinForcedPins = map[string]string{} // iface|cidr -> dev|gateway
+	darwinPinRefs    = map[string]int{}    // dev|gateway -> forced CIDRs using it
 )
 
-func forcedRouteKey(iface, cidr string) string { return iface + "|" + cidr }
+// darwinPinGateway keeps the default gateway reachable through its physical
+// interface when a forced CIDR covers it. Pinning before the route change
+// means a failure leaves the machine's Internet access untouched.
+func darwinPinGateway(cidr, iface string) (string, error) {
+	gw, dev, ok := forcedGatewayFor(cidr)
+	if !ok || dev == iface {
+		return "", nil
+	}
+	pinKey := dev + "|" + gw
+	darwinForcedMu.Lock()
+	defer darwinForcedMu.Unlock()
+	if darwinPinRefs[pinKey] == 0 {
+		if err := runCmd("route", "add", "-host", gw, "-interface", dev); err != nil && !strings.Contains(err.Error(), "File exists") {
+			return "", fmt.Errorf("保留默认网关 %s 路由失败: %w", gw, err)
+		}
+	}
+	darwinPinRefs[pinKey]++
+	return pinKey, nil
+}
+
+func darwinUnpinGateway(pinKey string) {
+	if pinKey == "" {
+		return
+	}
+	parts := strings.SplitN(pinKey, "|", 2)
+	if len(parts) != 2 {
+		return
+	}
+	darwinForcedMu.Lock()
+	defer darwinForcedMu.Unlock()
+	if darwinPinRefs[pinKey] > 1 {
+		darwinPinRefs[pinKey]--
+		return
+	}
+	delete(darwinPinRefs, pinKey)
+	_ = runCmd("route", "delete", "-host", parts[1], "-interface", parts[0])
+}
 
 func addForcedRoute(iface, cidr string) error {
 	key := forcedRouteKey(iface, cidr)
@@ -108,12 +147,23 @@ func addForcedRoute(iface, cidr string) error {
 		darwinForcedOrig[key] = orig
 		darwinForcedMu.Unlock()
 	}
+	pinKey, err := darwinPinGateway(cidr, iface)
+	if err != nil {
+		return err
+	}
 	if err := runCmd("route", "change", "-net", cidr, "-interface", iface); err == nil {
+		darwinForcedMu.Lock()
+		darwinForcedPins[key] = pinKey
+		darwinForcedMu.Unlock()
 		return nil
 	}
 	if err := runCmd("route", "add", "-net", cidr, "-interface", iface); err != nil {
+		darwinUnpinGateway(pinKey)
 		return fmt.Errorf("route add forced: %w", err)
 	}
+	darwinForcedMu.Lock()
+	darwinForcedPins[key] = pinKey
+	darwinForcedMu.Unlock()
 	return nil
 }
 
@@ -122,13 +172,16 @@ func removeForcedRoute(iface, cidr string) error {
 	_ = runCmd("route", "delete", "-net", cidr, "-interface", iface)
 	darwinForcedMu.Lock()
 	orig := darwinForcedOrig[key]
+	pinKey := darwinForcedPins[key]
 	delete(darwinForcedOrig, key)
+	delete(darwinForcedPins, key)
 	darwinForcedMu.Unlock()
 	if orig != "" && orig != iface {
 		if err := runCmd("route", "add", "-net", cidr, "-interface", orig); err != nil {
 			_ = runCmd("route", "change", "-net", cidr, "-interface", orig)
 		}
 	}
+	darwinUnpinGateway(pinKey)
 	return nil
 }
 

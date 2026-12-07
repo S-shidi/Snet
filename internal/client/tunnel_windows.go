@@ -5,6 +5,7 @@ package client
 import (
 	"fmt"
 	"strings"
+	"sync"
 )
 
 // tunDeviceName returns a stable, per-network wintun adapter name. Keeping the
@@ -73,20 +74,79 @@ func removeSubnetRoute(iface, cidr string) error {
 	return runCmd("netsh", "interface", "ipv4", "delete", "route", cidr, "interface="+iface)
 }
 
+// A forced CIDR that contains the physical default gateway also captures DNS
+// and the default route. Pin the gateway with a more-specific host route on
+// its physical adapter so the override does not disconnect the machine.
+var (
+	windowsForcedMu   sync.Mutex
+	windowsForcedPins = map[string]string{} // iface|cidr -> adapter|gateway
+	windowsPinRefs    = map[string]int{}    // adapter|gateway -> forced CIDRs
+)
+
+func windowsPinGateway(iface, cidr string) (string, error) {
+	gw, dev, ok := forcedGatewayFor(cidr)
+	if !ok || dev == iface {
+		return "", nil
+	}
+	pinKey := dev + "|" + gw
+	windowsForcedMu.Lock()
+	defer windowsForcedMu.Unlock()
+	if windowsPinRefs[pinKey] == 0 {
+		_ = runCmd("netsh", "interface", "ipv4", "delete", "route", gw+"/32", "interface="+dev)
+		if err := runCmd("netsh", "interface", "ipv4", "add", "route", gw+"/32", "interface="+dev, "metric=1", "store=active"); err != nil {
+			return "", fmt.Errorf("保留默认网关 %s 路由失败: %w", gw, err)
+		}
+	}
+	windowsPinRefs[pinKey]++
+	return pinKey, nil
+}
+
+func windowsUnpinGateway(pinKey string) {
+	if pinKey == "" {
+		return
+	}
+	parts := strings.SplitN(pinKey, "|", 2)
+	if len(parts) != 2 {
+		return
+	}
+	windowsForcedMu.Lock()
+	defer windowsForcedMu.Unlock()
+	if windowsPinRefs[pinKey] > 1 {
+		windowsPinRefs[pinKey]--
+		return
+	}
+	delete(windowsPinRefs, pinKey)
+	_ = runCmd("netsh", "interface", "ipv4", "delete", "route", parts[1]+"/32", "interface="+parts[0])
+}
+
 // addForcedRoute installs a low-metric route so it wins over the existing
 // on-link LAN route. Deleting it on disable lets Windows fall back to the
 // original connected route.
 func addForcedRoute(iface, cidr string) error {
+	pinKey, err := windowsPinGateway(iface, cidr)
+	if err != nil {
+		return err
+	}
 	_ = runCmd("netsh", "interface", "ipv4", "delete", "route", cidr, "interface="+iface)
 	if err := runCmd("netsh", "interface", "ipv4", "add", "route", cidr, "interface="+iface, "metric=1", "store=active"); err != nil {
+		windowsUnpinGateway(pinKey)
 		return fmt.Errorf("netsh add forced route: %w", err)
 	}
+	windowsForcedMu.Lock()
+	windowsForcedPins[forcedRouteKey(iface, cidr)] = pinKey
+	windowsForcedMu.Unlock()
 	return nil
 }
 
 // removeForcedRoute removes the override route.
 func removeForcedRoute(iface, cidr string) error {
-	return runCmd("netsh", "interface", "ipv4", "delete", "route", cidr, "interface="+iface)
+	err := runCmd("netsh", "interface", "ipv4", "delete", "route", cidr, "interface="+iface)
+	windowsForcedMu.Lock()
+	pinKey := windowsForcedPins[forcedRouteKey(iface, cidr)]
+	delete(windowsForcedPins, forcedRouteKey(iface, cidr))
+	windowsForcedMu.Unlock()
+	windowsUnpinGateway(pinKey)
+	return err
 }
 
 // enableIPForwarding enables IP forwarding on Windows (requires admin).
