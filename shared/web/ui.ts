@@ -2719,11 +2719,17 @@ function openSettingsModal() {
       <section class="settings-group">
         <div class="settings-group-head"><h3>协调服务器</h3><span>新建网络的默认地址</span></div>
         <div class="settings-card">
-          <div class="settings-row" style="gap:8px">
-            <input id="s-default-server" class="form-control" type="url" value="${esc(status?.defaultServer || "")}" placeholder="例如 https://snet.example.com:8090" autocomplete="off" ${!status ? "disabled" : ""} />
-            <button id="s-default-server-save" type="button" class="btn ghost sm" ${!status ? "disabled" : ""}>保存</button>
+          <div class="settings-server-config">
+            <div class="form-label-row">
+              <label for="s-default-server">协调服务器</label>
+              <a class="settings-link" href="https://github.com/S-shidi/Snet/blob/master/docs/server-deployment.md" target="_blank" rel="noopener noreferrer">如何创建协调服务器？</a>
+            </div>
+            <div class="settings-server-input-row">
+              <input id="s-default-server" class="form-control" type="url" value="${esc(status?.defaultServer || "")}" placeholder="例如 https://snet.example.com:8090" autocomplete="off" ${!status ? "disabled" : ""} />
+              <button id="s-default-server-save" type="button" class="btn sm" ${!status ? "disabled" : ""}>保存</button>
+            </div>
+            <p class="msg" id="s-default-server-msg"></p>
           </div>
-          <p class="msg" id="s-default-server-msg"></p>
         </div>
       </section>
 
