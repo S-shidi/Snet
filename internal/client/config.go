@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/S-shidi/snet/shared/constants"
 	"github.com/S-shidi/snet/shared/protocol"
@@ -54,6 +55,15 @@ type NetworkCfg struct {
 	SnetServIP string `json:"snetServIp,omitempty"`
 	// SnetServID is the stable identity of that coordination server.
 	SnetServID string `json:"snetServId,omitempty"`
+}
+
+// SavedCreateCode remembers a verified network-creation code for one
+// coordination server. UpdatedAt is the server's policy version: a rotated
+// code changes it, so the client can ask for the new code instead of silently
+// reusing a stale one.
+type SavedCreateCode struct {
+	Code      string `json:"code"`
+	UpdatedAt int64  `json:"updatedAt"`
 }
 
 // Config is the daemon configuration (v2, multi-network). PrivateKey is the
@@ -143,6 +153,11 @@ type Config struct {
 	// default: the conflicting route is skipped. True means the user accepted
 	// the warning and wants the SNET gateway route to take precedence.
 	RouteForce map[string]bool `json:"routeForce,omitempty"`
+
+	// CreateCodes remembers verified network-creation codes per coordination
+	// server so the user does not re-enter them for every create, until the
+	// server rotates its policy/code.
+	CreateCodes map[string]SavedCreateCode `json:"createCodes,omitempty"`
 }
 
 // RelayAllowed reports whether this device may act as a relay gateway.
@@ -208,6 +223,48 @@ func (c *Config) SetRouteForced(nid, cidr string, force bool) bool {
 	} else {
 		delete(c.RouteForce, key)
 	}
+	return true
+}
+
+// SavedCreateCode returns the remembered code for server, if any.
+func (c *Config) SavedCreateCode(server string) (SavedCreateCode, bool) {
+	if c == nil || len(c.CreateCodes) == 0 {
+		return SavedCreateCode{}, false
+	}
+	v, ok := c.CreateCodes[normalizeServer(strings.TrimSpace(server))]
+	return v, ok
+}
+
+// SetSavedCreateCode stores or refreshes the remembered code and returns
+// whether anything changed.
+func (c *Config) SetSavedCreateCode(server, code string, updatedAt int64) bool {
+	if c == nil || strings.TrimSpace(code) == "" {
+		return false
+	}
+	key := normalizeServer(strings.TrimSpace(server))
+	if key == "" {
+		return false
+	}
+	if c.CreateCodes == nil {
+		c.CreateCodes = make(map[string]SavedCreateCode)
+	}
+	if old, ok := c.CreateCodes[key]; ok && old.Code == code && old.UpdatedAt == updatedAt {
+		return false
+	}
+	c.CreateCodes[key] = SavedCreateCode{Code: code, UpdatedAt: updatedAt}
+	return true
+}
+
+// ClearSavedCreateCode forgets the remembered code for server.
+func (c *Config) ClearSavedCreateCode(server string) bool {
+	if c == nil || len(c.CreateCodes) == 0 {
+		return false
+	}
+	key := normalizeServer(strings.TrimSpace(server))
+	if _, ok := c.CreateCodes[key]; !ok {
+		return false
+	}
+	delete(c.CreateCodes, key)
 	return true
 }
 

@@ -2296,7 +2296,7 @@ function openCreateModal() {
         }
         submit.disabled = false;
         if (policy.mode === "code") {
-          setPolicyNote("该服务器要求验证码，点击创建后会弹出输入框。", "warn");
+          setPolicyNote(policy.savedCode ? "该服务器要求验证码，已记住验证码，创建时自动使用。" : "该服务器要求验证码，点击创建后会弹出输入框。", "warn");
         } else {
           setPolicyNote("");
         }
@@ -2357,7 +2357,7 @@ function openCreateModal() {
           if (policyServer !== server || !policy) await refreshPolicy();
           if (policy?.mode === "disabled") throw new Error("该服务器未开放创建网络，请联系管理员获取邀请链接");
           let createCode = "";
-          if (policy?.mode === "code") {
+          if (policy?.mode === "code" && !policy.savedCode) {
             const entered = await promptCreateCode(server);
             if (entered === null) {
               submit.disabled = false;
@@ -3043,7 +3043,7 @@ function openSettingsModal() {
               }
             }
             await backend.setDefaultServer!(server);
-            setState(needsCode ? "默认协调服务器已保存（创建网络时需要验证码）" : "默认协调服务器已保存", "ok");
+            setState(needsCode ? "默认协调服务器已保存，验证码已记住" : "默认协调服务器已保存", "ok");
             toast("默认协调服务器已保存", "ok");
             await refresh();
           } catch (err) {

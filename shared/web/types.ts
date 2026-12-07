@@ -158,6 +158,8 @@ export type NetworkCreationPolicy = {
   codeRequired: boolean;
   codeSet?: boolean;
   updatedAt?: number;
+  /** True when a verified code is remembered locally for this policy version. */
+  savedCode?: boolean;
 };  
 export type JoinResp = { ip?: string; networkId?: string; status?: string; pendingId?: string };
 /** The current invite link of a network. The pairing code behind it is never

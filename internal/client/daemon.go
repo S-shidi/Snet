@@ -94,6 +94,14 @@ func CreateCodeOpt(code string) shareOpt {
 	return shareOpt{createCode: &code}
 }
 
+// CreatePolicyResult is the client-facing policy response. SavedCode means a
+// verified code is remembered locally for the same policy version, so the UI
+// does not need to prompt again.
+type CreatePolicyResult struct {
+	protocol.NetworkCreationPolicy
+	SavedCode bool `json:"savedCode,omitempty"`
+}
+
 // wrapNetGone converts a server 404 error into netGoneErr so callers can
 // present a clear "network gone" message to the user.
 func wrapNetGone(err error) error {
@@ -971,7 +979,7 @@ func NormalizeServer(s string) string { return normalizeServer(s) }
 
 // CreatePolicy resolves the target coordination server (falling back to the
 // configured default) and returns its public network-creation policy.
-func (d *Daemon) CreatePolicy(serverAddr string) (protocol.NetworkCreationPolicy, error) {
+func (d *Daemon) CreatePolicy(serverAddr string) (CreatePolicyResult, error) {
 	d.mu.Lock()
 	serverAddr = normalizeServer(strings.TrimSpace(serverAddr))
 	if serverAddr == "" {
@@ -979,19 +987,31 @@ func (d *Daemon) CreatePolicy(serverAddr string) (protocol.NetworkCreationPolicy
 	}
 	if serverAddr == "" {
 		d.mu.Unlock()
-		return protocol.NetworkCreationPolicy{}, errors.New("未配置默认协调服务器，请先在设置中填写")
+		return CreatePolicyResult{}, errors.New("未配置默认协调服务器，请先在设置中填写")
 	}
 	api, err := d.apiForServerLocked(serverAddr)
 	d.mu.Unlock()
 	if err != nil {
-		return protocol.NetworkCreationPolicy{}, err
+		return CreatePolicyResult{}, err
 	}
-	return api.NetworkCreationPolicy()
+	policy, err := api.NetworkCreationPolicy()
+	if err != nil {
+		return CreatePolicyResult{}, err
+	}
+	out := CreatePolicyResult{NetworkCreationPolicy: policy}
+	if policy.Mode == protocol.NetworkCreationCode {
+		d.mu.RLock()
+		saved, ok := d.cfg.SavedCreateCode(serverAddr)
+		d.mu.RUnlock()
+		out.SavedCode = ok && saved.Code != "" && saved.UpdatedAt == policy.UpdatedAt
+	}
+	return out, nil
 }
 
 // VerifyCreateCode validates a network-creation code against the target
 // coordination server (falling back to the configured default server).
 func (d *Daemon) VerifyCreateCode(serverAddr, code string) error {
+	code = strings.TrimSpace(code)
 	d.mu.Lock()
 	serverAddr = normalizeServer(strings.TrimSpace(serverAddr))
 	if serverAddr == "" {
@@ -1006,7 +1026,21 @@ func (d *Daemon) VerifyCreateCode(serverAddr, code string) error {
 	if err != nil {
 		return err
 	}
-	return api.VerifyCreateCode(code)
+	if err := api.VerifyCreateCode(code); err != nil {
+		return err
+	}
+	// Remember the verified code together with the server's policy version so
+	// creation can skip the prompt until the code is rotated.
+	if policy, perr := api.NetworkCreationPolicy(); perr == nil && policy.Mode == protocol.NetworkCreationCode {
+		d.mu.Lock()
+		if d.cfg.SetSavedCreateCode(serverAddr, code, policy.UpdatedAt) {
+			if err := d.save(); err != nil {
+				log.Printf("save remembered create code %s: %v", serverAddr, err)
+			}
+		}
+		d.mu.Unlock()
+	}
+	return nil
 }
 
 // Create makes a new network on the server and joins this node as owner.
@@ -1071,9 +1105,32 @@ func (d *Daemon) Create(serverAddr string, port int, name, subnet string, approv
 	if so.createCode != nil {
 		createCode = strings.TrimSpace(*so.createCode)
 	}
+	policy, policyErr := api.NetworkCreationPolicy()
+	usedSaved := false
+	if policyErr == nil && policy.Mode == protocol.NetworkCreationCode && createCode == "" {
+		if saved, ok := d.cfg.SavedCreateCode(serverAddr); ok && saved.Code != "" && saved.UpdatedAt == policy.UpdatedAt {
+			createCode = saved.Code
+			usedSaved = true
+		} else {
+			return protocol.CreateNetworkResp{}, errors.New("该服务器要求创建验证码，请重新输入")
+		}
+	}
 	resp, err := api.CreateNetwork(d.publicKeyLocked(), d.cfg.DeviceID, name, subnet, approvalRequired, desc, so.tags, vis, so.allowOverlap, createCode)
 	if err != nil {
+		var se *httpStatusErr
+		if usedSaved && errors.As(err, &se) && se.code == http.StatusUnauthorized {
+			if d.cfg.ClearSavedCreateCode(serverAddr) {
+				_ = d.save()
+			}
+		}
 		return resp, err
+	}
+	if policyErr == nil && policy.Mode == protocol.NetworkCreationCode && createCode != "" {
+		if d.cfg.SetSavedCreateCode(serverAddr, createCode, policy.UpdatedAt) {
+			if err := d.save(); err != nil {
+				log.Printf("save remembered create code %s: %v", serverAddr, err)
+			}
+		}
 	}
 	if err := d.attachWithIdentity(resp.NetworkID, name, resp.NodeID, resp.IP, resp.Token, resp.PairingCode, resp.Subnet, true, serverAddr, resp.SnetServID); err != nil {
 		return resp, err
