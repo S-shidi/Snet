@@ -2603,6 +2603,14 @@ function openJoinModal() {
 }
 
 /* ── App settings modal ───────────────────────────────────────── */
+function natErrorLabel(raw: string): string {
+  const msg = String(raw || "");
+  if (msg.includes("no upnp igd service discovered") && (msg.includes("nat-pmp") || msg.includes("pcp"))) {
+    return "路由器未启用 UPnP / NAT-PMP / PCP，自动端口映射不可用";
+  }
+  return msg;
+}
+
 function natViaLabel(via: string): string {
   if (via === "upnp") return "UPnP";
   if (via === "natpmp") return "NAT-PMP";
@@ -2711,7 +2719,7 @@ function openSettingsModal() {
             </label>
           </div>
           <p class="settings-note ${natErr && !natLines.length ? "err" : ""}" id="s-nat-state">${!status ? "后台服务未运行" : !natEnabled ? "已关闭" : natLines.length ? `已映射 ${natLines.length} 个端口` : natErr ? "自动端口映射不可用" : "正在等待路由器分配映射…"}</p>
-          <div class="settings-note muted settings-nat-list" id="s-nat-list">${natLines.map(esc).join("<br>")}${natErr ? `<div class="err">端口 ${natErr.port}: ${esc(natErr.error)}</div>` : ""}</div>
+          <div class="settings-note muted settings-nat-list" id="s-nat-list">${natLines.map(esc).join("<br>")}${natErr ? `<div class="err">端口 ${natErr.port}: ${esc(natErrorLabel(natErr.error))}</div>` : ""}</div>
         </div>
       </section>
 
