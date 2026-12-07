@@ -138,13 +138,14 @@ git clone https://github.com/S-shidi/Snet.git
 cd Snet
 sudo ./deploy-prod/server/install-cell.sh \
   --domain snet.example.com \
-  --email you@example.com \
-  --version v1.3.2
+  --email you@example.com
 ```
 
-脚本自动完成：探测公网 IP；从 GHCR 拉取 `snet-{snetserv,relay,edge}` 镜像；创建 `/opt/stacks/snet/{compose.yaml,.env,data}`；随机生成 `SNET_RELAY_SECRET`、`SNET_INTERNAL_ADMIN_TOKEN`、`SNET_EDGE_TOKEN`（`.env` 权限 `0600`，不打印密钥）；校验 Compose 后拉取并启动；证书缺失时自动用 certbot standalone 签发并安装续期 deploy hook。
+普通用户只需要提供域名和邮箱。脚本自动完成：探测公网 IP；拉取 `snet-{snetserv,relay,edge}` 镜像（默认 `latest`）；创建 `/opt/stacks/snet/{compose.yaml,.env,data}`；生成密钥和创建验证码；自动推导 API/Hub/Relay/证书路径；校验 Compose 后启动；证书缺失时自动签发并安装续期 hook。
 
-常用选项：`--name`（默认 `snet`）、`--version`、`--email`、`--snet-port`、`--probe-port`、`--relay-port`、`--cert`、`--key`、`--no-pull`、`--no-start`、`--force`。自定义镜像可用 `--image-snetserv` / `--image-relay` / `--image-edge`。
+`.env` 默认只保留域名、名称、密钥和创建策略；端口、URL、Hub、证书路径、ingress/限流全部走默认值。需要固定版本时加 `--version v1.3.5`。
+
+常用选项：`--name`（默认 `snet`）、`--version`、`--email`、`--public-create`、`--create-code`、`--no-start`、`--force`。完整说明见 [协调服务端部署](docs/server-deployment.md)。
 
 **验证部署**：
 

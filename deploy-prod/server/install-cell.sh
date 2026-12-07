@@ -29,6 +29,7 @@ SNETSERV_IMAGE="${SNET_SNETSERV_IMAGE:-}"
 RELAY_IMAGE="${SNET_RELAY_IMAGE:-}"
 EDGE_IMAGE="${SNET_EDGE_IMAGE:-}"
 REGISTRY_PREFIX="${SNET_REGISTRY:-ghcr.io/s-shidi}"
+if [[ -n "${SNET_SNETSERV_IMAGE:-}" || -n "${SNET_RELAY_IMAGE:-}" || -n "${SNET_EDGE_IMAGE:-}" ]]; then IMAGES_SET=1; fi
 CERT=""
 KEY=""
 DB_SOURCE=""
@@ -38,6 +39,9 @@ FORCE=0
 PULL=1
 PUBLIC_CREATE_MODE=""
 PUBLIC_CREATE_CODE=""
+IMAGES_SET=0
+CERT_SET=0
+KEY_SET=0
 
 usage() {
   cat <<'EOF'
@@ -93,11 +97,11 @@ while [[ $# -gt 0 ]]; do
     --internal-port) INTERNAL_PORT="${2:?missing value}"; shift 2 ;;
     --internal-bind-ip) INTERNAL_BIND_IP="${2:?missing value}"; shift 2 ;;
     --internal-allow-cidr) INTERNAL_ALLOW_CIDR="${2:?missing value}"; shift 2 ;;
-    --image-snetserv) SNETSERV_IMAGE="${2:?missing value}"; shift 2 ;;
-    --image-relay) RELAY_IMAGE="${2:?missing value}"; shift 2 ;;
-    --image-edge) EDGE_IMAGE="${2:?missing value}"; shift 2 ;;
-    --cert) CERT="${2:?missing value}"; shift 2 ;;
-    --key) KEY="${2:?missing value}"; shift 2 ;;
+    --image-snetserv) SNETSERV_IMAGE="${2:?missing value}"; IMAGES_SET=1; shift 2 ;;
+    --image-relay) RELAY_IMAGE="${2:?missing value}"; IMAGES_SET=1; shift 2 ;;
+    --image-edge) EDGE_IMAGE="${2:?missing value}"; IMAGES_SET=1; shift 2 ;;
+    --cert) CERT="${2:?missing value}"; CERT_SET=1; shift 2 ;;
+    --key) KEY="${2:?missing value}"; KEY_SET=1; shift 2 ;;
     --db-source) DB_SOURCE="${2:?missing value}"; shift 2 ;;
     --server-id) SERVER_ID="${2:?missing value}"; shift 2 ;;
     --public-create) PUBLIC_CREATE_MODE="${2:?missing value}"; shift 2 ;;
@@ -185,57 +189,49 @@ else
     else
       PUBLIC_CREATE_CODE="$(openssl rand -hex 4 | tr '[:lower:]' '[:upper:]')"
     fi
-    CODE_PRINT="$PUBLIC_CREATE_CODE"
   fi
+  if [[ "$PUBLIC_CREATE_MODE" == "code" && -n "$PUBLIC_CREATE_CODE" ]]; then CODE_PRINT="$PUBLIC_CREATE_CODE"; fi
+  DEFAULT_CERT="/etc/letsencrypt/live/$DOMAIN/fullchain.pem"
+  DEFAULT_KEY="/etc/letsencrypt/live/$DOMAIN/privkey.pem"
+  EXTRA_ENV=""
+  add_env() { EXTRA_ENV+="$1=$2"$'\n'; }
+  [[ "$VERSION" != "latest" ]] && add_env SNET_VERSION "$VERSION"
+  [[ "$REGISTRY_PREFIX" != "ghcr.io/s-shidi" ]] && add_env SNET_REGISTRY "$REGISTRY_PREFIX"
+  if [[ $IMAGES_SET -eq 1 ]]; then
+    add_env SNET_SNETSERV_IMAGE "$SNETSERV_IMAGE"
+    add_env SNET_RELAY_IMAGE "$RELAY_IMAGE"
+    add_env SNET_EDGE_IMAGE "$EDGE_IMAGE"
+  fi
+  [[ "$SNET_PORT" != "8090" ]] && add_env SNETSERV_PORT "$SNET_PORT"
+  [[ "$PROBE_PORT" != "8091" ]] && add_env SNETSERV_PROBE_PORT "$PROBE_PORT"
+  [[ "$RELAY_PORT" != "8092" ]] && add_env SNET_RELAY_PORT "$RELAY_PORT"
+  [[ "$RELAY_METRICS_PORT" != "8094" ]] && add_env SNET_RELAY_METRICS_PORT "$RELAY_METRICS_PORT"
+  [[ "$INTERNAL_PORT" != "8096" ]] && add_env SNET_INTERNAL_PORT "$INTERNAL_PORT"
+  [[ "$INTERNAL_BIND_IP" != "127.0.0.1" ]] && add_env SNET_INTERNAL_BIND_IP "$INTERNAL_BIND_IP"
+  [[ "$INTERNAL_ALLOW_CIDR" != "172.16.0.0/12" ]] && add_env SNET_INTERNAL_ADMIN_ALLOW_CIDR "$INTERNAL_ALLOW_CIDR"
+  [[ $CERT_SET -eq 1 && "$CERT" != "$DEFAULT_CERT" ]] && add_env TLS_CERT_PATH "$CERT"
+  [[ $KEY_SET -eq 1 && "$KEY" != "$DEFAULT_KEY" ]] && add_env TLS_KEY_PATH "$KEY"
+  [[ -n "$SERVER_ID" ]] && add_env SNETSERV_ID "$SERVER_ID"
   umask 077
   cat > "$DIR/.env" <<EOF
+# ---------------------------------------------------------------------------
+# SNET 协调服务器最小配置（由 install-cell.sh 生成）
+# 普通用户只需要改 SNET_DOMAIN；密钥不要手填。
+# ---------------------------------------------------------------------------
+SNET_DOMAIN=$DOMAIN
 SNET_CELL_NAME=$NAME
-SNET_SNETSERV_IMAGE=$SNETSERV_IMAGE
-SNET_RELAY_IMAGE=$RELAY_IMAGE
-SNET_EDGE_IMAGE=$EDGE_IMAGE
-SNETSERV_ID=$SERVER_ID
 
-SNETSERV_PUBLIC_URL=https://$DOMAIN:$SNET_PORT
-SNETSERV_PORT=$SNET_PORT
-SNETSERV_PROBE_PORT=$PROBE_PORT
-SNET_RELAY_PORT=$RELAY_PORT
-SNET_RELAY_METRICS_PORT=$RELAY_METRICS_PORT
-SNET_INTERNAL_PORT=$INTERNAL_PORT
-SNET_INTERNAL_BIND_IP=$INTERNAL_BIND_IP
-SNET_INTERNAL_ADMIN_ALLOW_CIDR=$INTERNAL_ALLOW_CIDR
-
-SNET_RELAY_V2_ENDPOINTS=$DOMAIN:$RELAY_PORT
-TLS_CERT_PATH=$CERT
-TLS_KEY_PATH=$KEY
-
+# 自动生成；SNET_INTERNAL_ADMIN_TOKEN 仅接管理台时需要，留空可禁用内部 RPC。
 SNET_RELAY_SECRET=$SECRET
-SNET_INTERNAL_ADMIN_TOKEN=$TOKEN
 SNET_EDGE_TOKEN=$EDGE_TOKEN
-SNET_RELAY_SECRET_OLD=
+SNET_INTERNAL_ADMIN_TOKEN=$TOKEN
 
-SNET_HUB_NODE_ID=
-SNET_HUB_PUBLIC_KEY=
-SNET_HUB_ENDPOINT=$DOMAIN:51821
-
-# Public ingress (v1 single network). SNET_INGRESS_DISABLED=1 is the kill switch.
-SNET_INGRESS_DISABLED=0
-SNET_INGRESS_MULTI_NETWORK=0
-SNET_INGRESS_MAX_ROUTES=500
-SNET_INGRESS_MAX_ROUTES_PER_NETWORK=200
-SNET_INGRESS_MAX_ROUTES_PER_DEVICE=32
-SNET_INGRESS_RATE_PER_HOUR=120
-SNET_INGRESS_BLOCKED_DOMAINS=
-
-# Public network creation admission: open | code | disabled.
-# Default is code: clients must enter the verification code below.
-# After the first start, change it in the admin console; that value is
-# authoritative and the .env value is only the initial seed.
+# 创建策略：open | code | disabled（首次启动种子，之后管理台为准）。
 SNET_PUBLIC_CREATE=$PUBLIC_CREATE_MODE
 SNET_PUBLIC_CREATE_CODE=$PUBLIC_CREATE_CODE
-SNET_CREATE_PER_HOUR=50
-SNET_JOIN_PER_MINUTE=60
-SNET_REGISTER_PER_MINUTE=30
-SNET_MAX_NETWORKS=0
+
+# 高级/自定义项（由安装参数推导；默认值为空时不会写入）。
+${EXTRA_ENV}
 EOF
   chmod 600 "$DIR/.env"
 fi

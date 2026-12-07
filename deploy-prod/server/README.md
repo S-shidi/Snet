@@ -24,31 +24,39 @@ sudo ./deploy-prod/server/install-cell.sh --domain snet.example.com --email you@
 - `--domain`：你的域名（把 `snet.example.com` 替换成真实域名）。
 - `--email`：Let's Encrypt 账号邮箱（可选；省略则用无邮箱方式注册）。
 
-脚本自动完成：探测公网 IP；从 GHCR 拉取 `snet-{snetserv,relay,edge}` 镜像
-（默认 `latest`，可用 `--version v1.3.2` 固定版本）；创建
-`/opt/stacks/snet/{compose.yaml,.env,data}`；随机生成密钥（`.env` 权限 `0600`，
-不打印）；校验 Compose 后拉取并启动；证书缺失时自动用 certbot standalone 签发
-（要求域名已解析、`80/tcp` 空闲）并安装续期 deploy hook；结束打印关键信息。
+脚本自动完成：探测公网 IP；拉取镜像（默认 `latest`）；创建
+`/opt/stacks/snet/{compose.yaml,.env,data}`；生成密钥和创建验证码；自动推导
+API/Hub/Relay/证书路径；校验 Compose 后启动；证书缺失时自动签发并安装续期 hook。
 
-常用选项：`--name`、`--version`、`--email`、`--snet-port`、`--probe-port`、
-`--relay-port`、`--internal-bind-ip`、`--cert`、`--key`、`--no-pull`、
+常用选项：`--name`、`--version`、`--email`、`--public-create`、`--create-code`、
 `--no-start`、`--force`。完整说明见 [`../../docs/server-deployment.md`](../../docs/server-deployment.md)。
 
-## 手动部署
+## 手动部署（可选）
 
-不使用脚本时，可复制本目录的模板自行部署：
+推荐先用脚本生成配置，再按需修改：
 
 ```bash
-sudo mkdir -p /opt/stacks/snet/data
+sudo ./deploy-prod/server/install-cell.sh --domain snet.example.com --no-start
+sudoedit /opt/stacks/snet/.env
 cd /opt/stacks/snet
-sudo install -m 644 /path/to/Snet/deploy-prod/server/compose.yaml .
-sudo install -m 644 /path/to/Snet/deploy-prod/server/.env.example .env
-sudo chmod 600 .env
-# 编辑 .env：镜像 tag、域名、证书路径、三个随机密钥（openssl rand -hex 32）
 sudo docker compose -p snet --env-file .env -f compose.yaml config
-sudo docker compose -p snet --env-file .env -f compose.yaml pull
 sudo docker compose -p snet --env-file .env -f compose.yaml up -d
 ```
+
+`.env` 最少只需要：
+
+```dotenv
+SNET_DOMAIN=snet.example.com
+SNET_CELL_NAME=snet
+SNET_RELAY_SECRET=<openssl rand -hex 32>
+SNET_EDGE_TOKEN=<openssl rand -hex 32>
+# 接管理台时才需要：
+SNET_INTERNAL_ADMIN_TOKEN=<openssl rand -hex 32>
+SNET_PUBLIC_CREATE=code
+SNET_PUBLIC_CREATE_CODE=<你的验证码>
+```
+
+其他端口、URL、Hub、证书路径、限流均有默认值，见 `.env.example` 底部“高级”注释。
 
 ## 安全
 

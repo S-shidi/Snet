@@ -20,7 +20,7 @@ sudo ./deploy-prod/server/install-cell.sh --domain snet.example.com --email you@
 ```
 
 脚本自动完成：探测公网 IP；从 GHCR 拉取 `snet-{snetserv,relay,edge}` 镜像（默认
-`latest`，可用 `--version v1.3.2` 固定）；创建 `/opt/stacks/snet/{compose.yaml,.env,data}`；
+`latest`，可用 `--version v1.3.5` 固定）；创建 `/opt/stacks/snet/{compose.yaml,.env,data}`；
 随机生成 `SNET_RELAY_SECRET`、`SNET_INTERNAL_ADMIN_TOKEN`、`SNET_EDGE_TOKEN`（`.env`
 权限 `0600`，不打印密钥）；校验 Compose 后拉取并启动；**证书缺失时自动用 certbot
 standalone 签发**（要求域名 A 记录已指向本机、`80/tcp` 空闲）并安装续期 deploy hook；
@@ -60,154 +60,36 @@ WireGuard App ──51821/udp─► snetserv（内嵌 Hub, snet-hub0）
 - 防火墙放行：`443/tcp`、`80/tcp`、`8090/tcp`、`8091/udp`、`8092/udp`、`51821/udp`。
   `8094/tcp` 与 `8096/tcp` **不要暴露公网**。
 
-## 手动部署
+## 手动部署（可选）
+
+推荐不要手写整份配置，先让脚本生成，再按需修改：
 
 ```bash
-sudo mkdir -p /opt/stacks/snet/data
+sudo ./deploy-prod/server/install-cell.sh --domain snet.example.com --no-start
+sudoedit /opt/stacks/snet/.env
 cd /opt/stacks/snet
+sudo docker compose -p snet --env-file .env -f compose.yaml config
+sudo docker compose -p snet --env-file .env -f compose.yaml up -d
 ```
 
-创建 `compose.yaml`：
-
-```yaml
-name: snet
-
-services:
-  relay:
-    image: ghcr.io/s-shidi/snet-relay:v1.3.0
-    container_name: snet-relay
-    restart: unless-stopped
-    environment:
-      SNET_RELAY_SECRET: ${SNET_RELAY_SECRET:?set SNET_RELAY_SECRET}
-      SNET_RELAY_SECRET_OLD: ${SNET_RELAY_SECRET_OLD:-}
-    command:
-      - "-addr"
-      - "0.0.0.0:8092"
-      - "-metrics-addr"
-      - "0.0.0.0:8094"
-      - "-secret"
-      - "${SNET_RELAY_SECRET}"
-      - "-secret-old"
-      - "${SNET_RELAY_SECRET_OLD:-}"
-    ports:
-      - "8092:8092/udp"
-      - "127.0.0.1:8094:8094/tcp"
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8094/healthz >/dev/null"]
-      interval: 10s
-      timeout: 3s
-      retries: 5
-      start_period: 5s
-
-  server:
-    image: ghcr.io/s-shidi/snet-snetserv:v1.3.0
-    container_name: snet-server
-    restart: unless-stopped
-    depends_on:
-      relay:
-        condition: service_healthy
-    cap_add:
-      - NET_ADMIN
-    environment:
-      SNET_RELAY_SECRET: ${SNET_RELAY_SECRET}
-      SNET_RELAY_SECRET_OLD: ${SNET_RELAY_SECRET_OLD:-}
-      SNET_RELAY_V2_ENDPOINTS: ${SNET_RELAY_V2_ENDPOINTS}
-      SNET_INTERNAL_ADMIN_TOKEN: ${SNET_INTERNAL_ADMIN_TOKEN}
-      SNET_EDGE_TOKEN: ${SNET_EDGE_TOKEN}
-    command:
-      - "-addr"
-      - "0.0.0.0:8090"
-      - "-probe-addr"
-      - "0.0.0.0:8091"
-      - "-db"
-      - "/data/snet.db"
-      - "-public-url"
-      - "${SNETSERV_PUBLIC_URL}"
-      - "-internal-addr"
-      - "0.0.0.0:8096"
-      - "-internal-token"
-      - "${SNET_INTERNAL_ADMIN_TOKEN}"
-      - "-internal-allow-cidr"
-      - "${SNET_INTERNAL_ADMIN_ALLOW_CIDR:-172.16.0.0/12}"
-      - "-edge-token"
-      - "${SNET_EDGE_TOKEN}"
-      - "-hub-listen"
-      - "0.0.0.0:51821"
-      - "-hub-interface"
-      - "snet-hub0"
-      - "-hub-data-dir"
-      - "/data/hub"
-      - "-hub-endpoint"
-      - "${SNET_HUB_ENDPOINT}"
-      - "-relay-secret"
-      - "${SNET_RELAY_SECRET}"
-      - "-relay-secret-old"
-      - "${SNET_RELAY_SECRET_OLD:-}"
-      - "-relay-v2-endpoints"
-      - "${SNET_RELAY_V2_ENDPOINTS}"
-      - "-tls-cert"
-      - "${TLS_CERT_PATH}"
-      - "-tls-key"
-      - "${TLS_KEY_PATH}"
-    ports:
-      - "8090:8090/tcp"
-      - "8091:8091/udp"
-      - "51821:51821/udp"
-      - "127.0.0.1:8096:8096/tcp"
-    volumes:
-      - /etc/letsencrypt:/etc/letsencrypt:ro
-      - ./data:/data
-
-  edge:
-    image: ghcr.io/s-shidi/snet-edge:v1.3.0
-    container_name: snet-edge
-    restart: unless-stopped
-    depends_on:
-      server:
-        condition: service_started
-    network_mode: "service:server"
-    environment:
-      SNET_SERVER_URL: ${SNETSERV_PUBLIC_URL}
-      SNET_EDGE_TOKEN: ${SNET_EDGE_TOKEN}
-      SNET_EDGE_DATA: /data
-    volumes:
-      - snet-edge-data:/data
-
-volumes:
-  snet-edge-data:
-```
-
-> 请把镜像 `v1.3.0` 替换为目标版本；客户端与服务端使用相同的 `vX.Y.Z` 版本号。
-> 也可直接使用本仓库 `deploy-prod/server/compose.yaml` 与 `.env.example` 模板。
-
-创建 `.env`（权限 `0600`）：
+最小 `.env` 只需要：
 
 ```dotenv
-SNETSERV_PUBLIC_URL=https://snet.example.com:8090
-SNET_HUB_ENDPOINT=snet.example.com:51821
-SNET_RELAY_V2_ENDPOINTS=snet.example.com:8092
-TLS_CERT_PATH=/etc/letsencrypt/live/snet.example.com/fullchain.pem
-TLS_KEY_PATH=/etc/letsencrypt/live/snet.example.com/privkey.pem
-SNET_INTERNAL_ADMIN_ALLOW_CIDR=172.16.0.0/12
-
-SNET_RELAY_SECRET=<64-hex>
-SNET_INTERNAL_ADMIN_TOKEN=<64-hex>
-SNET_EDGE_TOKEN=<64-hex>
-SNET_RELAY_SECRET_OLD=
+SNET_DOMAIN=snet.example.com
+SNET_CELL_NAME=snet
+SNET_RELAY_SECRET=<openssl rand -hex 32>
+SNET_EDGE_TOKEN=<openssl rand -hex 32>
+# 仅接入私有管理台时需要；普通单机可留空
+SNET_INTERNAL_ADMIN_TOKEN=<openssl rand -hex 32>
+SNET_PUBLIC_CREATE=code
+SNET_PUBLIC_CREATE_CODE=<你的验证码>
 ```
 
-生成随机密钥（不要打印到终端历史/日志）：
-
-```bash
-openssl rand -hex 32   # 分别填入三个 <64-hex> 占位符
-chmod 600 .env
-```
-
-约束：
-
-- `snetserv` 与 `relay` 必须使用**同一个** `SNET_RELAY_SECRET`。
-- `snetserv` 与 `snet-edge` 必须使用**同一个** `SNET_EDGE_TOKEN`。
-- `SNET_INTERNAL_ADMIN_TOKEN` 用于内部管理 RPC，需与（私有）管理台配置一致。
+- 端口、对外 URL、Hub、Relay、TLS 证书路径都会由 Compose 按域名推导。
+- 自定义端口、证书路径、ingress/限流、固定镜像版本等都在 `.env.example` 底部“高级”区。
+- `snetserv` 与 `relay` 必须使用同一个 `SNET_RELAY_SECRET`。
+- `snetserv` 与 `snet-edge` 必须使用同一个 `SNET_EDGE_TOKEN`。
+- `SNET_INTERNAL_ADMIN_TOKEN` 仅用于私有管理台，留空会禁用内部 Admin RPC。
 
 ## DNS 与 TLS
 

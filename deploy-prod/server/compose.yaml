@@ -1,12 +1,24 @@
-name: ${SNET_CELL_NAME:-snet-cell}
+# ---------------------------------------------------------------------------
+# SNET Cell（一台 Linux 主机上的协调服务器）
+#
+# 普通用户只需要在 .env 里设置：
+#   SNET_DOMAIN      你的域名
+#   SNET_CELL_NAME   Cell 名称（默认 snet）
+#   SNET_RELAY_SECRET / SNET_EDGE_TOKEN  随机密钥（安装脚本会自动生成）
+#
+# 其余端口、URL、Hub、证书路径都会自动推导。带“高级”注释的变量一般不用改。
+# 仅使用私有管理台（admin-server）时才需要 SNET_INTERNAL_ADMIN_TOKEN。
+# ---------------------------------------------------------------------------
+name: ${SNET_CELL_NAME:-snet}
 
 services:
+  # Relay v2：只转发加密后的 WireGuard 数据；不保存业务数据。
   relay:
-    image: ${SNET_RELAY_IMAGE:?set SNET_RELAY_IMAGE}
-    container_name: ${SNET_CELL_NAME:-snet-cell}-relay
+    image: ${SNET_RELAY_IMAGE:-${SNET_REGISTRY:-ghcr.io/s-shidi}/snet-relay:${SNET_VERSION:-latest}}
+    container_name: ${SNET_CELL_NAME:-snet}-relay
     restart: unless-stopped
     environment:
-      SNET_RELAY_SECRET: ${SNET_RELAY_SECRET:?set SNET_RELAY_SECRET}
+      SNET_RELAY_SECRET: ${SNET_RELAY_SECRET:?请设置 SNET_RELAY_SECRET（安装脚本会自动生成）}
       SNET_RELAY_SECRET_OLD: ${SNET_RELAY_SECRET_OLD:-}
     command:
       - "-addr"
@@ -18,6 +30,7 @@ services:
       - "-secret-old"
       - "${SNET_RELAY_SECRET_OLD:-}"
     ports:
+      # 高级：自定义对外端口时设置 SNET_RELAY_PORT / SNET_RELAY_METRICS_PORT。
       - "${SNET_RELAY_PORT:-8092}:8092/udp"
       - "127.0.0.1:${SNET_RELAY_METRICS_PORT:-8094}:8094/tcp"
     healthcheck:
@@ -27,9 +40,10 @@ services:
       retries: 5
       start_period: 5s
 
+  # 协调 API + 内嵌 Hub。NET_ADMIN 用于内核 WireGuard Hub。
   server:
-    image: ${SNET_SNETSERV_IMAGE:?set SNET_SNETSERV_IMAGE}
-    container_name: ${SNET_CELL_NAME:-snet-cell}-server
+    image: ${SNET_SNETSERV_IMAGE:-${SNET_REGISTRY:-ghcr.io/s-shidi}/snet-snetserv:${SNET_VERSION:-latest}}
+    container_name: ${SNET_CELL_NAME:-snet}-server
     restart: unless-stopped
     depends_on:
       relay:
@@ -37,11 +51,15 @@ services:
     cap_add:
       - NET_ADMIN
     environment:
-      SNET_RELAY_SECRET: ${SNET_RELAY_SECRET:?set SNET_RELAY_SECRET}
+      # 密钥：Relay 必须与 relay 服务一致；Edge 必须与 edge 服务一致。
+      SNET_RELAY_SECRET: ${SNET_RELAY_SECRET:?请设置 SNET_RELAY_SECRET}
       SNET_RELAY_SECRET_OLD: ${SNET_RELAY_SECRET_OLD:-}
-      SNET_RELAY_V2_ENDPOINTS: ${SNET_RELAY_V2_ENDPOINTS:?set SNET_RELAY_V2_ENDPOINTS}
-      SNET_INTERNAL_ADMIN_TOKEN: ${SNET_INTERNAL_ADMIN_TOKEN:?set SNET_INTERNAL_ADMIN_TOKEN}
-      SNET_EDGE_TOKEN: ${SNET_EDGE_TOKEN:?set SNET_EDGE_TOKEN}
+      SNET_RELAY_V2_ENDPOINTS: ${SNET_RELAY_V2_ENDPOINTS:-${SNET_DOMAIN:?请设置 SNET_DOMAIN}:${SNET_RELAY_PORT:-8092}}
+      SNET_EDGE_TOKEN: ${SNET_EDGE_TOKEN:?请设置 SNET_EDGE_TOKEN（安装脚本会自动生成）}
+      # 空值 = 不启用内部 Admin RPC；只有接管理台时才需要设置。
+      SNET_INTERNAL_ADMIN_TOKEN: ${SNET_INTERNAL_ADMIN_TOKEN:-}
+
+      # 高级：公网 ingress。默认即可；SNET_INGRESS_DISABLED=1 可一键停用。
       SNET_INGRESS_DISABLED: ${SNET_INGRESS_DISABLED:-0}
       SNET_INGRESS_MULTI_NETWORK: ${SNET_INGRESS_MULTI_NETWORK:-0}
       SNET_INGRESS_BLOCKED_DOMAINS: ${SNET_INGRESS_BLOCKED_DOMAINS:-}
@@ -49,19 +67,23 @@ services:
       SNET_INGRESS_MAX_ROUTES_PER_NETWORK: ${SNET_INGRESS_MAX_ROUTES_PER_NETWORK:-200}
       SNET_INGRESS_MAX_ROUTES_PER_DEVICE: ${SNET_INGRESS_MAX_ROUTES_PER_DEVICE:-32}
       SNET_INGRESS_RATE_PER_HOUR: ${SNET_INGRESS_RATE_PER_HOUR:-120}
+
+      # 高级：创建/加入/注册限流与网络总数上限（0 = 不限）。
       SNET_CREATE_PER_HOUR: ${SNET_CREATE_PER_HOUR:-50}
       SNET_JOIN_PER_MINUTE: ${SNET_JOIN_PER_MINUTE:-60}
       SNET_REGISTER_PER_MINUTE: ${SNET_REGISTER_PER_MINUTE:-30}
-      # open = URL is enough; code = verification code required;
-      # disabled = only admin-console managed networks. The first start seeds
-      # from .env; the admin console value wins afterwards.
-      SNET_PUBLIC_CREATE: ${SNET_PUBLIC_CREATE:-disabled}
-      SNET_PUBLIC_CREATE_CODE: ${SNET_PUBLIC_CREATE_CODE:-}
       SNET_MAX_NETWORKS: ${SNET_MAX_NETWORKS:-0}
+
+      # 创建策略：open | code | disabled。首次启动按此入种子；
+      # 之后以管理台配置为准（管理台修改会持久化）。
+      SNET_PUBLIC_CREATE: ${SNET_PUBLIC_CREATE:-code}
+      SNET_PUBLIC_CREATE_CODE: ${SNET_PUBLIC_CREATE_CODE:-}
+
+      # 高级：保留既有 Cell 身份时使用。
       SNETSERV_ID: ${SNETSERV_ID:-}
+      # 高级：仅独立 hub 模式需要；内嵌模式请保持为空。
       SNET_HUB_NODE_ID: ${SNET_HUB_NODE_ID:-}
       SNET_HUB_PUBLIC_KEY: ${SNET_HUB_PUBLIC_KEY:-}
-      SNET_HUB_ENDPOINT: ${SNET_HUB_ENDPOINT:-}
     command:
       - "-server-id"
       - "${SNETSERV_ID:-}"
@@ -72,11 +94,11 @@ services:
       - "-db"
       - "/data/snet.db"
       - "-public-url"
-      - "${SNETSERV_PUBLIC_URL:?set SNETSERV_PUBLIC_URL}"
+      - "${SNETSERV_PUBLIC_URL:-https://${SNET_DOMAIN:?请设置 SNET_DOMAIN}:${SNETSERV_PORT:-8090}}"
       - "-internal-addr"
       - "0.0.0.0:8096"
       - "-internal-token"
-      - "${SNET_INTERNAL_ADMIN_TOKEN}"
+      - "${SNET_INTERNAL_ADMIN_TOKEN:-}"
       - "-internal-allow-cidr"
       - "${SNET_INTERNAL_ADMIN_ALLOW_CIDR:-172.16.0.0/12}"
       - "-edge-token"
@@ -88,18 +110,19 @@ services:
       - "-hub-data-dir"
       - "/data/hub"
       - "-hub-endpoint"
-      - "${SNET_HUB_ENDPOINT:-snet.example.com:51821}"
+      - "${SNET_HUB_ENDPOINT:-${SNET_DOMAIN}:${SNET_HUB_PORT:-51821}}"
       - "-relay-secret"
       - "${SNET_RELAY_SECRET}"
       - "-relay-secret-old"
       - "${SNET_RELAY_SECRET_OLD:-}"
       - "-relay-v2-endpoints"
-      - "${SNET_RELAY_V2_ENDPOINTS}"
+      - "${SNET_RELAY_V2_ENDPOINTS:-${SNET_DOMAIN}:${SNET_RELAY_PORT:-8092}}"
       - "-tls-cert"
-      - "${TLS_CERT_PATH:?set TLS_CERT_PATH}"
+      - "${TLS_CERT_PATH:-/etc/letsencrypt/live/${SNET_DOMAIN}/fullchain.pem}"
       - "-tls-key"
-      - "${TLS_KEY_PATH:?set TLS_KEY_PATH}"
+      - "${TLS_KEY_PATH:-/etc/letsencrypt/live/${SNET_DOMAIN}/privkey.pem}"
     ports:
+      # 高级：自定义端口时设置对应变量。8096 只绑定 loopback，不暴露公网。
       - "${SNETSERV_PORT:-8090}:8090/tcp"
       - "${SNETSERV_PROBE_PORT:-8091}:8091/udp"
       - "${SNET_HUB_PORT:-51821}:51821/udp"
@@ -110,17 +133,18 @@ services:
       - /etc/letsencrypt:/etc/letsencrypt:ro
       - ./data:/data
 
+  # 公网 ingress（Caddy）。与 server 共享网络命名空间，共用 80/443。
   edge:
-    image: ${SNET_EDGE_IMAGE:?set SNET_EDGE_IMAGE}
-    container_name: ${SNET_CELL_NAME:-snet-cell}-edge
+    image: ${SNET_EDGE_IMAGE:-${SNET_REGISTRY:-ghcr.io/s-shidi}/snet-edge:${SNET_VERSION:-latest}}
+    container_name: ${SNET_CELL_NAME:-snet}-edge
     restart: unless-stopped
     depends_on:
       server:
         condition: service_started
     network_mode: "service:server"
     environment:
-      SNET_SERVER_URL: ${SNETSERV_PUBLIC_URL:?set SNETSERV_PUBLIC_URL}
-      SNET_EDGE_TOKEN: ${SNET_EDGE_TOKEN:?set SNET_EDGE_TOKEN}
+      SNET_SERVER_URL: ${SNETSERV_PUBLIC_URL:-https://${SNET_DOMAIN:?请设置 SNET_DOMAIN}:${SNETSERV_PORT:-8090}}
+      SNET_EDGE_TOKEN: ${SNET_EDGE_TOKEN:?请设置 SNET_EDGE_TOKEN}
       SNET_EDGE_DATA: /data
     volumes:
       - snet-edge-data:/data
