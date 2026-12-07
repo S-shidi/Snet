@@ -14,6 +14,7 @@
 - 修复公网 `/32` 在 macOS 使用 net route 的问题，改用 host route。
 - 修复 WireGuard 生成客户端作为网关时，其委派 CIDR 在合并到 Hub 时被丢弃的问题。
 - 修复 Web 适配器缺少 `setRoutes` 导致的 `TypeError: k.setRoutes is not a function`。
+- 补丁重建：恢复 Web 适配器缺失的 `setNodeIP`、`setRelayOptions`、`renameDevice`、`renameNodeDevice`，修复修改节点 IP、重命名设备和中继开关报 `TypeError`。
 - 修复强制/旧 LaunchDaemon 造成的 macOS 服务重启循环；安装脚本会清理旧 `snetd`/`vnetd` 并校验 ctl token 与版本。
 - 设备名称现在在启动和成员同步后重新上报所有网络；设置页与成员列表“本设备”名称保持一致。
 - Android `versionCode` 升至 24，`versionName` 1.3.7。
