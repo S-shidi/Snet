@@ -1371,7 +1371,8 @@ async function openSubnetRouteModal(nid: string) {
                     .map((n) => {
                       const relay = n.allowRelay ? "（已开启中继）" : n.relayError ? "（网关不可用）" : "（未开启中继）";
                       const who = n.id === selfID ? "本机" : "";
-                      return `<option value="${esc(n.id)}">${esc(who ? who + " · " : "")}${esc(deviceLabelText(n))} · ${esc(n.ip || "-")}${esc(relay)}</option>`;
+                      const targetName = n.id === selfID && localDeviceName() ? localDeviceName() : deviceLabelText(n);
+                      return `<option value="${esc(n.id)}">${esc(who ? who + " · " : "")}${esc(targetName)} · ${esc(n.ip || "-")}${esc(relay)}</option>`;
                     })
                     .join("")
                 : `<option value="">（无可选节点）</option>`}
@@ -1660,6 +1661,21 @@ function deviceLabelText(nd: { deviceName?: string; deviceId?: string }): string
   if (name) return name;
   if (id) return id;
   return "-";
+}
+
+// localDeviceName is the effective name shown in Settings. It is the
+// authoritative name for the "本设备" row: a rename is saved locally even if
+// one coordination server still has an older device-registry name.
+function localDeviceName(): string {
+  return (status?.deviceName || "").trim();
+}
+
+function selfAwareDeviceName(nd: { deviceName?: string; deviceId?: string; id?: string }, isSelf: boolean): string {
+  if (isSelf) {
+    const local = localDeviceName();
+    if (local) return local;
+  }
+  return nd.deviceName?.trim() || nd.deviceId || nd.id || "";
 }
 
 function nodeRouteCell(routes: RelayRoute[] | undefined, nodeID: string): string {
@@ -3285,8 +3301,9 @@ function subnetRouteSummaryHTML(n: NetInfo, r: PeersResp | undefined, routes: Re
       }
     }
 
-    const nodeName = nd?.deviceName?.trim() || (nd?.id || rt.targetNodeId).slice(0, 8);
-    const nodeTitle = nd?.deviceName?.trim() || nd?.id || rt.targetNodeId;
+    const targetIsSelf = !!r?.self?.id && rt.targetNodeId === r.self.id;
+    const nodeName = nd ? (selfAwareDeviceName(nd, targetIsSelf) || (nd.id || rt.targetNodeId).slice(0, 8)) : rt.targetNodeId.slice(0, 8);
+    const nodeTitle = nd ? (selfAwareDeviceName(nd, targetIsSelf) || nd.id || rt.targetNodeId) : rt.targetNodeId;
     const icon = state === "direct" || state === "relay" || state === "self" || state === "local-conflict" ? arrow : cross;
     const localSkipped = state === "self" || state === "local-conflict";
     const inactive = rt.enabled === false || localSkipped || state === "offline" || state === "no-relay";
@@ -3383,7 +3400,7 @@ function memberSummaryHTML(n: NetInfo, r: PeersResp | undefined, selfRole: strin
     const crown = role === "owner" && !nd.isHub
       ? `<span class="network-owner-mark" title="我创建的网络" aria-label="我创建的网络">${ICON_CROWN}</span>`
       : "";
-    const name = nd.isHub ? "WireGuard HUB" : (nd.deviceName?.trim() || (nd.id || "").slice(0, 8));
+    const name = nd.isHub ? "WireGuard HUB" : (selfAwareDeviceName(nd, isSelf) || (nd.id || "").slice(0, 8));
     const icon = state === "offline" ? cross : arrow;
     const stateHTML = isSelf
       ? `<span class="member-summary-self" role="status" title="当前设备">本设备</span>`
@@ -3493,8 +3510,9 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
       : "";
     const dotOnline = isSelf ? connected : online;
     const statusDot = `<span class="status-dot ${dotOnline ? "ok" : "off"}" title="${dotOnline ? "在线" : "离线"}"></span>`;
-    const deviceName = nd.deviceName?.trim() || (nd.deviceId || "").slice(0, 8);
-    const nameHTML = deviceName ? (nd.deviceName?.trim() ? esc(deviceName) : `<span class="muted mono">${esc(deviceName)}</span>`) : "-";
+    const shownDeviceName = selfAwareDeviceName(nd, isSelf);
+    const deviceName = shownDeviceName || (nd.deviceId || "").slice(0, 8);
+    const nameHTML = deviceName ? (shownDeviceName ? esc(deviceName) : `<span class="muted mono">${esc(deviceName)}</span>`) : "-";
     const hubName = nd.isHub
       ? `<span class="hub-name">${statusDot}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M17.5 19a4.5 4.5 0 0 0 .5-8.97A6.5 6.5 0 0 0 5.2 12.2 3.5 3.5 0 0 0 6.5 19h11Z"/></svg> WireGuard HUB</span>`
       : `${statusDot}${crown}${nameHTML}`;
@@ -3526,7 +3544,7 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
     const rename = nd.isHub || (!canManage && !isSelf)
       ? ""
       : isSelf
-        ? `<button type="button" class="member-edit" data-detail-rename="${esc(nd.deviceName || "")}" title="重命名设备" aria-label="重命名设备">${renameIcon}</button>`
+        ? `<button type="button" class="member-edit" data-detail-rename="${esc(localDeviceName() || nd.deviceName || "")}" title="重命名设备" aria-label="重命名设备">${renameIcon}</button>`
         : `<button type="button" class="member-edit" data-detail-rename-node="${esc(nd.id)}" data-rename-name="${esc(nd.deviceName || "")}" data-rename-nid="${esc(n.networkId)}" title="重命名设备" aria-label="重命名设备">${renameIcon}</button>`;
     const editIP = canManage && !nd.isHub
       ? `<button type="button" class="btn ghost sm" data-detail-edit-ip="${esc(nd.id)}" data-edit-ip-nid="${esc(n.networkId)}" data-current-ip="${esc(nd.ip || "")}" title="修改虚拟 IP">修改IP</button>`

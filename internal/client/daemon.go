@@ -1635,6 +1635,7 @@ func (d *Daemon) Start() error {
 		if err := d.SyncNetworks(); err != nil {
 			log.Printf("startup sync networks: %v", err)
 		}
+		d.publishDeviceNameAsync()
 	}()
 
 	d.started = true
@@ -4135,6 +4136,41 @@ func (d *Daemon) SetDeviceName(name string) error {
 	return firstErr
 }
 
+// publishDeviceNameAsync re-sends the locally saved display name to every
+// joined network. SetDeviceName persists the name locally; doing this on
+// startup (and after SyncNetworks refreshes node tokens) makes the server-side
+// device registry converge even when an earlier rename hit an offline or
+// stale-token network.
+func (d *Daemon) publishDeviceNameAsync() {
+	d.mu.Lock()
+	name := strings.TrimSpace(d.cfg.DeviceName)
+	type target struct {
+		nid    string
+		token  string
+		server string
+	}
+	targets := make([]target, 0, len(d.cfg.Networks))
+	for nid, nc := range d.cfg.Networks {
+		if nc != nil {
+			targets = append(targets, target{nid: nid, token: nc.Token, server: d.serverForConfigLocked(nc)})
+		}
+	}
+	d.mu.Unlock()
+	if name == "" {
+		return
+	}
+	for _, t := range targets {
+		api, err := d.apiForServerLocked(t.server)
+		if err != nil {
+			log.Printf("report device name %s: %v", t.nid, err)
+			continue
+		}
+		if err := api.RenameDevice(t.nid, t.token, name); err != nil {
+			log.Printf("report device name %s: %v", t.nid, err)
+		}
+	}
+}
+
 // RenameNetworkDevice lets the network owner rename another member's device.
 func (d *Daemon) RenameNetworkDevice(nid, nodeID, name string) error {
 	d.mu.Lock()
@@ -5174,7 +5210,7 @@ func (d *Daemon) Status() (map[string]any, error) {
 		"platform":         runtime.GOOS,
 		"upgradeSupported": UpgradeSupported(),
 		"deviceId":         d.cfg.DeviceID,
-		"deviceName":       d.cfg.DeviceName,
+		"deviceName":       d.hostnameLocked(),
 		"defaultServer":    d.cfg.DefaultServerURL,
 		"wgPort":           d.cfg.WireguardPort,
 		"rxSpeed":          rxSpeed,
