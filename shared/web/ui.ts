@@ -2619,12 +2619,11 @@ function aboutNetworksHTML(): string {
     const id = String(n.networkId || "").slice(0, 8);
     const server = String(n.snetServUrl || "").trim();
     return `<div class="settings-network-row">
-      <span class="network-dot ${state.cls}" title="${esc(state.label)}"></span>
       <div class="settings-network-main">
         <div class="settings-network-title">${esc(name)}</div>
         <div class="settings-network-meta" title="${esc(server)}">ID ${esc(id)} · ${esc(server || "未配置服务器")}</div>
       </div>
-      <span class="settings-network-state ${state.cls}">${esc(state.label)}</span>
+      <span class="settings-network-state ${state.cls}"><span class="network-dot ${state.cls}" title="${esc(state.label)}"></span>${esc(state.label)}</span>
     </div>`;
   }).join("");
 }
@@ -2711,7 +2710,7 @@ function openSettingsModal() {
               <span class="slider"></span>
             </label>
           </div>
-          <p class="settings-note" id="s-nat-state">${!status ? "后台服务未运行" : !natEnabled ? "已关闭" : natLines.length ? `已映射 ${natLines.length} 个端口` : "正在等待路由器分配映射…"}</p>
+          <p class="settings-note ${natErr && !natLines.length ? "err" : ""}" id="s-nat-state">${!status ? "后台服务未运行" : !natEnabled ? "已关闭" : natLines.length ? `已映射 ${natLines.length} 个端口` : natErr ? "自动端口映射不可用" : "正在等待路由器分配映射…"}</p>
           <div class="settings-note muted settings-nat-list" id="s-nat-list">${natLines.map(esc).join("<br>")}${natErr ? `<div class="err">端口 ${natErr.port}: ${esc(natErr.error)}</div>` : ""}</div>
         </div>
       </section>
