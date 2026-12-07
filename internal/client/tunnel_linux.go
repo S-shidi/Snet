@@ -107,6 +107,7 @@ var (
 	linuxForcedMu   sync.Mutex
 	linuxForcedPins = map[string]string{} // iface|cidr -> table|dev|gateway
 	linuxPinRefs    = map[string]int{}    // table|dev|gateway -> forced CIDRs
+	linuxPinOwned   = map[string]bool{}   // table|dev|gateway -> host route created by us
 )
 
 func linuxPinGateway(iface, cidr string) (string, error) {
@@ -119,9 +120,15 @@ func linuxPinGateway(iface, cidr string) (string, error) {
 	linuxForcedMu.Lock()
 	defer linuxForcedMu.Unlock()
 	if linuxPinRefs[pinKey] == 0 {
-		if err := runCmd("ip", "route", "add", gw+"/32", "dev", dev, "table", table); err != nil && !routeErrHas(err, "File exists") {
-			return "", fmt.Errorf("保留默认网关 %s 路由失败: %w", gw, err)
+		owned := false
+		if err := runCmd("ip", "route", "add", gw+"/32", "dev", dev, "table", table); err != nil {
+			if !routeErrHas(err, "File exists") {
+				return "", fmt.Errorf("保留默认网关 %s 路由失败: %w", gw, err)
+			}
+		} else {
+			owned = true
 		}
+		linuxPinOwned[pinKey] = owned
 	}
 	linuxPinRefs[pinKey]++
 	return pinKey, nil
@@ -142,8 +149,12 @@ func linuxUnpinGateway(pinKey string) {
 		linuxPinRefs[pinKey]--
 		return
 	}
+	owned := linuxPinOwned[pinKey]
 	delete(linuxPinRefs, pinKey)
-	_ = runCmd("ip", "route", "del", gw+"/32", "dev", dev, "table", table)
+	delete(linuxPinOwned, pinKey)
+	if owned {
+		_ = runCmd("ip", "route", "del", gw+"/32", "dev", dev, "table", table)
+	}
 }
 
 func addForcedRoute(iface, cidr string) error {

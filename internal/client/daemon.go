@@ -4306,9 +4306,11 @@ func (d *Daemon) forcedRoutesLocked(nid string, routes []protocol.Route) map[str
 		if !d.cfg.RouteAllowed(nid, route.CIDR) || !d.cfg.RouteForced(nid, route.CIDR) {
 			continue
 		}
-		if localLANConflict(route.CIDR) {
-			out[route.CIDR] = true
-		}
+		// Trust the explicit user override. The forced route installer moves
+		// the physical prefix onto the tunnel, so re-checking localLANConflict
+		// here would flip the set back to empty on the next poll and tear the
+		// route down in a loop.
+		out[route.CIDR] = true
 	}
 	if len(out) == 0 {
 		return nil
@@ -4508,14 +4510,15 @@ func (d *Daemon) routeEnabledCopy(nid string, routes []protocol.Route) []protoco
 		case selfID != "" && route.TargetNodeID == selfID:
 			out[i].LocalState = protocol.RouteLocalSelf
 			out[i].LocalReason = "本机即该网段网关，无需安装隧道路由"
+		case forced[i]:
+			// Keep the forced annotation and the "恢复" control even when the
+			// physical route has already been moved onto the tunnel and the
+			// live conflict probe can no longer see it.
+			out[i].LocalState = protocol.RouteLocalLANConflictForced
+			out[i].LocalReason = "已强制覆盖本地局域网冲突，本地该网段可能不可达（默认网关已保留）"
 		case localLANConflict(route.CIDR):
-			if enabled[i] && forced[i] {
-				out[i].LocalState = protocol.RouteLocalLANConflictForced
-				out[i].LocalReason = "已强制覆盖本地局域网冲突，本地该网段可能不可达（默认网关已保留）"
-			} else {
-				out[i].LocalState = protocol.RouteLocalLANConflict
-				out[i].LocalReason = "与本地局域网冲突，已跳过"
-			}
+			out[i].LocalState = protocol.RouteLocalLANConflict
+			out[i].LocalReason = "与本地局域网冲突，已跳过"
 		}
 	}
 	return out

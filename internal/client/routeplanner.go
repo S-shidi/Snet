@@ -71,13 +71,15 @@ func (p *RoutePlanner) Apply(peers []protocol.Node, routes []protocol.Route) []p
 		if r.TargetNodeID == p.selfID {
 			continue
 		}
-		if localLANConflict(r.CIDR) {
-			if p.allowForce != nil && p.allowForce(r.CIDR) {
-				p.forced = append(p.forced, r.CIDR)
-			} else {
-				p.skipped = append(p.skipped, r.CIDR)
-				continue
-			}
+		// A user-forced route is authoritative. Re-checking the live route
+		// table here is not only redundant, it is wrong: installing the forced
+		// route moves the physical prefix onto the tunnel, so the next poll
+		// would no longer see a conflict and would tear the override down.
+		if p.allowForce != nil && p.allowForce(r.CIDR) {
+			p.forced = append(p.forced, r.CIDR)
+		} else if localLANConflict(r.CIDR) {
+			p.skipped = append(p.skipped, r.CIDR)
+			continue
 		}
 		byTarget[r.TargetNodeID] = append(byTarget[r.TargetNodeID], r.CIDR)
 	}

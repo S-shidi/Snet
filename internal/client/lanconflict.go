@@ -14,21 +14,19 @@ import (
 // the host's routing table.
 var physicalSubnetsFn = physicalSubnets
 
-// physicalSubnets returns the IPv4 CIDRs of the machine's real interfaces. It
-// prefers the OS routing table and falls back to interface addresses when the
-// route command is unavailable.
+// physicalSubnets returns the IPv4 CIDRs of the machine's real interfaces.
+// It combines the OS routing table with the interfaces' own addresses: a
+// forced route moves the physical prefix onto the tunnel, so the route table
+// alone stops proving that the local LAN exists. Keeping the interface
+// subnet in the set makes conflict detection stable across forced overrides.
 func physicalSubnets() []string {
-	var out []string
 	switch runtime.GOOS {
 	case "linux":
-		out = linuxRouteSubnets()
+		return mergeCIDRs(linuxRouteSubnets(), interfaceSubnets())
 	case "darwin":
-		out = darwinRouteSubnets()
+		return mergeCIDRs(darwinRouteSubnets(), interfaceSubnets())
 	}
-	if len(out) == 0 {
-		out = interfaceSubnets()
-	}
-	return out
+	return interfaceSubnets()
 }
 
 // interfaceSubnets enumerates up, non-loopback, non-point-to-point interfaces
