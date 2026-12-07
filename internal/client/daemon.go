@@ -22,6 +22,7 @@ import (
 	"github.com/S-shidi/snet/shared/buildinfo"
 	"github.com/S-shidi/snet/shared/constants"
 	"github.com/S-shidi/snet/shared/protocol"
+	"golang.org/x/net/publicsuffix"
 )
 
 // Buffer pools for frequently allocated byte slices to reduce GC pressure.
@@ -3853,6 +3854,30 @@ func (d *Daemon) UpdateSettings(nid, name, subnet string, approvalRequired *bool
 	return d.save()
 }
 
+// coordinationDomainSuffix returns the registrable domain of a coordination
+// server URL. Public ingress domains may not use it or its subdomains.
+func coordinationDomainSuffix(serverURL string) string {
+	u, err := url.Parse(strings.TrimSpace(serverURL))
+	if err != nil || u.Hostname() == "" {
+		return ""
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	if net.ParseIP(host) != nil {
+		return ""
+	}
+	base, err := publicsuffix.EffectiveTLDPlusOne(host)
+	if err != nil || base == "" {
+		return host
+	}
+	return strings.ToLower(base)
+}
+
+func ingressDomainHitsCoordination(serverURL, domain string) bool {
+	d := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(domain), "."))
+	s := coordinationDomainSuffix(serverURL)
+	return s != "" && (d == s || strings.HasSuffix(d, "."+s))
+}
+
 // IngressRoutes returns the owner's public ingress mappings.
 func (d *Daemon) IngressRoutes(nid string) ([]protocol.IngressRoute, error) {
 	d.mu.Lock()
@@ -3875,6 +3900,9 @@ func (d *Daemon) CreateIngress(nid string, req protocol.CreateIngressReq) (proto
 	if nc == nil {
 		return protocol.IngressRoute{}, fmt.Errorf("网络 %s 未找到", nid)
 	}
+	if req.Domain != "" && ingressDomainHitsCoordination(serverForConfig(nc), req.Domain) {
+		return protocol.IngressRoute{}, fmt.Errorf("不能使用协调服务器域名或其子域名")
+	}
 	api, _, err := d.apiForNetworkLocked(nid)
 	if err != nil {
 		return protocol.IngressRoute{}, err
@@ -3888,6 +3916,9 @@ func (d *Daemon) UpdateIngress(nid, routeID string, req protocol.UpdateIngressRe
 	nc := d.cfg.Networks[nid]
 	if nc == nil {
 		return protocol.IngressRoute{}, fmt.Errorf("网络 %s 未找到", nid)
+	}
+	if req.Domain != "" && ingressDomainHitsCoordination(serverForConfig(nc), req.Domain) {
+		return protocol.IngressRoute{}, fmt.Errorf("不能使用协调服务器域名或其子域名")
 	}
 	api, _, err := d.apiForNetworkLocked(nid)
 	if err != nil {

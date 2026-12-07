@@ -1231,7 +1231,7 @@ async function openNetworkSettings(nid: string) {
     body: `<div class="network-form">
       <div class="form-stack">
         <div class="form-field"><label for="s-name">网络名称</label><input id="s-name" class="form-control" type="text" value="${esc(curName)}" placeholder="留空保持不变" maxlength="64" /></div>
-        <div class="form-field"><label>虚拟网段</label>${subnetWidgetHTML({ id: "s-subnet", value: curSubnet, placeholder: "留空保持不变", emptyHint: "留空保持不变" })}</div>
+        <div class="form-field"><label>虚拟网段</label>${subnetWidgetHTML({ id: "s-subnet", value: curSubnet, placeholder: "留空保持不变", chips: false })}</div>
       </div>
       <div class="settings-row form-switch-row">
         <div class="settings-row-main"><div class="settings-row-title">新成员加入需创建者批准</div><div class="settings-row-desc">开启后，成员加入请求会出现在待审批列表。</div></div>
@@ -2055,6 +2055,31 @@ async function openHubModal(nid: string) {
   });
 }
 
+const PUBLIC_SUFFIXES = new Set([
+  "eu.org", "co.uk", "org.uk", "me.uk", "ac.uk", "gov.uk",
+  "com.cn", "net.cn", "org.cn", "gov.cn",
+  "com.au", "net.au", "org.au", "co.nz", "co.jp", "ne.jp", "or.jp",
+  "com.br", "com.hk", "com.tw", "co.kr", "com.sg",
+]);
+
+function coordinationDomainSuffix(serverUrl: string): string {
+  let host = "";
+  try { host = new URL(serverUrl).hostname.toLowerCase().replace(/\.$/, ""); } catch { return ""; }
+  if (!host || /^[0-9.]+$/.test(host) || host.includes(":")) return "";
+  const labels = host.split(".");
+  if (labels.length <= 2) return host;
+  const parent = labels.slice(1).join(".");
+  // If stripping one label leaves a public suffix, the server host itself is
+  // the registrable domain (e.g. uizhi.eu.org), so keep the whole host.
+  return PUBLIC_SUFFIXES.has(parent) ? host : parent;
+}
+
+function ingressDomainIsCoordination(domain: string, serverUrl: string): boolean {
+  const d = domain.trim().toLowerCase().replace(/\.$/, "");
+  const suffix = coordinationDomainSuffix(serverUrl);
+  return !!suffix && (d === suffix || d.endsWith("." + suffix));
+}
+
 async function openIngressModal(nid: string) {
   const mine = (status?.networks ?? []).find((n) => n.networkId === nid);
   if (!mine) return;
@@ -2103,8 +2128,6 @@ async function openIngressModal(nid: string) {
   const dnsTarget = publicHost || "协调服务器公网 IP";
   const body = `<div class="settings-card">
       <div class="settings-editor">
-        <p class="hint" style="margin:0 0 8px">可以选择尚未开启“允许公网访问”的设备；映射会保留，待设备开启后自动生效。</p>
-        <p class="hint" style="margin:0 0 8px">同一协调服务下多个网络共享公网入口；域名全局唯一，网段不能与已配置公网访问的网络重复。</p>
         <div class="ingress-form-row">
           <div class="form-field" style="flex:1">
             <label for="ingress-domain">域名</label>
@@ -2128,7 +2151,9 @@ async function openIngressModal(nid: string) {
           </div>
         </div>
         <div class="settings-actions"><button type="button" class="btn sm" id="ingress-add">添加映射</button><span class="msg" id="ingress-msg" style="margin:0"></span></div>
-        <p class="ingress-dns">解析地址：<code>${esc(dnsTarget)}</code></p>
+        <p class="ingress-dns">${publicHost
+          ? `请先完成域名解析：将域名 CNAME 指向 <code>${esc(publicHost)}</code>，或将 A/AAAA 记录指向协调服务器的公网 IP；解析生效且目标设备开启“允许公网访问”后，Snet 会自动申请证书并启用 HTTPS。`
+          : "请先完成域名解析：将域名指向协调服务器的公网 IP；解析生效且目标设备开启“允许公网访问”后，Snet 会自动申请证书并启用 HTTPS。"}</p>
       </div>
     </div>
     <div class="settings-card" style="margin-top:14px">
@@ -2168,6 +2193,11 @@ async function openIngressModal(nid: string) {
         const msg = root.querySelector<HTMLElement>("#ingress-msg")!;
         if (!target.value) { msg.className = "msg"; msg.textContent = "请选择目标设备"; return; }
         if (!domain.value.trim()) { msg.className = "msg"; msg.textContent = "请输入域名"; return; }
+        if (ingressDomainIsCoordination(domain.value, mine.snetServUrl || "")) {
+          msg.className = "msg err";
+          msg.textContent = "不能使用协调服务器域名或其子域名";
+          return;
+        }
         add.disabled = true;
         msg.className = "msg"; msg.textContent = "添加中…";
         try {
