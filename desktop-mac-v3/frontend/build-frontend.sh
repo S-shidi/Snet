@@ -17,7 +17,9 @@ NODE_PATH="$ROOT/deploy/docker/web-build/node_modules" \
   --bundle --format=iife --target=es2022 --minify \
   --outfile="$DIST/app.js"
 
-if ! grep -q "setRoutes" "$DIST/app.js"; then
-  echo "ERROR: Mac web bundle is missing the setRoutes backend method" >&2
-  exit 1
-fi
+for method in setRoutes setRelayOptions renameDevice renameNodeDevice setNodeIP setRouteEnabled; do
+  if ! grep -q "$method" "$DIST/app.js"; then
+    echo "ERROR: Mac web bundle is missing the $method backend method" >&2
+    exit 1
+  fi
+done
