@@ -2134,26 +2134,26 @@ async function openIngressModal(nid: string) {
             <input id="ingress-domain" class="form-control" type="text" placeholder="例如 camera.example.com" autocomplete="off" spellcheck="false" />
           </div>
         </div>
-        <div class="ingress-form-row">
-          <div class="form-field" style="width:120px;flex:none">
+        <div class="ingress-form-row ingress-form-params">
+          <div class="form-field ingress-field-scheme">
             <label for="ingress-scheme">上游协议</label>
             <select id="ingress-scheme" class="form-control"><option value="http">HTTP</option><option value="https">HTTPS</option></select>
           </div>
-          <div class="form-field" style="flex:1">
+          <div class="form-field ingress-field-target">
             <label for="ingress-target">目标设备</label>
             <select id="ingress-target" class="form-control" ${targetOpts ? "" : "disabled"}>
               ${targetOpts || '<option value="">网络内暂无可配置设备</option>'}
             </select>
           </div>
-          <div class="form-field" style="width:120px;flex:none">
+          <div class="form-field ingress-field-port">
             <label for="ingress-port">端口</label>
             <input id="ingress-port" class="form-control" type="number" min="1" max="65535" value="8080" />
           </div>
         </div>
         <div class="settings-actions"><button type="button" class="btn sm" id="ingress-add">添加映射</button><span class="msg" id="ingress-msg" style="margin:0"></span></div>
         <p class="ingress-dns">${publicHost
-          ? `请先完成域名解析：将域名 CNAME 指向 <code>${esc(publicHost)}</code>，或将 A/AAAA 记录指向协调服务器的公网 IP；解析生效且目标设备开启“允许公网访问”后，Snet 会自动申请证书并启用 HTTPS。`
-          : "请先完成域名解析：将域名指向协调服务器的公网 IP；解析生效且目标设备开启“允许公网访问”后，Snet 会自动申请证书并启用 HTTPS。"}</p>
+          ? `请先将域名 CNAME 指向 <code>${esc(publicHost)}</code>，或 A/AAAA 记录指向协调服务器公网 IP，解析生效且目标设备开启“允许公网访问”后，Snet 将自动申请证书并启用 HTTPS。`
+          : "请先将域名解析到协调服务器公网 IP，解析生效且目标设备开启“允许公网访问”后，Snet 将自动申请证书并启用 HTTPS。"}</p>
       </div>
     </div>
     <div class="settings-card" style="margin-top:14px">

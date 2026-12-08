@@ -2186,6 +2186,22 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
   margin-bottom: 10px;
 }
 .ingress-form-row .form-field { margin: 0; min-width: 0; }
+.ingress-form-row.ingress-form-params {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) 120px;
+  align-items: start;
+}
+.ingress-form-params .ingress-field-target { grid-column: 2; }
+.ingress-form-params .ingress-field-port { grid-column: 3; }
+@media (max-width: 560px) {
+  .ingress-form-row.ingress-form-params {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px 8px;
+  }
+  .ingress-form-params .ingress-field-target { grid-column: 1 / -1; grid-row: 1; }
+  .ingress-form-params .ingress-field-scheme { grid-column: 1; grid-row: 2; }
+  .ingress-form-params .ingress-field-port { grid-column: 2; grid-row: 2; }
+}
 .ingress-dns {
   margin: 8px 0 0;
   color: var(--dim);
