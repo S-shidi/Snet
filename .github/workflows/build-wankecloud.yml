@@ -2,6 +2,11 @@ name: Build WankeCloud firmware
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Override VERSION for test builds (e.g. 1.3.8-test2). Empty uses the repo VERSION."
+        required: false
+        type: string
   push:
     tags:
       - 'v*'
@@ -18,6 +23,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Apply test version override
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.version != '' }}
+        run: printf '%s\n' "${{ inputs.version }}" > VERSION
 
       - name: Verify tag matches VERSION
         if: ${{ github.ref_type == 'tag' }}
@@ -60,5 +69,8 @@ jobs:
         if: ${{ github.ref_type == 'tag' }}
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/hardware/wankecloud/Snet-v*-wankecloud-s805.burn.img.xz
+          files: |
+            dist/hardware/wankecloud/Snet-v*-wankecloud-s805.burn.img.xz
+            dist/hardware/wankecloud/Snet-v*-wankecloud-overlay.tar.gz
+            dist/hardware/wankecloud/SHA256SUMS-firmware-*.txt
           fail_on_unmatched_files: true

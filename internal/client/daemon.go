@@ -12,7 +12,6 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -5234,12 +5233,19 @@ func (d *Daemon) Status() (map[string]any, error) {
 			"error":     pj.Err,
 		})
 	}
+	platform := PlatformKind()
+	upgradeSupported := UpgradeSupportedForPlatform(platform)
+	if platform == PlatformOpenWRT {
+		upgradeSupported = FirmwareUpdateSupported()
+	}
 	return map[string]any{
 		"version":          buildinfo.Version,
 		"commit":           buildinfo.Commit,
 		"buildDate":        buildinfo.BuildDate,
-		"platform":         runtime.GOOS,
-		"upgradeSupported": UpgradeSupported(),
+		"platform":         platform,
+		"target":           TargetKind(),
+		"updateKind":       UpdateKind(),
+		"upgradeSupported": upgradeSupported,
 		"deviceId":         d.cfg.DeviceID,
 		"deviceName":       d.hostnameLocked(),
 		"defaultServer":    d.cfg.DefaultServerURL,

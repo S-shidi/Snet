@@ -368,6 +368,53 @@ const backend: Backend = {
     if (!res.ok) throw new Error(await res.text() || ("HTTP " + res.status));
     return await res.json() as UpgradeProgress;
   },
+
+  async startFirmwareUpgrade(params: { version?: string; assetUrl?: string; sha256?: string; sha256Url?: string }): Promise<UpgradeProgress> {
+    return api("/upgrade/apply", jsonPost("/upgrade/apply", params));
+  },
+
+  async firmwareUpgradeStatus(): Promise<UpgradeProgress> {
+    // Use a direct fetch: during the snetd restart the web session is gone and
+    // a 401 must not send this page to the login screen while progress is
+    // still being polled.
+    const headers: Record<string, string> = {};
+    if (authToken) headers["Authorization"] = "Bearer " + authToken;
+    const res = await fetch(NS + "/upgrade/progress", { cache: "no-store", headers });
+    if (res.status === 401) throw new Error("restarting");
+    const text = await res.text();
+    if (!res.ok) throw new Error(text || ("HTTP " + res.status));
+    return JSON.parse(text) as UpgradeProgress;
+  },
+
+  async firmwareUpgradeResult(): Promise<UpgradeProgress> {
+    const headers: Record<string, string> = {};
+    if (authToken) headers["Authorization"] = "Bearer " + authToken;
+    const res = await fetch(NS + "/upgrade/result", { cache: "no-store", headers });
+    const text = await res.text();
+    if (!res.ok) throw new Error(text || ("HTTP " + res.status));
+    return JSON.parse(text) as UpgradeProgress;
+  },
+
+  async uploadFirmwareUpgrade(file: File, sha256: string): Promise<UpgradeProgress> {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("sha256", sha256);
+    const headers: Record<string, string> = {};
+    if (authToken) headers["Authorization"] = "Bearer " + authToken;
+    const res = await fetch(NS + "/upgrade/upload", { method: "POST", headers, body: fd });
+    const text = await res.text();
+    if (!res.ok) {
+      if (res.status === 401) {
+        authToken = null;
+        localStorage.removeItem("snet_token");
+        showPage("login-page");
+      }
+      let msg = "HTTP " + res.status;
+      try { const j = JSON.parse(text); if (j.error) msg = j.error; } catch { if (text) msg = text; }
+      throw new Error(msg);
+    }
+    return JSON.parse(text) as UpgradeProgress;
+  },
 };
 
 // Android QR scanning is provided by MainActivity through a Promise bridge.

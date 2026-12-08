@@ -13,6 +13,15 @@ var (
 	BuildDate = "unknown"
 )
 
+// Platform and Target identify the deployment target for update selection.
+// Firmware builds override them with -ldflags (for example
+// Platform=openwrt Target=wankecloud-s805); desktop and container builds
+// leave Platform empty and fall back to the runtime OS.
+var (
+	Platform = ""
+	Target   = ""
+)
+
 // String returns a human-readable build identity.
 func String() string {
 	if Commit == "" || Commit == "unknown" {

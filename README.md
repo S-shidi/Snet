@@ -74,7 +74,7 @@ WireGuard App ──51821/udp─► snetserv（内嵌 Hub, snet-hub0）
 - **Android**：从 [Latest Release](https://github.com/S-shidi/Snet/releases/latest) 下载 APK。当前为单网络模式。
 - **NAS / Linux**：[Docker 客户端部署](deploy-prod/docker-client/README.md)。
 
-客户端首次启动后打开 Web 控制台，设置管理密码，然后通过邀请链接加入网络。使用自建服务端时，在「设置 → 协调服务器」填写 `https://snet.example.com:8090`（或预置 `config.json` 的 `defaultServerUrl`）。在「设置 → 关于与更新」中可检查最新版本并一键升级（macOS 自动挂载 `.dmg` 替换应用并重启，Windows 静默运行 NSIS 安装器并重启，Android 自动下载 `.apk` 并调起系统安装器，Docker / Linux Web 端展示宿主机 `docker compose pull && docker compose up -d` 一键复制命令）。
+客户端首次启动后打开 Web 控制台，设置管理密码，然后通过邀请链接加入网络。使用自建服务端时，在「设置 → 协调服务器」填写 `https://snet.example.com:8090`（或预置 `config.json` 的 `defaultServerUrl`）。在「设置 → 关于与更新」中可检查最新版本并一键升级（macOS 自动挂载 `.dmg` 替换应用并重启，Windows 静默运行 NSIS 安装器并重启，Android 自动下载 `.apk` 并调起系统安装器，玩客云固件下载 overlay 后替换 `snetd`/`snetctl` 与 Web 资源并重启 procd 服务，必要时可手动上传升级包并填写 SHA-256；Docker / Linux Web 端仍展示宿主机 `docker compose pull && docker compose up -d` 一键复制命令）。
 
 ### 命令行（snetctl）
 

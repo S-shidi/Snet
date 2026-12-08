@@ -31,6 +31,7 @@ let updateCheckPromise: Promise<void> | null = null;
 let updateCheckDone = false;
 let currentUpgradeState: UpgradeProgress = { state: "idle", downloaded: 0, total: 0, percent: 0 };
 let desktopUpgradeTimer: number | null = null;
+let firmwareUpgradeTimer: number | null = null;
 
 /* ── Settings (localStorage) ──────────────────────────────────── */
 const SETTINGS_KEY = "snet.settings";
@@ -150,9 +151,14 @@ function hasNewClientVersion(): boolean {
   return compareClientVersions(status.version, latestRelease.version) < 0;
 }
 
+function isFirmwareClient(): boolean {
+  return status?.platform === "openwrt" && status?.upgradeSupported === true;
+}
+
 function canSelfUpgradeClient(): boolean {
   if (isAndroidClient()) return true;
   if (backend?.hasDaemonControl) return true;
+  if (isFirmwareClient() && backend?.startFirmwareUpgrade) return true;
   return false;
 }
 
@@ -221,7 +227,7 @@ function renderAboutUpdateState(root?: ParentNode | null): void {
   }
 
   if (dockerBox) {
-    if (hasNew && isDockerOrWebClient()) {
+    if (hasNew && isDockerOrWebClient() && !canSelfUpgradeClient()) {
       dockerBox.hidden = false;
       if (dockerVer) dockerVer.textContent = `v${latestRelease.version}`;
     } else {
@@ -251,18 +257,20 @@ function renderUpgradeProgressBox(root?: ParentNode | null): void {
   const errLog = scope.querySelector<HTMLElement>("#upgrade-error-log");
 
   const pct = Math.max(0, Math.min(100, Math.round(st.percent || 0)));
-  if (pctEl) pctEl.textContent = st.state === "error" ? "失败" : `${pct}%`;
+  const okState = st.state === "restarting" || st.state === "success";
+  if (pctEl) pctEl.textContent = st.state === "error" ? "失败" : st.state === "success" ? "完成" : `${pct}%`;
   if (fillEl) {
-    fillEl.style.width = `${st.state === "error" ? 100 : pct}%`;
-    fillEl.className = `upgrade-progress-fill ${st.state === "error" ? "is-error" : st.state === "restarting" ? "is-ok" : ""}`;
+    fillEl.style.width = `${st.state === "error" || st.state === "success" ? 100 : pct}%`;
+    fillEl.className = `upgrade-progress-fill ${st.state === "error" ? "is-error" : okState ? "is-ok" : ""}`;
   }
   if (msgEl) {
-    msgEl.className = `upgrade-progress-msg ${st.state === "error" ? "err" : st.state === "restarting" ? "ok" : ""}`;
+    msgEl.className = `upgrade-progress-msg ${st.state === "error" ? "err" : okState ? "ok" : ""}`;
     msgEl.textContent = st.message || (
       st.state === "downloading" ? "正在下载更新包…" :
       st.state === "verifying" ? "正在校验安装包…" :
       st.state === "installing" ? "正在安装更新…" :
       st.state === "restarting" ? "升级完成，即将重启" :
+      st.state === "success" ? "升级成功" :
       st.state === "error" ? "升级失败" : "准备升级…"
     );
   }
@@ -333,13 +341,102 @@ function startDesktopUpgradePolling(): void {
   }, 250);
 }
 
+function stopFirmwareUpgradePolling(): void {
+  if (firmwareUpgradeTimer !== null) {
+    window.clearInterval(firmwareUpgradeTimer);
+    firmwareUpgradeTimer = null;
+  }
+}
+
+function finishFirmwareUpgrade(st: UpgradeProgress, targetVer: string): void {
+  stopFirmwareUpgradePolling();
+  const version = st.version || targetVer;
+  applyUpgradeProgress({
+    ...st,
+    state: "success",
+    version,
+    downloaded: st.downloaded || 0,
+    total: st.total || 0,
+    percent: 100,
+    message: `已升级到 v${version}`,
+    error: undefined,
+  });
+  try { localStorage.setItem("snet_upgrade_target", version); } catch { /* ignore */ }
+  toast(`已升级到 v${version}，请重新登录`);
+  window.setTimeout(() => window.location.reload(), 1500);
+}
+
+function startFirmwareUpgradePolling(targetVer: string): void {
+  stopFirmwareUpgradePolling();
+  const started = Date.now();
+
+  const finishFromResult = async (): Promise<boolean> => {
+    if (!backend.firmwareUpgradeResult) return false;
+    try {
+      const res = await backend.firmwareUpgradeResult();
+      if (res.state === "success") {
+        finishFirmwareUpgrade(res, targetVer);
+        return true;
+      }
+      if (res.state === "error") {
+        stopFirmwareUpgradePolling();
+        applyUpgradeProgress(res);
+        toast(res.error || "升级失败，已回滚到原版本", "err");
+        return true;
+      }
+    } catch {
+      // Keep polling; the device may still be restarting.
+    }
+    return false;
+  };
+
+  const tick = async () => {
+    if (!backend.firmwareUpgradeStatus) return;
+    try {
+      const st = await backend.firmwareUpgradeStatus();
+      if (st.state === "success") {
+        finishFirmwareUpgrade(st, targetVer);
+        return;
+      }
+      if (st.state === "error") {
+        stopFirmwareUpgradePolling();
+        applyUpgradeProgress(st);
+        toast(st.error || "升级失败，已回滚到原版本", "err");
+        return;
+      }
+      if (st.state === "idle" && Date.now() - started > 3000) {
+        if (await finishFromResult()) return;
+      }
+      applyUpgradeProgress(st);
+    } catch {
+      // A restart drops the web session (sessions live in snetd memory) and
+      // briefly disconnects the page. Read the result file, which stays
+      // readable without a session.
+      applyUpgradeProgress({
+        ...currentUpgradeState,
+        state: "restarting",
+        percent: 100,
+        message: "服务正在重启…",
+      });
+      if (await finishFromResult()) return;
+      if (Date.now() - started > 5*60*1000) {
+        stopFirmwareUpgradePolling();
+        toast("升级状态未知，请刷新页面查看版本", "err");
+      }
+    }
+  };
+
+  firmwareUpgradeTimer = window.setInterval(() => { void tick(); }, 1000);
+  void tick();
+}
+
 async function triggerClientUpgrade(): Promise<void> {
   if (!latestRelease || !hasNewClientVersion()) {
     toast("当前已是最新版本");
     return;
   }
   const targetVer = latestRelease.version;
-  if (isDockerOrWebClient()) {
+  if (isDockerOrWebClient() && !canSelfUpgradeClient()) {
     renderAboutUpdateState(document);
     return;
   }
@@ -420,6 +517,33 @@ async function triggerClientUpgrade(): Promise<void> {
         total: 0,
         percent: 0,
         message: `启动升级失败: ${e}`,
+        error: String(e),
+      });
+    }
+    return;
+  }
+
+  if (isFirmwareClient() && backend.startFirmwareUpgrade) {
+    applyUpgradeProgress({
+      state: "downloading",
+      version: targetVer,
+      downloaded: 0,
+      total: 0,
+      percent: 0,
+      message: "正在启动固件升级…",
+    });
+    try {
+      const st = await backend.startFirmwareUpgrade({ version: targetVer });
+      applyUpgradeProgress(st);
+      startFirmwareUpgradePolling(targetVer);
+    } catch (e) {
+      applyUpgradeProgress({
+        state: "error",
+        version: targetVer,
+        downloaded: 0,
+        total: 0,
+        percent: 0,
+        message: `启动固件升级失败: ${e}`,
         error: String(e),
       });
     }
@@ -523,6 +647,15 @@ async function refresh() {
       status = await backend.status();
     } catch {
       status = null;
+    }
+    try {
+      const target = localStorage.getItem("snet_upgrade_target");
+      if (target && status?.version && compareClientVersions(status.version, target) >= 0) {
+        localStorage.removeItem("snet_upgrade_target");
+        toast(`已升级到 v${status.version}`);
+      }
+    } catch {
+      // localStorage is unavailable in some embedded views.
     }
     const notice = status?.notice;
     if (notice?.text) {
@@ -2811,6 +2944,28 @@ function openSettingsModal() {
               </div>
             </div>
           </div>
+
+          ${isFirmwareClient() ? `<details class="settings-advanced" id="fw-upgrade-manual">
+            <summary>手动上传升级包</summary>
+            <div class="settings-row">
+              <div class="settings-row-main">
+                <div class="settings-row-desc">自动检查失败时使用。选择官方发布页的 <code>*-wankecloud-overlay.tar.gz</code>，并填写 SHA-256；也可直接填写升级包地址。</div>
+              </div>
+            </div>
+            <div class="settings-server-input-row" style="margin-top:8px">
+              <input id="fw-file" class="form-control" type="file" accept=".tar.gz,.tgz,application/gzip" />
+            </div>
+            <div class="settings-server-input-row" style="margin-top:8px">
+              <input id="fw-sha" class="form-control" type="text" placeholder="SHA-256（必填）" autocomplete="off" />
+            </div>
+            <div class="settings-server-input-row" style="margin-top:8px">
+              <input id="fw-url" class="form-control" type="url" placeholder="或填写升级包地址（可选）" autocomplete="off" />
+            </div>
+            <div class="settings-server-input-row" style="margin-top:8px">
+              <button id="fw-apply" type="button" class="btn primary sm">上传并升级</button>
+            </div>
+            <p class="msg" id="fw-msg"></p>
+          </details>` : ""}
         </div>
       </section>
 
@@ -2862,6 +3017,47 @@ function openSettingsModal() {
       const copyDockerBtn = body.querySelector<HTMLButtonElement>("#btn-copy-docker-cmd");
       copyDockerBtn?.addEventListener("click", async (e) => {
         await copyText("docker compose pull && docker compose up -d", e.currentTarget as HTMLButtonElement);
+      });
+
+      const fwApply = body.querySelector<HTMLButtonElement>("#fw-apply");
+      fwApply?.addEventListener("click", async () => {
+        const fileInput = body.querySelector<HTMLInputElement>("#fw-file");
+        const shaInput = body.querySelector<HTMLInputElement>("#fw-sha");
+        const urlInput = body.querySelector<HTMLInputElement>("#fw-url");
+        const fwMsg = body.querySelector<HTMLElement>("#fw-msg");
+        const setMsg = (text: string, cls = "") => {
+          if (fwMsg) {
+            fwMsg.className = cls ? `msg ${cls}` : "msg";
+            fwMsg.textContent = text;
+          }
+        };
+        const sha = (shaInput?.value || "").trim();
+        const url = (urlInput?.value || "").trim();
+        const file = fileInput?.files?.[0];
+        if (sha.length !== 64) {
+          setMsg("请填写 64 位 SHA-256 校验值", "err");
+          return;
+        }
+        fwApply.disabled = true;
+        setMsg("正在启动升级…");
+        try {
+          let st: UpgradeProgress;
+          if (url) {
+            if (!backend.startFirmwareUpgrade) throw new Error("当前环境不支持固件升级");
+            st = await backend.startFirmwareUpgrade({ assetUrl: url, sha256: sha });
+          } else {
+            if (!file) throw new Error("请选择升级包文件");
+            if (!backend.uploadFirmwareUpgrade) throw new Error("当前环境不支持上传升级");
+            st = await backend.uploadFirmwareUpgrade(file, sha);
+          }
+          applyUpgradeProgress(st);
+          startFirmwareUpgradePolling(st.version || "");
+          setMsg("升级已启动");
+        } catch (e) {
+          setMsg(String(e), "err");
+        } finally {
+          fwApply.disabled = false;
+        }
       });
       body.querySelector("#s-copy-device")?.addEventListener("click", async (e) => {
         await copyText(status?.deviceId || "", e.currentTarget as HTMLButtonElement);

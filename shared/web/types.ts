@@ -94,6 +94,8 @@ export type DaemonStatus = {
   txSpeed?: number;
   version?: string;
   platform?: string;
+  target?: string;
+  updateKind?: string;
   upgradeSupported?: boolean;
   networks?: NetInfo[];
   pendingJoins?: PendingJoin[];
@@ -189,7 +191,7 @@ export type UpdateCheckResp = {
 };
 
 export type UpgradeProgress = {
-  state: "idle" | "downloading" | "verifying" | "installing" | "restarting" | "ready" | "error";
+  state: "idle" | "downloading" | "verifying" | "installing" | "restarting" | "ready" | "success" | "error";
   version?: string;
   message?: string;
   downloaded: number;
@@ -294,6 +296,14 @@ export interface Backend {
   startDesktopUpgrade?(params: { version: string; assetUrl?: string }): Promise<UpgradeProgress>;
   /** Poll desktop self-upgrade progress (macOS / Windows Wails) */
   desktopUpgradeStatus?(): Promise<UpgradeProgress>;
+  /** Start a firmware (OpenWrt hardware) overlay upgrade */
+  startFirmwareUpgrade?(params: { version?: string; assetUrl?: string; sha256?: string; sha256Url?: string }): Promise<UpgradeProgress>;
+  /** Poll firmware upgrade progress */
+  firmwareUpgradeStatus?(): Promise<UpgradeProgress>;
+  /** Read the persisted firmware upgrade result (available after restart) */
+  firmwareUpgradeResult?(): Promise<UpgradeProgress>;
+  /** Upload a firmware overlay package and start the upgrade */
+  uploadFirmwareUpgrade?(file: File, sha256: string, version?: string): Promise<UpgradeProgress>;
   /** Scan a QR code and return the decoded text (Android native only) */
   scanQR?(): Promise<string>;
   /** Whether the backend supports daemon lifecycle management */

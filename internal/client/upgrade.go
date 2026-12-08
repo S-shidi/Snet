@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,14 +38,14 @@ var defaultReleaseAPIEndpoints = []string{
 // Container and Linux server deployments return false and show the host
 // docker-compose upgrade command instead.
 func UpgradeSupported() bool {
-	return UpgradeSupportedForPlatform(runtime.GOOS)
+	return UpgradeSupportedForPlatform(PlatformKind())
 }
 
 // UpgradeSupportedForPlatform reports whether a given GOOS supports in-app
 // self-upgrade.
 func UpgradeSupportedForPlatform(goos string) bool {
 	switch strings.ToLower(strings.TrimSpace(goos)) {
-	case "darwin", "windows", "android":
+	case "darwin", "windows", "android", PlatformOpenWRT:
 		return true
 	default:
 		return false
@@ -140,9 +139,13 @@ func CheckUpdate(ctx context.Context, platform string) (UpdateCheckResp, error) 
 // builds an UpdateCheckResp for currentVersion and platform.
 func CheckLatestRelease(ctx context.Context, currentVersion, platform string, endpoints []string) (UpdateCheckResp, error) {
 	if strings.TrimSpace(platform) == "" {
-		platform = runtime.GOOS
+		platform = PlatformKind()
 	}
 	platform = strings.ToLower(strings.TrimSpace(platform))
+	supported := UpgradeSupportedForPlatform(platform)
+	if platform == PlatformOpenWRT {
+		supported = FirmwareUpdateSupported()
+	}
 	cur := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(currentVersion), "v"), "V")
 	if len(endpoints) == 0 {
 		endpoints = defaultReleaseAPIEndpoints
@@ -191,21 +194,21 @@ func CheckLatestRelease(ctx context.Context, currentVersion, platform string, en
 		if releaseURL == "" {
 			releaseURL = defaultReleasePageURL
 		}
-		assets, names, shaURL := resolveReleaseAssets(latest, rel.Assets)
+		assets, names, shaURLs := resolveReleaseAssets(latest, rel.Assets)
 		assetURL := assets[platform]
 		assetName := names[platform]
 		return UpdateCheckResp{
 			CurrentVersion:   cur,
 			LatestVersion:    latest,
 			HasUpdate:        CompareVersions(cur, latest) < 0,
-			UpgradeSupported: UpgradeSupportedForPlatform(platform),
+			UpgradeSupported: supported,
 			Platform:         platform,
 			ReleaseURL:       releaseURL,
 			PublishedAt:      rel.PublishedAt,
 			ReleaseNotes:     rel.Body,
 			AssetName:        assetName,
 			AssetURL:         assetURL,
-			SHA256URL:        shaURL,
+			SHA256URL:        shaURLs[platform],
 			Assets:           assets,
 		}, nil
 	}
@@ -214,15 +217,16 @@ func CheckLatestRelease(ctx context.Context, currentVersion, platform string, en
 	}
 	return UpdateCheckResp{
 		CurrentVersion:   cur,
-		UpgradeSupported: UpgradeSupportedForPlatform(platform),
+		UpgradeSupported: supported,
 		Platform:         platform,
 		ReleaseURL:       defaultReleasePageURL,
 	}, lastErr
 }
 
-func resolveReleaseAssets(version string, raw []githubReleaseAsset) (urls map[string]string, names map[string]string, windowsSHA256URL string) {
-	urls = make(map[string]string, 4)
-	names = make(map[string]string, 4)
+func resolveReleaseAssets(version string, raw []githubReleaseAsset) (urls map[string]string, names map[string]string, shaURLs map[string]string) {
+	urls = make(map[string]string, 6)
+	names = make(map[string]string, 6)
+	shaURLs = make(map[string]string, 2)
 	for _, a := range raw {
 		name := strings.TrimSpace(a.Name)
 		dl := strings.TrimSpace(a.BrowserDownloadURL)
@@ -243,9 +247,16 @@ func resolveReleaseAssets(version string, raw []githubReleaseAsset) (urls map[st
 		case strings.HasSuffix(lower, "-win-setup.zip") && urls["windows"] == "":
 			urls["windows"] = dl
 			names["windows"] = name
+		case strings.HasSuffix(lower, "-overlay.tar.gz"):
+			// Firmware overlay update package (currently WankeCloud armv7).
+			urls[PlatformOpenWRT] = dl
+			names[PlatformOpenWRT] = name
 		case strings.HasPrefix(lower, "sha256sums-windows") && strings.HasSuffix(lower, ".txt"):
-			windowsSHA256URL = dl
+			shaURLs["windows"] = dl
 			urls["windowsSha256"] = dl
+		case strings.HasPrefix(lower, "sha256sums-firmware") && strings.HasSuffix(lower, ".txt"):
+			shaURLs[PlatformOpenWRT] = dl
+			urls["openwrtSha256"] = dl
 		}
 	}
 	base := fmt.Sprintf("https://github.com/S-shidi/Snet/releases/download/v%s", version)
@@ -261,7 +272,14 @@ func resolveReleaseAssets(version string, raw []githubReleaseAsset) (urls map[st
 		names["android"] = fmt.Sprintf("Snet-v%s-android.apk", version)
 		urls["android"] = base + "/" + names["android"]
 	}
-	return urls, names, windowsSHA256URL
+	if urls[PlatformOpenWRT] == "" {
+		names[PlatformOpenWRT] = fmt.Sprintf("Snet-v%s-wankecloud-overlay.tar.gz", version)
+		urls[PlatformOpenWRT] = base + "/" + names[PlatformOpenWRT]
+	}
+	if shaURLs[PlatformOpenWRT] == "" {
+		shaURLs[PlatformOpenWRT] = fmt.Sprintf("%s/SHA256SUMS-firmware-v%s.txt", base, version)
+	}
+	return urls, names, shaURLs
 }
 
 // DownloadURLCandidates returns the primary URL followed by the ghproxy.net
@@ -484,6 +502,10 @@ func verifyInstallerHeader(destPath string, head []byte) error {
 	case ".apk", ".zip":
 		if len(head) < 4 || head[0] != 'P' || head[1] != 'K' || head[2] != 0x03 || head[3] != 0x04 {
 			return errors.New("安装包格式校验失败（无效的 ZIP/APK 归档）")
+		}
+	case ".gz", ".tgz":
+		if len(head) < 2 || head[0] != 0x1f || head[1] != 0x8b {
+			return errors.New("升级包格式校验失败（无效的 gzip 归档）")
 		}
 	}
 	return nil

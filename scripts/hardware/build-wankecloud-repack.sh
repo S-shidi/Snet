@@ -10,7 +10,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 HW_DIR="$ROOT/scripts/hardware"
 OUT="$ROOT/dist/hardware/wankecloud"
-VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION")"
+VERSION="${SNET_VERSION:-$(tr -d '[:space:]' < "$ROOT/VERSION")}"
 
 BASE="${SNET_WANKECLOUD_BASE:-https://github.com/S-shidi/Snet/releases/download/v1.2.2/Snet-v1.2.2-wankecloud-s805.burn.img.xz}"
 BASE_SHA256="${SNET_WANKECLOUD_BASE_SHA256:-084f92fdb0a57cd6983be7bfc9c4711a6b6ed8656cb876f3d98a0fdb1f77843e}"
@@ -28,7 +28,7 @@ rm -rf "$WORK"
 mkdir -p "$WORK/overlay/usr/bin" "$WORK/overlay/www/snet" \
   "$WORK/overlay/etc/init.d" "$WORK/overlay/etc/uci-defaults" "$WORK/overlay/etc/config" \
   "$WORK/overlay/etc/nginx/conf.d" "$CACHE" "$OUT"
-LDFLAGS="-s -w -X github.com/S-shidi/snet/shared/buildinfo.Version=${VERSION} -X github.com/S-shidi/snet/shared/buildinfo.Commit=wankecloud-repack -X github.com/S-shidi/snet/shared/buildinfo.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+LDFLAGS="-s -w -X github.com/S-shidi/snet/shared/buildinfo.Version=${VERSION} -X github.com/S-shidi/snet/shared/buildinfo.Commit=wankecloud-repack -X github.com/S-shidi/snet/shared/buildinfo.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ) -X github.com/S-shidi/snet/shared/buildinfo.Platform=openwrt -X github.com/S-shidi/snet/shared/buildinfo.Target=wankecloud-s805"
 (
   cd "$ROOT"
   GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -trimpath -ldflags="$LDFLAGS" -o "$WORK/overlay/usr/bin/snetd" ./cmd/client/snetd
@@ -50,6 +50,31 @@ cp "$HW_DIR/files/etc/dnsmasq.conf" "$WORK/overlay/etc/dnsmasq.conf"
 cp "$HW_DIR/files/etc/nginx/conf.d/00-snet.locations" "$WORK/overlay/etc/nginx/conf.d/00-snet.locations"
 chmod 0755 "$WORK/overlay/usr/bin/snetd" "$WORK/overlay/usr/bin/snetctl" \
   "$WORK/overlay/etc/init.d/snetd" "$WORK/overlay/etc/uci-defaults/99-snet-setup.sh"
+
+cat > "$WORK/overlay/manifest.json" <<JSON
+{
+  "schema": 1,
+  "version": "${VERSION}",
+  "target": "wankecloud-s805",
+  "arch": "armv7",
+  "kind": "overlay-procd",
+  "files": [
+    "usr/bin/snetd",
+    "usr/bin/snetctl",
+    "www/snet/app.js",
+    "www/snet/index.html",
+    "www/snet/styles.css",
+    "www/snet/snet-logo.svg"
+  ],
+  "keep": ["/etc/snet"],
+  "restart": "procd"
+}
+JSON
+
+echo "==> packaging overlay update"
+overlay="$OUT/Snet-v${VERSION}-wankecloud-overlay.tar.gz"
+tar -C "$WORK/overlay" -czf "$overlay" usr www manifest.json
+( cd "$OUT" && sha256sum "$(basename "$overlay")" > "SHA256SUMS-firmware-v${VERSION}.txt" )
 
 echo "==> fetching AmlImg"
 if [[ -z "$AMLIMG" ]]; then
@@ -161,11 +186,16 @@ Physical reset:
 Flashing: Amlogic USB_Burning_Tool, decompress .img.xz, import .img,
 connect double-male USB, click Start, then power on. If burn mode does not
 start, use the board's short-circuit/maskrom procedure.
+
+In-place update: Snet-v${VERSION}-wankecloud-overlay.tar.gz is the firmware
+overlay used by the settings-page one-click upgrade. Verify it with
+SHA256SUMS-firmware-v${VERSION}.txt. It only replaces snetd/snetctl and
+/www/snet; /etc/snet (device identity and networks) is preserved.
 README
 (
   cd "$OUT"
   : > SHA256SUMS
-  find . -maxdepth 1 -type f \( -name '*.img' -o -name '*.img.xz' -o -name 'README.txt' \) -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+  find . -maxdepth 1 -type f \( -name '*.img' -o -name '*.img.xz' -o -name '*.tar.gz' -o -name 'SHA256SUMS-firmware-*.txt' -o -name 'README.txt' \) -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
 )
 echo "OK: $OUT"
 ls -lh "$OUT"

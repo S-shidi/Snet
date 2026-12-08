@@ -160,11 +160,40 @@ bash scripts/hardware/build-firmware.sh --device WankeCloud
 ```text
 dist/hardware/wankecloud/Snet-v<version>-wankecloud-s805.burn.img
 dist/hardware/wankecloud/Snet-v<version>-wankecloud-s805.burn.img.xz
+dist/hardware/wankecloud/Snet-v<version>-wankecloud-overlay.tar.gz
+dist/hardware/wankecloud/SHA256SUMS-firmware-v<version>.txt
 ```
 
 base 镜像和 SHA256 已固定；升级 SNET 客户端不需要重新构建整个 OpenWrt。
 如果需要从 OpenWrt 源码完整构建（而不是基于已知可用 base 重打包），需要
 Lean's LEDE 的 `amlogic/meson8b` 构建流程，见后续独立 workflow。
+
+## 固件内一键升级
+
+`Snet-v<version>-wankecloud-overlay.tar.gz` 是设置页一键升级使用的增量包：
+
+- 内容：`usr/bin/snetd`、`usr/bin/snetctl`、`www/snet/*`、`manifest.json`
+- 不包含 `/etc/snet`，升级时 `device.id`、网络成员关系、Web 密码保持不变
+- `manifest.json` 声明 `target=wankecloud-s805`、`arch=armv7`、
+  `kind=overlay-procd` 和文件白名单
+- 校验：同名 `SHA256SUMS-firmware-<version>.txt`
+
+客户端流程：
+
+1. `GET /ctl/check-update?platform=openwrt` 解析 release 里的 overlay 与 SHA 文件；
+2. `POST /ctl/upgrade/apply` 下载并校验后，备份当前文件到
+   `/etc/snet/backup/v<旧版本>-<时间>/`；
+3. 通过 `setsid` 脱离的安装脚本停止 `snetd`，原子替换二进制和 Web 资源；
+4. 启动后检查版本与进程稳定性；失败自动从备份恢复并重启旧版本；
+5. 结果写入 `/etc/snet/update/result.json`，控制台重连后读取。
+
+自动下载失败时，设置页也支持手动上传升级包并填写 SHA-256。
+**首次从没有自升级能力的旧固件升级仍需手动一次**（SSH 应用 overlay 或重刷固件）；
+从该版本起才能后续一键升级。
+
+> 复用说明：`target` / `manifest.json` / 下载校验 / 进度与结果接口是通用的；
+> 其他硬件只需要新增自己的构建产物和安装策略（例如 OpenWrt 板使用
+> `sysupgrade`，普通 Linux 使用 systemd 重启），不需要重写控制台流程。
 
 ## Amlogic 打包
 

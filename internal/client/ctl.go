@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
@@ -390,7 +391,138 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 	})
 
 	mux.HandleFunc("GET /ctl/upgrade/progress", func(w http.ResponseWriter, r *http.Request) {
+		if PlatformKind() == PlatformOpenWRT {
+			writeCtlJSON(w, 200, defaultFirmwareUpdater.status())
+			return
+		}
 		writeCtlJSON(w, 200, defaultUpgradeDownloader.status())
+	})
+
+	mux.HandleFunc("GET /ctl/upgrade/result", func(w http.ResponseWriter, r *http.Request) {
+		st, err := readFirmwareUpdateResult()
+		if err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		if st == nil {
+			writeCtlJSON(w, 200, FirmwareUpdateState{State: "idle"})
+			return
+		}
+		writeCtlJSON(w, 200, st)
+	})
+
+	mux.HandleFunc("POST /ctl/upgrade/apply", func(w http.ResponseWriter, r *http.Request) {
+		if !FirmwareUpdateSupported() {
+			writeCtlErr(w, 400, errors.New("当前环境不支持固件自升级"))
+			return
+		}
+		var req struct {
+			Version   string `json:"version"`
+			AssetURL  string `json:"assetUrl"`
+			SHA256    string `json:"sha256"`
+			SHA256URL string `json:"sha256Url"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		version := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(req.Version), "v"), "V")
+		assetURL := strings.TrimSpace(req.AssetURL)
+		shaURL := strings.TrimSpace(req.SHA256URL)
+		expectedSHA := strings.TrimSpace(req.SHA256)
+
+		if assetURL == "" {
+			resp, err := CheckUpdate(r.Context(), PlatformKind())
+			if err != nil {
+				writeCtlErr(w, 502, err)
+				return
+			}
+			if !resp.HasUpdate {
+				writeCtlErr(w, 400, errors.New("当前已是最新版本"))
+				return
+			}
+			if strings.TrimSpace(resp.AssetURL) == "" {
+				writeCtlErr(w, 400, errors.New("未找到当前设备的升级包"))
+				return
+			}
+			version = resp.LatestVersion
+			assetURL = resp.AssetURL
+			shaURL = resp.SHA256URL
+		}
+		st, err := defaultFirmwareUpdater.startFirmwareDownload(version, assetURL, shaURL, expectedSHA)
+		if err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		writeCtlJSON(w, 200, st)
+	})
+
+	mux.HandleFunc("POST /ctl/upgrade/upload", func(w http.ResponseWriter, r *http.Request) {
+		if !FirmwareUpdateSupported() {
+			writeCtlErr(w, 400, errors.New("当前环境不支持固件自升级"))
+			return
+		}
+		if defaultFirmwareUpdater.busy() {
+			writeCtlErr(w, 409, errors.New("升级正在进行中"))
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, firmwareMaxArchive)
+		if err := r.ParseMultipartForm(firmwareMaxArchive); err != nil {
+			writeCtlErr(w, 400, fmt.Errorf("解析上传失败: %w", err))
+			return
+		}
+		file, hdr, err := r.FormFile("file")
+		if err != nil {
+			writeCtlErr(w, 400, errors.New("缺少升级包文件"))
+			return
+		}
+		defer file.Close()
+		if hdr.Size <= 0 || hdr.Size > firmwareMaxArchive {
+			writeCtlErr(w, 400, errors.New("升级包大小不合法"))
+			return
+		}
+		expected := strings.ToLower(strings.TrimSpace(r.FormValue("sha256")))
+		if len(expected) != 64 {
+			writeCtlErr(w, 400, errors.New("请填写升级包的 SHA-256 校验值"))
+			return
+		}
+		if err := os.MkdirAll(firmwareUpdateDir, 0o755); err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		archivePath := filepath.Join(firmwareUpdateDir, fmt.Sprintf("upload-%d.tar.gz", time.Now().UnixNano()))
+		out, err := os.OpenFile(archivePath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+		if err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		hasher := sha256.New()
+		_, copyErr := io.Copy(io.MultiWriter(out, hasher), file)
+		closeErr := out.Close()
+		if copyErr != nil {
+			_ = os.Remove(archivePath)
+			writeCtlErr(w, 400, fmt.Errorf("保存升级包失败: %w", copyErr))
+			return
+		}
+		if closeErr != nil {
+			_ = os.Remove(archivePath)
+			writeCtlErr(w, 500, closeErr)
+			return
+		}
+		actual := hex.EncodeToString(hasher.Sum(nil))
+		if !strings.EqualFold(actual, expected) {
+			_ = os.Remove(archivePath)
+			writeCtlErr(w, 400, fmt.Errorf("SHA-256 校验失败: 期望 %s，实际 %s", expected, actual))
+			return
+		}
+		version := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(r.FormValue("version")), "v"), "V")
+		st, err := defaultFirmwareUpdater.startFirmwareUpload(archivePath, version)
+		if err != nil {
+			_ = os.Remove(archivePath)
+			writeCtlErr(w, 400, err)
+			return
+		}
+		writeCtlJSON(w, 200, st)
 	})
 
 	mux.HandleFunc("POST /ctl/ping", func(w http.ResponseWriter, r *http.Request) {
@@ -1014,8 +1146,13 @@ func newCtlAuthHandler(next http.Handler, ctlToken string, auth *authManager) ht
 			return
 		}
 		if r.Header.Get("X-Snet-Web") == "1" && (auth == nil || !auth.authorized(r)) {
-			writeCtlErr(w, http.StatusUnauthorized, errors.New("web login required"))
-			return
+			// The upgrade result stays readable without a web session so the
+			// console can report the outcome after snetd restarts (web
+			// sessions live in memory and are lost with the process).
+			if !(r.Method == http.MethodGet && r.URL.Path == "/ctl/upgrade/result") {
+				writeCtlErr(w, http.StatusUnauthorized, errors.New("web login required"))
+				return
+			}
 		}
 		next.ServeHTTP(w, r)
 	})
