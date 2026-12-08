@@ -2147,33 +2147,17 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
 .settings-advanced summary { padding: 11px 16px; }
 .settings-advanced .settings-json { margin: 0 16px 14px; }
 
-/* ── settings: flat, divider-separated panel ─────────────────── */
+/* ── settings: card header + flat, divider-separated sections ── */
 .settings-shell { gap: 0; }
-.settings-shell > * { padding: 16px 0; }
-.settings-shell > * + * { border-top: 1px solid var(--border); }
-.settings-shell > .settings-profile { padding-top: 0; }
+.settings-shell .settings-group { padding: 18px 0; gap: 6px; }
+.settings-shell .settings-group + .settings-group { border-top: 1px solid var(--border); }
 .settings-shell > .msg { padding: 8px 0 0; border-top: 0; }
 
-.settings-shell .settings-profile {
-  padding: 0 0 16px; border: 0; border-radius: 0; background: transparent;
-  box-shadow: none; overflow: visible;
-}
-.settings-shell .settings-profile::after { content: none; }
-.settings-shell .settings-profile-main { gap: 12px; }
-.settings-shell .settings-avatar {
-  width: 40px; height: 40px; border-radius: 12px;
-  box-shadow: 0 4px 12px rgba(110,146,255,.18);
-}
-.settings-shell .settings-avatar svg { width: 20px; height: 20px; }
-.settings-shell .settings-device-name { font-size: 17px; margin-bottom: 3px; }
+/* Keep the old device card; only stop the ID label from wrapping. */
 .settings-shell .settings-device-id-row { gap: 6px; white-space: nowrap; }
 .settings-shell .settings-device-id-row > span { flex: none; }
-.settings-shell .settings-device-id {
-  min-width: 0; flex: 0 1 auto; padding: 0; border: 0;
-  background: transparent; color: var(--dim);
-}
+.settings-shell .settings-device-id { min-width: 0; flex: 0 1 auto; }
 
-.settings-shell .settings-group { gap: 6px; }
 .settings-shell .settings-group-head { padding: 0; flex-wrap: wrap; gap: 2px 12px; }
 .settings-shell .settings-group-head h3 {
   font-size: 12px; font-weight: 700; letter-spacing: .02em;
@@ -2183,7 +2167,7 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
   border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: visible;
 }
 .settings-shell .settings-card .settings-row {
-  min-height: 0; padding: 10px 0; border-color: var(--border);
+  min-height: 0; padding: 9px 0; border-bottom: 0;
 }
 .settings-shell .settings-card .settings-row:last-child { border-bottom: 0; }
 .settings-shell .settings-card .settings-row-title { font-weight: 500; }
@@ -2195,22 +2179,24 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
 }
 .settings-shell .settings-about { padding: 0; }
 .settings-shell .settings-about .about-version {
-  margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--border);
+  margin-top: 0; padding-top: 0; border-top: 0;
 }
 
 .settings-shell .settings-advanced {
   border: 0; border-radius: 0; background: transparent;
 }
-.settings-shell .settings-advanced summary,
-.settings-shell .settings-firmware-update summary {
-  padding: 0; font-size: 12px; font-weight: 600;
+.settings-shell .settings-advanced summary {
+  padding: 0; font-size: 12px; font-weight: 700;
 }
 .settings-shell .settings-advanced .settings-json {
-  margin: 8px 0 0; border: 1px solid var(--border); border-radius: 8px;
+  margin: 8px 0 0; border: 0; border-radius: 8px; background: var(--bg);
 }
 
 .settings-shell .settings-firmware-update {
   border: 0; border-radius: 0; background: transparent;
+}
+.settings-shell .settings-firmware-update summary {
+  padding: 0; font-size: 12px; font-weight: 600;
 }
 .settings-shell .settings-firmware-update .settings-manual-body { padding: 0; }
 
@@ -2222,6 +2208,8 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
   margin-top: 10px; padding: 0 0 0 12px; border: 0;
   border-left: 2px solid var(--border2); border-radius: 0; background: transparent;
 }
+.settings-shell .upgrade-docker-cmd { border: 0; }
+.settings-shell .upgrade-error-log { border: 0; }
 
 @media (max-width: 520px) {
   .settings-profile { align-items: flex-start; flex-direction: column; }
