@@ -2130,6 +2130,20 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
 .settings-advanced {
   border-color: rgba(148,163,184,.12); background: rgba(13,19,30,.35);
 }
+/* Flat firmware upload block: no card/border, aligned with the outer groups. */
+.settings-firmware-update { padding: 0; border: 0; background: transparent; text-align: left; }
+.settings-firmware-update summary {
+  cursor: pointer; padding: 0 4px; color: var(--dim);
+  font-size: 12px; font-weight: 700;
+}
+.settings-firmware-update summary:hover { color: var(--text); }
+.settings-firmware-update[open] summary { margin-bottom: 10px; }
+.settings-firmware-update .settings-manual-body {
+  display: flex; flex-direction: column; align-items: stretch; gap: 8px;
+  padding: 0 4px; text-align: left;
+}
+.settings-firmware-update .settings-note { margin: 0; }
+.settings-firmware-update .msg { margin: 0; }
 .settings-advanced summary { padding: 11px 16px; }
 .settings-advanced .settings-json { margin: 0 16px 14px; }
 @media (max-width: 520px) {

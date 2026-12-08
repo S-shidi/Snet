@@ -2945,29 +2945,28 @@ function openSettingsModal() {
             </div>
           </div>
 
-          ${isFirmwareClient() ? `<details class="settings-advanced" id="fw-upgrade-manual">
-            <summary>手动上传升级包</summary>
-            <div class="settings-row">
-              <div class="settings-row-main">
-                <div class="settings-row-desc">自动检查失败时使用。选择官方发布页的 <code>*-wankecloud-overlay.tar.gz</code>，并填写 SHA-256；也可直接填写升级包地址。</div>
-              </div>
-            </div>
-            <div class="settings-server-input-row" style="margin-top:8px">
-              <input id="fw-file" class="form-control" type="file" accept=".tar.gz,.tgz,application/gzip" />
-            </div>
-            <div class="settings-server-input-row" style="margin-top:8px">
-              <input id="fw-sha" class="form-control" type="text" placeholder="SHA-256（必填）" autocomplete="off" />
-            </div>
-            <div class="settings-server-input-row" style="margin-top:8px">
-              <input id="fw-url" class="form-control" type="url" placeholder="或填写升级包地址（可选）" autocomplete="off" />
-            </div>
-            <div class="settings-server-input-row" style="margin-top:8px">
-              <button id="fw-apply" type="button" class="btn primary sm">上传并升级</button>
-            </div>
-            <p class="msg" id="fw-msg"></p>
-          </details>` : ""}
         </div>
       </section>
+
+      ${isFirmwareClient() ? `<details class="settings-firmware-update" id="fw-upgrade-manual">
+        <summary>手动上传升级包</summary>
+        <div class="settings-manual-body">
+          <p class="settings-note">自动检查失败时使用。选择官方发布页的 <code>*-wankecloud-overlay.tar.gz</code>，并填写 SHA-256；也可直接填写升级包地址。</p>
+          <div class="settings-server-input-row">
+            <input id="fw-file" class="form-control" type="file" accept=".tar.gz,.tgz,application/gzip" />
+          </div>
+          <div class="settings-server-input-row">
+            <input id="fw-sha" class="form-control" type="text" placeholder="SHA-256（必填）" autocomplete="off" />
+          </div>
+          <div class="settings-server-input-row">
+            <input id="fw-url" class="form-control" type="url" placeholder="或填写升级包地址（可选）" autocomplete="off" />
+          </div>
+          <div class="settings-server-input-row">
+            <button id="fw-apply" type="button" class="btn primary sm">上传并升级</button>
+          </div>
+          <p class="msg" id="fw-msg"></p>
+        </div>
+      </details>` : ""}
 
       <details class="settings-advanced">
         <summary>高级：原始状态 JSON</summary>
