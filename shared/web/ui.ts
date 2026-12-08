@@ -4280,6 +4280,91 @@ async function openWireGuardExportModal(nid: string) {
   });
 }
 
+function planTimeLabel(ts?: number): string {
+  const sec = Number(ts) || 0;
+  if (!sec) return "长期有效";
+  const d = new Date(sec * 1000);
+  if (Number.isNaN(d.getTime())) return "-";
+  const p = (v: number) => String(v).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function planRemainingLabel(ts?: number): string {
+  const sec = Number(ts) || 0;
+  if (!sec) return "长期有效";
+  const left = sec - Math.floor(Date.now() / 1000);
+  if (left <= 0) return "已到期，等待服务端回退";
+  const days = Math.floor(left / 86400);
+  if (days >= 1) return `剩余 ${days} 天`;
+  const hours = Math.floor(left / 3600);
+  if (hours >= 1) return `剩余 ${hours} 小时`;
+  return `剩余 ${Math.max(1, Math.floor(left / 60))} 分钟`;
+}
+
+function planUsagePair(used: number | undefined, limit: number): string {
+  const hasUsed = typeof used === "number" && Number.isFinite(used);
+  if (limit > 0) return `${hasUsed ? used : 0} / ${limit}`;
+  return hasUsed ? `${used} / 不限` : "不限";
+}
+
+function planMetricHTML(label: string, used: number | undefined, limit: number, valueText: string): string {
+  const n = typeof used === "number" && Number.isFinite(used) ? Math.max(0, used) : 0;
+  const pct = limit > 0 ? Math.min(100, Math.round((n / limit) * 100)) : 0;
+  const hot = limit > 0 && pct >= 80;
+  return `<div class="plan-metric">
+    <div class="plan-metric-head"><span>${label}</span><b>${esc(valueText)}</b></div>
+    ${limit > 0
+      ? `<div class="plan-meter${hot ? " hot" : ""}"><i style="width:${pct}%"></i></div>`
+      : `<div class="plan-meter unlimited"><i></i></div>`}
+  </div>`;
+}
+
+async function openPlanDetail(nid: string) {
+  let info: NetInfoDetail | undefined = ownerInfo[nid];
+  if (!info?.plan) {
+    try {
+      info = await withTimeout(backend.netinfo(nid), 5000, "套餐信息加载超时");
+    } catch (e) {
+      toast(`获取套餐信息失败: ${e}`, "err");
+      return;
+    }
+  }
+  const plan = info?.plan;
+  if (!plan) {
+    toast("当前服务端未返回套餐信息", "err");
+    return;
+  }
+  const usage = info?.usage;
+  const expiresAt = Number(info?.planExpiresAt) || 0;
+  const relayLimit = plan.relayQuotaBytes > 0 ? fmtBytes(plan.relayQuotaBytes) : "不限";
+  const relayText = usage ? `${fmtBytes(usage.relayBytes)} / ${relayLimit}` : relayLimit;
+  openModal({
+    title: "网络套餐",
+    body: `<div class="plan-detail">
+      <div class="plan-detail-head">
+        <div class="plan-detail-title">
+          <b>${esc(plan.name || plan.id)}</b>
+          <span class="pill ${plan.isDefault ? "ok" : "accent"}">${plan.isDefault ? "默认套餐" : "当前套餐"}</span>
+        </div>
+        <code class="plan-detail-id">#${esc(plan.id)}</code>
+      </div>
+      ${plan.description ? `<p class="plan-detail-desc">${esc(plan.description)}</p>` : ""}
+      <div class="plan-detail-expiry">
+        <div><span>有效期</span><b>${esc(planTimeLabel(expiresAt))}</b></div>
+        <small>${esc(planRemainingLabel(expiresAt))}</small>
+      </div>
+      <div class="plan-metric-grid">
+        ${planMetricHTML("子网路由", usage?.routes, plan.maxRoutes, planUsagePair(usage?.routes, plan.maxRoutes))}
+        ${planMetricHTML("加入设备", usage?.devices, plan.maxDevices, planUsagePair(usage?.devices, plan.maxDevices))}
+        ${planMetricHTML("公网访问", usage?.ingress, plan.maxIngress, planUsagePair(usage?.ingress, plan.maxIngress))}
+        ${planMetricHTML("中继流量（本月）", usage?.relayBytes, plan.relayQuotaBytes, relayText)}
+      </div>
+      <p class="plan-detail-note">达到上限后会保留已有资源，但新增设备、路由或公网访问会被拒绝。套餐到期后自动回退到默认套餐。</p>
+    </div>`,
+    footer: '<button data-close class="btn ghost">关闭</button>',
+  });
+}
+
 function networkDetailHTML(n: NetInfo): string {
   const r = peerDetails[n.networkId];
   const self = r?.self;
@@ -4293,8 +4378,15 @@ function networkDetailHTML(n: NetInfo): string {
   const snetServLabel = (() => {
     try { return new URL(snetServUrl).host; } catch { return snetServUrl; }
   })();
+  const planName = String(n.planName || "").trim();
+  const planBadge = planName
+    ? `<button type="button" class="pill custom-snet-serv custom-plan" data-plan-badge="1" title="网络套餐：${esc(planName)}${n.planExpiresAt ? `，${esc(planTimeLabel(n.planExpiresAt))} 到期` : ""}" aria-label="查看网络套餐">${esc(planName)}</button>`
+    : "";
   const serverBadge = snetServUrl
     ? `<span class="pill custom-snet-serv" title="协调服务：${esc(snetServUrl)}">${esc(snetServLabel)}</span>`
+    : "";
+  const badges = planBadge || serverBadge
+    ? `<div class="detail-badges">${planBadge}${serverBadge}</div>`
     : "";
   const more = `<div class="detail-more">
     <button type="button" class="btn ghost sm detail-action-label" id="detail-more-btn" title="更多" aria-label="更多">${iconMore}<span>更多</span></button>
@@ -4312,7 +4404,7 @@ function networkDetailHTML(n: NetInfo): string {
     <div class="detail-heading">
       <div class="detail-title-row">
         <div class="detail-title">${esc(n.name || n.networkId)}</div>
-        ${serverBadge}
+        ${badges}
         <div class="detail-head-actions">
           ${more}
           <label class="switch detail-conn-switch" title="连接 / 断开" aria-label="连接 / 断开">
@@ -4465,6 +4557,11 @@ function bindNetworkDetailEvents() {
     const ingressConfig = target.closest<HTMLButtonElement>("[data-ingress-config]");
     if (ingressConfig && detailNid) {
       void openIngressModal(detailNid);
+      return;
+    }
+    const planBadge = target.closest<HTMLButtonElement>("[data-plan-badge]");
+    if (planBadge && detailNid) {
+      void openPlanDetail(detailNid);
       return;
     }
     const moreBtn = target.closest<HTMLButtonElement>("#detail-more-btn");

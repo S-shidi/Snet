@@ -1749,6 +1749,12 @@ func (d *Daemon) SyncNetworks() error {
 					existing.SnetServID = detail.SnetServID
 					updated = true
 				}
+				if existing.PlanID != detail.PlanID || existing.PlanName != detail.PlanName || existing.PlanExpiresAt != detail.PlanExpiresAt {
+					existing.PlanID = detail.PlanID
+					existing.PlanName = detail.PlanName
+					existing.PlanExpiresAt = detail.PlanExpiresAt
+					updated = true
+				}
 				if detail.Token != "" && existing.Token != detail.Token {
 					existing.Token = detail.Token
 					updated = true
@@ -1788,17 +1794,20 @@ func (d *Daemon) SyncNetworks() error {
 				}
 			}
 			nc := &NetworkCfg{
-				Name:        detail.Name,
-				NodeID:      detail.NodeID,
-				IP:          detail.IP,
-				Token:       detail.Token,
-				Subnet:      detail.Subnet,
-				Port:        0,
-				Active:      active,
-				Owner:       detail.Owner,
-				JoinedAt:    time.Now().UTC().Format(time.RFC3339),
-				SnetServURL: result.server,
-				SnetServID:  detail.SnetServID,
+				Name:          detail.Name,
+				NodeID:        detail.NodeID,
+				IP:            detail.IP,
+				Token:         detail.Token,
+				Subnet:        detail.Subnet,
+				Port:          0,
+				Active:        active,
+				Owner:         detail.Owner,
+				JoinedAt:      time.Now().UTC().Format(time.RFC3339),
+				SnetServURL:   result.server,
+				SnetServID:    detail.SnetServID,
+				PlanID:        detail.PlanID,
+				PlanName:      detail.PlanName,
+				PlanExpiresAt: detail.PlanExpiresAt,
 			}
 			d.cfg.Networks[nid] = nc
 			if err := api.SetNodeDevice(nid, detail.NodeID, detail.Token, deviceID); err != nil {
@@ -2792,6 +2801,14 @@ func (d *Daemon) pollLoop(nid string) {
 		if nc == nil {
 			d.mu.Unlock()
 			return
+		}
+		if nc.PlanID != st.PlanID || nc.PlanName != st.PlanName || nc.PlanExpiresAt != st.PlanExpiresAt {
+			nc.PlanID = st.PlanID
+			nc.PlanName = st.PlanName
+			nc.PlanExpiresAt = st.PlanExpiresAt
+			if err := d.save(); err != nil {
+				log.Printf("save plan for %s: %v", nid, err)
+			}
 		}
 		// The owner may have changed the network subnet; the server re-allocated
 		// our IP. Rebuild the tunnel on the new address (port unchanged).
@@ -5166,21 +5183,24 @@ func (d *Daemon) Status() (map[string]any, error) {
 			state = "active"
 		}
 		entry := map[string]any{
-			"networkId":   nid,
-			"name":        nc.Name,
-			"ip":          nc.IP,
-			"subnet":      nc.Subnet,
-			"port":        nc.Port,
-			"active":      active,
-			"owner":       nc.Owner,
-			"serverState": statePtr,
-			"error":       errMsg,
-			"state":       state,
-			"interface":   "",
-			"peerStats":   map[string]PeerStats{},
-			"joinedAt":    nc.JoinedAt,
-			"snetServUrl": d.serverForConfigLocked(nc),
-			"snetServId":  nc.SnetServID,
+			"networkId":     nid,
+			"name":          nc.Name,
+			"ip":            nc.IP,
+			"subnet":        nc.Subnet,
+			"port":          nc.Port,
+			"active":        active,
+			"owner":         nc.Owner,
+			"serverState":   statePtr,
+			"error":         errMsg,
+			"state":         state,
+			"interface":     "",
+			"peerStats":     map[string]PeerStats{},
+			"joinedAt":      nc.JoinedAt,
+			"snetServUrl":   d.serverForConfigLocked(nc),
+			"snetServId":    nc.SnetServID,
+			"planId":        nc.PlanID,
+			"planName":      nc.PlanName,
+			"planExpiresAt": nc.PlanExpiresAt,
 		}
 		if rt := d.nets[nid]; rt != nil {
 			if rt.tun != nil {

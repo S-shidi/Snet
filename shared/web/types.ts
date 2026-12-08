@@ -23,6 +23,26 @@ export type RelayPath = {
   relayCandidates?: number;
   peerDirect?: Record<string, PeerDirect>;
 };
+export type NetworkPlan = {
+  id: string;
+  name: string;
+  description?: string;
+  maxRoutes: number;
+  maxDevices: number;
+  maxIngress: number;
+  relayQuotaBytes: number;
+  isDefault?: boolean;
+  enabled?: boolean;
+};
+
+export type PlanUsage = {
+  routes: number;
+  devices: number;
+  ingress: number;
+  relayBytes: number;
+  periodStart: number;
+};
+
 export type NetInfo = {
   networkId: string;
   name?: string;
@@ -47,6 +67,10 @@ export type NetInfo = {
   snetServUrl?: string;
   /** Stable identity of the coordination server. */
   snetServId?: string;
+  /** Effective network plan for display; limits/usage are fetched on click. */
+  planId?: string;
+  planName?: string;
+  planExpiresAt?: number;
   relayPath?: RelayPath;
   hubNodeId?: string;
   useHubNode?: boolean;
@@ -125,6 +149,11 @@ export type NetInfoDetail = {
   visibility?: string;
   snetServUrl?: string;
   snetServId?: string;
+  planId?: string;
+  planName?: string;
+  planExpiresAt?: number;
+  plan?: NetworkPlan;
+  usage?: PlanUsage;
   hubNodeId?: string;
   useHubNode?: boolean;
   routes?: RelayRoute[];
