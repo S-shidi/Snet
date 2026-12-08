@@ -2806,14 +2806,12 @@ function openSettingsModal() {
           <div class="settings-profile-copy">
             <h2 class="settings-device-name" id="s-device-name">${esc(status?.deviceName || "未设置")}</h2>
             <div class="settings-device-id-row">
-              <span>设备 ID</span>
-              <code class="settings-device-id" id="s-device-id">${esc(status?.deviceId || "-")}</code>
+              <code class="settings-device-id" id="s-device-id" role="button" tabindex="0" title="点击复制设备 ID" aria-label="点击复制设备 ID">${esc(status?.deviceId || "-")}</code>
             </div>
           </div>
         </div>
         <div class="settings-profile-actions">
           <button type="button" id="s-rename-device" class="btn ghost sm">重命名</button>
-          <button type="button" id="s-copy-device" class="btn ghost sm">复制 ID</button>
         </div>
       </section>
 
@@ -3053,8 +3051,17 @@ function openSettingsModal() {
           fwApply.disabled = false;
         }
       });
-      body.querySelector("#s-copy-device")?.addEventListener("click", async (e) => {
-        await copyText(status?.deviceId || "", e.currentTarget as HTMLButtonElement);
+      const deviceIdEl = body.querySelector<HTMLElement>("#s-device-id");
+      const copyDeviceID = async () => {
+        if (!status?.deviceId) return;
+        await copyText(status.deviceId, deviceIdEl);
+      };
+      deviceIdEl?.addEventListener("click", () => { void copyDeviceID(); });
+      deviceIdEl?.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          void copyDeviceID();
+        }
       });
       body.querySelector("#s-rename-device")?.addEventListener("click", () => {
         openRenameDeviceModal(status?.deviceName || "");
