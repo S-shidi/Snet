@@ -1984,28 +1984,6 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
 }
 .settings-profile-actions { display: flex; align-items: center; gap: 6px; flex: none; z-index: 1; }
 .settings-group { display: flex; flex-direction: column; gap: 8px; }
-.settings-network-list { padding: 2px 0; }
-.settings-network-row {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center; gap: 10px; padding: 10px 16px;
-  border-bottom: 1px solid rgba(148,163,184,.1);
-}
-.settings-network-row:last-child { border-bottom: 0; }
-.settings-network-row .network-dot { margin: 0; }
-.settings-network-state { display: inline-flex; align-items: center; gap: 6px; }
-.settings-network-main { min-width: 0; }
-.settings-network-title {
-  color: var(--text); font-size: 12.5px; font-weight: 550;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.settings-network-meta {
-  margin-top: 2px; color: var(--faint); font-size: 10.5px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.settings-network-state { font-size: 10.5px; color: var(--dim); white-space: nowrap; }
-.settings-network-state.ok { color: var(--ok); }
-.settings-network-state.warn { color: var(--warn); }
-.settings-network-state.err { color: var(--err); }
 .settings-group-head {
   display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 0 4px;
 }

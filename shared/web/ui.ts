@@ -2615,24 +2615,6 @@ function natViaLabel(via: string): string {
   return via;
 }
 
-function aboutNetworksHTML(): string {
-  const nets = sortedNetworks().filter((n) => n.serverState !== "gone");
-  if (!nets.length) return `<p class="settings-note settings-note-center muted">暂无网络</p>`;
-  return nets.map((n) => {
-    const state = networkTabStatus(n);
-    const name = n.name || n.networkId;
-    const id = String(n.networkId || "").slice(0, 8);
-    const server = String(n.snetServUrl || "").trim();
-    return `<div class="settings-network-row">
-      <div class="settings-network-main">
-        <div class="settings-network-title">${esc(name)}</div>
-        <div class="settings-network-meta" title="${esc(server)}">ID ${esc(id)} · ${esc(server || "未配置服务器")}</div>
-      </div>
-      <span class="settings-network-state ${state.cls}"><span class="network-dot ${state.cls}" title="${esc(state.label)}"></span>${esc(state.label)}</span>
-    </div>`;
-  }).join("");
-}
-
 function openChangePasswordModal() {
   if (!isDockerOrWebClient() || !backend.changePassword) return;
   openModal({
@@ -2781,11 +2763,6 @@ function openSettingsModal() {
             <button id="s-change-password" class="btn ghost sm" type="button">修改</button>
           </div>` : ""}
         </div>
-      </section>
-
-      <section class="settings-group">
-        <div class="settings-group-head"><h3>当前网络</h3><span>${(status?.networks ?? []).filter((n) => n.serverState !== "gone").length} 个</span></div>
-        <div class="settings-card settings-network-list">${aboutNetworksHTML()}</div>
       </section>
 
       <section class="settings-group">
