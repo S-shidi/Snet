@@ -34,6 +34,7 @@ Snet 是一个开箱即用的私有网络。离开公司或家之后，你仍然
 - **官方 Hub / 原生网关**：无需改造现有 LAN，通过 Hub 或委派路由访问内网网段；网络创建者可在「网络详情 → 更多 → 中继HUB」启用或关闭官方中继，关闭会移除 Hub 节点并停用依赖它的公网访问。
 - **创建权限可控**：自建协调服务器可在管理后台设置开放创建、验证码限制或完全禁止；客户端创建时会自动读取策略并提示验证码。
 - **冲突网段强制覆盖**：委派子网与本机局域网重叠时默认跳过；桌面/Linux 可显式“强制”并确认覆盖（本地该网段将不可达，覆盖协调/中继地址会被拒绝）。Android 暂不支持强制覆盖。
+- **CGNAT 子网路由**：委派路由支持 `100.64.0.0/10` 共享地址段（运营商 CGNAT），可用于访问处于多层 NAT 后的内网；公网仍只接受单个 `/32` 出口 IP，不提供 `0.0.0.0/0` 全局出口。
 - **自托管协调服务器**：客户端不内置官方默认协调服务器；在设置中填写默认地址后，创建网络会自动带入，并可直接打开部署说明。
 
 ### 典型场景
@@ -109,7 +110,7 @@ docker compose up -d
 ghcr.io/s-shidi/snet-client:latest
 ```
 
-镜像 tag 统一为 `vX.Y.Z`（与 Git tag 相同，带 `v` 前缀），`latest` 跟随最新稳定版。生产环境建议固定版本，例如 `ghcr.io/s-shidi/snet-client:v1.3.8`。自 `v1.2.4` 起不再提供无 `v` 前缀的镜像 tag，旧 compose 里的 `snet-client:1.2.3` 需改为 `snet-client:v1.3.8`。
+镜像 tag 统一为 `vX.Y.Z`（与 Git tag 相同，带 `v` 前缀），`latest` 跟随最新稳定版。生产环境建议固定版本，例如 `ghcr.io/s-shidi/snet-client:v1.3.9`。自 `v1.2.4` 起不再提供无 `v` 前缀的镜像 tag，旧 compose 里的 `snet-client:1.2.3` 需改为 `snet-client:v1.3.9`。
 
 Web 控制台：
 
@@ -143,7 +144,7 @@ sudo ./deploy-prod/server/install-cell.sh \
 
 普通用户只需要提供域名和邮箱。脚本自动完成：探测公网 IP；拉取 `snet-{snetserv,relay,edge}` 镜像（默认 `latest`）；创建 `/opt/stacks/snet/{compose.yaml,.env,data}`；生成密钥和创建验证码；自动推导 API/Hub/Relay/证书路径；校验 Compose 后启动；证书缺失时自动签发并安装续期 hook。
 
-`.env` 默认只保留域名、名称、密钥和创建策略；端口、URL、Hub、证书路径、ingress/限流全部走默认值。需要固定版本时加 `--version v1.3.8`。
+`.env` 默认只保留域名、名称、密钥和创建策略；端口、URL、Hub、证书路径、ingress/限流全部走默认值。需要固定版本时加 `--version v1.3.9`。
 
 常用选项：`--name`（默认 `snet`）、`--version`、`--email`、`--public-create`、`--create-code`、`--no-start`、`--force`。完整说明见 [协调服务端部署](docs/server-deployment.md)。
 
