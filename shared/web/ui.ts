@@ -2840,7 +2840,7 @@ function openSettingsModal() {
         <div class="settings-card">
           <div class="settings-server-config">
             <div class="form-label-row">
-              <label for="s-default-server">协调服务器</label>
+              <label for="s-default-server">默认服务器地址</label>
               <a class="settings-link" href="https://github.com/S-shidi/Snet/blob/master/docs/server-deployment.md" target="_blank" rel="noopener noreferrer">如何创建协调服务器？</a>
             </div>
             <div class="settings-server-input-row">
