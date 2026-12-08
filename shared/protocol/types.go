@@ -111,6 +111,10 @@ type Network struct {
 	// SnetServID is the stable coordination server identity for this network.
 	// Empty on legacy records.
 	SnetServID string `json:"snetServId,omitempty"`
+	// PlanID is the network plan (套餐) that bounds this network's routes,
+	// devices, public ingress and relay traffic. Empty on legacy records,
+	// where the server falls back to the default plan.
+	PlanID string `json:"planId,omitempty"`
 }
 
 // Route 是一条由网络所有者委派的中继路由：目标节点（TargetNodeID）被要求
@@ -413,6 +417,84 @@ type NetworkInfoResp struct {
 	Pending []PendingNode `json:"pending,omitempty"`
 }
 
+// NetworkPlan is a per-SnetServ plan (套餐) that bounds a network's resources.
+// A zero limit means "unlimited"; the server still applies its hard safety
+// caps (subnet capacity, hard device ceiling, global ingress policy).
+type NetworkPlan struct {
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Description     string `json:"description,omitempty"`
+	MaxRoutes       int    `json:"maxRoutes"`
+	MaxDevices      int    `json:"maxDevices"`
+	MaxIngress      int    `json:"maxIngress"`
+	RelayQuotaBytes int64  `json:"relayQuotaBytes"`
+	IsDefault       bool   `json:"isDefault"`
+	Enabled         bool   `json:"enabled"`
+	// NetworkCount is populated by the admin list endpoint only.
+	NetworkCount int   `json:"networkCount,omitempty"`
+	CreatedAt    int64 `json:"createdAt"`
+	UpdatedAt    int64 `json:"updatedAt"`
+}
+
+// PlanUsage is the live resource usage of one network against its plan.
+type PlanUsage struct {
+	Routes      int   `json:"routes"`
+	Devices     int   `json:"devices"`
+	Ingress     int   `json:"ingress"`
+	RelayBytes  int64 `json:"relayBytes"`
+	PeriodStart int64 `json:"periodStart"`
+}
+
+// AdminNetworkInfoResp is the admin-only network detail: the member-safe
+// NetworkInfoResp plus the assigned plan and current usage.
+type AdminNetworkInfoResp struct {
+	NetworkInfoResp
+	Plan  *NetworkPlan `json:"plan,omitempty"`
+	Usage PlanUsage    `json:"usage"`
+}
+
+// CreatePlanReq creates a network plan. ID is the admin-chosen slug; empty
+// lets the server derive one.
+type CreatePlanReq struct {
+	ID              string `json:"id,omitempty"`
+	Name            string `json:"name"`
+	Description     string `json:"description,omitempty"`
+	MaxRoutes       int    `json:"maxRoutes"`
+	MaxDevices      int    `json:"maxDevices"`
+	MaxIngress      int    `json:"maxIngress"`
+	RelayQuotaBytes int64  `json:"relayQuotaBytes"`
+	Enabled         *bool  `json:"enabled,omitempty"`
+}
+
+// UpdatePlanReq patches a plan. Nil fields keep their current value.
+type UpdatePlanReq struct {
+	Name            *string `json:"name,omitempty"`
+	Description     *string `json:"description,omitempty"`
+	MaxRoutes       *int    `json:"maxRoutes,omitempty"`
+	MaxDevices      *int    `json:"maxDevices,omitempty"`
+	MaxIngress      *int    `json:"maxIngress,omitempty"`
+	RelayQuotaBytes *int64  `json:"relayQuotaBytes,omitempty"`
+	Enabled         *bool   `json:"enabled,omitempty"`
+}
+
+// SetDefaultPlanReq makes ID the default plan for new networks.
+type SetDefaultPlanReq struct {
+	ID string `json:"id"`
+}
+
+// AdminUpdateNetworkReq updates a network from the admin console. It is a
+// superset of NetworkSettingsReq that also lets an administrator reassign the
+// network's plan.
+type AdminUpdateNetworkReq struct {
+	Name             string   `json:"name"`
+	Subnet           string   `json:"subnet"`
+	ApprovalRequired *bool    `json:"approvalRequired"`
+	Description      *string  `json:"description,omitempty"`
+	Tags             []string `json:"tags"`
+	Visibility       *string  `json:"visibility,omitempty"`
+	PlanID           *string  `json:"planId,omitempty"`
+}
+
 type PendingNode struct {
 	ID        string `json:"id"`
 	PublicKey string `json:"publicKey"`
@@ -559,6 +641,8 @@ type AdminCreateNetworkReq struct {
 	Tags             []string `json:"tags,omitempty"`
 	Visibility       string   `json:"visibility,omitempty"`
 	AllowOverlap     bool     `json:"allowOverlap,omitempty"`
+	// PlanID selects the network plan. Empty uses the server's default plan.
+	PlanID string `json:"planId,omitempty"`
 }
 
 type AdminCreateNetworkResp struct {
