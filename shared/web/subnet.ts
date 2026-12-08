@@ -45,6 +45,16 @@ function subnetIsPrivate(u32: number): boolean {
   return false;
 }
 
+function subnetIsCGNAT(u32: number): boolean {
+  if ((u32 >>> 24) !== 100) return false;
+  const second = (u32 >>> 16) & 255;
+  return second >= 64 && second <= 127; // 100.64.0.0/10
+}
+
+function subnetIsPrivateOrShared(u32: number): boolean {
+  return subnetIsPrivate(u32) || subnetIsCGNAT(u32);
+}
+
 function subnetBaseU32(u32: number, prefix: number): number {
   const mask = (~0 << (32 - prefix)) >>> 0;
   return (u32 & mask) >>> 0;
@@ -133,10 +143,10 @@ export function routeCheck(raw: string): RouteCheck {
   const u32 = ((oct[0] << 24) | (oct[1] << 16) | (oct[2] << 8) | oct[3]) >>> 0;
   const base = subnetBaseU32(u32, prefix);
   const last = (base + 2 ** (32 - prefix) - 1) >>> 0;
-  const privateStart = subnetIsPrivate(base);
-  const privateEnd = subnetIsPrivate(last);
+  const privateStart = subnetIsPrivateOrShared(base);
+  const privateEnd = subnetIsPrivateOrShared(last);
   if (privateStart !== privateEnd) {
-    return { ok: false, error: "网段不能同时跨私有和公网地址范围" };
+    return { ok: false, error: "网段不能同时跨私有/共享和公网地址范围" };
   }
   if (privateStart) {
     if (prefix < 8) return { ok: false, error: "私有网段前缀需在 /8–/32" };
@@ -149,8 +159,8 @@ export function routeCheck(raw: string): RouteCheck {
   const text = scope === "public"
     ? `✓ ${value} · 公网出口 IP，流量将从目标节点公网 IP 发出`
     : prefix === 32
-      ? `✓ ${value} · 私有单 IP`
-      : `✓ ${value} · 私有网段`;
+      ? `✓ ${value} · 私有/CGNAT 单 IP`
+      : `✓ ${value} · 私有/CGNAT 网段`;
   if (base !== u32) {
     return { ok: true, value, scope, fix: true, text: `主机位应为 0，已修正为 ${value}` };
   }
