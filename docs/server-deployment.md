@@ -20,7 +20,7 @@ sudo ./deploy-prod/server/install-cell.sh --domain snet.example.com --email you@
 ```
 
 脚本自动完成：探测公网 IP；从 GHCR 拉取 `snet-{snetserv,relay,edge}` 镜像（默认
-`latest`，可用 `--version v1.3.9` 固定）；创建 `/opt/stacks/snet/{compose.yaml,.env,data}`；
+`latest`，可用 `--version v1.3.10` 固定）；创建 `/opt/stacks/snet/{compose.yaml,.env,data}`；
 随机生成 `SNET_RELAY_SECRET`、`SNET_INTERNAL_ADMIN_TOKEN`、`SNET_EDGE_TOKEN`（`.env`
 权限 `0600`，不打印密钥）；校验 Compose 后拉取并启动；**证书缺失时自动用 certbot
 standalone 签发**（要求域名 A 记录已指向本机、`80/tcp` 空闲）并安装续期 deploy hook；
