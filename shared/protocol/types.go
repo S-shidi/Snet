@@ -115,6 +115,13 @@ type Network struct {
 	// devices, public ingress and relay traffic. Empty on legacy records,
 	// where the server falls back to the default plan.
 	PlanID string `json:"planId,omitempty"`
+	// PlanName is the display name of the effective plan. It is derived by
+	// the server and never persisted on the network record.
+	PlanName string `json:"planName,omitempty"`
+	// PlanExpiresAt is when the assigned plan expires (Unix seconds). Zero
+	// means the plan does not expire; after expiry the server falls back to
+	// the current default plan.
+	PlanExpiresAt int64 `json:"planExpiresAt,omitempty"`
 }
 
 // Route 是一条由网络所有者委派的中继路由：目标节点（TargetNodeID）被要求
@@ -354,6 +361,12 @@ type PeersResp struct {
 	Self             *Node  `json:"self,omitempty"`
 	Subnet           string `json:"subnet,omitempty"`
 	ApprovalRequired bool   `json:"approvalRequired,omitempty"`
+	// Plan metadata lets every member refresh the plan badge without a second
+	// network-info request. PlanName/PlanExpiresAt reflect the effective plan;
+	// an expired assignment reports the default plan and zero expiry.
+	PlanID        string `json:"planId,omitempty"`
+	PlanName      string `json:"planName,omitempty"`
+	PlanExpiresAt int64  `json:"planExpiresAt,omitempty"`
 	// RelayV2 describes the session-oriented relay that clients should use
 	// for the relay-first data plane. Nil/disabled means legacy relay mode.
 	RelayV2 *RelayV2Info `json:"relayV2,omitempty"`
@@ -415,6 +428,11 @@ type NetworkInfoResp struct {
 	Network
 	Nodes   []Node        `json:"nodes"`
 	Pending []PendingNode `json:"pending,omitempty"`
+	// Plan is the effective plan; after an assignment expires this is the
+	// current default plan. Usage is aggregate network usage, safe to show
+	// to members alongside the limits.
+	Plan  *NetworkPlan `json:"plan,omitempty"`
+	Usage PlanUsage    `json:"usage"`
 }
 
 // NetworkPlan is a per-SnetServ plan (套餐) that bounds a network's resources.
@@ -445,12 +463,10 @@ type PlanUsage struct {
 	PeriodStart int64 `json:"periodStart"`
 }
 
-// AdminNetworkInfoResp is the admin-only network detail: the member-safe
-// NetworkInfoResp plus the assigned plan and current usage.
+// AdminNetworkInfoResp is the admin-only network detail. The assigned plan
+// and current usage are promoted from NetworkInfoResp.
 type AdminNetworkInfoResp struct {
 	NetworkInfoResp
-	Plan  *NetworkPlan `json:"plan,omitempty"`
-	Usage PlanUsage    `json:"usage"`
 }
 
 // CreatePlanReq creates a network plan. ID is the admin-chosen slug; empty
@@ -493,6 +509,10 @@ type AdminUpdateNetworkReq struct {
 	Tags             []string `json:"tags"`
 	Visibility       *string  `json:"visibility,omitempty"`
 	PlanID           *string  `json:"planId,omitempty"`
+	// PlanExpiresAt sets the assignment expiry in Unix seconds. Zero clears
+	// the expiry. When PlanID changes and this field is omitted, the old
+	// expiry is cleared so a new plan starts as long-lived.
+	PlanExpiresAt *int64 `json:"planExpiresAt,omitempty"`
 }
 
 type PendingNode struct {
@@ -643,6 +663,9 @@ type AdminCreateNetworkReq struct {
 	AllowOverlap     bool     `json:"allowOverlap,omitempty"`
 	// PlanID selects the network plan. Empty uses the server's default plan.
 	PlanID string `json:"planId,omitempty"`
+	// PlanExpiresAt optionally sets the plan assignment expiry (Unix seconds).
+	// Zero means the plan does not expire.
+	PlanExpiresAt int64 `json:"planExpiresAt,omitempty"`
 }
 
 type AdminCreateNetworkResp struct {

@@ -55,6 +55,12 @@ type NetworkCfg struct {
 	SnetServIP string `json:"snetServIp,omitempty"`
 	// SnetServID is the stable identity of that coordination server.
 	SnetServID string `json:"snetServId,omitempty"`
+	// PlanID/PlanName/PlanExpiresAt mirror the effective network plan. They
+	// are refreshed from the coordination server and only used for display;
+	// the server remains authoritative for quota enforcement.
+	PlanID        string `json:"planId,omitempty"`
+	PlanName      string `json:"planName,omitempty"`
+	PlanExpiresAt int64  `json:"planExpiresAt,omitempty"`
 }
 
 // SavedCreateCode remembers a verified network-creation code for one
