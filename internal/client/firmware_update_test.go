@@ -205,3 +205,18 @@ func TestExtractFirmwareOverlayWithDirectoryEntries(t *testing.T) {
 		t.Fatalf("directory entries must be accepted: %v", err)
 	}
 }
+
+func TestIsBusyUpgradeState(t *testing.T) {
+	busy := []string{"downloading", "verifying", "installing", "restarting"}
+	for _, s := range busy {
+		if !isBusyUpgradeState(s) {
+			t.Errorf("expected %q to be busy", s)
+		}
+	}
+	idle := []string{"", "idle", "ready", "success", "error"}
+	for _, s := range idle {
+		if isBusyUpgradeState(s) {
+			t.Errorf("expected %q not to be busy", s)
+		}
+	}
+}

@@ -227,6 +227,10 @@ export type UpgradeProgress = {
   total: number;
   percent: number;
   error?: string;
+  updatedAt?: string;
+  busy?: boolean;
+  stale?: boolean;
+  applyRunning?: boolean;
 };
 
 /* ── Backend interface: platform adapters implement this ──────── */
@@ -333,6 +337,8 @@ export interface Backend {
   firmwareUpgradeResult?(): Promise<UpgradeProgress>;
   /** Upload a firmware overlay package and start the upgrade */
   uploadFirmwareUpgrade?(file: File, sha256: string, version?: string): Promise<UpgradeProgress>;
+  /** Clear a stuck/error firmware upgrade state so a new attempt can start */
+  resetFirmwareUpgrade?(): Promise<UpgradeProgress>;
   /** Scan a QR code and return the decoded text (Android native only) */
   scanQR?(): Promise<string>;
   /** Whether the backend supports daemon lifecycle management */

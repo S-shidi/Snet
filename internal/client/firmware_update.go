@@ -71,20 +71,48 @@ type FirmwareUpdateState struct {
 	Message         string `json:"message,omitempty"`
 	Error           string `json:"error,omitempty"`
 	UpdatedAt       string `json:"updatedAt,omitempty"`
+	AgeSeconds      int64  `json:"ageSeconds,omitempty"`
+	Stale           bool   `json:"stale,omitempty"`
+	ApplyRunning    bool   `json:"applyRunning,omitempty"`
 }
 
+const firmwareStaleAfter = 5 * time.Minute
+
 type firmwareUpdateManager struct {
-	mu    sync.Mutex
-	state FirmwareUpdateState
+	mu     sync.Mutex
+	state  FirmwareUpdateState
+	opID   uint64
+	cancel context.CancelFunc
 }
 
 var defaultFirmwareUpdater = &firmwareUpdateManager{}
 
+var errFirmwareCanceled = errors.New("升级任务已取消")
+
+func isBusyUpgradeState(state string) bool {
+	switch state {
+	case "downloading", "verifying", "installing", "restarting":
+		return true
+	default:
+		return false
+	}
+}
+
 func (m *firmwareUpdateManager) status() FirmwareUpdateState {
+	m.reapStale()
 	m.mu.Lock()
 	st := m.state
 	m.mu.Unlock()
 	if st.State != "" {
+		if isBusyUpgradeState(st.State) {
+			if t, err := time.Parse(time.RFC3339, st.UpdatedAt); err == nil {
+				st.AgeSeconds = int64(time.Since(t).Seconds())
+				st.Stale = st.AgeSeconds > int64((10 * time.Minute).Seconds())
+			}
+			if st.Stale {
+				st.ApplyRunning = firmwareApplyRunning()
+			}
+		}
 		return st
 	}
 	if res, err := readFirmwareUpdateResult(); err == nil && res != nil && firmwareResultFresh(res, 30*time.Minute) {
@@ -93,50 +121,117 @@ func (m *firmwareUpdateManager) status() FirmwareUpdateState {
 	return FirmwareUpdateState{State: "idle"}
 }
 
-func (m *firmwareUpdateManager) set(st FirmwareUpdateState) {
+func (m *firmwareUpdateManager) setFor(op uint64, st FirmwareUpdateState) {
 	if st.UpdatedAt == "" {
 		st.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	}
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.opID != op {
+		return
+	}
 	m.state = st
-	m.mu.Unlock()
 }
 
 func (m *firmwareUpdateManager) busy() bool {
+	m.reapStale()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	switch m.state.State {
-	case "downloading", "verifying", "installing", "restarting":
-		return true
-	default:
-		return false
-	}
+	return isBusyUpgradeState(m.state.State)
 }
 
 // begin atomically claims the updater and records the initial state.
-func (m *firmwareUpdateManager) begin(st FirmwareUpdateState) (FirmwareUpdateState, bool) {
+func (m *firmwareUpdateManager) begin(st FirmwareUpdateState) (FirmwareUpdateState, uint64, bool) {
 	if st.UpdatedAt == "" {
 		st.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	switch m.state.State {
-	case "downloading", "verifying", "installing", "restarting":
-		return m.state, false
+	if isBusyUpgradeState(m.state.State) {
+		return m.state, 0, false
 	}
+	m.opID++
 	m.state = st
-	return st, true
+	return st, m.opID, true
 }
 
-func (m *firmwareUpdateManager) fail(err error) {
+func (m *firmwareUpdateManager) currentOp(op uint64) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.opID == op
+}
+
+func (m *firmwareUpdateManager) failFor(op uint64, err error) {
 	st := FirmwareUpdateState{
 		State:     "error",
 		Message:   "升级失败",
 		Error:     err.Error(),
 		UpdatedAt: time.Now().UTC().Format(time.RFC3339),
 	}
-	m.set(st)
+	m.mu.Lock()
+	if m.opID != op {
+		m.mu.Unlock()
+		return
+	}
+	m.state = st
+	m.mu.Unlock()
 	_ = writeFirmwareUpdateResult(st)
+}
+
+// reapStale turns a long-running upgrade with no progress into an error so the
+// operator can retry. A running apply script is always left alone.
+func (m *firmwareUpdateManager) reapStale() {
+	m.mu.Lock()
+	st := m.state
+	if !isBusyUpgradeState(st.State) || st.UpdatedAt == "" {
+		m.mu.Unlock()
+		return
+	}
+	t, err := time.Parse(time.RFC3339, st.UpdatedAt)
+	if err != nil || time.Since(t) < firmwareStaleAfter {
+		m.mu.Unlock()
+		return
+	}
+	if firmwareApplyRunning() {
+		m.mu.Unlock()
+		return
+	}
+	m.opID++
+	cancel := m.cancel
+	m.cancel = nil
+	st = FirmwareUpdateState{
+		State:     "error",
+		Message:   "升级任务超时",
+		Error:     "升级任务长时间无进展，请重试或重置",
+		UpdatedAt: time.Now().UTC().Format(time.RFC3339),
+	}
+	m.state = st
+	m.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	_ = writeFirmwareUpdateResult(st)
+}
+
+// reset invalidates any in-flight operation and clears temporary files so a
+// new upload can start. The caller must ensure no apply script is running.
+func (m *firmwareUpdateManager) reset() FirmwareUpdateState {
+	m.mu.Lock()
+	m.opID++
+	if m.cancel != nil {
+		m.cancel()
+		m.cancel = nil
+	}
+	_ = os.Remove(firmwareResultPath)
+	st := FirmwareUpdateState{
+		State:     "idle",
+		Message:   "已重置升级状态",
+		UpdatedAt: time.Now().UTC().Format(time.RFC3339),
+	}
+	m.state = st
+	cleanupFirmwareUpdateDir("")
+	m.mu.Unlock()
+	return st
 }
 
 // startFirmwareDownload resolves an overlay URL, downloads it with SHA-256
@@ -155,21 +250,43 @@ func (m *firmwareUpdateManager) startFirmwareDownload(version, assetURL, sha256U
 		Version: version,
 		Message: "正在下载升级包…",
 	}
-	if cur, ok := m.begin(st); !ok {
+	cur, op, ok := m.begin(st)
+	if !ok {
 		return cur, nil
 	}
 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
-		defer cancel()
+		m.mu.Lock()
+		if m.opID != op {
+			m.mu.Unlock()
+			cancel()
+			return
+		}
+		m.cancel = cancel
+		m.mu.Unlock()
+		defer func() {
+			m.mu.Lock()
+			if m.opID == op {
+				m.cancel = nil
+			}
+			m.mu.Unlock()
+			cancel()
+		}()
 
+		if !m.currentOp(op) {
+			return
+		}
 		cleanupFirmwareUpdateDir("")
+		if !m.currentOp(op) {
+			return
+		}
 		if err := os.MkdirAll(firmwareUpdateDir, 0o755); err != nil {
-			m.fail(err)
+			m.failFor(op, err)
 			return
 		}
 		if err := checkDiskSpace(firmwareUpdateDir, firmwareDiskNeed); err != nil {
-			m.fail(err)
+			m.failFor(op, err)
 			return
 		}
 
@@ -178,7 +295,7 @@ func (m *firmwareUpdateManager) startFirmwareDownload(version, assetURL, sha256U
 		if wantSHA == "" && strings.TrimSpace(sha256URL) != "" {
 			sha, err := FetchExpectedSHA256(ctx, sha256URL, filepath.Base(assetURL))
 			if err != nil {
-				m.fail(fmt.Errorf("获取校验值失败: %w", err))
+				m.failFor(op, fmt.Errorf("获取校验值失败: %w", err))
 				return
 			}
 			wantSHA = sha
@@ -186,6 +303,10 @@ func (m *firmwareUpdateManager) startFirmwareDownload(version, assetURL, sha256U
 
 		progress := func(dl, total int64) {
 			m.mu.Lock()
+			defer m.mu.Unlock()
+			if m.opID != op {
+				return
+			}
 			m.state.Downloaded = dl
 			m.state.Total = total
 			if total > 0 {
@@ -194,17 +315,22 @@ func (m *firmwareUpdateManager) startFirmwareDownload(version, assetURL, sha256U
 					m.state.Percent = 100
 				}
 			}
-			m.mu.Unlock()
+			m.state.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 		}
 
 		var downloadErr error
 		for attempt := 1; attempt <= 3; attempt++ {
 			if attempt > 1 {
 				m.mu.Lock()
+				if m.opID != op {
+					m.mu.Unlock()
+					return
+				}
 				m.state.Message = fmt.Sprintf("下载中断，正在重试 (%d/3)…", attempt)
 				m.state.Downloaded = 0
 				m.state.Total = 0
 				m.state.Percent = 0
+				m.state.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 				m.mu.Unlock()
 				select {
 				case <-ctx.Done():
@@ -225,18 +351,21 @@ func (m *firmwareUpdateManager) startFirmwareDownload(version, assetURL, sha256U
 			}
 		}
 		if downloadErr != nil {
-			m.fail(downloadErr)
+			m.failFor(op, downloadErr)
+			return
+		}
+		if !m.currentOp(op) {
 			return
 		}
 
-		m.set(FirmwareUpdateState{
+		m.setFor(op, FirmwareUpdateState{
 			State:   "verifying",
 			Version: version,
 			Percent: 100,
 			Message: "正在校验升级包…",
 		})
-		if err := installFirmwareOverlay(archivePath, version, m); err != nil {
-			m.fail(err)
+		if err := installFirmwareOverlay(archivePath, version, m, op); err != nil {
+			m.failFor(op, err)
 		}
 	}()
 
@@ -261,21 +390,25 @@ func (m *firmwareUpdateManager) startFirmwareUpload(archivePath, version string)
 		Percent: 100,
 		Message: "正在校验升级包…",
 	}
-	if cur, ok := m.begin(st); !ok {
+	cur, op, ok := m.begin(st)
+	if !ok {
 		return cur, nil
 	}
 
 	go func() {
-		if err := installFirmwareOverlay(archivePath, version, m); err != nil {
-			m.fail(err)
+		if err := installFirmwareOverlay(archivePath, version, m, op); err != nil {
+			m.failFor(op, err)
 		}
 	}()
 
 	return st, nil
 }
 
-func installFirmwareOverlay(archivePath, expectedVersion string, m *firmwareUpdateManager) error {
+func installFirmwareOverlay(archivePath, expectedVersion string, m *firmwareUpdateManager, op uint64) error {
 	defer os.Remove(archivePath)
+	if !m.currentOp(op) {
+		return errFirmwareCanceled
+	}
 	stageDir := filepath.Join(firmwareUpdateDir, firmwareStageSubdir)
 	if err := os.RemoveAll(stageDir); err != nil {
 		return fmt.Errorf("清理升级暂存目录失败: %w", err)
@@ -307,13 +440,19 @@ func installFirmwareOverlay(archivePath, expectedVersion string, m *firmwareUpda
 	}
 
 	oldVersion := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(buildinfo.Version), "v"), "V")
+	if !m.currentOp(op) {
+		return errFirmwareCanceled
+	}
 	pruneFirmwareBackups(1)
 	backupDir, err := backupFirmwareFiles(oldVersion)
 	if err != nil {
 		return fmt.Errorf("备份当前版本失败: %w", err)
 	}
 
-	m.set(FirmwareUpdateState{
+	if !m.currentOp(op) {
+		return errFirmwareCanceled
+	}
+	m.setFor(op, FirmwareUpdateState{
 		State:           "installing",
 		Version:         manifest.Version,
 		PreviousVersion: oldVersion,
@@ -325,11 +464,14 @@ func installFirmwareOverlay(archivePath, expectedVersion string, m *firmwareUpda
 	if err != nil {
 		return err
 	}
+	if !m.currentOp(op) {
+		return errFirmwareCanceled
+	}
 	if err := startDetachedScript(scriptPath, firmwareLogPath); err != nil {
 		return fmt.Errorf("启动安装脚本失败: %w", err)
 	}
 
-	m.set(FirmwareUpdateState{
+	m.setFor(op, FirmwareUpdateState{
 		State:           "restarting",
 		Version:         manifest.Version,
 		PreviousVersion: oldVersion,
@@ -689,7 +831,7 @@ func cleanupFirmwareUpdateDir(keepArchive string) {
 		if keepArchive != "" && full == keepArchive {
 			continue
 		}
-		if strings.HasPrefix(name, "upload-") || name == firmwareArchiveName || name == "result.json.tmp" {
+		if strings.Contains(name, ".part.") || strings.HasPrefix(name, "upload-") || name == firmwareArchiveName || name == "result.json.tmp" {
 			_ = os.Remove(full)
 		}
 	}

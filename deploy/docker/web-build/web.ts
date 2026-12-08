@@ -409,11 +409,34 @@ const backend: Backend = {
         localStorage.removeItem("snet_token");
         showPage("login-page");
       }
+      if (res.status === 409) {
+        try {
+          const j = JSON.parse(text);
+          return {
+            state: (j.state || "verifying") as UpgradeProgress["state"],
+            version: j.version,
+            message: j.message || "升级正在进行中",
+            downloaded: 0,
+            total: 0,
+            percent: Number(j.percent) || 0,
+            updatedAt: j.updatedAt,
+            stale: !!j.stale,
+            applyRunning: !!j.applyRunning,
+            busy: true,
+          } as UpgradeProgress;
+        } catch {
+          // Fall through to the generic error.
+        }
+      }
       let msg = "HTTP " + res.status;
       try { const j = JSON.parse(text); if (j.error) msg = j.error; } catch { if (text) msg = text; }
       throw new Error(msg);
     }
     return JSON.parse(text) as UpgradeProgress;
+  },
+
+  async resetFirmwareUpgrade(): Promise<UpgradeProgress> {
+    return api("/upgrade/reset", { method: "POST" });
   },
 };
 

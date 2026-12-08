@@ -411,6 +411,18 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		writeCtlJSON(w, 200, st)
 	})
 
+	mux.HandleFunc("POST /ctl/upgrade/reset", func(w http.ResponseWriter, r *http.Request) {
+		if !FirmwareUpdateSupported() {
+			writeCtlErr(w, 400, errors.New("当前环境不支持固件自升级"))
+			return
+		}
+		if firmwareApplyRunning() {
+			writeCtlErr(w, 409, errors.New("安装脚本正在运行，暂不能重置"))
+			return
+		}
+		writeCtlJSON(w, 200, defaultFirmwareUpdater.reset())
+	})
+
 	mux.HandleFunc("POST /ctl/upgrade/apply", func(w http.ResponseWriter, r *http.Request) {
 		if !FirmwareUpdateSupported() {
 			writeCtlErr(w, 400, errors.New("当前环境不支持固件自升级"))
@@ -463,7 +475,18 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 			return
 		}
 		if defaultFirmwareUpdater.busy() {
-			writeCtlErr(w, 409, errors.New("升级正在进行中"))
+			st := defaultFirmwareUpdater.status()
+			writeCtlJSON(w, 409, map[string]any{
+				"error":        "升级正在进行中",
+				"state":        st.State,
+				"version":      st.Version,
+				"percent":      st.Percent,
+				"message":      st.Message,
+				"updatedAt":    st.UpdatedAt,
+				"stale":        st.Stale,
+				"applyRunning": st.ApplyRunning,
+				"busy":         true,
+			})
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, firmwareMaxArchive)

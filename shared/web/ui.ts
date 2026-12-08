@@ -32,6 +32,7 @@ let updateCheckDone = false;
 let currentUpgradeState: UpgradeProgress = { state: "idle", downloaded: 0, total: 0, percent: 0 };
 let desktopUpgradeTimer: number | null = null;
 let firmwareUpgradeTimer: number | null = null;
+let firmwareUploadBusy = false;
 
 /* ── Settings (localStorage) ──────────────────────────────────── */
 const SETTINGS_KEY = "snet.settings";
@@ -155,6 +156,10 @@ function isFirmwareClient(): boolean {
   return status?.platform === "openwrt" && status?.upgradeSupported === true;
 }
 
+function isUpgradeBusyState(state: UpgradeProgress["state"]): boolean {
+  return state === "downloading" || state === "verifying" || state === "installing" || state === "restarting";
+}
+
 function canSelfUpgradeClient(): boolean {
   if (isAndroidClient()) return true;
   if (backend?.hasDaemonControl) return true;
@@ -211,10 +216,7 @@ function renderAboutUpdateState(root?: ParentNode | null): void {
   el.className = hasNew ? "about-update new" : "about-update ok";
   el.textContent = hasNew ? `发现新版本 v${latestRelease.version}` : "已是最新版本";
 
-  const upgrading = currentUpgradeState.state === "downloading" ||
-    currentUpgradeState.state === "verifying" ||
-    currentUpgradeState.state === "installing" ||
-    currentUpgradeState.state === "restarting";
+  const upgrading = isUpgradeBusyState(currentUpgradeState.state) || firmwareUploadBusy;
 
   if (upgradeBtn) {
     if (hasNew && canSelfUpgradeClient()) {
@@ -224,6 +226,12 @@ function renderAboutUpdateState(root?: ParentNode | null): void {
     } else {
       upgradeBtn.hidden = true;
     }
+  }
+
+  const fwApplyBtn = scope.querySelector<HTMLButtonElement>("#fw-apply");
+  if (fwApplyBtn) {
+    fwApplyBtn.disabled = upgrading;
+    fwApplyBtn.textContent = firmwareUploadBusy ? "正在上传…" : upgrading ? "升级进行中…" : "上传并升级";
   }
 
   if (dockerBox) {
@@ -255,6 +263,7 @@ function renderUpgradeProgressBox(root?: ParentNode | null): void {
   const metaEl = scope.querySelector<HTMLElement>("#upgrade-progress-meta");
   const errBox = scope.querySelector<HTMLElement>("#upgrade-error-box");
   const errLog = scope.querySelector<HTMLElement>("#upgrade-error-log");
+  const resetBtn = scope.querySelector<HTMLButtonElement>("#upgrade-reset");
 
   const pct = Math.max(0, Math.min(100, Math.round(st.percent || 0)));
   const okState = st.state === "restarting" || st.state === "success";
@@ -294,6 +303,12 @@ function renderUpgradeProgressBox(root?: ParentNode | null): void {
       errBox.hidden = true;
       errLog.textContent = "";
     }
+  }
+  if (resetBtn) {
+    // Calculate staleness on the daemon (device clock may differ from the
+    // browser). Never offer reset while an apply script is still running.
+    const stale = isUpgradeBusyState(st.state) && st.stale === true && st.applyRunning !== true;
+    resetBtn.hidden = !(st.state === "error" || stale);
   }
 }
 
@@ -428,6 +443,23 @@ function startFirmwareUpgradePolling(targetVer: string): void {
 
   firmwareUpgradeTimer = window.setInterval(() => { void tick(); }, 1000);
   void tick();
+}
+
+// When the settings modal opens, surface an upgrade that is already running
+// (for example one started from another tab or before a page refresh) and
+// resume polling instead of showing only a busy error on the next upload.
+async function syncFirmwareUpgradeState(): Promise<void> {
+  if (!isFirmwareClient() || !backend.firmwareUpgradeStatus) return;
+  try {
+    const st = await backend.firmwareUpgradeStatus();
+    applyUpgradeProgress(st);
+    if (isUpgradeBusyState(st.state)) {
+      startFirmwareUpgradePolling(st.version || "");
+    }
+  } catch {
+    // The session may be gone while snetd restarts; the polling path reads
+    // the persisted result once the console reconnects.
+  }
 }
 
 async function triggerClientUpgrade(): Promise<void> {
@@ -2935,6 +2967,7 @@ function openSettingsModal() {
                 升级失败，请前往 <a id="upgrade-manual-link" href="https://github.com/S-shidi/Snet/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases 页面手动下载 ↗</a>
               </div>
             </div>
+            <button type="button" id="upgrade-reset" class="btn ghost sm" hidden>重置升级状态</button>
           </div>
 
           ${isFirmwareClient() ? `<details class="settings-firmware-update" id="fw-upgrade-manual">
@@ -2972,6 +3005,7 @@ function openSettingsModal() {
     onBody: (body) => {
       const msg = body.querySelector<HTMLElement>("#s-msg")!;
       renderAboutUpdateState(body);
+      void syncFirmwareUpgradeState();
       void checkForUpdatesOnce().then(() => renderAboutUpdateState(body));
 
       const checkBtn = body.querySelector<HTMLButtonElement>("#btn-check-update");
@@ -3031,6 +3065,8 @@ function openSettingsModal() {
           return;
         }
         fwApply.disabled = true;
+        firmwareUploadBusy = true;
+        renderAboutUpdateState(document);
         setMsg("正在启动升级…");
         try {
           let st: UpgradeProgress;
@@ -3044,13 +3080,42 @@ function openSettingsModal() {
           }
           applyUpgradeProgress(st);
           startFirmwareUpgradePolling(st.version || "");
-          setMsg("升级已启动");
+          if (st.busy) {
+            setMsg("已有升级正在进行，本次上传未执行；下面显示当前升级进度。", "warn");
+          } else {
+            setMsg("升级已启动");
+          }
         } catch (e) {
           setMsg(String(e), "err");
         } finally {
-          fwApply.disabled = false;
+          firmwareUploadBusy = false;
+          renderAboutUpdateState(document);
         }
       });
+
+      body.querySelector<HTMLButtonElement>("#upgrade-reset")?.addEventListener("click", async (e) => {
+        const btn = e.currentTarget as HTMLButtonElement;
+        if (!backend.resetFirmwareUpgrade) {
+          toast("当前环境不支持重置升级状态", "err");
+          return;
+        }
+        btn.disabled = true;
+        try {
+          const st = await backend.resetFirmwareUpgrade();
+          applyUpgradeProgress(st);
+          const fwMsg = body.querySelector<HTMLElement>("#fw-msg");
+          if (fwMsg) {
+            fwMsg.className = "msg ok";
+            fwMsg.textContent = "已重置升级状态，可重新上传或检查更新";
+          }
+          toast("已重置升级状态");
+        } catch (err) {
+          toast(String(err), "err");
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
       const deviceIdEl = body.querySelector<HTMLElement>("#s-device-id");
       const copyDeviceID = async () => {
         if (!status?.deviceId) return;
