@@ -4110,6 +4110,18 @@ function planUsagePair(used: number | undefined, limit: number): string {
   return hasUsed ? `${used} / 不限` : "不限";
 }
 
+function planMetricHTML(label: string, used: number | undefined, limit: number, valueText: string): string {
+  const n = typeof used === "number" && Number.isFinite(used) ? Math.max(0, used) : 0;
+  const pct = limit > 0 ? Math.min(100, Math.round((n / limit) * 100)) : 0;
+  const hot = limit > 0 && pct >= 80;
+  return `<div class="plan-metric">
+    <div class="plan-metric-head"><span>${label}</span><b>${esc(valueText)}</b></div>
+    ${limit > 0
+      ? `<div class="plan-meter${hot ? " hot" : ""}"><i style="width:${pct}%"></i></div>`
+      : `<div class="plan-meter unlimited"><i></i></div>`}
+  </div>`;
+}
+
 async function openPlanDetail(nid: string) {
   let info: NetInfoDetail | undefined = ownerInfo[nid];
   if (!info?.plan) {
@@ -4133,18 +4145,24 @@ async function openPlanDetail(nid: string) {
     title: "网络套餐",
     body: `<div class="plan-detail">
       <div class="plan-detail-head">
-        <div><b>${esc(plan.name || plan.id)}</b><code>${esc(plan.id)}</code></div>
-        <span class="pill ${plan.isDefault ? "ok" : "accent"}">${plan.isDefault ? "默认套餐" : "当前套餐"}</span>
+        <div class="plan-detail-title">
+          <b>${esc(plan.name || plan.id)}</b>
+          <span class="pill ${plan.isDefault ? "ok" : "accent"}">${plan.isDefault ? "默认套餐" : "当前套餐"}</span>
+        </div>
+        <code class="plan-detail-id">#${esc(plan.id)}</code>
       </div>
-      ${plan.description ? `<p class="hint">${esc(plan.description)}</p>` : ""}
-      <div class="plan-detail-grid">
-        <div><span>子网路由</span><b>${esc(planUsagePair(usage?.routes, plan.maxRoutes))}</b></div>
-        <div><span>加入设备</span><b>${esc(planUsagePair(usage?.devices, plan.maxDevices))}</b></div>
-        <div><span>公网访问</span><b>${esc(planUsagePair(usage?.ingress, plan.maxIngress))}</b></div>
-        <div><span>中继流量（本月）</span><b>${esc(relayText)}</b></div>
+      ${plan.description ? `<p class="plan-detail-desc">${esc(plan.description)}</p>` : ""}
+      <div class="plan-detail-expiry">
+        <div><span>有效期</span><b>${esc(planTimeLabel(expiresAt))}</b></div>
+        <small>${esc(planRemainingLabel(expiresAt))}</small>
       </div>
-      <div class="plan-expiry"><span>有效期</span><b>${esc(planTimeLabel(expiresAt))}</b><small>${esc(planRemainingLabel(expiresAt))}</small></div>
-      <p class="hint">达到上限后会保留已有资源，但新增设备、路由或公网访问会被拒绝。套餐到期后自动回退到默认套餐。</p>
+      <div class="plan-metric-grid">
+        ${planMetricHTML("子网路由", usage?.routes, plan.maxRoutes, planUsagePair(usage?.routes, plan.maxRoutes))}
+        ${planMetricHTML("加入设备", usage?.devices, plan.maxDevices, planUsagePair(usage?.devices, plan.maxDevices))}
+        ${planMetricHTML("公网访问", usage?.ingress, plan.maxIngress, planUsagePair(usage?.ingress, plan.maxIngress))}
+        ${planMetricHTML("中继流量（本月）", usage?.relayBytes, plan.relayQuotaBytes, relayText)}
+      </div>
+      <p class="plan-detail-note">达到上限后会保留已有资源，但新增设备、路由或公网访问会被拒绝。套餐到期后自动回退到默认套餐。</p>
     </div>`,
     footer: '<button data-close class="btn ghost">关闭</button>',
   });
