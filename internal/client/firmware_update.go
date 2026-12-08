@@ -307,7 +307,7 @@ func installFirmwareOverlay(archivePath, expectedVersion string, m *firmwareUpda
 	}
 
 	oldVersion := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(buildinfo.Version), "v"), "V")
-	pruneFirmwareBackups(2)
+	pruneFirmwareBackups(1)
 	backupDir, err := backupFirmwareFiles(oldVersion)
 	if err != nil {
 		return fmt.Errorf("备份当前版本失败: %w", err)
