@@ -4030,7 +4030,7 @@ async function openWireGuardExportModal(nid: string) {
           <label for="wg-gateway">出口网关</label>
           <select id="wg-gateway" class="form-control">${options}</select>
         </div>
-        <p class="hint">配置将通过该节点的公网入口接入网络。官方 Hub 未加入时会自动接入。</p>
+        <p class="hint">配置将通过该节点的公网入口接入网络，选择官方Hub未开启时将会自动开启。</p>
         <p class="msg" id="wg-gateway-state"></p>
       </div>`,
     footer: `<button data-close class="btn ghost">取消</button><button id="wg-generate" class="btn" disabled>生成配置</button>`,
