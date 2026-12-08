@@ -2176,6 +2176,11 @@ async function openIngressModal(nid: string) {
             await backend.deleteIngress!({ nid, routeId: id });
             toast("已删除");
             await refreshIngressInfo();
+            // The server revokes the target device's ingress consent when its
+            // last mapping is gone; refresh peer/owner snapshots so the
+            // "已允许公网访问" note disappears with the now-hidden switch.
+            await refreshPeerSubnets(true);
+            await refreshOwnerInfo(true);
             renderNetworkDetail();
             await openIngressModal(nid);
           } catch (err) {
