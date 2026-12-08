@@ -2818,7 +2818,7 @@ function openSettingsModal() {
       </section>
 
       <section class="settings-group">
-        <div class="settings-group-head"><h3>连接</h3><span>网络发现与端口映射</span></div>
+        <div class="settings-group-head"><h3>连接</h3><span>端口映射与默认服务器</span></div>
         <div class="settings-card">
           <div class="settings-row">
             <div class="settings-row-main">
@@ -2832,15 +2832,9 @@ function openSettingsModal() {
           </div>
           <p class="settings-note ${natErr && !natLines.length ? "err" : ""}" id="s-nat-state">${!status ? "后台服务未运行" : !natEnabled ? "已关闭" : natLines.length ? `已映射 ${natLines.length} 个端口` : natErr ? "自动端口映射不可用" : "正在等待路由器分配映射…"}</p>
           <div class="settings-note muted settings-nat-list" id="s-nat-list">${natLines.map(esc).join("<br>")}${natErr ? `<div class="err">端口 ${natErr.port}: ${esc(natErrorLabel(natErr.error))}</div>` : ""}</div>
-        </div>
-      </section>
-
-      <section class="settings-group">
-        <div class="settings-group-head"><h3>协调服务器</h3><span>新建网络的默认地址</span></div>
-        <div class="settings-card">
           <div class="settings-server-config">
             <div class="form-label-row">
-              <label for="s-default-server">默认服务器地址</label>
+              <label for="s-default-server">协调服务器</label>
               <a class="settings-link" href="https://github.com/S-shidi/Snet/blob/master/docs/server-deployment.md" target="_blank" rel="noopener noreferrer">如何创建协调服务器？</a>
             </div>
             <div class="settings-server-input-row">
