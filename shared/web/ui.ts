@@ -2831,12 +2831,12 @@ function openSettingsModal() {
           <p class="settings-note ${natErr && !natLines.length ? "err" : ""}" id="s-nat-state">${!status ? "后台服务未运行" : !natEnabled ? "已关闭" : natLines.length ? `已映射 ${natLines.length} 个端口` : natErr ? "自动端口映射不可用" : "正在等待路由器分配映射…"}</p>
           <div class="settings-note muted settings-nat-list" id="s-nat-list">${natLines.map(esc).join("<br>")}${natErr ? `<div class="err">端口 ${natErr.port}: ${esc(natErrorLabel(natErr.error))}</div>` : ""}</div>
           <div class="settings-server-config">
-            <div class="form-label-row">
-              <label for="s-default-server">协调服务器</label>
+            <div class="settings-group-head">
+              <h3>协调服务器</h3>
               <a class="settings-link" href="https://github.com/S-shidi/Snet/blob/master/docs/server-deployment.md" target="_blank" rel="noopener noreferrer">如何创建协调服务器？</a>
             </div>
             <div class="settings-server-input-row">
-              <input id="s-default-server" class="form-control" type="url" value="${esc(status?.defaultServer || "")}" placeholder="例如 https://snet.example.com:8090" autocomplete="off" ${!status ? "disabled" : ""} />
+              <input id="s-default-server" class="form-control" type="url" value="${esc(status?.defaultServer || "")}" placeholder="例如 https://snet.example.com:8090" autocomplete="off" aria-label="协调服务器地址" ${!status ? "disabled" : ""} />
               <button id="s-default-server-save" type="button" class="btn sm" ${!status ? "disabled" : ""}>保存</button>
             </div>
             <p class="msg" id="s-default-server-msg"></p>
