@@ -85,6 +85,7 @@ header::after {
 }
 .header-right { display: flex; align-items: center; gap: 10px; flex: none; --wails-draggable: no-drag; }
 .header-actions { display: flex; align-items: center; gap: 10px; }
+#btn-refresh.is-refreshing svg { animation: spin .8s linear infinite; }
 header .btn.icon {
   width: 32px; height: 32px; padding: 0; border-radius: 8px;
 }
@@ -146,36 +147,16 @@ header button, header a, header input, header .network-tabs { --wails-draggable:
 }
 .wails-desktop .header-inner .brand,
 .wails-desktop .header-inner .header-right,
-.wails-desktop .header-inner .header-actions,
-.wails-desktop .header-inner .header-more { pointer-events: auto; }
+.wails-desktop .header-inner .header-actions { pointer-events: auto; }
 .wails-desktop .network-tabs { position: relative; z-index: 1; }
 .wails-desktop header { user-select: none; }
 
 /* Android WebView: the native VPN service is controlled from MainActivity.
    Hide desktop/web start affordances that do not apply to the mobile shell. */
 .wails-android #header-svc-btn,
-.wails-android #s-start-daemon,
-.wails-android [data-action="refresh"].android-hidden {
+.wails-android #s-start-daemon {
   display: none !important;
 }
-
-/* ── header dropdown (mobile) ───────────── */
-.header-more { position: relative; }
-.header-dropdown {
-  position: absolute; top: 100%; right: 0; margin-top: 4px;
-  background: var(--card2); border: 1px solid var(--border2); border-radius: var(--radius-s);
-  box-shadow: 0 8px 28px rgba(0,0,0,.45); min-width: 120px;
-  z-index: 30; overflow: hidden; animation: dropIn .12s ease-out;
-}
-.header-dropdown[hidden] { display: none; }
-.dropdown-item {
-  display: block; width: 100%; padding: 8px 14px; font-size: 13px; font-family: inherit;
-  background: none; border: none; color: var(--text); text-align: left; cursor: pointer;
-  transition: background .1s;
-}
-.dropdown-item:hover { background: rgba(255,255,255,.06); }
-.dropdown-item:last-child { color: var(--err); }
-@keyframes dropIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 
 /* ── live-dot ───────────────────────────── */
 .live-dot { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); white-space: nowrap; }
@@ -1579,12 +1560,6 @@ pre.code { user-select: all; }
   .detail-actions .btn { flex: 1 1 auto; }
 }
 @keyframes sheetUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
-
-/* ── show more-button only on narrow ─── */
-@media (min-width: 481px) {
-  .header-more { display: none; }
-  .header-actions { display: flex; gap: 10px; }
-}
 
 /* ── WireGuard export ─────────────────────────────────────────── */
 .wg-export-result { display: flex; flex-direction: column; gap: 18px; align-items: stretch; }

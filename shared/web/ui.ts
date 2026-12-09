@@ -600,6 +600,8 @@ function checkForUpdatesOnce(force = false): Promise<void> {
 /* ── Refresh ──────────────────────────────────────────────────── */
 let refreshing = false;
 let refreshAgain = false;
+let refreshForce = false;
+let refreshPromise: Promise<void> | null = null;
 let lastAndroidNetSig = "";
 
 // Android needs a new VpnService.Builder when the set of joined networks (or
@@ -667,65 +669,82 @@ async function refreshAfterDeviceChange() {
   await refresh();
 }
 
-async function refresh() {
+async function refresh(force = false): Promise<void> {
   if (refreshing) {
     refreshAgain = true;
-    return;
+    refreshForce = refreshForce || force;
+    return refreshPromise ?? Promise.resolve();
   }
   refreshing = true;
-  do {
-    refreshAgain = false;
-    try {
-      status = await backend.status();
-    } catch {
-      status = null;
-    }
-    try {
-      const target = localStorage.getItem("snet_upgrade_target");
-      if (target && status?.version && compareClientVersions(status.version, target) >= 0) {
-        localStorage.removeItem("snet_upgrade_target");
-        toast(`已升级到 v${status.version}`);
-      }
-    } catch {
-      // localStorage is unavailable in some embedded views.
-    }
-    const notice = status?.notice;
-    if (notice?.text) {
-      let seen = "";
+  refreshForce = force;
+  refreshPromise = (async () => {
+    do {
+      refreshAgain = false;
+      const runForce = refreshForce;
+      refreshForce = false;
       try {
-        seen = localStorage.getItem("snet-notice") || "";
+        status = await backend.status();
+      } catch {
+        status = null;
+      }
+      try {
+        const target = localStorage.getItem("snet_upgrade_target");
+        if (target && status?.version && compareClientVersions(status.version, target) >= 0) {
+          localStorage.removeItem("snet_upgrade_target");
+          toast(`已升级到 v${status.version}`);
+        }
       } catch {
         // localStorage is unavailable in some embedded views.
       }
-      if (seen !== notice.text) {
+      const notice = status?.notice;
+      if (notice?.text) {
+        let seen = "";
         try {
-          localStorage.setItem("snet-notice", notice.text);
+          seen = localStorage.getItem("snet-notice") || "";
         } catch {
-          // Ignore; the toast still shows on this refresh.
+          // localStorage is unavailable in some embedded views.
         }
-        toast(notice.text);
+        if (seen !== notice.text) {
+          try {
+            localStorage.setItem("snet-notice", notice.text);
+          } catch {
+            // Ignore; the toast still shows on this refresh.
+          }
+          toast(notice.text);
+        }
       }
-    }
-    // Render the shell and tabs from the local status immediately. Owner/peer
-    // requests go to the coordination server and can take seconds (or time
-    // out on a flaky uplink); waiting for them before the first paint left the
-    // whole page blank.
-    renderHeader();
-    renderNetworks();
-    void checkForUpdatesOnce();
-    await Promise.all([refreshOwnerInfo(), refreshPeerSubnets(), refreshWireGuardExports(), refreshIngressInfo()]);
-    renderHeader();
-    renderNetworks();
-    renderNetworkDetail();
-    renderStatus();
-    notifyAndroidNetworkConfig();
-    // Drive the Android VpnService from the authoritative daemon status, not
-    // from individual UI actions. This is what starts the TUN after a pending
-    // join is approved in the background, and stops it when the last network
-    // is switched off.
-    syncAndroidVpnState();
-  } while (refreshAgain);
-  refreshing = false;
+      // Render the shell and tabs from the local status immediately. Owner/peer
+      // requests go to the coordination server and can take seconds (or time
+      // out on a flaky uplink); waiting for them before the first paint left the
+      // whole page blank.
+      renderHeader();
+      renderNetworks();
+      if (!runForce) void checkForUpdatesOnce();
+      await Promise.all([
+        refreshOwnerInfo(runForce),
+        refreshPeerSubnets(runForce),
+        refreshWireGuardExports(runForce),
+        refreshIngressInfo(),
+      ]);
+      renderHeader();
+      renderNetworks();
+      renderNetworkDetail();
+      renderStatus();
+      notifyAndroidNetworkConfig();
+      // Drive the Android VpnService from the authoritative daemon status, not
+      // from individual UI actions. This is what starts the TUN after a pending
+      // join is approved in the background, and stops it when the last network
+      // is switched off.
+      syncAndroidVpnState();
+    } while (refreshAgain);
+  })();
+  try {
+    await refreshPromise;
+  } finally {
+    refreshing = false;
+    refreshPromise = null;
+    refreshForce = false;
+  }
 }
 
 /* ── Owner info cache ─────────────────────────────────────────── */
@@ -5033,7 +5052,22 @@ function bindEvents() {
   });
   $("#btn-create")?.addEventListener("click", openCreateModal);
   $("#btn-join")?.addEventListener("click", openJoinModal);
-  $("#btn-refresh")?.addEventListener("click", async () => { await refresh(); toast("已刷新"); });
+  $("#btn-refresh")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget as HTMLButtonElement;
+    if (btn.classList.contains("is-refreshing")) return;
+    btn.classList.add("is-refreshing");
+    btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
+    try {
+      await refresh(true);
+      if (status) toast("已刷新");
+      else toast("刷新失败：后台服务不可用", "err");
+    } finally {
+      btn.classList.remove("is-refreshing");
+      btn.disabled = false;
+      btn.removeAttribute("aria-busy");
+    }
+  });
   $("#btn-leave-all")?.addEventListener("click", async () => {
     try {
       await backend.leave("");
@@ -5044,25 +5078,6 @@ function bindEvents() {
     await refresh();
   });
 
-  // Mobile header dropdown
-  const btnMore = $("#btn-more") as HTMLButtonElement | null;
-  const dropdown = $("#header-dropdown") as HTMLElement | null;
-  if (btnMore && dropdown) {
-    btnMore.addEventListener("click", (e) => {
-      e.stopPropagation();
-      dropdown.hidden = !dropdown.hidden;
-    });
-    document.addEventListener("click", () => { dropdown.hidden = true; });
-    dropdown.querySelectorAll<HTMLElement>("[data-action]").forEach((item) => {
-      item.addEventListener("click", () => {
-        dropdown.hidden = true;
-        const action = item.dataset.action;
-        if (action === "refresh") void refresh();
-        else if (action === "info") openSettingsModal();
-        else if (action === "logout") { /* logout handled in adapter */ window.dispatchEvent(new Event("snet-logout")); }
-      });
-    });
-  }
 }
 
 /* ── Init ─────────────────────────────────────────────────────── */
