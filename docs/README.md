@@ -29,6 +29,7 @@
 
 ## 发布
 
+| [`release-notes-v1.4.2-test1.md`](release-notes-v1.4.2-test1.md) | v1.4.2-test1 发布说明（测试版） |
 | 文档 | 用途 |
 |---|---|
 | [`RELEASING.md`](RELEASING.md) | 客户端与 shared 发布流程、tag、GHCR 与回滚 |

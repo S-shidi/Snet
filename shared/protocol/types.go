@@ -446,8 +446,13 @@ type NetworkPlan struct {
 	MaxDevices      int    `json:"maxDevices"`
 	MaxIngress      int    `json:"maxIngress"`
 	RelayQuotaBytes int64  `json:"relayQuotaBytes"`
-	IsDefault       bool   `json:"isDefault"`
-	Enabled         bool   `json:"enabled"`
+	// AllowHubRoute permits the official relay Hub to be used as a delegated
+	// subnet-route target. Nil means the field is absent (old server); clients
+	// treat nil as allowed for backward compatibility. New servers always set
+	// an explicit value: default plans start false, legacy/upgraded plans true.
+	AllowHubRoute *bool `json:"allowHubRoute,omitempty"`
+	IsDefault     bool  `json:"isDefault"`
+	Enabled       bool  `json:"enabled"`
 	// NetworkCount is populated by the admin list endpoint only.
 	NetworkCount int   `json:"networkCount,omitempty"`
 	CreatedAt    int64 `json:"createdAt"`
@@ -479,6 +484,7 @@ type CreatePlanReq struct {
 	MaxDevices      int    `json:"maxDevices"`
 	MaxIngress      int    `json:"maxIngress"`
 	RelayQuotaBytes int64  `json:"relayQuotaBytes"`
+	AllowHubRoute   *bool  `json:"allowHubRoute,omitempty"`
 	Enabled         *bool  `json:"enabled,omitempty"`
 }
 
@@ -490,6 +496,7 @@ type UpdatePlanReq struct {
 	MaxDevices      *int    `json:"maxDevices,omitempty"`
 	MaxIngress      *int    `json:"maxIngress,omitempty"`
 	RelayQuotaBytes *int64  `json:"relayQuotaBytes,omitempty"`
+	AllowHubRoute   *bool   `json:"allowHubRoute,omitempty"`
 	Enabled         *bool   `json:"enabled,omitempty"`
 }
 

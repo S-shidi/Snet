@@ -1437,6 +1437,9 @@ async function openSubnetRouteModal(nid: string) {
   // ownerInfo snapshot when available so the modal opens immediately.
   let routes: RelayRoute[] = [];
   let nodes: NetNode[] = [];
+  // Old servers omit allowHubRoute; treat absence as allowed so an upgraded
+  // client does not lose the Hub target before the server is upgraded.
+  let allowHub = true;
   if (canManage) {
     let info: NetInfoDetail | undefined = ownerInfo[nid];
     if (!info) {
@@ -1450,6 +1453,7 @@ async function openSubnetRouteModal(nid: string) {
     if (info) {
       routes = info.routes ?? [];
       nodes = (info.nodes ?? []) as unknown as NetNode[];
+      allowHub = info.plan?.allowHubRoute !== false;
     }
   }
   if (!nodes.length) {
@@ -1462,7 +1466,7 @@ async function openSubnetRouteModal(nid: string) {
   // delegated to the owner is honoured by the gateway itself (it forwards
   // the traffic towards the LAN) and by the other members (they send the
   // traffic through the owner's tunnel).
-  const targets = nodes.filter((n) => n.id);
+  const targets = nodes.filter((n) => n.id && (allowHub || !n.isHub));
 
   const renderRows = (list: RelayRoute[]) => {
     if (!list.length) {
@@ -1495,6 +1499,7 @@ async function openSubnetRouteModal(nid: string) {
   const ownerSection = canManage
     ? `<div class="route-config">
         <p class="hint">私有网段/单 IP 经目标节点访问局域网；公网单 IP（/32）将作为目标节点的互联网出口。与本地局域网冲突的网段会自动跳过。</p>
+        ${allowHub ? "" : '<p class="hint">当前套餐不允许新增中继HUB路由；已有路由保留，删除后不可重新添加。</p>'}
         <div class="route-form">
           <div class="route-field route-field-node">
             <label for="sr-target">目标节点</label>
@@ -1778,7 +1783,8 @@ function roleLabel(role: string): string {
 
 /* ── Members modal ────────────────────────────────────────────── */
 // deviceLabel renders "设备名称 (短ID)"; falls back to whichever part is present.
-function deviceLabel(nd: { deviceName?: string; deviceId?: string }): string {
+function deviceLabel(nd: { deviceName?: string; deviceId?: string; isHub?: boolean }): string {
+  if (nd.isHub) return "中继HUB";
   const name = nd.deviceName?.trim();
   const id = nd.deviceId || "";
   if (name && id) return `${esc(name)} <span class="muted mono">(${esc(id)})</span>`;
@@ -1787,7 +1793,8 @@ function deviceLabel(nd: { deviceName?: string; deviceId?: string }): string {
   return "-";
 }
 
-function deviceLabelText(nd: { deviceName?: string; deviceId?: string }): string {
+function deviceLabelText(nd: { deviceName?: string; deviceId?: string; isHub?: boolean }): string {
+  if (nd.isHub) return "中继HUB";
   const name = nd.deviceName?.trim();
   const id = nd.deviceId || "";
   if (name && id) return `${name} (${id})`;
@@ -3609,7 +3616,7 @@ function memberSummaryHTML(n: NetInfo, r: PeersResp | undefined, selfRole: strin
     const crown = role === "owner" && !nd.isHub
       ? `<span class="network-owner-mark" title="我创建的网络" aria-label="我创建的网络">${ICON_CROWN}</span>`
       : "";
-    const name = nd.isHub ? "WireGuard HUB" : (selfAwareDeviceName(nd, isSelf) || (nd.id || "").slice(0, 8));
+    const name = nd.isHub ? "中继HUB" : (selfAwareDeviceName(nd, isSelf) || (nd.id || "").slice(0, 8));
     const icon = state === "offline" ? cross : arrow;
     const stateHTML = isSelf
       ? `<span class="member-summary-self" role="status" title="当前设备">本设备</span>`
@@ -3723,7 +3730,7 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
     const deviceName = shownDeviceName || (nd.deviceId || "").slice(0, 8);
     const nameHTML = deviceName ? (shownDeviceName ? esc(deviceName) : `<span class="muted mono">${esc(deviceName)}</span>`) : "-";
     const hubName = nd.isHub
-      ? `<span class="hub-name">${statusDot}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M17.5 19a4.5 4.5 0 0 0 .5-8.97A6.5 6.5 0 0 0 5.2 12.2 3.5 3.5 0 0 0 6.5 19h11Z"/></svg> WireGuard HUB</span>`
+      ? `<span class="hub-name">${statusDot}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M17.5 19a4.5 4.5 0 0 0 .5-8.97A6.5 6.5 0 0 0 5.2 12.2 3.5 3.5 0 0 0 6.5 19h11Z"/></svg> 中继HUB</span>`
       : `${statusDot}${crown}${nameHTML}`;
     const selfPublic = n.relayPath?.publicIP || nd.publicIPv4 || (isPublicEndpoint4(nd.endpoint) ? nd.endpoint : "");
     const peerPublic = [nd.publicIPv4, pd?.public, pd?.addr, pd?.lan, nd.endpoint].find(isPublicEndpoint4) || "";
@@ -4701,9 +4708,9 @@ function bindNetworkDetailEvents() {
     const nid = detailNid;
     if (el.dataset.detailKick) {
       const isHub = el.dataset.hub === "1";
-      const title = isHub ? "移除官方 Hub" : "移除成员";
+      const title = isHub ? "移除中继HUB" : "移除成员";
       const message = isHub
-        ? "移除官方 Hub 后，公网访问将停止，通过该 Hub 接入的第三方设备将断开连接。确定吗？"
+        ? "移除中继HUB后，公网访问将停止，通过该中继HUB接入的第三方设备将断开连接。确定吗？"
         : "移除该成员？该设备将立即断开。";
       if (!(await confirmDialog(title, message, true))) return;
       const btn = el as HTMLButtonElement;
