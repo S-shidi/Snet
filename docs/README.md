@@ -29,6 +29,7 @@
 
 ## 发布
 
+| [`release-notes-v1.4.3.md`](release-notes-v1.4.3.md) | v1.4.3 正式版发布说明 |
 | [`release-notes-v1.4.3-test2.md`](release-notes-v1.4.3-test2.md) | v1.4.3-test2 发布说明（测试版） |
 | [`release-notes-v1.4.3-test1.md`](release-notes-v1.4.3-test1.md) | v1.4.3-test1 发布说明（测试版） |
 | [`release-notes-v1.4.2-test1.md`](release-notes-v1.4.2-test1.md) | v1.4.2-test1 发布说明（测试版） |
