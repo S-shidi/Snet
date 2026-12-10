@@ -2262,18 +2262,22 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
 .plan-detail-expiry span { color: var(--dim); font-size: 11.5px; }
 .plan-detail-expiry b { font-size: 13px; }
 .plan-detail-expiry small { color: var(--dim); font-size: 11.5px; text-align: right; }
-.plan-metric-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.plan-metric-grid { display: grid; grid-template-columns: 1fr; gap: 8px; }
 .plan-metric {
-  padding: 12px; border: 1px solid var(--border); border-radius: 12px;
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px;
   background: rgba(13,19,30,.35);
 }
 .plan-metric-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .plan-metric-head span { color: var(--dim); font-size: 11.5px; }
 .plan-metric-head b { font-size: 12.5px; font-weight: 600; }
-.plan-meter { height: 5px; margin-top: 10px; border-radius: 999px; overflow: hidden; background: rgba(154,170,197,.16); }
+.plan-meter { height: 5px; margin-top: 8px; border-radius: 999px; overflow: hidden; background: rgba(154,170,197,.16); }
 .plan-meter i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent2); }
 .plan-meter.hot i { background: var(--warn); }
 .plan-meter.unlimited i { width: 100%; background: rgba(76,198,160,.45); }
+.plan-flag-value { font-size: 12px !important; }
+.plan-flag.allowed .plan-flag-value { color: var(--ok); }
+.plan-flag.denied .plan-flag-value { color: var(--dim); }
+.plan-flag-hint { margin-top: 4px; color: var(--dim); font-size: 11px; line-height: 1.45; }
 .plan-detail-note {
   margin: 0; padding: 10px 12px; border-radius: 10px;
   background: rgba(110,146,255,.07); border: 1px solid rgba(110,146,255,.14);
@@ -2284,7 +2288,6 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
   .plan-detail-id { align-self: flex-start; }
   .plan-detail-expiry { align-items: flex-start; flex-direction: column; }
   .plan-detail-expiry small { text-align: left; }
-  .plan-metric-grid { grid-template-columns: 1fr; }
 }
 
 /* ── public ingress summary + form ───────────────────────────── */

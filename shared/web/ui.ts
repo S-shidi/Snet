@@ -4326,6 +4326,13 @@ function planMetricHTML(label: string, used: number | undefined, limit: number, 
   </div>`;
 }
 
+function planFlagHTML(label: string, allowed: boolean, hint: string): string {
+  return `<div class="plan-metric plan-flag ${allowed ? "allowed" : "denied"}">
+    <div class="plan-metric-head"><span>${label}</span><b class="plan-flag-value">${allowed ? "允许" : "禁止"}</b></div>
+    <div class="plan-flag-hint">${esc(hint)}</div>
+  </div>`;
+}
+
 async function openPlanDetail(nid: string) {
   let info: NetInfoDetail | undefined = ownerInfo[nid];
   if (!info?.plan) {
@@ -4345,6 +4352,9 @@ async function openPlanDetail(nid: string) {
   const expiresAt = Number(info?.planExpiresAt) || 0;
   const relayLimit = plan.relayQuotaBytes > 0 ? fmtBytes(plan.relayQuotaBytes) : "不限";
   const relayText = usage ? `${fmtBytes(usage.relayBytes)} / ${relayLimit}` : relayLimit;
+  // Old servers omit allowHubRoute; treat absence as allowed so an upgraded
+  // client keeps showing Hub routes exactly as the server still permits.
+  const allowHub = plan.allowHubRoute !== false;
   openModal({
     title: "网络套餐",
     body: `<div class="plan-detail">
@@ -4365,6 +4375,7 @@ async function openPlanDetail(nid: string) {
         ${planMetricHTML("加入设备", usage?.devices, plan.maxDevices, planUsagePair(usage?.devices, plan.maxDevices))}
         ${planMetricHTML("公网访问", usage?.ingress, plan.maxIngress, planUsagePair(usage?.ingress, plan.maxIngress))}
         ${planMetricHTML("中继流量（本月）", usage?.relayBytes, plan.relayQuotaBytes, relayText)}
+        ${planFlagHTML("中继HUB路由", allowHub, allowHub ? "允许把中继HUB作为子网路由目标。" : "只阻止新增中继HUB路由，已有路由保留。")}
       </div>
       <p class="plan-detail-note">达到上限后会保留已有资源，但新增设备、路由或公网访问会被拒绝。套餐到期后自动回退到默认套餐。</p>
     </div>`,
