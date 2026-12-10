@@ -12,6 +12,8 @@
 | [`../deploy-prod/manual-client/README.md`](../deploy-prod/manual-client/README.md) | 二进制 + systemd 客户端 |
 | [`MAC-DEV-NOTES.md`](MAC-DEV-NOTES.md) | macOS 客户端开发、签名与 LaunchDaemon |
 | [`NETWORK-TROUBLESHOOTING.md`](NETWORK-TROUBLESHOOTING.md) | 直连、中继、NAT、路由排障；中继HUB 开关；成员测试 UDP `19433` |
+| [`SNETCTL.md`](SNETCTL.md) | `snetctl` 命令、daemon 控制接口与 Hub register |
+| [`HARDWARE.md`](HARDWARE.md) | OpenWrt 固件构建、设备刷机与一键升级 |
 | [`ONLINE-STATUS-LOGIC.md`](ONLINE-STATUS-LOGIC.md) | 在线状态判定 |
 
 ## 服务端（Cell）

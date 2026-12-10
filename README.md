@@ -2,6 +2,8 @@
 
 # Snet
 
+`wireguard` · `p2p` · `nat-traversal` · `self-hosted` · `openwrt` · `android` · `macos` · `windows`
+
 **建立一个独属于你的私人或办公网络，无论你在何处，你的网络始终都在线**
 
 P2P 直连 + 按需中继 · macOS / Windows / Android / NAS / iOS
@@ -26,16 +28,23 @@ P2P 直连 + 按需中继 · macOS / Windows / Android / NAS / iOS
 
 Snet 是一个开箱即用的私有网络。离开公司或家之后，你仍然可以访问公司与家里的网络和服务。Snet 把你的多台设备加入同一个虚拟网络，使用体验接近本地局域网。
 
-- **全平台**：macOS、Windows、Android、Linux / Docker / 群晖 NAS；桌面端支持多网络并行，Android 采用稳定的单网络模式。
+- **全平台**：macOS、Windows、Android、Linux / Docker / 群晖 NAS；桌面端支持多网络并行。
 - **P2P 优先，按需中继**：LAN、IPv6、NAT 打洞优先；同 LAN 直连失败时自动尝试公网 hairpin，最后回退 Relay v2。
 - **路径与地址可见**：成员卡片展示真实公网地址、直连 / 中继状态、NAT 类型和子网路由。
 - **成员连通性测试**：在网络详情对任意成员执行「测试」，通过隧道内 UDP 测试包报告响应速度与丢包，不依赖系统 ICMP。
 - **标准 WireGuard 接入**：一键生成 `.conf` 和二维码，手机、软路由、任何标准 WireGuard 客户端都能直接导入。
-- **官方 Hub / 原生网关**：无需改造现有 LAN，通过 Hub 或委派路由访问内网网段；网络创建者可在「网络详情 → 更多 → 中继HUB」启用或关闭官方中继，关闭会移除 Hub 节点并停用依赖它的公网访问。
+- **中继HUB / 原生网关**：无需改造现有 LAN，通过中继HUB或委派路由访问内网网段；网络创建者可在「网络详情 → 更多 → 中继HUB」启用或关闭中继HUB，关闭会移除 Hub 节点并停用依赖它的公网访问。
 - **创建权限可控**：自建协调服务器可在管理后台设置开放创建、验证码限制或完全禁止；客户端创建时会自动读取策略并提示验证码。
-- **冲突网段强制覆盖**：委派子网与本机局域网重叠时默认跳过；桌面/Linux 可显式“强制”并确认覆盖（本地该网段将不可达，覆盖协调/中继地址会被拒绝）。Android 暂不支持强制覆盖。
+- **冲突网段强制覆盖**：委派子网与本机局域网重叠时默认跳过；桌面/Linux 可显式“强制”并确认覆盖（本地该网段将不可达，覆盖协调/中继地址会被拒绝）。Android 当前为稳定的单网络模式，暂不支持强制覆盖。
 - **CGNAT 子网路由**：委派路由支持 `100.64.0.0/10` 共享地址段（运营商 CGNAT），可用于访问处于多层 NAT 后的内网；公网仍只接受单个 `/32` 出口 IP，不提供 `0.0.0.0/0` 全局出口。
-- **自托管协调服务器**：客户端不内置官方默认协调服务器；在设置中填写默认地址后，创建网络会自动带入，并可直接打开部署说明。
+- **内置官方默认协调服务器**：客户端内置官方默认地址，安装后可直接创建网络；自定义地址在创建网络时填写，也可在设置中保存为默认地址或预置 `config.json` 的 `defaultServerUrl`。自托管部署见下方「快速部署协调服务端」。
+
+### 和 Tailscale/ZeroTier 有什么区别？
+
+- 完全自托管，协调服务器、Relay、ingress 全部跑在自己的服务器上
+- 不依赖第三方 SaaS
+- 支持 OpenWrt 硬件固件（玩客云/NanoPi 一键刷机）
+- 客户端内置官方默认服务器，开箱即用
 
 ### 典型场景
 
@@ -45,13 +54,19 @@ Snet 是一个开箱即用的私有网络。离开公司或家之后，你仍然
 - **异地组网**：把分布在不同城市、不同 NAT 后的机器拉进同一个网段。
 - **小团队办公网络**：自建一套协调服务端，数据与链路都掌握在自己手里。
 
+**什么时候不适合用 Snet？**
+
+- 需要 0.0.0.0/0 全局出口（翻墙）——Snet 明确不提供
+- 需要多租户隔离的 SaaS——当前为单 Cell 私有化部署
+- 需要流媒体加速或 CDN——Snet 是组网工具，不是加速器
+
 > 本仓库包含客户端与硬件固件。协调服务端（`snetserv`）、Relay（`relay`）与公网 ingress（`snet-edge`）为独立服务端组件，其职责与端口见下文；管理台 `admin-server` 为私有组件，不在本说明内。
 
 ## 架构一览
 
 ![SNET 架构](docs/assets/snet-architecture.png)
 
-客户端（`snetd` + Web 控制台 + `snetctl`）只连接你自己的 Cell；服务端按职责拆成三个容器，一个 Cell 即可独立运行、备份、升级与故障隔离。
+客户端（`snetd` + Web 控制台 + `snetctl`）默认连接内置官方协调服务器，也可在创建网络时指定自建 Cell；服务端核心为 `snetserv` + `relay`，可选 `snet-edge`，一个 Cell 即可独立运行、备份、升级与故障隔离。
 
 ```text
 客户端 ──443/80──► snet-edge (Caddy ingress) ──► snetserv:8090
@@ -65,35 +80,22 @@ WireGuard App ──51821/udp─► snetserv（内嵌 Hub, snet-hub0）
 |---|---|---|---|
 | `snetserv` | `ghcr.io/s-shidi/snet-snetserv:vX.Y.Z` | 协调 API、设备 / 网络 / IP 分配、成员与公钥、子网路由；内嵌 Hub | `8090/tcp`、`8091/udp`、`51821/udp`、内部 `8096/tcp` |
 | `relay` | `ghcr.io/s-shidi/snet-relay:vX.Y.Z` | Relay v2 中继数据面，直连 / 打洞失败时回退 | `8092/udp`；指标与健康检查 `8094/tcp`（仅本机） |
-| `snet-edge` | `ghcr.io/s-shidi/snet-edge:vX.Y.Z` | Go 内嵌 Caddy 的公网 ingress（80/443、TLS 入口），与 `snetserv` 共享网络命名空间 | `80/tcp`、`443/tcp` |
+| `snet-edge` | `ghcr.io/s-shidi/snet-edge:vX.Y.Z` | 可选组件，负责 80/443 入口与 TLS 证书自动签发；已有外部 Caddy/Nginx 时可跳过。Go 内嵌 Caddy，与 `snetserv` 共享网络命名空间 | `80/tcp`、`443/tcp` |
 
 ## 安装客户端
 
+> 如果你使用自建协调服务器，请先完成下方「快速部署协调服务端」，再回来安装客户端。
+
 - **macOS（Apple Silicon）**：从 [Latest Release](https://github.com/S-shidi/Snet/releases/latest) 下载 `.dmg`。
 - **Windows**：从 [Latest Release](https://github.com/S-shidi/Snet/releases/latest) 下载 `Snet-v*-win-Setup.zip`，解压后运行安装程序。
-- **Android**：从 [Latest Release](https://github.com/S-shidi/Snet/releases/latest) 下载 APK。当前为单网络模式。
+- **Android**：从 [Latest Release](https://github.com/S-shidi/Snet/releases/latest) 下载 APK。
 - **NAS / Linux**：[Docker 客户端部署](deploy-prod/docker-client/README.md)。
 
-客户端首次启动后打开 Web 控制台，设置管理密码，然后通过邀请链接加入网络。使用自建服务端时，在「设置 → 协调服务器」填写 `https://snet.example.com:8090`（或预置 `config.json` 的 `defaultServerUrl`）。在「设置 → 关于与更新」中可检查最新版本并一键升级（macOS 自动挂载 `.dmg` 替换应用并重启，Windows 静默运行 NSIS 安装器并重启，Android 自动下载 `.apk` 并调起系统安装器，玩客云固件下载 overlay 后替换 `snetd`/`snetctl` 与 Web 资源并重启 procd 服务，必要时可手动上传升级包并填写 SHA-256；Docker / Linux Web 端仍展示宿主机 `docker compose pull && docker compose up -d` 一键复制命令）。
+客户端首次启动后打开 Web 控制台，设置管理密码，然后通过邀请链接加入网络。创建网络时默认使用内置官方协调服务器；使用自建服务端时，在创建网络弹窗中填写 `https://snet.example.com:8090`，也可在「设置 → 协调服务器」保存为默认地址或预置 `config.json` 的 `defaultServerUrl`。在「设置 → 关于与更新」中可检查最新版本并一键升级（macOS 自动挂载 `.dmg` 替换应用并重启，Windows 静默运行 NSIS 安装器并重启，Android 自动下载 `.apk` 并调起系统安装器，玩客云固件下载 overlay 后替换 `snetd`/`snetctl` 与 Web 资源并重启 procd 服务，必要时可手动上传升级包并填写 SHA-256；Docker / Linux Web 端仍展示宿主机 `docker compose pull && docker compose up -d` 一键复制命令）。
 
 ### 命令行（snetctl）
 
-`snetctl` 随二进制发行包和固件提供，可在没有 Web 控制台时管理本机 daemon，或从启用了内置 Hub 的 SnetServ 获取本设备的 WireGuard 连接信息：
-
-```bash
-# 本机 daemon 状态（默认 http://127.0.0.1:19432）
-snetctl status
-
-# 获取 Hub 连接信息；device-id 需为 8-64 位字母、数字、'-' 或 '_'
-snetctl hub register \
-  --server https://snet.example.com \
-  --device-id <device-id> \
-  --network <network-slug> \
-  --token <device-token> \
-  --wg-endpoint 203.0.113.10:51820
-```
-
-`hub register` 调用 `POST /api/hub/register`，以 `X-Device-Token` 鉴权，返回 Hub 公钥、endpoint 与应路由的 CIDR；设备需已是该网络成员。`--wg-endpoint` 可省略，提供时会顺带更新本节点在 Hub 侧的 endpoint。加 `--json` 输出服务端原始 JSON，可直接交给 `jq`。device-id 不合法时会在本地报错，不发送请求；Hub 数据面未就绪时返回 HTTP 503。
+`snetctl` 随二进制发行包和固件提供，可在没有 Web 控制台时管理本机 daemon。高级用户可通过 `snetctl hub register` 为设备获取 Hub 连接信息，详见 [`docs/SNETCTL.md`](docs/SNETCTL.md)。
 
 ## Docker / NAS
 
@@ -110,7 +112,7 @@ docker compose up -d
 ghcr.io/s-shidi/snet-client:latest
 ```
 
-镜像 tag 统一为 `vX.Y.Z`（与 Git tag 相同，带 `v` 前缀），`latest` 跟随最新稳定版。生产环境建议固定版本，例如 `ghcr.io/s-shidi/snet-client:v1.4.5`。自 `v1.2.4` 起不再提供无 `v` 前缀的镜像 tag，旧 compose 里的 `snet-client:1.2.3` 需改为 `snet-client:v1.4.5`。
+镜像 tag 统一为 `vX.Y.Z`（与 Git tag 相同，带 `v` 前缀），`latest` 跟随最新稳定版。生产环境建议固定版本，例如 `ghcr.io/s-shidi/snet-client:v1.4.3`。自 `v1.2.4` 起不再提供无 `v` 前缀的镜像 tag，旧 compose 里的 `snet-client:1.2.3` 需改为 `snet-client:v1.4.3`。
 
 Web 控制台：
 
@@ -122,12 +124,12 @@ http://<主机IP>:8081
 
 ## 快速开始：部署协调服务端（Cell）
 
-Snet 的协调服务端以 Docker 运行，按职责分为三个组件（见上方架构与端口表）；管理台 `admin-server` 为私有组件，不在本说明内。
+Snet 的协调服务端以 Docker 运行，核心为 `snetserv` + `relay`，另有可选的 `snet-edge`（见上方架构与端口表）；管理台 `admin-server` 为私有组件，不在本说明内。
 
 - **snetserv**：签发邀请与成员令牌、分配虚拟 IP、维护成员在线状态与子网路由；直接使用 `-tls-cert` / `-tls-key` 提供 HTTPS，无需额外反向代理。内嵌 Hub 在内核 WireGuard 上创建 `snet-hub0` 并监听 `51821/udp`，标准 WireGuard 客户端可直接接入。
 - **relay**：多个 relay 可共用一组密钥组成中继池；同一 Cell 的 `snetserv` 与 `relay` 必须使用一致的密钥，指标端口不对公网开放。
-- **snet-edge**：把发往本 Cell 域名的 `80/443` 请求交给协调服务，负责入口与证书，无需外部 Caddy / nginx。
-- 一个可独立运行、备份、升级与故障隔离的单元称为一个 **Cell**：`snetserv` + `relay` + `snet-edge`。同一主机可运行多个 Cell，但 Compose 项目名、容器名、端口、数据目录与密钥必须互不相同。
+- **snet-edge（可选）**：把发往本 Cell 域名的 `80/443` 请求交给协调服务，负责入口与证书；已有外部 Caddy / nginx 时可跳过。
+- 一个可独立运行、备份、升级与故障隔离的单元称为一个 **Cell**：`snetserv` + `relay`，通常再配可选的 `snet-edge`。同一主机可运行多个 Cell，但 Compose 项目名、容器名、端口、数据目录与密钥必须互不相同。
 - 镜像版本与客户端保持一致，使用 `vX.Y.Z`；`latest` 跟随最新稳定版。
 
 **前置条件**：Linux + Docker Compose v2、内核 `wireguard` 模块（`modprobe wireguard`）、公网域名 A 记录指向本机；放行 `443/tcp`、`80/tcp`、`8090/tcp`、`8091/udp`、`8092/udp`、`51821/udp`（`8094/tcp` 与 `8096/tcp` 不暴露公网）。
@@ -144,7 +146,9 @@ sudo ./deploy-prod/server/install-cell.sh \
 
 普通用户只需要提供域名和邮箱。脚本自动完成：探测公网 IP；拉取 `snet-{snetserv,relay,edge}` 镜像（默认 `latest`）；创建 `/opt/stacks/snet/{compose.yaml,.env,data}`；生成密钥和创建验证码；自动推导 API/Hub/Relay/证书路径；校验 Compose 后启动；证书缺失时自动签发并安装续期 hook。
 
-`.env` 默认只保留域名、名称、密钥和创建策略；端口、URL、Hub、证书路径、ingress/限流全部走默认值。需要固定版本时加 `--version v1.4.5`。
+> 已有外部 Caddy / Nginx 时可跳过 `snet-edge`：编辑生成的 `compose.yaml`，删除 `edge` 服务以及 `server` 服务里的 `80:80` / `443:443` 端口映射，执行 `docker compose up -d server relay`，再由外部代理把域名转发到 `127.0.0.1:8090`（`snetserv` 自带 TLS）。
+
+`.env` 默认只保留域名、名称、密钥和创建策略；端口、URL、Hub、证书路径、ingress/限流全部走默认值。需要固定版本时加 `--version v1.4.3`。
 
 常用选项：`--name`（默认 `snet`）、`--version`、`--email`、`--public-create`、`--create-code`、`--no-start`、`--force`。完整说明见 [协调服务端部署](docs/server-deployment.md)。
 
@@ -168,6 +172,8 @@ bash scripts/hardware/build-firmware.sh --list
 bash scripts/hardware/build-firmware.sh --device NanoPi-R5C
 bash scripts/hardware/build-firmware.sh --all
 ```
+
+支持玩客云 S805、NanoPi R5C 等设备；玩客云固件构建后通过 USB 线刷工具刷入，NanoPi R5C 写入 SD/eMMC，详见 [`docs/HARDWARE.md`](docs/HARDWARE.md)。
 
 固件会注入 `snetd`、`snetctl`、共享 Web UI、procd 服务以及预置域名 `snet.lan`（插上网线，在浏览器输入 `http://snet.lan` 即可访问 SNET 控制台；如果 `snet.lan` 无法访问，请检查你的主路由器 DNS 设置，或手动使用设备 IP 访问）。
 
@@ -198,7 +204,9 @@ macOS / Windows 的完整打包流程见 [`docs/MAC-DEV-NOTES.md`](docs/MAC-DEV-
 - [Docker 客户端 / NAS](deploy-prod/docker-client/README.md)
 - [二进制 + systemd 客户端](deploy-prod/manual-client/README.md)
 - [协调服务端部署（Cell）](docs/server-deployment.md)
-- [硬件固件](scripts/hardware/README.md)
+- [snetctl 命令行](docs/SNETCTL.md)
+- [硬件固件构建与刷机](docs/HARDWARE.md)
+- [硬件固件构建框架](scripts/hardware/README.md)
 - [网络排障](docs/NETWORK-TROUBLESHOOTING.md)
 - [在线状态逻辑](docs/ONLINE-STATUS-LOGIC.md)
 - [文档索引](docs/README.md)
@@ -209,4 +217,4 @@ macOS / Windows 的完整打包流程见 [`docs/MAC-DEV-NOTES.md`](docs/MAC-DEV-
 
 ## 许可证
 
-客户端组件使用 **BSD 3-Clause**。服务端、管理台和 relay 是独立私有组件，不在本仓库中；它们不适用本仓库的 BSD 许可证。详见 [`LICENSE`](LICENSE) 和 [`COMMERCIAL.md`](COMMERCIAL.md)。
+客户端组件使用 BSD 3-Clause。服务端（`snetserv`、`relay`、`snet-edge`）与管理台为独立私有组件，不在本仓库中，不适用本仓库的 BSD 许可证。如需商业使用或私有化部署，见 [`COMMERCIAL.md`](COMMERCIAL.md)。

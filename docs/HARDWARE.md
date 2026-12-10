@@ -1,0 +1,85 @@
+# OpenWrt 硬件固件
+
+Snet 提供 OpenWrt 固件构建与刷机流程，当前支持玩客云 S805、NanoPi R5C 等设备。构建框架位于 [`scripts/hardware/`](../scripts/hardware/README.md)，产物默认输出到 `dist/hardware/<device>/`。
+
+## 支持设备
+
+| 设备 | 架构 | 典型刷机方式 |
+|---|---|---|
+| 玩客云 / WankeCloud S805 | armv7 | Amlogic USB 线刷工具写入 eMMC |
+| NanoPi R5C | arm64 | 写入 SD 卡；按厂商流程写入 eMMC |
+
+固件会注入：
+
+- `snetd`、`snetctl`
+- 共享 Web UI（`/www/snet`）
+- `/etc/init.d/snetd` procd 服务
+- `snet.lan` 本地域名与首次启动初始化脚本
+
+## 构建
+
+依赖：Debian/Ubuntu 或 openEuler/Fedora 的 `patch gawk unzip bzip2 zstd make gcc perl`，以及 `yq` 或 Python 3 + PyYAML。
+
+```bash
+# 查看设备矩阵
+bash scripts/hardware/build-firmware.sh --list
+
+# 构建单个设备
+bash scripts/hardware/build-firmware.sh --device NanoPi-R5C
+bash scripts/hardware/build-firmware.sh --device WankeCloud
+
+# 构建全部设备
+bash scripts/hardware/build-firmware.sh --all
+```
+
+设备定义在 [`scripts/hardware/devices.yaml`](../scripts/hardware/devices.yaml)；可通过 `imagebuilder_url`、`imagebuilder_version`、`extra_packages` 等字段覆盖默认值。
+
+## 刷入设备
+
+### 玩客云 S805
+
+使用 Amlogic USB Burning Tool 载入构建出的线刷镜像，按工具提示进入刷机模式并写入 eMMC。发布版通常提供：
+
+```text
+Snet-v<version>-wankecloud-s805.burn.img
+Snet-v<version>-wankecloud-s805.burn.img.xz
+Snet-v<version>-wankecloud-overlay.tar.gz
+SHA256SUMS-firmware-v<version>.txt
+```
+
+刷机前校验 SHA256；不要把镜像写入错误的磁盘。
+
+### NanoPi R5C
+
+首次写入 SD 卡（假设卡为 `/dev/sdX`）：
+
+```bash
+gzip -dc dist/hardware/nanopi-r5c/openwrt-24.10.5-rockchip-armv8-friendlyarm_nanopi-r5c-squashfs-sysupgrade.img.gz \
+  | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress
+```
+
+从已有 OpenWrt 升级：
+
+```bash
+sysupgrade -v /path/to/openwrt-24.10.5-rockchip-armv8-friendlyarm_nanopi-r5c-squashfs-sysupgrade.img.gz
+```
+
+写入 eMMC 时使用 FriendlyARM 对应 R5C 的 eMMC 安装流程；先确认设备节点，避免误写。
+
+## 访问控制台
+
+插上网线后，在浏览器打开：
+
+```text
+http://snet.lan
+```
+
+如果 `snet.lan` 无法解析，请检查主路由器 DNS，或直接使用设备 IP 访问。
+
+## 固件升级
+
+玩客云等固件支持设置页一键升级：下载 `Snet-v<version>-wankecloud-overlay.tar.gz`，校验 SHA256 后替换 `snetd`/`snetctl` 与 Web 资源并重启 procd 服务。升级失败会自动从备份恢复。
+
+首次从不支持自升级的旧固件升级，仍需手动应用 overlay 或重新刷机；从该版本起才能后续一键升级。
+
+完整构建参数、设备矩阵与打包细节见 [`scripts/hardware/README.md`](../scripts/hardware/README.md)。
