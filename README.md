@@ -110,7 +110,7 @@ docker compose up -d
 ghcr.io/s-shidi/snet-client:latest
 ```
 
-镜像 tag 统一为 `vX.Y.Z`（与 Git tag 相同，带 `v` 前缀），`latest` 跟随最新稳定版。生产环境建议固定版本，例如 `ghcr.io/s-shidi/snet-client:v1.4.3`。自 `v1.2.4` 起不再提供无 `v` 前缀的镜像 tag，旧 compose 里的 `snet-client:1.2.3` 需改为 `snet-client:v1.4.3`。
+镜像 tag 统一为 `vX.Y.Z`（与 Git tag 相同，带 `v` 前缀），`latest` 跟随最新稳定版。生产环境建议固定版本，例如 `ghcr.io/s-shidi/snet-client:v1.4.4`。自 `v1.2.4` 起不再提供无 `v` 前缀的镜像 tag，旧 compose 里的 `snet-client:1.2.3` 需改为 `snet-client:v1.4.4`。
 
 Web 控制台：
 
@@ -144,7 +144,7 @@ sudo ./deploy-prod/server/install-cell.sh \
 
 普通用户只需要提供域名和邮箱。脚本自动完成：探测公网 IP；拉取 `snet-{snetserv,relay,edge}` 镜像（默认 `latest`）；创建 `/opt/stacks/snet/{compose.yaml,.env,data}`；生成密钥和创建验证码；自动推导 API/Hub/Relay/证书路径；校验 Compose 后启动；证书缺失时自动签发并安装续期 hook。
 
-`.env` 默认只保留域名、名称、密钥和创建策略；端口、URL、Hub、证书路径、ingress/限流全部走默认值。需要固定版本时加 `--version v1.4.3`。
+`.env` 默认只保留域名、名称、密钥和创建策略；端口、URL、Hub、证书路径、ingress/限流全部走默认值。需要固定版本时加 `--version v1.4.4`。
 
 常用选项：`--name`（默认 `snet`）、`--version`、`--email`、`--public-create`、`--create-code`、`--no-start`、`--force`。完整说明见 [协调服务端部署](docs/server-deployment.md)。
 
