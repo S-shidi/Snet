@@ -1,12 +1,12 @@
 {
 	"fixed": {
-		"file_version": "1.4.4",
-		"product_version": "1.4.4"
+		"file_version": "1.4.5",
+		"product_version": "1.4.5"
 	},
 	"info": {
 		"0409": {
-			"FileVersion": "1.4.4",
-			"ProductVersion": "1.4.4",
+			"FileVersion": "1.4.5",
+			"ProductVersion": "1.4.5",
 			"CompanyName": "SNET",
 			"FileDescription": "Snet",
 			"LegalCopyright": "© 2026, SNET",
