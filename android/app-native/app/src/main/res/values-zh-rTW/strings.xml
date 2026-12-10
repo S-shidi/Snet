@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Snet</string>
+    <string name="vpn_notification_channel">Snet 虛擬網路</string>
+    <string name="vpn_notification_title">Snet 虛擬網路</string>
+    <string name="vpn_notification_text">正在保護您的網路連線</string>
+    <string name="disconnect">中斷</string>
+    <string name="battery_title">保持 Snet 在背景執行</string>
+    <string name="battery_message">部分手機會在螢幕關閉後清理 VPN 背景服務。請在電池設定中允許 Snet 不受限制執行。</string>
+    <string name="battery_settings">前往設定</string>
+    <string name="later">稍後</string>
+    <string name="vpn_permission_denied">未授予 VPN 權限</string>
+    <string name="scan_cancelled">已取消掃描</string>
+    <string name="install_permission_missing_title">未授予「安裝未知應用程式」權限</string>
+    <string name="install_permission_missing_message">請在系統設定中允許 Snet 安裝未知應用程式後再試一次。</string>
+    <string name="local_service_start_failed">本機服務啟動失敗：%1$s</string>
+    <string name="apk_redirect_missing">重新導向缺少 Location</string>
+    <string name="apk_downloading">正在下載 APK 安裝檔…</string>
+    <string name="apk_bad_size">下載的 APK 檔案大小異常（%1$d 位元組）</string>
+    <string name="apk_incomplete">下載未完成（%1$d / %2$d 位元組）</string>
+    <string name="apk_invalid">下載的檔案不是有效的 APK 安裝檔</string>
+    <string name="apk_too_many_redirects">重新導向次數過多</string>
+    <string name="install_permission_needed">請授予「安裝未知應用程式」權限以繼續安裝…</string>
+    <string name="install_permission_open_failed">無法開啟安裝權限設定：%1$s</string>
+    <string name="install_permission_failed">權限申請失敗</string>
+    <string name="apk_restarting">下載完成，正在開啟系統安裝介面…</string>
+    <string name="install_launch_failed">無法開啟系統安裝程式：%1$s</string>
+    <string name="install_launcher_failed">無法開啟安裝程式</string>
+    <string name="export_logs">匯出診斷日誌</string>
+    <string name="export_failed">匯出失敗：%1$s</string>
+    <string name="scan_prompt">掃描 Snet 邀請 QR Code</string>
+    <string name="apk_url_empty">APK 下載網址為空</string>
+    <string name="network_request_failed">網路請求失敗</string>
+    <string name="apk_download_failed">下載 APK 失敗：%1$s</string>
+    <string name="apk_verifying">驗證通過，正在準備安裝…</string>
+    <string name="vpn_create_tun_failed">建立 TUN 失敗</string>
+    <string name="vpn_start_failed">啟動失敗：%1$s</string>
+</resources>

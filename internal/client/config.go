@@ -128,6 +128,10 @@ type Config struct {
 	// the user must enter one explicitly.
 	DefaultServerURL string `json:"defaultServerUrl,omitempty"`
 
+	// Language is the UI language preference shared with native shells:
+	// auto, zh-CN, zh-TW or en.
+	Language string `json:"language,omitempty"`
+
 	// NATMapping enables automatic inbound port mapping (UPnP-IGD /
 	// NAT-PMP / PCP) for this device's WireGuard ports. nil means enabled:
 	// the product is zero-config, and a device whose gateway cooperates gets

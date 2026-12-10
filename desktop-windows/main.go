@@ -128,8 +128,8 @@ func setupSystray(app *application.App, window *application.WebviewWindow, svc *
 	tray.OnDoubleClick(func() { showWindow(window) })
 
 	menu := app.NewMenu()
-	statusItem := menu.Add("未连接").SetEnabled(true).SetBitmap(dotIcon(color.RGBA{R: 239, G: 68, B: 68, A: 255}))
-	allowRelayItem := menu.Add("允许本设备作为中继网关").SetBitmap(blankIcon())
+	statusItem := menu.Add(trayT("notConnected")).SetEnabled(true).SetBitmap(dotIcon(color.RGBA{R: 239, G: 68, B: 68, A: 255}))
+	allowRelayItem := menu.Add(trayT("allowRelay")).SetBitmap(blankIcon())
 	// Windows cannot host the delegated relay gateway safely; keep the
 	// capability hidden instead of letting users toggle a non-functional option.
 	allowRelayItem.SetHidden(true)
@@ -142,15 +142,16 @@ func setupSystray(app *application.App, window *application.WebviewWindow, svc *
 		networkItems = append(networkItems, menu.Add("").SetHidden(true).SetEnabled(true))
 	}
 	menu.AddSeparator()
-	routeRoot := menu.AddSubmenu("子网路由")
-	if routeItem := menu.FindByLabel("子网路由"); routeItem != nil {
-		routeItem.SetBitmap(subnetIcon())
+	routeRoot := menu.AddSubmenu(trayT("subnetRoutes"))
+	routeMenuItem := menu.FindByLabel(trayT("subnetRoutes"))
+	if routeMenuItem != nil {
+		routeMenuItem.SetBitmap(subnetIcon())
 	}
-	routeRoot.Add("正在加载…").SetEnabled(false).SetBitmap(blankIcon())
-	openItem := menu.Add("打开控制面板")
+	routeRoot.Add(trayT("loading")).SetEnabled(false).SetBitmap(blankIcon())
+	openItem := menu.Add(trayT("openPanel"))
 	openItem.SetBitmap(windowIcon())
 	openItem.OnClick(func(*application.Context) { showWindow(window) })
-	quitItem := menu.Add("退出 Snet")
+	quitItem := menu.Add(trayT("quit"))
 	quitItem.SetBitmap(quitIcon())
 	quitItem.OnClick(func(*application.Context) {
 		log.Printf("Snet: quit requested from tray")
@@ -158,6 +159,7 @@ func setupSystray(app *application.App, window *application.WebviewWindow, svc *
 		app.Quit()
 	})
 	tray.SetMenu(menu)
+	trayItems = trayMenuItems{status: statusItem, allowRelay: allowRelayItem, routeMenu: routeMenuItem, open: openItem, quit: quitItem}
 	return statusItem, allowRelayItem, networkItems, routeRoot, menu
 }
 
@@ -322,8 +324,9 @@ type trayStatusResponse struct {
 			RelayReady  int  `json:"relayReady"`
 		} `json:"relayPath"`
 	} `json:"networks"`
-	AllowRelay bool `json:"allowRelay"`
-	UseRelay   bool `json:"useRelay"`
+	AllowRelay bool   `json:"allowRelay"`
+	Language   string `json:"language"`
+	UseRelay   bool   `json:"useRelay"`
 }
 
 type trayRoute struct {
@@ -357,7 +360,7 @@ func queryTrayStatus() trayStatus {
 	red := color.RGBA{R: 239, G: 68, B: 68, A: 255}
 	yellow := color.RGBA{R: 217, G: 161, B: 58, A: 255}
 	green := color.RGBA{R: 52, G: 199, B: 123, A: 255}
-	empty := trayStatus{Label: "未连接", Color: red}
+	empty := trayStatus{Label: trayT("notConnected"), Color: red}
 	token, err := readCtlToken()
 	if err != nil {
 		return empty
@@ -379,6 +382,7 @@ func queryTrayStatus() trayStatus {
 	if err := json.NewDecoder(resp.Body).Decode(&st); err != nil {
 		return empty
 	}
+	setTrayLanguage(st.Language)
 	out := empty
 	out.AllowRelay = st.AllowRelay
 	for _, n := range st.Networks {
@@ -398,21 +402,21 @@ func queryTrayStatus() trayStatus {
 		}
 		online := n.Active && n.State != "error" && n.Interface != "" && n.RelayPath != nil &&
 			(n.RelayPath.Ready || n.RelayPath.DirectReady > 0 || n.RelayPath.RelayReady > 0 || hasTraffic)
-		status := "已断开"
+		status := trayT("disconnected")
 		statusColor := color.RGBA{R: 105, G: 118, B: 140, A: 255}
 		switch {
 		case !n.Active:
 		case n.State == "error":
-			status = "异常"
+			status = trayT("error")
 			statusColor = red
 		case online:
-			status = "已连接"
+			status = trayT("connected")
 			statusColor = green
 		case n.Interface != "":
-			status = "等待路径"
+			status = trayT("waitingPath")
 			statusColor = yellow
 		case n.State == "active":
-			status = "启动中"
+			status = trayT("starting")
 			statusColor = yellow
 		}
 		ip := n.IP
@@ -448,7 +452,7 @@ func queryTrayStatus() trayStatus {
 		return a.Name < b.Name
 	})
 	if len(out.Networks) == 0 {
-		out.Label = "未连接"
+		out.Label = trayT("notConnected")
 		out.Color = red
 	}
 	return out
@@ -548,7 +552,7 @@ func rebuildTrayRoutes(root *application.Menu, networks []trayNetwork) {
 		}
 	}
 	if total == 0 {
-		root.Add("暂无子网路由").SetEnabled(false).SetBitmap(subnetIcon())
+		root.Add(trayT("noRoutes")).SetEnabled(false).SetBitmap(subnetIcon())
 	}
 }
 
@@ -558,11 +562,18 @@ func watchTrayStatus(statusItem, allowRelayItem *application.MenuItem, networkIt
 	lastRoutes := "\x00"
 	lastNetworkState := "\x00"
 	for {
+		langChanged := trayLangDirty
+		trayLangDirty = false
 		st := queryTrayStatus()
 		sig := trayRouteSignature(st.Networks)
 		netSig := trayNetworkSignature(st.Networks)
 		changed := false
 		application.InvokeSync(func() {
+			if langChanged {
+				applyTrayLanguage()
+				lastRoutes = "\x00"
+				lastNetworkState = "\x00"
+			}
 			statusItem.SetLabel(st.Label)
 			statusItem.SetBitmap(dotIcon(st.Color))
 			statusItem.SetHidden(len(st.Networks) > 0)

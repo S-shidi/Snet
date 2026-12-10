@@ -22,6 +22,8 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.os.LocaleListCompat
 import androidx.core.content.FileProvider
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
@@ -60,7 +62,7 @@ class MainActivity : AppCompatActivity() {
             startVpnService()
         } else {
             vpnPermissionDenied = true
-            Toast.makeText(this, "未授予 VPN 权限", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.vpn_permission_denied), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -71,7 +73,7 @@ class MainActivity : AppCompatActivity() {
     private val scanLauncher = registerForActivityResult(ScanContract()) { result ->
         val contents = result.contents
         if (contents.isNullOrBlank()) {
-            sendScanError("扫码已取消")
+            sendScanError(getString(R.string.scan_cancelled))
         } else {
             sendScanResult(contents)
         }
@@ -85,12 +87,13 @@ class MainActivity : AppCompatActivity() {
             pendingInstallApk = null
             launchApkInstallIntent(apk)
         } else {
-            sendUpgradeProgress("error", 0, 0, 0, "未授予「安装未知应用」权限", "请在系统设置中允许 Snet 安装未知应用后重试")
+            sendUpgradeProgress("error", 0, 0, 0, getString(R.string.install_permission_missing_title), getString(R.string.install_permission_missing_message))
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyStoredLocale()
         setContentView(R.layout.activity_main)
 
         webView = findViewById(R.id.webview)
@@ -108,10 +111,21 @@ class MainActivity : AppCompatActivity() {
             val err = SnetCore.start(filesDir.absolutePath, 0, 8081)
             if (err.isNotEmpty()) {
                 runOnUiThread {
-                    Toast.makeText(this, "本地服务启动失败: $err", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, getString(R.string.local_service_start_failed, err), Toast.LENGTH_LONG).show()
                 }
             }
         }.start()
+    }
+
+    private fun applyStoredLocale() {
+        val pref = getSharedPreferences("snet", MODE_PRIVATE).getString("language", "auto") ?: "auto"
+        val locales = when (pref) {
+            "zh-CN" -> LocaleListCompat.forLanguageTags("zh-CN")
+            "zh-TW" -> LocaleListCompat.forLanguageTags("zh-TW")
+            "en" -> LocaleListCompat.forLanguageTags("en")
+            else -> LocaleListCompat.getEmptyLocaleList()
+        }
+        AppCompatDelegate.setApplicationLocales(locales)
     }
 
     private fun setVpnActive(active: Boolean) {
@@ -280,7 +294,7 @@ class MainActivity : AppCompatActivity() {
                         308
                     )
                 ) {
-                    val loc = conn.getHeaderField("Location") ?: throw Exception("重定向缺少 Location")
+                    val loc = conn.getHeaderField("Location") ?: throw Exception(getString(R.string.apk_redirect_missing))
                     conn.disconnect()
                     currentUrl = URL(u, loc).toString()
                     redirects++
@@ -291,7 +305,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 val total = conn.contentLengthLong
                 val partFile = File(destFile.parentFile, "${destFile.name}.part")
-                sendUpgradeProgress("downloading", 0, 0L, if (total > 0) total else 0L, "正在下载 APK 安装包…")
+                sendUpgradeProgress("downloading", 0, 0L, if (total > 0) total else 0L, getString(R.string.apk_downloading))
 
                 val header = ByteArray(4)
                 var headerFilled = 0
@@ -316,7 +330,7 @@ class MainActivity : AppCompatActivity() {
                             if (now - lastReportAt >= 80) {
                                 lastReportAt = now
                                 val pct = if (total > 0) ((downloaded * 95L) / total).toInt().coerceIn(0, 95) else 50
-                                sendUpgradeProgress("downloading", pct, downloaded, if (total > 0) total else 0L, "正在下载 APK 安装包…")
+                                sendUpgradeProgress("downloading", pct, downloaded, if (total > 0) total else 0L, getString(R.string.apk_downloading))
                             }
                         }
                         output.flush()
@@ -324,11 +338,11 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (downloaded < 64 * 1024) {
                     partFile.delete()
-                    throw Exception("下载的 APK 文件大小异常 ($downloaded 字节)")
+                    throw Exception(getString(R.string.apk_bad_size, downloaded))
                 }
                 if (total > 0 && downloaded != total) {
                     partFile.delete()
-                    throw Exception("下载未完成 ($downloaded / $total 字节)")
+                    throw Exception(getString(R.string.apk_incomplete, downloaded, total))
                 }
                 if (headerFilled < 4 ||
                     header[0] != 'P'.code.toByte() ||
@@ -337,7 +351,7 @@ class MainActivity : AppCompatActivity() {
                     header[3] != 0x04.toByte()
                 ) {
                     partFile.delete()
-                    throw Exception("下载的文件不是有效的 APK 安装包")
+                    throw Exception(getString(R.string.apk_invalid))
                 }
                 if (destFile.exists()) destFile.delete()
                 if (!partFile.renameTo(destFile)) {
@@ -346,7 +360,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 return
             }
-            throw Exception("重定向次数过多")
+            throw Exception(getString(R.string.apk_too_many_redirects))
         } finally {
             conn?.disconnect()
         }
@@ -356,7 +370,7 @@ class MainActivity : AppCompatActivity() {
         runOnUiThread {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
                 pendingInstallApk = apkFile
-                sendUpgradeProgress("installing", 98, apkFile.length(), apkFile.length(), "请授予「安装未知应用」权限以继续安装…")
+                sendUpgradeProgress("installing", 98, apkFile.length(), apkFile.length(), getString(R.string.install_permission_needed))
                 try {
                     val intent = Intent(
                         Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
@@ -364,7 +378,7 @@ class MainActivity : AppCompatActivity() {
                     )
                     installPermissionLauncher.launch(intent)
                 } catch (e: Exception) {
-                    sendUpgradeProgress("error", 0, 0, 0, "无法打开安装权限设置: ${e.message}", e.message ?: "权限申请失败")
+                    sendUpgradeProgress("error", 0, 0, 0, getString(R.string.install_permission_open_failed, e.message ?: ""), e.message ?: getString(R.string.install_permission_failed))
                 }
                 return@runOnUiThread
             }
@@ -384,14 +398,20 @@ class MainActivity : AppCompatActivity() {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            sendUpgradeProgress("restarting", 100, apkFile.length(), apkFile.length(), "下载完成，正在拉起系统安装界面…")
+            sendUpgradeProgress("restarting", 100, apkFile.length(), apkFile.length(), getString(R.string.apk_restarting))
             startActivity(intent)
         } catch (e: Exception) {
-            sendUpgradeProgress("error", 0, 0, 0, "拉起系统安装器失败: ${e.message}", e.message ?: "拉起安装器失败")
+            sendUpgradeProgress("error", 0, 0, 0, getString(R.string.install_launch_failed, e.message ?: ""), e.message ?: getString(R.string.install_launcher_failed))
         }
     }
 
     inner class NetworkBridge {
+        @JavascriptInterface
+        fun setLanguage(language: String) {
+            getSharedPreferences("snet", MODE_PRIVATE).edit().putString("language", language).apply()
+            runOnUiThread { applyStoredLocale() }
+        }
+
         @JavascriptInterface
         fun setVpnActive(active: Boolean) {
             runOnUiThread { this@MainActivity.setVpnActive(active) }
@@ -428,14 +448,14 @@ class MainActivity : AppCompatActivity() {
                         putExtra(Intent.EXTRA_SUBJECT, "Snet diagnostic log")
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
-                    startActivity(Intent.createChooser(share, "导出诊断日志"))
+                    startActivity(Intent.createChooser(share, getString(R.string.export_logs)))
                 }
                 true
             } catch (e: Exception) {
                 runOnUiThread {
                     Toast.makeText(
                         this@MainActivity,
-                        "导出失败: ${e.message}",
+                        getString(R.string.export_failed, e.message ?: ""),
                         Toast.LENGTH_LONG,
                     ).show()
                 }
@@ -448,7 +468,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 val options = ScanOptions()
                     .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                    .setPrompt("扫描 Snet 邀请二维码")
+                    .setPrompt(getString(R.string.scan_prompt))
                     .setBeepEnabled(false)
                     .setOrientationLocked(false)
                 scanLauncher.launch(options)
@@ -459,7 +479,7 @@ class MainActivity : AppCompatActivity() {
         fun downloadAndInstallApk(url: String) {
             val trimmed = url.trim()
             if (trimmed.isEmpty()) {
-                sendUpgradeProgress("error", 0, 0, 0, "APK 下载地址为空", "APK 下载地址为空")
+                sendUpgradeProgress("error", 0, 0, 0, getString(R.string.apk_url_empty), getString(R.string.apk_url_empty))
                 return
             }
             if (!apkDownloading.compareAndSet(false, true)) {
@@ -481,11 +501,11 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     if (!ok) {
-                        val msg = lastErr?.message ?: "网络请求失败"
-                        sendUpgradeProgress("error", 0, 0, 0, "下载 APK 失败: $msg", msg)
+                        val msg = lastErr?.message ?: getString(R.string.network_request_failed)
+                        sendUpgradeProgress("error", 0, 0, 0, getString(R.string.apk_download_failed, msg), msg)
                         return@Thread
                     }
-                    sendUpgradeProgress("installing", 98, destFile.length(), destFile.length(), "校验通过，正在准备安装…")
+                    sendUpgradeProgress("installing", 98, destFile.length(), destFile.length(), getString(R.string.apk_verifying))
                     promptOrInstallApk(destFile)
                 } finally {
                     apkDownloading.set(false)

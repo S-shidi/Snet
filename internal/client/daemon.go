@@ -632,6 +632,32 @@ func (d *Daemon) SetDefaultServerURL(server string) error {
 	return err
 }
 
+// Language returns the shared UI language preference (auto/zh-CN/zh-TW/en).
+func (d *Daemon) Language() string {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.cfg.Language
+}
+
+// SetLanguage persists the UI language preference so native shells can follow
+// the Web UI setting.
+func (d *Daemon) SetLanguage(lang string) error {
+	switch lang {
+	case "auto", "zh-CN", "zh-TW", "en":
+	default:
+		return fmt.Errorf("无效的语言")
+	}
+	d.mu.Lock()
+	prev := d.cfg.Language
+	d.cfg.Language = lang
+	err := d.save()
+	if err != nil {
+		d.cfg.Language = prev
+	}
+	d.mu.Unlock()
+	return err
+}
+
 // SetNATMapping enables or disables automatic inbound port mapping and
 // persists the choice. Disabling immediately tears down established rules.
 func (d *Daemon) SetNATMapping(enabled bool) error {
@@ -5269,6 +5295,7 @@ func (d *Daemon) Status() (map[string]any, error) {
 		"deviceId":         d.cfg.DeviceID,
 		"deviceName":       d.hostnameLocked(),
 		"defaultServer":    d.cfg.DefaultServerURL,
+		"language":         d.cfg.Language,
 		"wgPort":           d.cfg.WireguardPort,
 		"rxSpeed":          rxSpeed,
 		"txSpeed":          txSpeed,

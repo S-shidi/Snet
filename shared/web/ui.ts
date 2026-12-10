@@ -7,6 +7,7 @@
 import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo, type WireGuardExport, type NetInfoDetail, type PeersResp, type CreateResp, type JoinResp, type PeerDirect, type NetInfo, type NetNode, type RelayRoute, type IngressRoute, type CreateIngressReq, type NetworkCreationPolicy } from "./types.js";
 import { $, esc, SPIN, fmtBytes, onlineCount, toast, copyText, renderQR, loadQR, openModal, closeModal, confirmDialog, initTabs } from "./utils.js";
 import { routeCheck, subnetCheck, subnetWidgetHTML, subnetWidgetInit } from "./subnet.js";
+import { getLocalePreference, setLocale } from "./i18n.js";
 
 // Optional hook: a platform adapter (Android WebView) can call refresh from
 // native code after a background daemon op completes, to reconcile the
@@ -2823,6 +2824,24 @@ function openSettingsModal() {
       </section>
 
       <section class="settings-group">
+        <div class="settings-group-head"><h3>语言</h3><span>界面显示语言</span></div>
+        <div class="settings-card">
+          <div class="settings-row">
+            <div class="settings-row-main">
+              <div class="settings-row-title">界面语言</div>
+              <div class="settings-row-desc">更改后页面会重新加载</div>
+            </div>
+            <select id="s-language" class="form-control" style="width:auto;min-width:140px">
+              <option value="auto">跟随系统</option>
+              <option value="zh-CN" data-i18n-ignore>简体中文</option>
+              <option value="zh-TW" data-i18n-ignore>繁體中文</option>
+              <option value="en" data-i18n-ignore>English</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <section class="settings-group">
         <div class="settings-group-head"><h3>连接</h3><span>端口映射与默认服务器</span></div>
         <div class="settings-card">
           <div class="settings-row">
@@ -3159,6 +3178,24 @@ function openSettingsModal() {
           btn.disabled = false;
         }
       });
+
+      const langSelect = body.querySelector<HTMLSelectElement>("#s-language");
+      if (langSelect) {
+        langSelect.value = getLocalePreference();
+        langSelect.addEventListener("change", async () => {
+          const next = langSelect.value as "auto" | "zh-CN" | "zh-TW" | "en";
+          setLocale(next);
+          try {
+            await Promise.race([
+              backend.setLanguage?.(next),
+              new Promise((resolve) => setTimeout(resolve, 1500)),
+            ]);
+          } catch { /* keep the local preference */ }
+          const android = (globalThis as any).SnetAndroid;
+          try { android?.setLanguage?.(next); } catch { /* native bridge unavailable */ }
+          location.reload();
+        });
+      }
 
       body.querySelector("#s-change-password")?.addEventListener("click", () => {
         openChangePasswordModal();

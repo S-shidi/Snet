@@ -115,6 +115,8 @@ export type DaemonStatus = {
   deviceName?: string;
   /** User-configured coordination server for new networks (empty when unset) */
   defaultServer?: string;
+  /** Shared UI language preference: auto, zh-CN, zh-TW or en */
+  language?: string;
   wgPort?: number;
   rxSpeed?: number;
   txSpeed?: number;
@@ -282,6 +284,8 @@ export interface Backend {
   setServerIP?(ip: string): Promise<void>;
   /** Set the default coordination server for new networks (empty clears) */
   setDefaultServer?(server: string): Promise<void>;
+  /** Persist the UI language preference for native shells */
+  setLanguage?(language: string): Promise<void>;
   /** Set a peer node's role (owner only) */
   setRole?(params: { nid: string; nodeId: string; role: string }): Promise<void>;
   /** Set whether this device acts as a relay gateway. */

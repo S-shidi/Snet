@@ -93,7 +93,7 @@ class SnetVpnService : VpnService() {
 
         val pfd = establishTunnel()
         if (pfd == null) {
-            toast("创建 TUN 失败")
+            toast(getString(R.string.vpn_create_tun_failed))
             stopSelf()
             return START_NOT_STICKY
         }
@@ -102,7 +102,7 @@ class SnetVpnService : VpnService() {
         val err = SnetCore.start(filesDir.absolutePath, pfd.fd, CTL_PORT)
         if (err.isNotEmpty()) {
             Log.e(TAG, "SnetCore.start: $err")
-            toast("启动失败: $err")
+            toast(getString(R.string.vpn_start_failed, err))
             SnetCore.clearTun()
             pfd.close()
             tun = null

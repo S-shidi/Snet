@@ -821,6 +821,25 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		w.WriteHeader(204)
 	})
 
+	mux.HandleFunc("GET /ctl/language", func(w http.ResponseWriter, r *http.Request) {
+		writeCtlJSON(w, 200, map[string]string{"language": d.Language()})
+	})
+
+	mux.HandleFunc("POST /ctl/language", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Language string `json:"language"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.SetLanguage(req.Language); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		w.WriteHeader(204)
+	})
+
 	mux.HandleFunc("GET /ctl/server-ip", func(w http.ResponseWriter, r *http.Request) {
 		writeCtlJSON(w, 200, map[string]string{"ip": d.DefaultServerIP()})
 	})

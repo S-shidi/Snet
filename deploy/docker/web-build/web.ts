@@ -3,6 +3,7 @@
  */
 import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq, NetworkCreationPolicy } from "../../../shared/web/types.js";
 import { init } from "../../../shared/web/ui.js";
+import { initI18n } from "../../../shared/web/i18n.js";
 
 const NS = "/ctl";
 const AUTH_NS = "/ctl/auth";
@@ -201,6 +202,10 @@ const backend: Backend = {
 
   async setDefaultServer(server: string): Promise<void> {
     await api("/default-server", jsonPost("/default-server", { server }));
+  },
+
+  async setLanguage(language: string): Promise<void> {
+    await api("/language", jsonPost("/language", { language }));
   },
 
   async setRole(params: { nid: string; nodeId: string; role: string }): Promise<void> {
@@ -468,6 +473,7 @@ async function routeAfterAuth() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  initI18n();
   // Login form
   const loginSubmit = document.getElementById("login-submit");
   if (loginSubmit) loginSubmit.addEventListener("click", async () => {

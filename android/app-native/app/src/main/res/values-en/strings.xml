@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Snet</string>
+    <string name="vpn_notification_channel">Snet virtual network</string>
+    <string name="vpn_notification_title">Snet virtual network</string>
+    <string name="vpn_notification_text">Protecting your network connection</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="battery_title">Keep Snet running in the background</string>
+    <string name="battery_message">Some phones stop VPN background services after the screen turns off. Allow Snet to run without restrictions in battery settings.</string>
+    <string name="battery_settings">Open settings</string>
+    <string name="later">Later</string>
+    <string name="vpn_permission_denied">VPN permission was not granted</string>
+    <string name="scan_cancelled">Scan cancelled</string>
+    <string name="install_permission_missing_title">Install unknown apps permission not granted</string>
+    <string name="install_permission_missing_message">Allow Snet to install unknown apps in system settings, then try again.</string>
+    <string name="local_service_start_failed">Local service failed to start: %1$s</string>
+    <string name="apk_redirect_missing">Redirect is missing Location</string>
+    <string name="apk_downloading">Downloading APK…</string>
+    <string name="apk_bad_size">Downloaded APK size is invalid (%1$d bytes)</string>
+    <string name="apk_incomplete">Download incomplete (%1$d / %2$d bytes)</string>
+    <string name="apk_invalid">The downloaded file is not a valid APK</string>
+    <string name="apk_too_many_redirects">Too many redirects</string>
+    <string name="install_permission_needed">Grant permission to install unknown apps to continue…</string>
+    <string name="install_permission_open_failed">Unable to open install permission settings: %1$s</string>
+    <string name="install_permission_failed">Permission request failed</string>
+    <string name="apk_restarting">Download complete; opening the system installer…</string>
+    <string name="install_launch_failed">Unable to launch the system installer: %1$s</string>
+    <string name="install_launcher_failed">Unable to launch installer</string>
+    <string name="export_logs">Export diagnostic log</string>
+    <string name="export_failed">Export failed: %1$s</string>
+    <string name="scan_prompt">Scan Snet invite QR code</string>
+    <string name="apk_url_empty">APK download URL is empty</string>
+    <string name="network_request_failed">Network request failed</string>
+    <string name="apk_download_failed">APK download failed: %1$s</string>
+    <string name="apk_verifying">Verification passed; preparing to install…</string>
+    <string name="vpn_create_tun_failed">Failed to create TUN</string>
+    <string name="vpn_start_failed">Start failed: %1$s</string>
+</resources>
