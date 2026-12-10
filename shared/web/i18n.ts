@@ -202,7 +202,7 @@ export function initI18n(): void {
           translateNode(m.target);
           continue;
         }
-        for (const n of m.addedNodes) walk(n);
+        for (let i = 0; i < m.addedNodes.length; i++) walk(m.addedNodes[i]);
         if (m.type === "characterData" && m.target) translateNode(m.target);
       }
     } finally {

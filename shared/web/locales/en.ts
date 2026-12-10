@@ -178,7 +178,7 @@ const enMessages: Record<string, string> = {
   "与节点直连路由": "Direct route via node",
   "已关闭路由": "Route disabled",
   "节点信息不可用": "Node information unavailable",
-  "当前设备": "Current device",
+  
   "正在尝试直连，当前使用中继": "Trying direct connection, currently using relay",
 
   "保存中…": "Saving…",
