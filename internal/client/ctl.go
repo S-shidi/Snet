@@ -224,11 +224,16 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		if req.Tags != nil {
 			tags = *req.Tags
 		}
-		resp, err := d.Create(server, req.Port, req.Name, req.Subnet, approval,
+		createOpts := []shareOpt{
 			ShareOpt(req.Description, tags, req.Visibility),
 			AllowOverlapOpt(req.AllowOverlap != nil && *req.AllowOverlap),
 			CreateCodeOpt(req.CreateCode),
-			DNSLabelOpt(req.DNSLabel))
+			DNSLabelOpt(req.DNSLabel),
+		}
+		if req.DNSEnabled != nil {
+			createOpts = append(createOpts, DNSEnabledOpt(*req.DNSEnabled))
+		}
+		resp, err := d.Create(server, req.Port, req.Name, req.Subnet, approval, createOpts...)
 		if err != nil {
 			writeCtlErr(w, 500, err)
 			return

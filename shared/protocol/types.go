@@ -274,6 +274,9 @@ type CreateNetworkReq struct {
 	// DNSLabel requests a custom network subdomain under .snet. Empty derives
 	// one from the network name or ID.
 	DNSLabel string `json:"dnsLabel,omitempty"`
+	// DNSEnabled publishes .snet names for the new network. Enabling also
+	// joins the Hub, which serves DNS.
+	DNSEnabled bool `json:"dnsEnabled,omitempty"`
 }
 
 type CreateNetworkResp struct {
@@ -698,6 +701,8 @@ type AdminCreateNetworkReq struct {
 	PlanExpiresAt int64 `json:"planExpiresAt,omitempty"`
 	// DNSLabel requests a custom network subdomain under .snet.
 	DNSLabel string `json:"dnsLabel,omitempty"`
+	// DNSEnabled publishes .snet names for the new network.
+	DNSEnabled bool `json:"dnsEnabled,omitempty"`
 }
 
 type AdminCreateNetworkResp struct {

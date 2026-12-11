@@ -1371,12 +1371,12 @@ async function openNetworkSettings(nid: string) {
         <div class="settings-row-main">
           <div class="settings-row-title">启用 .snet 域名</div>
           <div class="settings-row-desc">设备可通过 &lt;设备名&gt;.&lt;子域&gt;.snet 访问；启用会自动加入中继HUB。</div>
-          <div class="form-field snet-subdomain-field" id="s-dns-wrap" ${detail.dnsEnabled ? "" : "hidden"}>
-            <label for="s-dns">.snet 子域</label>
-            <input id="s-dns" class="form-control" type="text" value="${esc(detail.dnsLabel || "")}" placeholder="如 homenet；留空自动生成" maxlength="63" />
-          </div>
         </div>
         <label class="switch"><input id="s-dns-enabled" type="checkbox" ${detail.dnsEnabled ? "checked" : ""} /><span class="slider"></span></label>
+        <div class="form-field snet-subdomain-field" id="s-dns-wrap" ${detail.dnsEnabled ? "" : "hidden"}>
+          <label for="s-dns">.snet 子域</label>
+          <input id="s-dns" class="form-control" type="text" value="${esc(detail.dnsLabel || "")}" placeholder="如 homenet；留空自动生成" maxlength="63" />
+        </div>
       </div>
       <div class="settings-row form-switch-row">
         <div class="settings-row-main"><div class="settings-row-title">新成员加入需创建者批准</div><div class="settings-row-desc">开启后，成员加入请求会出现在待审批列表。</div></div>
@@ -2471,8 +2471,17 @@ function openCreateModal() {
       <div class="form-field">
         <label for="m-name">网络名称</label>
         <input id="m-name" class="form-control" type="text" placeholder="例如：家庭网络" maxlength="64" autofocus />
-        <label for="m-dns" style="margin-top:12px">.snet 子域（可选）</label>
-        <input id="m-dns" class="form-control" type="text" placeholder="例如：homenet；留空自动生成" maxlength="63" />
+      </div>
+      <div class="settings-row form-switch-row network-dns-row">
+        <div class="settings-row-main">
+          <div class="settings-row-title">启用 .snet 域名</div>
+          <div class="settings-row-desc">设备可通过 &lt;设备名&gt;.&lt;子域&gt;.snet 访问；启用会自动加入中继HUB。</div>
+        </div>
+        <label class="switch"><input id="m-dns-enabled" type="checkbox" /><span class="slider"></span></label>
+        <div class="form-field snet-subdomain-field" id="m-dns-wrap" hidden>
+          <label for="m-dns">.snet 子域</label>
+          <input id="m-dns" class="form-control" type="text" placeholder="例如：homenet；留空自动生成" maxlength="63" />
+        </div>
       </div>
       <div class="form-field">
         <div class="form-label-row">
@@ -2555,6 +2564,11 @@ function openCreateModal() {
         policyTimer = setTimeout(() => void refreshPolicy(), 400);
       });
 
+      const dnsToggle = body.querySelector<HTMLInputElement>("#m-dns-enabled")!;
+      const dnsWrap = body.querySelector<HTMLElement>("#m-dns-wrap")!;
+      const syncDNSField = () => { dnsWrap.hidden = !dnsToggle.checked; };
+      dnsToggle.addEventListener("change", syncDNSField);
+      syncDNSField();
       nameInput.focus();
       if (defaultServer) void refreshPolicy();
       else setPolicyNote("请填写协调服务器地址");
@@ -2571,7 +2585,8 @@ function openCreateModal() {
         result.textContent = "";
         try {
           const name = (body.querySelector("#m-name") as HTMLInputElement).value.trim();
-          const dnsLabel = (body.querySelector("#m-dns") as HTMLInputElement | null)?.value.trim() || "";
+          const dnsEnabled = (body.querySelector("#m-dns-enabled") as HTMLInputElement).checked;
+          const dnsLabel = dnsEnabled ? ((body.querySelector("#m-dns") as HTMLInputElement | null)?.value.trim() || "") : "";
           const chk = subnetWidget.check();
           if (!chk.ok) throw new Error(`网段无效：${chk.error}`);
           const subnet = chk.value;
@@ -3810,6 +3825,7 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
     const publicLine = canManage && !nd.isHub
       ? `<div class="member-card-line member-card-public"><span class="member-card-label">公网 IP</span><span class="member-card-value"><code class="member-endpoint">${esc(public4)}</code>${showPublic6 ? `<code class="member-endpoint member-endpoint-v6">${esc(public6)}</code>` : ""}</span></div>`
       : "";
+    const fqdn = nd.dnsName && n.dnsDomain ? `${nd.dnsName}.${n.dnsDomain}` : "";
     const wgExport = nd.deviceId?.startsWith("wg-") ? wgExports[n.networkId]?.[nd.id] : undefined;
     const wgConfig = canManage && wgExport
       ? `<button type="button" class="btn ghost sm" data-wg-config="${esc(nd.id)}" data-wg-name="${esc(nd.deviceName || "WireGuard 客户端")}">查看配置</button>`
@@ -3872,7 +3888,14 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
             <code>${esc(nd.id || "-")}</code>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="13" height="13" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
           </button>
-        </div>`}
+        </div>
+        ${fqdn ? `<div class="member-card-line member-device-line">
+          <span class="member-card-label">域名</span>
+          <button type="button" class="member-device-id" data-copy-dns="${esc(fqdn)}" title="点击复制域名">
+            <code>${esc(fqdn)}</code>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="13" height="13" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+          </button>
+        </div>` : ""}`}
         ${publicLine}
       </div>
       ${foot}
@@ -4464,11 +4487,14 @@ function networkDetailHTML(n: NetInfo): string {
   const planBadge = planName
     ? `<button type="button" class="pill custom-snet-serv custom-plan" data-plan-badge="1" title="网络套餐：${esc(planName)}${n.planExpiresAt ? `，${esc(planTimeLabel(n.planExpiresAt))} 到期` : ""}" aria-label="查看网络套餐">${esc(planName)}</button>`
     : "";
+  const dnsBadge = n.dnsDomain
+    ? `<span class="pill custom-snet-serv custom-dns" title="成员域名后缀：${esc(n.dnsDomain)}">${esc(n.dnsDomain)}</span>`
+    : "";
   const serverBadge = snetServUrl
     ? `<span class="pill custom-snet-serv" title="协调服务：${esc(snetServUrl)}">${esc(snetServLabel)}</span>`
     : "";
-  const badges = planBadge || serverBadge
-    ? `<div class="detail-badges">${planBadge}${serverBadge}</div>`
+  const badges = planBadge || dnsBadge || serverBadge
+    ? `<div class="detail-badges">${planBadge}${dnsBadge}${serverBadge}</div>`
     : "";
   const more = `<div class="detail-more">
     <button type="button" class="btn ghost sm detail-action-label" id="detail-more-btn" title="更多" aria-label="更多">${iconMore}<span>更多</span></button>
@@ -4497,7 +4523,6 @@ function networkDetailHTML(n: NetInfo): string {
       </div>
       <div class="detail-meta-line">
         <span class="detail-net-id"><code>${esc(n.networkId)}</code></span>
-        ${n.dnsDomain ? `<span class="pill custom-snet-serv" title=".snet 域名：${esc(n.dnsDomain)}">${esc(n.dnsDomain)}</span>` : ""}
         <span>↑ ${fmtSpeed(status?.txSpeed)} · ↓ ${fmtSpeed(status?.rxSpeed)}</span>
         <span>NAT ${esc(nat)}</span>
       </div>
@@ -4733,6 +4758,12 @@ function bindNetworkDetailEvents() {
     if (copyNodeEl) {
       const id = copyNodeEl.dataset.copyNodeId || "";
       if (id) await copyText(id, copyNodeEl);
+      return;
+    }
+    const copyDNSEl = target.closest<HTMLButtonElement>("[data-copy-dns]");
+    if (copyDNSEl) {
+      const dns = copyDNSEl.dataset.copyDns || "";
+      if (dns) await copyText(dns, copyDNSEl);
       return;
     }
     const pingEl = target.closest<HTMLButtonElement>("[data-detail-ping]");

@@ -988,8 +988,10 @@ details.cgnat-compact[open] .warn-chevron { transform: rotate(180deg); }
 .settings-row-title { color: var(--text); font-size: 13px; font-weight: 500; }
 .settings-row-desc { margin-top: 3px; color: var(--dim); font-size: 11.5px; line-height: 1.45; overflow-wrap: anywhere; }
 .network-form .settings-row { border-bottom: 0; }
-.network-form .network-dns-row { align-items: flex-start; }
-.snet-subdomain-field { margin-top: 10px; max-width: 420px; }
+.network-form .network-dns-row { align-items: flex-start; flex-wrap: wrap; }
+.network-form .network-dns-row .snet-subdomain-field { flex: 0 0 100%; width: 100%; }
+.snet-subdomain-field { width: 100%; margin-top: 10px; }
+.snet-subdomain-field .form-control { width: 100%; }
 .snet-subdomain-field[hidden] { display: none; }
 .settings-row-actions { display: flex; align-items: center; gap: 6px; flex: none; }
 .settings-device-id {

@@ -250,16 +250,12 @@ func (c *apiClient) noteServerVersion(v string) {
 }
 
 func (c *apiClient) CreateNetwork(publicKey, deviceID, name, subnet string, approvalRequired bool,
-	description string, tags []string, visibility string, allowOverlap bool, createCode string, dnsLabels ...string) (protocol.CreateNetworkResp, error) {
-	dnsLabel := ""
-	if len(dnsLabels) > 0 {
-		dnsLabel = dnsLabels[0]
-	}
+	description string, tags []string, visibility string, allowOverlap bool, createCode, dnsLabel string, dnsEnabled bool) (protocol.CreateNetworkResp, error) {
 	var out protocol.CreateNetworkResp
 	err := c.do(http.MethodPost, "/api/v1/networks", "",
 		protocol.CreateNetworkReq{PublicKey: publicKey, DeviceID: deviceID, Name: name, Subnet: subnet,
 			ApprovalRequired: approvalRequired, Description: description, Tags: tags, Visibility: visibility,
-			AllowOverlap: allowOverlap, CreateCode: createCode, DNSLabel: dnsLabel}, &out)
+			AllowOverlap: allowOverlap, CreateCode: createCode, DNSLabel: dnsLabel, DNSEnabled: dnsEnabled}, &out)
 	return out, err
 }
 

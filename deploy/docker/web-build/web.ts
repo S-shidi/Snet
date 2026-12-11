@@ -111,13 +111,14 @@ const backend: Backend = {
     try { return await api("/status"); } catch { return null; }
   },
 
-  async create(params: { server: string; port: number; name: string; subnet: string; approvalRequired: boolean; createCode?: string; description?: string; tags?: string[]; visibility?: string; dnsLabel?: string }): Promise<CreateResp> {
+  async create(params: { server: string; port: number; name: string; subnet: string; approvalRequired: boolean; createCode?: string; description?: string; tags?: string[]; visibility?: string; dnsLabel?: string; dnsEnabled?: boolean }): Promise<CreateResp> {
     const r = await api("/create", jsonPost("/create", {
       server: params.server,
       name: params.name, subnet: params.subnet, port: params.port,
       approvalRequired: params.approvalRequired,
       createCode: params.createCode ?? "",
       dnsLabel: params.dnsLabel ?? "",
+      dnsEnabled: !!params.dnsEnabled,
     }));
     // The daemon builds the link so the encrypted coordination-server
     // reference is identical to the one used by invite/rotate flows.

@@ -254,7 +254,7 @@ export interface Backend {
   setIngressAllowed?(params: { nid: string; nodeId: string; allow: boolean }): Promise<void>;
 
   /** Create a network */
-  create(params: { server: string; port: number; name: string; subnet: string; approvalRequired: boolean; createCode?: string; description?: string; tags?: string[]; visibility?: string; dnsLabel?: string }): Promise<CreateResp>;
+  create(params: { server: string; port: number; name: string; subnet: string; approvalRequired: boolean; createCode?: string; description?: string; tags?: string[]; visibility?: string; dnsLabel?: string; dnsEnabled?: boolean }): Promise<CreateResp>;
   /** Fetch the target server's public network-creation policy. */
   createPolicy(params: { server: string }): Promise<NetworkCreationPolicy>;
   /** Validate a creation code without creating a network. */

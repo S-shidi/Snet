@@ -1163,7 +1163,8 @@ func (d *Daemon) Create(serverAddr string, port int, name, subnet string, approv
 	if so.dnsLabel != nil {
 		dnsLabel = *so.dnsLabel
 	}
-	resp, err := api.CreateNetwork(d.publicKeyLocked(), d.cfg.DeviceID, name, subnet, approvalRequired, desc, so.tags, vis, so.allowOverlap, createCode, dnsLabel)
+	dnsEnabled := so.dnsEnabled != nil && *so.dnsEnabled
+	resp, err := api.CreateNetwork(d.publicKeyLocked(), d.cfg.DeviceID, name, subnet, approvalRequired, desc, so.tags, vis, so.allowOverlap, createCode, dnsLabel, dnsEnabled)
 	if err != nil {
 		var se *httpStatusErr
 		if usedSaved && errors.As(err, &se) && se.code == http.StatusUnauthorized {

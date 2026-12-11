@@ -59,7 +59,7 @@ func TestCreateNetworkSendsVerificationCode(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, err := newAPIClient(srv.URL, context.Background()).CreateNetwork("", "dev-1", "net", "", false, "", nil, "", false, "SNET-TEST-26")
+	_, err := newAPIClient(srv.URL, context.Background()).CreateNetwork("", "dev-1", "net", "", false, "", nil, "", false, "SNET-TEST-26", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
