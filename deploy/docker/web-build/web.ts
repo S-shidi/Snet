@@ -255,6 +255,10 @@ const backend: Backend = {
     await api("/relay", jsonPost("/relay", { allowRelay: params.allowRelay, useRelay: params.useRelay ?? true }));
   },
 
+  async setLANNAT(params: { nid: string; enabled: boolean }): Promise<void> {
+    await api("/lan-nat", jsonPost("/lan-nat", params));
+  },
+
   async renameDevice(name: string): Promise<void> {
     await api("/rename-device", jsonPost("/rename-device", { name }));
   },

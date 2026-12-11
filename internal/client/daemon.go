@@ -364,6 +364,13 @@ type Daemon struct {
 	// netErrs records the last tunnel bring-up failure per network so the
 	// status API can explain why an active-looking network has no tunnel.
 	netErrs map[string]string
+	// lanNATErrs records the last LAN NAT setup failure per network.
+	lanNATErrs map[string]string
+	// lanNATRoutes caches the active delegated routes exposed to the local
+	// LAN per network. It is refreshed by the peer poll loop.
+	lanNATRoutes map[string][]string
+	// lanNATKey is the last successfully applied rule signature.
+	lanNATKey string
 	// relayErr records why the local relay gateway setup failed (empty when
 	// the gateway is healthy or not enabled). It is reported to the
 	// coordination server so delegated routes stay pending with a reason.
@@ -440,6 +447,8 @@ func NewDaemonAt(cfg *Config, configPath string) *Daemon {
 		nets:             make(map[string]*netRuntime),
 		pendingRuns:      make(map[string]chan struct{}),
 		netErrs:          make(map[string]string),
+		lanNATErrs:       make(map[string]string),
+		lanNATRoutes:     make(map[string][]string),
 		relayServed:      make(map[string]string),
 		retryPending:     make(map[string]struct{}),
 		retryAttempts:    make(map[string]int),
@@ -1645,6 +1654,7 @@ func (d *Daemon) Start() error {
 	// any delegated route can be honoured. A failure is reported to the
 	// coordination server so the routes stay pending with a visible reason.
 	d.applyRelayGatewayLocked()
+	d.applyLANNATLocked()
 	// Report the gateway capability again after a restart: the server's view
 	// of this node must match the current state, otherwise a route delegated
 	// to this node would stay pending until the next manual change.
@@ -3701,8 +3711,11 @@ func (d *Daemon) leaveLocked(nid string) {
 		}
 	}
 	delete(d.netErrs, nid)
+	delete(d.lanNATErrs, nid)
+	delete(d.lanNATRoutes, nid)
 	delete(d.retryPending, nid)
 	delete(d.retryAttempts, nid)
+	d.applyLANNATLocked()
 }
 
 // Poke sends a few UDP datagrams to a peer's virtual IP. The packets are
@@ -4088,6 +4101,66 @@ func (d *Daemon) SetNodeRole(nid, nodeID, role string) error {
 // and NAT rules are installed; a failure is kept in d.relayErr and reported
 // to the coordination server, so the routes delegated to this node stay
 // pending instead of blackholing traffic.
+// applyLANNATLocked rebuilds local LAN NAT rules from the current per-network
+// switches and active delegated routes. Caller must hold d.mu.
+func (d *Daemon) applyLANNATLocked() {
+	if !lanNATSupported() {
+		return
+	}
+	nids := make([]string, 0, len(d.cfg.Networks))
+	for nid := range d.cfg.Networks {
+		nids = append(nids, nid)
+	}
+	sort.Strings(nids)
+	specs := make([]lanNATSpec, 0, len(nids))
+	for _, nid := range nids {
+		nc := d.cfg.Networks[nid]
+		if nc == nil || !nc.LANNAT || !nc.Active {
+			delete(d.lanNATErrs, nid)
+			continue
+		}
+		rt := d.nets[nid]
+		if rt == nil || rt.tun == nil {
+			d.lanNATErrs[nid] = "隧道尚未就绪"
+			continue
+		}
+		routes := d.lanNATRoutes[nid]
+		if len(routes) == 0 {
+			d.lanNATErrs[nid] = "当前网络没有已生效的委派路由"
+			continue
+		}
+		delete(d.lanNATErrs, nid)
+		specs = append(specs, lanNATSpec{NetworkID: nid, TUN: rt.tun.InterfaceName(), Routes: append([]string(nil), routes...)})
+	}
+	if len(specs) == 0 {
+		_ = teardownLANNAT()
+		d.lanNATKey = ""
+		return
+	}
+	ifaces := lanNATInterfaces()
+	if len(ifaces) == 0 {
+		for _, spec := range specs {
+			d.lanNATErrs[spec.NetworkID] = "未检测到可用的本地 LAN 接口"
+		}
+		return
+	}
+	key := lanNATRuleKey(specs, ifaces)
+	if key == d.lanNATKey {
+		return
+	}
+	if err := setupLANNAT(specs, ifaces); err != nil {
+		for _, spec := range specs {
+			d.lanNATErrs[spec.NetworkID] = describeRelayGatewayError(err)
+		}
+		log.Printf("LAN NAT setup failed: %v", err)
+		return
+	}
+	d.lanNATKey = key
+	for _, spec := range specs {
+		delete(d.lanNATErrs, spec.NetworkID)
+	}
+}
+
 func (d *Daemon) applyRelayGatewayLocked() {
 	if !d.cfg.RelayAllowed() {
 		d.relayErr = ""
@@ -4175,6 +4248,32 @@ func (d *Daemon) publishRelayCapabilityAsync() {
 //     routes. It defaults to enabled.
 //
 // The new state is persisted and reported to the server.
+// SetLANNAT enables or disables local-LAN NAT for one network. When enabling,
+// the network must already have at least one active delegated route.
+func (d *Daemon) SetLANNAT(nid string, enabled bool) error {
+	if enabled && !lanNATSupported() {
+		return errors.New("当前系统不支持 LAN NAT")
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	nc := d.cfg.Networks[nid]
+	if nc == nil {
+		return fmt.Errorf("网络 %s 未找到", nid)
+	}
+	if enabled && len(d.lanNATRoutes[nid]) == 0 {
+		return errors.New("当前网络没有已生效的委派路由，暂时无法开启 LAN NAT")
+	}
+	nc.LANNAT = enabled
+	if err := d.save(); err != nil {
+		return err
+	}
+	d.applyLANNATLocked()
+	if err := d.lanNATErrs[nid]; err != "" {
+		return errors.New(err)
+	}
+	return nil
+}
+
 func (d *Daemon) SetRelayOptions(allowRelay, useRelay bool) error {
 	if allowRelay && !relayGatewaySupported() {
 		return errors.New("当前系统不支持中继网络模式")
@@ -4467,7 +4566,12 @@ func (d *Daemon) SetRoutes(nid string, routes []protocol.Route) error {
 // planRelayRoutesLocked merges the network's enabled delegated relay routes
 // into the peer routing entries. Caller must hold d.mu.
 func (d *Daemon) planRelayRoutesLocked(nid string, nc *NetworkCfg, routes []protocol.Route, peers []protocol.Node) ([]protocol.Node, []string) {
+	selfID := ""
+	if nc != nil {
+		selfID = nc.NodeID
+	}
 	if len(routes) == 0 {
+		d.updateLANNATRoutesLocked(nid, nil)
 		return peers, nil
 	}
 	enabled := make([]protocol.Route, 0, len(routes))
@@ -4476,14 +4580,21 @@ func (d *Daemon) planRelayRoutesLocked(nid string, nc *NetworkCfg, routes []prot
 			enabled = append(enabled, route)
 		}
 	}
-	selfID := ""
-	if nc != nil {
-		selfID = nc.NodeID
-	}
 	planner := NewRoutePlanner(selfID, true)
 	d.logRelayGatewayRolesLocked(nc, planner.ServedBySelf(enabled))
 	out := planner.Apply(peers, enabled)
-	return out, planner.Skipped()
+	skipped := planner.Skipped()
+	d.updateLANNATRoutesLocked(nid, lanNATRemoteRoutes(enabled, selfID, skipped))
+	return out, skipped
+}
+
+// updateLANNATRoutesLocked refreshes the destination list exposed to local
+// LAN clients and rebuilds the rules only when the set changed.
+func (d *Daemon) updateLANNATRoutesLocked(nid string, routes []string) {
+	if !equalStringSlices(d.lanNATRoutes[nid], routes) {
+		d.lanNATRoutes[nid] = routes
+		d.applyLANNATLocked()
+	}
 }
 
 // pruneRouteEnabledLocked drops preferences for routes that no longer exist
@@ -5192,6 +5303,7 @@ func (d *Daemon) HaltTunnels() {
 			delete(d.nets, nid)
 		}
 	}
+	d.applyLANNATLocked()
 }
 
 // peerPathInfo exposes, per peer, the current routing path (direct vs relay),
@@ -5282,6 +5394,9 @@ func (d *Daemon) Status() (map[string]any, error) {
 			"planExpiresAt": nc.PlanExpiresAt,
 			"dnsDomain":     nc.DNSDomain,
 			"dnsIp":         nc.DNSIP,
+			"lanNat":        nc.LANNAT,
+			"lanNatError":   d.lanNATErrs[nid],
+			"lanNatRoutes":  append([]string(nil), d.lanNATRoutes[nid]...),
 		}
 		if rt := d.nets[nid]; rt != nil {
 			if rt.tun != nil {
@@ -5347,6 +5462,7 @@ func (d *Daemon) Status() (map[string]any, error) {
 		"target":           TargetKind(),
 		"updateKind":       UpdateKind(),
 		"upgradeSupported": upgradeSupported,
+		"lanNatSupported":  lanNATSupported(),
 		"deviceId":         d.cfg.DeviceID,
 		"deviceName":       d.hostnameLocked(),
 		"defaultServer":    d.cfg.DefaultServerURL,

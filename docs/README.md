@@ -47,6 +47,7 @@
 | 文档 | 用途 |
 |---|---|
 | [`RELEASING.md`](RELEASING.md) | 客户端与 shared 发布流程、tag、GHCR 与回滚 |
+| [`release-notes-v1.4.7.md`](release-notes-v1.4.7.md) | v1.4.7 发布说明（CI 自动追加到 Release） |
 | [`release-notes-v1.4.0.md`](release-notes-v1.4.0.md) | v1.4.0 发布说明（CI 自动追加到 Release） |
 | [`release-notes-v1.3.10.md`](release-notes-v1.3.10.md) | v1.3.10 发布说明（CI 自动追加到 Release） |
 | [`release-notes-v1.3.9.md`](release-notes-v1.3.9.md) | v1.3.9 发布说明（CI 自动追加到 Release） |

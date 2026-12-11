@@ -2140,6 +2140,28 @@ async function promptEnableHub(nid: string, reason: string): Promise<void> {
   }
 }
 
+async function toggleLANNAT(nid: string) {
+  const net = (status?.networks ?? []).find((n) => n.networkId === nid);
+  if (!net) return;
+  if (!backend.setLANNAT) {
+    toast("当前客户端不支持 LAN NAT", "err");
+    return;
+  }
+  const enabled = !net.lanNat;
+  const routes = (net.lanNatRoutes ?? []).join("、") || "当前网络已生效的委派路由";
+  const body = enabled
+    ? `开启后，本机 LAN 设备将通过此网络访问：${routes}。\n\n请确保已在路由器或设备上把目标网段路由到本机。LAN NAT 会把这些流量 NAT 成本机的 Snet 地址。`
+    : "关闭后，本地 LAN 设备将无法再通过本机访问该网络的委派路由。";
+  if (!(await confirmDialog(enabled ? "开启 LAN NAT" : "关闭 LAN NAT", body, enabled))) return;
+  try {
+    await backend.setLANNAT({ nid, enabled });
+    toast(enabled ? "LAN NAT 已开启" : "LAN NAT 已关闭");
+    await refresh();
+  } catch (e) {
+    toast(String(e), "err");
+  }
+}
+
 async function openHubModal(nid: string) {
   const n = (status?.networks ?? []).find((x) => x.networkId === nid);
   if (!n?.owner) {
@@ -4510,6 +4532,7 @@ function networkDetailHTML(n: NetInfo): string {
       ${canManage ? '<button type="button" data-detail-act="settings">编辑网络</button>' : ""}
       ${canManage ? '<button type="button" data-detail-act="transfer">移交网络</button>' : ""}
       ${canManage ? '<button type="button" data-detail-act="hub">中继HUB</button>' : ""}
+      ${status?.lanNatSupported && backend.setLANNAT ? `<button type="button" data-detail-act="lan-nat"${n.lanNatError ? ` title="${esc(n.lanNatError)}"` : ""}>LAN NAT <span class="detail-more-state">${n.lanNat ? "已开启" : "关闭"}</span></button>` : ""}
       ${canManage ? "" : '<button type="button" data-detail-act="leave">退出网络</button>'}
       ${canManage ? '<button type="button" class="danger" data-detail-act="delete">删除网络</button>' : ""}
     </div>
@@ -4853,6 +4876,7 @@ function bindNetworkDetailEvents() {
         case "invite": await openInviteModal(nid); break;
         case "settings": await openNetworkSettings(nid); break;
         case "hub": await openHubModal(nid); break;
+        case "lan-nat": await toggleLANNAT(nid); break;
         case "subnets": await openSubnetRouteModal(nid); break;
         case "rotate-invite": await rotateInviteLink(nid); break;
         case "leave": await leaveNetworkFromDetail(nid); break;

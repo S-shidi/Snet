@@ -76,6 +76,10 @@ export type NetInfo = {
   planExpiresAt?: number;
   dnsDomain?: string;
   dnsIp?: string;
+  /** Local LAN NAT is enabled for this network. */
+  lanNat?: boolean;
+  lanNatError?: string;
+  lanNatRoutes?: string[];
   relayPath?: RelayPath;
   hubNodeId?: string;
   useHubNode?: boolean;
@@ -128,6 +132,7 @@ export type DaemonStatus = {
   target?: string;
   updateKind?: string;
   upgradeSupported?: boolean;
+  lanNatSupported?: boolean;
   networks?: NetInfo[];
   pendingJoins?: PendingJoin[];
   natMapping?: NatStatus;
@@ -297,6 +302,8 @@ export interface Backend {
   setRole?(params: { nid: string; nodeId: string; role: string }): Promise<void>;
   /** Set whether this device acts as a relay gateway. */
   setRelayOptions(params: { allowRelay: boolean; useRelay?: boolean }): Promise<void>;
+  /** Enable/disable local LAN NAT for one network. */
+  setLANNAT?(params: { nid: string; enabled: boolean }): Promise<void>;
   /** Enable or disable one delegated CIDR on this device. */
   setRouteEnabled(params: { nid: string; cidr: string; enabled: boolean }): Promise<void>;
   /** Rename this device on every joined network. */
