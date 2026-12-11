@@ -20,7 +20,7 @@ require (
 tool golang.org/x/mobile/cmd/gobind
 
 require (
-	github.com/S-shidi/snet/shared v1.4.7
+	github.com/S-shidi/snet/shared v1.4.8
 	golang.org/x/net v0.58.0
 )
 
