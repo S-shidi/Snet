@@ -143,6 +143,8 @@ type CtlReq struct {
 	ApprovalRequired *bool    `json:"approvalRequired"`
 	AllowOverlap     *bool    `json:"allowOverlap"`
 	CreateCode       string   `json:"createCode"`
+	DNSLabel         string   `json:"dnsLabel"`
+	DNSEnabled       *bool    `json:"dnsEnabled"`
 	PendingID        string   `json:"pendingId"`
 	Subnets          []string `json:"subnets"`
 	Enabled          *bool    `json:"enabled"`
@@ -225,7 +227,8 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		resp, err := d.Create(server, req.Port, req.Name, req.Subnet, approval,
 			ShareOpt(req.Description, tags, req.Visibility),
 			AllowOverlapOpt(req.AllowOverlap != nil && *req.AllowOverlap),
-			CreateCodeOpt(req.CreateCode))
+			CreateCodeOpt(req.CreateCode),
+			DNSLabelOpt(req.DNSLabel))
 		if err != nil {
 			writeCtlErr(w, 500, err)
 			return
@@ -905,8 +908,14 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		if req.Tags != nil {
 			tags = *req.Tags
 		}
-		if err := d.UpdateSettings(req.Nid, req.Name, req.Subnet, req.ApprovalRequired,
-			ShareOpt(req.Description, tags, req.Visibility)); err != nil {
+		settingsOpts := []shareOpt{ShareOpt(req.Description, tags, req.Visibility)}
+		if req.DNSLabel != "" {
+			settingsOpts = append(settingsOpts, DNSLabelOpt(req.DNSLabel))
+		}
+		if req.DNSEnabled != nil {
+			settingsOpts = append(settingsOpts, DNSEnabledOpt(*req.DNSEnabled))
+		}
+		if err := d.UpdateSettings(req.Nid, req.Name, req.Subnet, req.ApprovalRequired, settingsOpts...); err != nil {
 			writeCtlErr(w, 500, err)
 			return
 		}

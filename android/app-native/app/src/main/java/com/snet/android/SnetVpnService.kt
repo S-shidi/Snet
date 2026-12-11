@@ -37,6 +37,7 @@ class SnetVpnService : VpnService() {
     private var inactiveChecks = 0
     private var v6Ticks = 0
     private var lastLocalV6 = ""
+    private var activeDNS: Pair<String, String>? = null
     private val watchdogRunnable = object : Runnable {
         override fun run() {
             if (!isRunning) return
@@ -51,6 +52,11 @@ class SnetVpnService : VpnService() {
                     stopSelf()
                     return
                 }
+            }
+            val dns = configuredDNS()
+            if (dns != activeDNS) {
+                rebuildVpn()
+                return
             }
             v6Ticks++
             if (v6Ticks >= 5) {
@@ -165,9 +171,18 @@ class SnetVpnService : VpnService() {
             // IPv6 for apps inside an IPv4-only VPN, so the carrier's IPv6
             // address becomes unreachable and IPv6 direct dials always fail.
             .allowFamily(OsConstants.AF_INET6)
-            .addDnsServer("1.1.1.1")
-            .addDnsServer("8.8.8.8")
 
+        val dns = configuredDNS()
+        activeDNS = dns
+        if (dns != null) {
+            builder.addDnsServer(dns.first)
+            if (Build.VERSION.SDK_INT >= 28 && dns.second.isNotEmpty()) {
+                builder.addSearchDomain(dns.second)
+            }
+        } else {
+            builder.addDnsServer("1.1.1.1")
+            builder.addDnsServer("8.8.8.8")
+        }
         addConfiguredNetworks(builder)
 
         // Keep snetd's own transport sockets (relay links, direct candidates,
@@ -183,6 +198,26 @@ class SnetVpnService : VpnService() {
             builder.establish()
         } catch (e: Exception) {
             Log.e(TAG, "establish TUN failed", e)
+            null
+        }
+    }
+
+    private fun configuredDNS(): Pair<String, String>? {
+        val config = File(filesDir, "config.json")
+        if (!config.exists()) return null
+        return try {
+            val networks = JSONObject(config.readText()).optJSONObject("networks") ?: return null
+            val keys = networks.keys()
+            while (keys.hasNext()) {
+                val network = networks.optJSONObject(keys.next()) ?: continue
+                if (!network.optBoolean("active", true)) continue
+                val ip = network.optString("dnsIp", "").trim()
+                val domain = network.optString("dnsDomain", "").trim()
+                if (ip.isNotEmpty()) return ip to domain
+            }
+            null
+        } catch (e: Exception) {
+            Log.w(TAG, "cannot read DNS config", e)
             null
         }
     }

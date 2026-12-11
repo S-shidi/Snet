@@ -61,6 +61,8 @@ type NetworkCfg struct {
 	PlanID        string `json:"planId,omitempty"`
 	PlanName      string `json:"planName,omitempty"`
 	PlanExpiresAt int64  `json:"planExpiresAt,omitempty"`
+	DNSDomain     string `json:"dnsDomain,omitempty"`
+	DNSIP         string `json:"dnsIp,omitempty"`
 }
 
 // SavedCreateCode remembers a verified network-creation code for one

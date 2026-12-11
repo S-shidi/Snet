@@ -73,6 +73,8 @@ export type NetInfo = {
   planId?: string;
   planName?: string;
   planExpiresAt?: number;
+  dnsDomain?: string;
+  dnsIp?: string;
   relayPath?: RelayPath;
   hubNodeId?: string;
   useHubNode?: boolean;
@@ -153,6 +155,10 @@ export type NetInfoDetail = {
   visibility?: string;
   snetServUrl?: string;
   snetServId?: string;
+  dnsLabel?: string;
+  dnsEnabled?: boolean;
+  dnsDomain?: string;
+  dnsIp?: string;
   planId?: string;
   planName?: string;
   planExpiresAt?: number;
@@ -162,7 +168,7 @@ export type NetInfoDetail = {
   useHubNode?: boolean;
   routes?: RelayRoute[];
   pending?: Array<{ id: string; publicKey: string; deviceId?: string; createdAt?: string; deviceName?: string }>;
-  nodes?: Array<{ id: string; ip: string; deviceId?: string; deviceName?: string; online?: boolean; role?: string; publicKey?: string; allowRelay?: boolean; relayError?: string; allowIngress?: boolean; isHub?: boolean }>;
+  nodes?: Array<{ id: string; ip: string; deviceId?: string; deviceName?: string; dnsName?: string; online?: boolean; role?: string; publicKey?: string; allowRelay?: boolean; relayError?: string; allowIngress?: boolean; isHub?: boolean }>;
 };
 export type IngressRoute = {
   id: string;
@@ -181,11 +187,11 @@ export type IngressRoute = {
 export type CreateIngressReq = { targetNodeId: string; domain: string; scheme?: string; port: number };
 export type IngressEdgeRoute = { id: string; domain: string; upstream: string; scheme: string; port: number };
 
-export type NetNode = { id: string; ip: string; publicKey?: string; deviceId?: string; deviceName?: string; online?: boolean; role?: string; natType?: string; allowRelay?: boolean; relayError?: string; endpoint?: string; endpointV6?: string; publicIPv4?: string; publicIPv6?: string; isHub?: boolean; allowIngress?: boolean };
+export type NetNode = { id: string; ip: string; publicKey?: string; deviceId?: string; deviceName?: string; dnsName?: string; online?: boolean; role?: string; natType?: string; allowRelay?: boolean; relayError?: string; endpoint?: string; endpointV6?: string; publicIPv4?: string; publicIPv6?: string; isHub?: boolean; allowIngress?: boolean };
 export type GatewayInfo = { id: string; name: string; canBeGateway: boolean; reason?: string; joined: boolean; online?: boolean; isHub?: boolean };
 export type WireGuardExport = { nodeId: string; networkId: string; gatewayNodeId?: string; gatewayName?: string; config: string; createdAt: string };
 export type WireGuardConfigResp = { nodeId: string; config: string };
-export type PeersResp = { peers?: NetNode[]; self?: NetNode; subnet?: string; approvalRequired?: boolean; routes?: RelayRoute[] };
+export type PeersResp = { peers?: NetNode[]; self?: NetNode; subnet?: string; approvalRequired?: boolean; routes?: RelayRoute[]; dnsDomain?: string; dnsIp?: string };
 export type CreateResp = { networkId: string; ip: string; pairingCode: string; link: string };
 
 /** Public network-creation policy fetched before showing the create form. */
@@ -248,7 +254,7 @@ export interface Backend {
   setIngressAllowed?(params: { nid: string; nodeId: string; allow: boolean }): Promise<void>;
 
   /** Create a network */
-  create(params: { server: string; port: number; name: string; subnet: string; approvalRequired: boolean; createCode?: string; description?: string; tags?: string[]; visibility?: string }): Promise<CreateResp>;
+  create(params: { server: string; port: number; name: string; subnet: string; approvalRequired: boolean; createCode?: string; description?: string; tags?: string[]; visibility?: string; dnsLabel?: string }): Promise<CreateResp>;
   /** Fetch the target server's public network-creation policy. */
   createPolicy(params: { server: string }): Promise<NetworkCreationPolicy>;
   /** Validate a creation code without creating a network. */
@@ -276,7 +282,7 @@ export interface Backend {
   /** Locally saved WireGuard exports for a network */
   wireguardExports(nid: string): Promise<WireGuardExport[]>;
   /** Update network settings (owner only) */
-  updateSettings(params: { nid: string; name: string; subnet: string; approvalRequired: boolean | null }): Promise<void>;
+  updateSettings(params: { nid: string; name: string; subnet: string; approvalRequired: boolean | null; dnsLabel?: string; dnsEnabled?: boolean | null }): Promise<void>;
   /** Enable or disable automatic inbound NAT mapping for this device */
   setNATMapping(enabled: boolean): Promise<void>;
   /** Pin the official server's dial IP (empty clears); optional per backend */

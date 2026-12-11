@@ -75,6 +75,8 @@ type shareOpt struct {
 	visibility   *string
 	allowOverlap bool
 	createCode   *string
+	dnsLabel     *string
+	dnsEnabled   *bool
 }
 
 // ShareOpt builds a shareOpt for Create/UpdateSettings. Nil description or
@@ -92,6 +94,17 @@ func AllowOverlapOpt(allow bool) shareOpt {
 // CreateCodeOpt supplies the server's network-creation verification code.
 func CreateCodeOpt(code string) shareOpt {
 	return shareOpt{createCode: &code}
+}
+
+// DNSLabelOpt requests a custom <label>.snet subdomain for a new network.
+func DNSLabelOpt(label string) shareOpt {
+	return shareOpt{dnsLabel: &label}
+}
+
+// DNSEnabledOpt toggles .snet publication. Enabling also requires the Hub;
+// the server turns it on automatically.
+func DNSEnabledOpt(enabled bool) shareOpt {
+	return shareOpt{dnsEnabled: &enabled}
 }
 
 // CreatePolicyResult is the client-facing policy response. SavedCode means a
@@ -387,6 +400,8 @@ type Daemon struct {
 	singleActiveNetwork bool
 	// hostnameCache caches the machine hostname for device registration.
 	hostnameCache string
+	// dnsSig is the last applied .snet split-DNS configuration.
+	dnsSig string
 	// keyRotationStop signals the periodic key-rotation goroutine to exit.
 	keyRotationStop chan struct{}
 	// keyRotating guards against concurrent rotations (loop tick vs manual
@@ -1090,6 +1105,12 @@ func (d *Daemon) Create(serverAddr string, port int, name, subnet string, approv
 		if o.createCode != nil {
 			so.createCode = o.createCode
 		}
+		if o.dnsLabel != nil {
+			so.dnsLabel = o.dnsLabel
+		}
+		if o.dnsEnabled != nil {
+			so.dnsEnabled = o.dnsEnabled
+		}
 	}
 
 	serverAddr = normalizeServer(strings.TrimSpace(serverAddr))
@@ -1138,7 +1159,11 @@ func (d *Daemon) Create(serverAddr string, port int, name, subnet string, approv
 			return protocol.CreateNetworkResp{}, errors.New("该服务器要求创建验证码，请重新输入")
 		}
 	}
-	resp, err := api.CreateNetwork(d.publicKeyLocked(), d.cfg.DeviceID, name, subnet, approvalRequired, desc, so.tags, vis, so.allowOverlap, createCode)
+	dnsLabel := ""
+	if so.dnsLabel != nil {
+		dnsLabel = *so.dnsLabel
+	}
+	resp, err := api.CreateNetwork(d.publicKeyLocked(), d.cfg.DeviceID, name, subnet, approvalRequired, desc, so.tags, vis, so.allowOverlap, createCode, dnsLabel)
 	if err != nil {
 		var se *httpStatusErr
 		if usedSaved && errors.As(err, &se) && se.code == http.StatusUnauthorized {
@@ -2828,10 +2853,13 @@ func (d *Daemon) pollLoop(nid string) {
 			d.mu.Unlock()
 			return
 		}
-		if nc.PlanID != st.PlanID || nc.PlanName != st.PlanName || nc.PlanExpiresAt != st.PlanExpiresAt {
+		if nc.PlanID != st.PlanID || nc.PlanName != st.PlanName || nc.PlanExpiresAt != st.PlanExpiresAt ||
+			nc.DNSDomain != st.DNSDomain || nc.DNSIP != st.DNSIP {
 			nc.PlanID = st.PlanID
 			nc.PlanName = st.PlanName
 			nc.PlanExpiresAt = st.PlanExpiresAt
+			nc.DNSDomain = st.DNSDomain
+			nc.DNSIP = st.DNSIP
 			if err := d.save(); err != nil {
 				log.Printf("save plan for %s: %v", nid, err)
 			}
@@ -2923,6 +2951,7 @@ func (d *Daemon) pollLoop(nid string) {
 			d.mu.Unlock()
 			d.reportPeerSeen(nid, peers, seenStats, api, token)
 			d.publishDirectEndpoints(nid, api, token, nodeID, pm)
+			d.syncDNSConfigs()
 			continue
 		}
 		if rt.path != nil {
@@ -2966,6 +2995,7 @@ func (d *Daemon) pollLoop(nid string) {
 		}
 		d.mu.Unlock()
 		d.reportPeerSeen(nid, peers, pstats, api, token)
+		d.syncDNSConfigs()
 	}
 }
 
@@ -3870,8 +3900,22 @@ func (d *Daemon) UpdateSettings(nid, name, subnet string, approvalRequired *bool
 		return fmt.Errorf("网络 %s 未找到", nid)
 	}
 	var so shareOpt
-	if len(opts) > 0 {
-		so = opts[0]
+	for _, o := range opts {
+		if o.description != nil {
+			so.description = o.description
+		}
+		if o.tags != nil {
+			so.tags = o.tags
+		}
+		if o.visibility != nil {
+			so.visibility = o.visibility
+		}
+		if o.dnsLabel != nil {
+			so.dnsLabel = o.dnsLabel
+		}
+		if o.dnsEnabled != nil {
+			so.dnsEnabled = o.dnsEnabled
+		}
 	}
 	if subnet != "" && subnet != nc.Subnet {
 		for other, oc := range d.cfg.Networks {
@@ -3884,7 +3928,7 @@ func (d *Daemon) UpdateSettings(nid, name, subnet string, approvalRequired *bool
 	if err != nil {
 		return err
 	}
-	if err := api.UpdateNetworkSettings(nid, nc.Token, name, subnet, approvalRequired, so.description, so.tags, so.visibility); err != nil {
+	if err := api.UpdateNetworkSettings(nid, nc.Token, name, subnet, approvalRequired, so.description, so.tags, so.visibility, so.dnsLabel, so.dnsEnabled); err != nil {
 		return wrapNetGone(err)
 	}
 	if name != "" {
@@ -3892,6 +3936,9 @@ func (d *Daemon) UpdateSettings(nid, name, subnet string, approvalRequired *bool
 	}
 	if subnet != "" {
 		nc.Subnet = subnet
+	}
+	if so.dnsLabel != nil {
+		nc.DNSDomain = strings.TrimSpace(*so.dnsLabel) + ".snet"
 	}
 	return d.save()
 }
@@ -5227,6 +5274,8 @@ func (d *Daemon) Status() (map[string]any, error) {
 			"planId":        nc.PlanID,
 			"planName":      nc.PlanName,
 			"planExpiresAt": nc.PlanExpiresAt,
+			"dnsDomain":     nc.DNSDomain,
+			"dnsIp":         nc.DNSIP,
 		}
 		if rt := d.nets[nid]; rt != nil {
 			if rt.tun != nil {

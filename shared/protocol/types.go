@@ -111,6 +111,13 @@ type Network struct {
 	// SnetServID is the stable coordination server identity for this network.
 	// Empty on legacy records.
 	SnetServID string `json:"snetServId,omitempty"`
+	// DNSLabel is the network's custom subdomain under .snet. Devices are
+	// reachable as <dnsName>.<dnsLabel>.snet. Empty on legacy records; the
+	// server derives a stable default from the network ID.
+	DNSLabel string `json:"dnsLabel,omitempty"`
+	// DNSEnabled reports whether the network publishes .snet names. DNS is
+	// served by the embedded Hub, so enabling it also requires the Hub.
+	DNSEnabled bool `json:"dnsEnabled,omitempty"`
 	// PlanID is the network plan (套餐) that bounds this network's routes,
 	// devices, public ingress and relay traffic. Empty on legacy records,
 	// where the server falls back to the default plan.
@@ -201,6 +208,9 @@ type Node struct {
 	// DeviceName is the display name of the bound device (admin views only;
 	// empty when the device never reported a name).
 	DeviceName string `json:"deviceName,omitempty"`
+	// DNSName is the node's unique label under the network's .snet domain.
+	// It follows the device name; collisions get a short node-ID suffix.
+	DNSName string `json:"dnsName,omitempty"`
 	// RelayFlow is this node's most recent live NAT mapping observed on the
 	// network relay ("ip:port"). It is the exact address a peer should punch
 	// toward for a direct connection, and is attributed per node by the
@@ -261,6 +271,9 @@ type CreateNetworkReq struct {
 	// CreateCode is required when the server's creation policy is "code".
 	// It is normalized and compared against a stored hash server-side.
 	CreateCode string `json:"createCode,omitempty"`
+	// DNSLabel requests a custom network subdomain under .snet. Empty derives
+	// one from the network name or ID.
+	DNSLabel string `json:"dnsLabel,omitempty"`
 }
 
 type CreateNetworkResp struct {
@@ -385,6 +398,10 @@ type PeersResp struct {
 	// Routes 是本网络已生效（active）的中继路由。所有成员都会收到，用于把
 	// 委派网段的流量注入到目标节点的隧道上。
 	Routes []Route `json:"routes,omitempty"`
+	// DNSDomain/DNSIP describe the network's .snet domain and the Hub DNS
+	// resolver address. Empty when DNS is disabled or the Hub is unavailable.
+	DNSDomain string `json:"dnsDomain,omitempty"`
+	DNSIP     string `json:"dnsIp,omitempty"`
 }
 
 // ClaimReq claims ownership of a legacy network. Requires the calling device
@@ -406,6 +423,10 @@ type NetworkSettingsReq struct {
 	Description      *string  `json:"description,omitempty"`
 	Tags             []string `json:"tags"`
 	Visibility       *string  `json:"visibility,omitempty"`
+	// DNSLabel changes the network's .snet subdomain. Nil keeps it.
+	DNSLabel *string `json:"dnsLabel,omitempty"`
+	// DNSEnabled toggles .snet publication. Enabling requires the Hub.
+	DNSEnabled *bool `json:"dnsEnabled,omitempty"`
 }
 
 // SetRoutesReq replaces the network's delegated relay routes. Only the
@@ -519,7 +540,9 @@ type AdminUpdateNetworkReq struct {
 	// PlanExpiresAt sets the assignment expiry in Unix seconds. Zero clears
 	// the expiry. When PlanID changes and this field is omitted, the old
 	// expiry is cleared so a new plan starts as long-lived.
-	PlanExpiresAt *int64 `json:"planExpiresAt,omitempty"`
+	PlanExpiresAt *int64  `json:"planExpiresAt,omitempty"`
+	DNSLabel      *string `json:"dnsLabel,omitempty"`
+	DNSEnabled    *bool   `json:"dnsEnabled,omitempty"`
 }
 
 type PendingNode struct {
@@ -673,6 +696,8 @@ type AdminCreateNetworkReq struct {
 	// PlanExpiresAt optionally sets the plan assignment expiry (Unix seconds).
 	// Zero means the plan does not expire.
 	PlanExpiresAt int64 `json:"planExpiresAt,omitempty"`
+	// DNSLabel requests a custom network subdomain under .snet.
+	DNSLabel string `json:"dnsLabel,omitempty"`
 }
 
 type AdminCreateNetworkResp struct {

@@ -250,12 +250,16 @@ func (c *apiClient) noteServerVersion(v string) {
 }
 
 func (c *apiClient) CreateNetwork(publicKey, deviceID, name, subnet string, approvalRequired bool,
-	description string, tags []string, visibility string, allowOverlap bool, createCode string) (protocol.CreateNetworkResp, error) {
+	description string, tags []string, visibility string, allowOverlap bool, createCode string, dnsLabels ...string) (protocol.CreateNetworkResp, error) {
+	dnsLabel := ""
+	if len(dnsLabels) > 0 {
+		dnsLabel = dnsLabels[0]
+	}
 	var out protocol.CreateNetworkResp
 	err := c.do(http.MethodPost, "/api/v1/networks", "",
 		protocol.CreateNetworkReq{PublicKey: publicKey, DeviceID: deviceID, Name: name, Subnet: subnet,
 			ApprovalRequired: approvalRequired, Description: description, Tags: tags, Visibility: visibility,
-			AllowOverlap: allowOverlap, CreateCode: createCode}, &out)
+			AllowOverlap: allowOverlap, CreateCode: createCode, DNSLabel: dnsLabel}, &out)
 	return out, err
 }
 
@@ -395,10 +399,10 @@ func (c *apiClient) NetworkExists(nid, token string) (bool, error) {
 }
 
 func (c *apiClient) UpdateNetworkSettings(nid, token, name, subnet string, approvalRequired *bool,
-	description *string, tags []string, visibility *string) error {
+	description *string, tags []string, visibility *string, dnsLabel *string, dnsEnabled *bool) error {
 	return c.do(http.MethodPatch, "/api/v1/networks/"+nid, token,
 		protocol.NetworkSettingsReq{Name: name, Subnet: subnet, ApprovalRequired: approvalRequired,
-			Description: description, Tags: tags, Visibility: visibility}, nil)
+			Description: description, Tags: tags, Visibility: visibility, DNSLabel: dnsLabel, DNSEnabled: dnsEnabled}, nil)
 }
 
 func (c *apiClient) EnableOfficialHub(nid, token string) error {

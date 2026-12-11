@@ -1366,6 +1366,11 @@ async function openNetworkSettings(nid: string) {
       <div class="form-stack">
         <div class="form-field"><label for="s-name">网络名称</label><input id="s-name" class="form-control" type="text" value="${esc(curName)}" placeholder="留空保持不变" maxlength="64" /></div>
         <div class="form-field"><label>虚拟网段</label>${subnetWidgetHTML({ id: "s-subnet", value: curSubnet, placeholder: "留空保持不变", chips: false })}</div>
+        <div class="form-field"><label for="s-dns">.snet 子域</label><input id="s-dns" class="form-control" type="text" value="${esc(detail.dnsLabel || "")}" placeholder="如 homenet；留空保持现有" maxlength="63" /></div>
+      </div>
+      <div class="settings-row form-switch-row">
+        <div class="settings-row-main"><div class="settings-row-title">启用 .snet 域名</div><div class="settings-row-desc">设备可通过 &lt;设备名&gt;.&lt;子域&gt;.snet 访问；启用会自动加入中继HUB。</div></div>
+        <label class="switch"><input id="s-dns-enabled" type="checkbox" ${detail.dnsEnabled ? "checked" : ""} /><span class="slider"></span></label>
       </div>
       <div class="settings-row form-switch-row">
         <div class="settings-row-main"><div class="settings-row-title">新成员加入需创建者批准</div><div class="settings-row-desc">开启后，成员加入请求会出现在待审批列表。</div></div>
@@ -1394,6 +1399,12 @@ async function openNetworkSettings(nid: string) {
         }
         const subnet = chk.value;
         const approval = (body.querySelector("#s-approval") as HTMLInputElement).checked;
+        const dnsLabel = (body.querySelector("#s-dns") as HTMLInputElement).value.trim();
+        const dnsEnabled = (body.querySelector("#s-dns-enabled") as HTMLInputElement).checked;
+        if (dnsEnabled && !detail!.dnsEnabled) {
+          const ok = await confirmDialog("启用 .snet 域名", "启用 .snet 域名会自动启用中继HUB，由中继HUB为网络提供 DNS。是否继续？", false);
+          if (!ok) return;
+        }
         const result = body.querySelector<HTMLElement>("#s-result")!;
         const submit = body.querySelector<HTMLButtonElement>("#m-submit")!;
         const origText = submit.textContent;
@@ -1407,6 +1418,8 @@ async function openNetworkSettings(nid: string) {
               name,
               subnet: subnet !== curSubnet ? subnet : "",
               approvalRequired: approval !== !!detail!.approvalRequired ? approval : null,
+              dnsLabel: dnsLabel !== (detail!.dnsLabel || "") ? dnsLabel : "",
+              dnsEnabled: dnsEnabled !== !!detail!.dnsEnabled ? dnsEnabled : null,
             });
             return true;
           });
@@ -2447,6 +2460,8 @@ function openCreateModal() {
       <div class="form-field">
         <label for="m-name">网络名称</label>
         <input id="m-name" class="form-control" type="text" placeholder="例如：家庭网络" maxlength="64" autofocus />
+        <label for="m-dns" style="margin-top:12px">.snet 子域（可选）</label>
+        <input id="m-dns" class="form-control" type="text" placeholder="例如：homenet；留空自动生成" maxlength="63" />
       </div>
       <div class="form-field">
         <div class="form-label-row">
@@ -2545,6 +2560,7 @@ function openCreateModal() {
         result.textContent = "";
         try {
           const name = (body.querySelector("#m-name") as HTMLInputElement).value.trim();
+          const dnsLabel = (body.querySelector("#m-dns") as HTMLInputElement | null)?.value.trim() || "";
           const chk = subnetWidget.check();
           if (!chk.ok) throw new Error(`网段无效：${chk.error}`);
           const subnet = chk.value;
@@ -2569,7 +2585,7 @@ function openCreateModal() {
             return;
           }
           const approvalRequired = (body.querySelector("#m-approval") as HTMLInputElement)?.checked ?? false;
-          const r: CreateResp = await backend.create({ server, port: s.wgport, name, subnet, approvalRequired, createCode });
+          const r: CreateResp = await backend.create({ server, port: s.wgport, name, subnet, approvalRequired, createCode, dnsLabel });
           const modalEl = body;
           const mBody = modalEl.querySelector<HTMLElement>(".modal-body")!;
           const mFoot = modalEl.querySelector<HTMLElement>(".modal-foot")!;
@@ -4470,6 +4486,7 @@ function networkDetailHTML(n: NetInfo): string {
       </div>
       <div class="detail-meta-line">
         <span class="detail-net-id"><code>${esc(n.networkId)}</code></span>
+        ${n.dnsDomain ? `<span class="pill custom-snet-serv" title=".snet 域名：${esc(n.dnsDomain)}">${esc(n.dnsDomain)}</span>` : ""}
         <span>↑ ${fmtSpeed(status?.txSpeed)} · ↓ ${fmtSpeed(status?.rxSpeed)}</span>
         <span>NAT ${esc(nat)}</span>
       </div>
