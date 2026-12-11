@@ -1366,10 +1366,16 @@ async function openNetworkSettings(nid: string) {
       <div class="form-stack">
         <div class="form-field"><label for="s-name">网络名称</label><input id="s-name" class="form-control" type="text" value="${esc(curName)}" placeholder="留空保持不变" maxlength="64" /></div>
         <div class="form-field"><label>虚拟网段</label>${subnetWidgetHTML({ id: "s-subnet", value: curSubnet, placeholder: "留空保持不变", chips: false })}</div>
-        <div class="form-field"><label for="s-dns">.snet 子域</label><input id="s-dns" class="form-control" type="text" value="${esc(detail.dnsLabel || "")}" placeholder="如 homenet；留空保持现有" maxlength="63" /></div>
       </div>
-      <div class="settings-row form-switch-row">
-        <div class="settings-row-main"><div class="settings-row-title">启用 .snet 域名</div><div class="settings-row-desc">设备可通过 &lt;设备名&gt;.&lt;子域&gt;.snet 访问；启用会自动加入中继HUB。</div></div>
+      <div class="settings-row form-switch-row network-dns-row">
+        <div class="settings-row-main">
+          <div class="settings-row-title">启用 .snet 域名</div>
+          <div class="settings-row-desc">设备可通过 &lt;设备名&gt;.&lt;子域&gt;.snet 访问；启用会自动加入中继HUB。</div>
+          <div class="form-field snet-subdomain-field" id="s-dns-wrap" ${detail.dnsEnabled ? "" : "hidden"}>
+            <label for="s-dns">.snet 子域</label>
+            <input id="s-dns" class="form-control" type="text" value="${esc(detail.dnsLabel || "")}" placeholder="如 homenet；留空自动生成" maxlength="63" />
+          </div>
+        </div>
         <label class="switch"><input id="s-dns-enabled" type="checkbox" ${detail.dnsEnabled ? "checked" : ""} /><span class="slider"></span></label>
       </div>
       <div class="settings-row form-switch-row">
@@ -1389,6 +1395,11 @@ async function openNetworkSettings(nid: string) {
       };
       subnetWrap.addEventListener("input", syncWarn);
       subnetWrap.addEventListener("change", syncWarn);
+      const dnsToggle = body.querySelector<HTMLInputElement>("#s-dns-enabled")!;
+      const dnsWrap = body.querySelector<HTMLElement>("#s-dns-wrap")!;
+      const syncDNSField = () => { dnsWrap.hidden = !dnsToggle.checked; };
+      dnsToggle.addEventListener("change", syncDNSField);
+      syncDNSField();
       body.querySelector("#m-submit")!.addEventListener("click", async () => {
         const name = (body.querySelector("#s-name") as HTMLInputElement).value.trim();
         const chk = subnetWidget.check();
