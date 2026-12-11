@@ -1,6 +1,6 @@
 # Snet Client 文档
 
-> 文档基线：客户端 `v1.4.0`。服务端、管理台和 relay 文档在独立的私有仓库，不在本仓库。
+> 文档基线：客户端 `v1.4.7`。服务端、管理台和 relay 文档在独立的私有仓库，不在本仓库。
 
 ## 客户端
 
@@ -31,6 +31,9 @@
 
 ## 发布
 
+| 文档 | 用途 |
+|---|---|
+| [`release-notes-v1.4.7.md`](release-notes-v1.4.7.md) | v1.4.7 正式版发布说明 |
 | [`release-notes-v1.4.6.md`](release-notes-v1.4.6.md) | v1.4.6 正式版发布说明 |
 | [`release-notes-v1.4.6-test6.md`](release-notes-v1.4.6-test6.md) | v1.4.6-test6 发布说明（测试版） |
 | [`release-notes-v1.4.6-test5.md`](release-notes-v1.4.6-test5.md) | v1.4.6-test5 发布说明（测试版） |
@@ -44,10 +47,7 @@
 | [`release-notes-v1.4.3-test2.md`](release-notes-v1.4.3-test2.md) | v1.4.3-test2 发布说明（测试版） |
 | [`release-notes-v1.4.3-test1.md`](release-notes-v1.4.3-test1.md) | v1.4.3-test1 发布说明（测试版） |
 | [`release-notes-v1.4.2-test1.md`](release-notes-v1.4.2-test1.md) | v1.4.2-test1 发布说明（测试版） |
-| 文档 | 用途 |
-|---|---|
 | [`RELEASING.md`](RELEASING.md) | 客户端与 shared 发布流程、tag、GHCR 与回滚 |
-| [`release-notes-v1.4.7.md`](release-notes-v1.4.7.md) | v1.4.7 发布说明（CI 自动追加到 Release） |
 | [`release-notes-v1.4.0.md`](release-notes-v1.4.0.md) | v1.4.0 发布说明（CI 自动追加到 Release） |
 | [`release-notes-v1.3.10.md`](release-notes-v1.3.10.md) | v1.3.10 发布说明（CI 自动追加到 Release） |
 | [`release-notes-v1.3.9.md`](release-notes-v1.3.9.md) | v1.3.9 发布说明（CI 自动追加到 Release） |
