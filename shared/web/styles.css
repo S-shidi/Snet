@@ -909,7 +909,7 @@ details.cgnat-compact[open] .warn-chevron { transform: rotate(180deg); }
 .form-stack { display: flex; flex-direction: column; gap: 14px; }
 .form-toggle-row {
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  padding: 11px 13px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg2);
+  min-height: 54px; padding: 11px 0;
 }
 .form-toggle-title { color: var(--text); font-size: 13px; font-weight: 500; }
 .form-toggle-desc { margin-top: 3px; color: var(--dim); font-size: 11.5px; line-height: 1.45; }
@@ -1843,13 +1843,19 @@ pre.code { user-select: all; }
 .member-summary-state.relay { color: var(--warn); }
 .member-summary-state.offline { color: var(--faint); }
 .member-summary-name {
-  display: flex; align-items: center; justify-content: flex-start; gap: 4px;
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px;
   min-width: 0; color: var(--text); font-size: 12px; text-align: left;
 }
 .member-summary-name-text {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .member-summary-name .network-owner-mark { vertical-align: -2px; }
+.member-summary-dns {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 0; border: 0; background: none; color: var(--dim);
+  font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; cursor: pointer;
+}
+.member-summary-dns:hover { color: var(--accent2); text-decoration: underline; }
 .member-summary-row.offline .member-summary-name,
 .member-summary-row.offline .member-summary-ip { color: var(--faint); }
 .member-summary-self {

@@ -2471,16 +2471,6 @@ function openCreateModal() {
         <label for="m-name">网络名称</label>
         <input id="m-name" class="form-control" type="text" placeholder="例如：家庭网络" maxlength="64" autofocus />
       </div>
-      <div class="settings-row form-switch-row network-dns-row">
-        <div class="settings-row-main">
-          <div class="settings-row-title">启用 .snet 域名</div>
-          <div class="settings-row-desc">设备可通过 &lt;设备名&gt;.&lt;子域&gt;.snet 访问；启用会自动加入中继HUB。</div>
-        </div>
-        <label class="switch"><input id="m-dns-enabled" type="checkbox" /><span class="slider"></span></label>
-        <div class="form-field snet-subdomain-field" id="m-dns-wrap" hidden>
-          <input id="m-dns" class="form-control" type="text" placeholder=".snet 子域，例如 homenet" maxlength="63" aria-label=".snet 子域" />
-        </div>
-      </div>
       <div class="form-field">
         <div class="form-label-row">
           <label for="m-server">协调服务器</label>
@@ -2492,6 +2482,16 @@ function openCreateModal() {
       <div class="form-field">
         <label>虚拟网段</label>
         ${subnetWidgetHTML({ id: "m-subnet", value: suggestedCreateSubnet(), placeholder: "如 10.88.1.0/24", emptyHint: "", chips: false })}
+      </div>
+      <div class="settings-row form-switch-row network-dns-row">
+        <div class="settings-row-main">
+          <div class="settings-row-title">启用 .snet 域名</div>
+          <div class="settings-row-desc">设备可通过 &lt;设备名&gt;.&lt;子域&gt;.snet 访问；启用会自动加入中继HUB。</div>
+        </div>
+        <label class="switch"><input id="m-dns-enabled" type="checkbox" /><span class="slider"></span></label>
+        <div class="form-field snet-subdomain-field" id="m-dns-wrap" hidden>
+          <input id="m-dns" class="form-control" type="text" placeholder=".snet 子域，例如 homenet" maxlength="63" aria-label=".snet 子域" />
+        </div>
       </div>
       <div class="form-toggle-row">
         <div><div class="form-toggle-title">需要审批新成员</div><div class="form-toggle-desc">加入时需你确认</div></div>
@@ -3694,6 +3694,7 @@ function memberSummaryHTML(n: NetInfo, r: PeersResp | undefined, selfRole: strin
       ? `<span class="network-owner-mark" title="我创建的网络" aria-label="我创建的网络">${ICON_CROWN}</span>`
       : "";
     const name = nd.isHub ? "中继HUB" : (selfAwareDeviceName(nd, isSelf) || (nd.id || "").slice(0, 8));
+    const fqdn = nd.dnsName && n.dnsDomain ? `${nd.dnsName}.${n.dnsDomain}` : "";
     const icon = state === "offline" ? cross : arrow;
     const stateHTML = isSelf
       ? `<span class="member-summary-self" role="status" title="当前设备">本设备</span>`
@@ -3701,7 +3702,7 @@ function memberSummaryHTML(n: NetInfo, r: PeersResp | undefined, selfRole: strin
     const dotOnline = isSelf ? connected : online;
     const nodeDot = `<span class="status-dot ${dotOnline ? "ok" : "off"}" title="${dotOnline ? "在线" : "离线"}"></span>`;
     return `<div class="member-summary-row${isSelf ? " self" : ""}${online ? "" : " offline"}">
-      <span class="member-summary-name" title="${esc(name)}"><span class="member-summary-name-text">${nodeDot}${crown}${esc(name)}</span></span>
+      <span class="member-summary-name" title="${esc(name)}"><span class="member-summary-name-text">${nodeDot}${crown}${esc(name)}</span>${fqdn ? `<button type="button" class="member-summary-dns" data-copy-dns="${esc(fqdn)}" title="点击复制域名">${esc(fqdn)}</button>` : ""}</span>
       ${stateHTML}
       <button type="button" class="member-summary-ip-btn" data-copy-ip="${esc(nd.ip || "")}" title="${nd.ip ? "点击复制虚拟 IP" : "无虚拟 IP"}" ${nd.ip ? "" : "disabled"}><code class="member-summary-ip">${esc(nd.ip || "-")}</code></button>
     </div>`;
