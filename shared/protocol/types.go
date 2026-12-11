@@ -470,6 +470,9 @@ type NetworkPlan struct {
 	MaxDevices      int    `json:"maxDevices"`
 	MaxIngress      int    `json:"maxIngress"`
 	RelayQuotaBytes int64  `json:"relayQuotaBytes"`
+	// MaxNetworksPerDevice bounds how many networks one owner device may
+	// create on this server under this plan. 0 means unlimited.
+	MaxNetworksPerDevice int `json:"maxNetworksPerDevice"`
 	// AllowHubRoute permits the official relay Hub to be used as a delegated
 	// subnet-route target. Nil means the field is absent (old server); clients
 	// treat nil as allowed for backward compatibility. New servers always set
@@ -501,27 +504,29 @@ type AdminNetworkInfoResp struct {
 // CreatePlanReq creates a network plan. ID is the admin-chosen slug; empty
 // lets the server derive one.
 type CreatePlanReq struct {
-	ID              string `json:"id,omitempty"`
-	Name            string `json:"name"`
-	Description     string `json:"description,omitempty"`
-	MaxRoutes       int    `json:"maxRoutes"`
-	MaxDevices      int    `json:"maxDevices"`
-	MaxIngress      int    `json:"maxIngress"`
-	RelayQuotaBytes int64  `json:"relayQuotaBytes"`
-	AllowHubRoute   *bool  `json:"allowHubRoute,omitempty"`
-	Enabled         *bool  `json:"enabled,omitempty"`
+	ID                   string `json:"id,omitempty"`
+	Name                 string `json:"name"`
+	Description          string `json:"description,omitempty"`
+	MaxRoutes            int    `json:"maxRoutes"`
+	MaxDevices           int    `json:"maxDevices"`
+	MaxIngress           int    `json:"maxIngress"`
+	RelayQuotaBytes      int64  `json:"relayQuotaBytes"`
+	MaxNetworksPerDevice *int   `json:"maxNetworksPerDevice,omitempty"`
+	AllowHubRoute        *bool  `json:"allowHubRoute,omitempty"`
+	Enabled              *bool  `json:"enabled,omitempty"`
 }
 
 // UpdatePlanReq patches a plan. Nil fields keep their current value.
 type UpdatePlanReq struct {
-	Name            *string `json:"name,omitempty"`
-	Description     *string `json:"description,omitempty"`
-	MaxRoutes       *int    `json:"maxRoutes,omitempty"`
-	MaxDevices      *int    `json:"maxDevices,omitempty"`
-	MaxIngress      *int    `json:"maxIngress,omitempty"`
-	RelayQuotaBytes *int64  `json:"relayQuotaBytes,omitempty"`
-	AllowHubRoute   *bool   `json:"allowHubRoute,omitempty"`
-	Enabled         *bool   `json:"enabled,omitempty"`
+	Name                 *string `json:"name,omitempty"`
+	Description          *string `json:"description,omitempty"`
+	MaxRoutes            *int    `json:"maxRoutes,omitempty"`
+	MaxDevices           *int    `json:"maxDevices,omitempty"`
+	MaxIngress           *int    `json:"maxIngress,omitempty"`
+	RelayQuotaBytes      *int64  `json:"relayQuotaBytes,omitempty"`
+	MaxNetworksPerDevice *int    `json:"maxNetworksPerDevice,omitempty"`
+	AllowHubRoute        *bool   `json:"allowHubRoute,omitempty"`
+	Enabled              *bool   `json:"enabled,omitempty"`
 }
 
 // SetDefaultPlanReq makes ID the default plan for new networks.

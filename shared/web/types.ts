@@ -31,6 +31,7 @@ export type NetworkPlan = {
   maxDevices: number;
   maxIngress: number;
   relayQuotaBytes: number;
+  maxNetworksPerDevice?: number;
   /** Whether the official relay Hub may be used as a delegated route target. */
   allowHubRoute?: boolean;
   isDefault?: boolean;

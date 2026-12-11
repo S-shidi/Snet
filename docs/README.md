@@ -31,6 +31,7 @@
 
 ## 发布
 
+| [`release-notes-v1.4.6-test6.md`](release-notes-v1.4.6-test6.md) | v1.4.6-test6 发布说明（测试版） |
 | [`release-notes-v1.4.6-test5.md`](release-notes-v1.4.6-test5.md) | v1.4.6-test5 发布说明（测试版） |
 | [`release-notes-v1.4.6-test4.md`](release-notes-v1.4.6-test4.md) | v1.4.6-test4 发布说明（测试版） |
 | [`release-notes-v1.4.6-test3.md`](release-notes-v1.4.6-test3.md) | v1.4.6-test3 发布说明（测试版） |

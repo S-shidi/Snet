@@ -4412,6 +4412,12 @@ function planMetricHTML(label: string, used: number | undefined, limit: number, 
   </div>`;
 }
 
+function planTextHTML(label: string, valueText: string): string {
+  return `<div class="plan-metric">
+    <div class="plan-metric-head"><span>${label}</span><b>${esc(valueText)}</b></div>
+  </div>`;
+}
+
 function planFlagHTML(label: string, allowed: boolean, hint: string): string {
   return `<div class="plan-metric plan-flag ${allowed ? "allowed" : "denied"}">
     <div class="plan-metric-head"><span>${label}</span><b class="plan-flag-value">${allowed ? "允许" : "禁止"}</b></div>
@@ -4461,6 +4467,7 @@ async function openPlanDetail(nid: string) {
         ${planMetricHTML("加入设备", usage?.devices, plan.maxDevices, planUsagePair(usage?.devices, plan.maxDevices))}
         ${planMetricHTML("公网访问", usage?.ingress, plan.maxIngress, planUsagePair(usage?.ingress, plan.maxIngress))}
         ${planMetricHTML("中继流量（本月）", usage?.relayBytes, plan.relayQuotaBytes, relayText)}
+        ${planTextHTML("可创建网络", plan.maxNetworksPerDevice && plan.maxNetworksPerDevice > 0 ? `${plan.maxNetworksPerDevice} 个 / 设备` : "不限")}
         ${planFlagHTML("中继HUB路由", allowHub, allowHub ? "允许把中继HUB作为子网路由目标。" : "只阻止新增中继HUB路由，已有路由保留。")}
       </div>
       <p class="plan-detail-note">达到上限后会保留已有资源，但新增设备、路由或公网访问会被拒绝。套餐到期后自动回退到默认套餐。</p>
