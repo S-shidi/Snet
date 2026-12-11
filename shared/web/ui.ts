@@ -1374,8 +1374,7 @@ async function openNetworkSettings(nid: string) {
         </div>
         <label class="switch"><input id="s-dns-enabled" type="checkbox" ${detail.dnsEnabled ? "checked" : ""} /><span class="slider"></span></label>
         <div class="form-field snet-subdomain-field" id="s-dns-wrap" ${detail.dnsEnabled ? "" : "hidden"}>
-          <label for="s-dns">.snet 子域</label>
-          <input id="s-dns" class="form-control" type="text" value="${esc(detail.dnsLabel || "")}" placeholder="如 homenet；留空自动生成" maxlength="63" />
+          <input id="s-dns" class="form-control" type="text" value="${esc(detail.dnsLabel || "")}" placeholder=".snet 子域，例如 homenet" maxlength="63" aria-label=".snet 子域" />
         </div>
       </div>
       <div class="settings-row form-switch-row">
@@ -2479,8 +2478,7 @@ function openCreateModal() {
         </div>
         <label class="switch"><input id="m-dns-enabled" type="checkbox" /><span class="slider"></span></label>
         <div class="form-field snet-subdomain-field" id="m-dns-wrap" hidden>
-          <label for="m-dns">.snet 子域</label>
-          <input id="m-dns" class="form-control" type="text" placeholder="例如：homenet；留空自动生成" maxlength="63" />
+          <input id="m-dns" class="form-control" type="text" placeholder=".snet 子域，例如 homenet" maxlength="63" aria-label=".snet 子域" />
         </div>
       </div>
       <div class="form-field">
