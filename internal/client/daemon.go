@@ -3648,6 +3648,7 @@ func (d *Daemon) Leave(nid string) error {
 		}
 		err := d.save()
 		d.mu.Unlock()
+		d.syncDNSConfigs()
 		for _, id := range ids {
 			go d.markNodeOfflineBestEffort(id)
 		}
@@ -3660,6 +3661,7 @@ func (d *Daemon) Leave(nid string) error {
 	d.leaveLocked(nid)
 	err := d.save()
 	d.mu.Unlock()
+	d.syncDNSConfigs()
 	go d.markNodeOfflineBestEffort(nid)
 	return err
 }
@@ -3820,7 +3822,10 @@ func (d *Daemon) Rejoin(nid string) error {
 // the network entirely.
 func (d *Daemon) Remove(nid string) error {
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer func() {
+		d.mu.Unlock()
+		d.syncDNSConfigs()
+	}()
 
 	nc := d.cfg.Networks[nid]
 	if nc == nil {
