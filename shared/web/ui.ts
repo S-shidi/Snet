@@ -973,6 +973,14 @@ function sortedNetworks(): NetInfo[] {
 const ICON_CROWN = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m3 7 4.4 3.7L12 4l4.6 6.7L21 7l-2.1 11H5.1L3 7Z"/><path d="M5 20h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 const ICON_INVITE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M16 11h6"/></svg>';
 const ICON_CONFIG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+const ICON_INFO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></svg>';
+const ICON_WG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M12 3 5 6v5c0 4.4 2.9 8.4 7 10 4.1-1.6 7-5.6 7-10V6l-7-3Z"/><circle cx="12" cy="11" r="2"/><path d="M12 13v3"/></svg>';
+const ICON_TRANSFER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M4 7h14"/><path d="m15 4 3 3-3 3"/><path d="M20 17H6"/><path d="m9 14-3 3 3 3"/></svg>';
+const ICON_HUB = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M17.5 19a4.5 4.5 0 0 0 .5-8.97A6.5 6.5 0 0 0 5.2 12.2 3.5 3.5 0 0 0 6.5 19h11Z"/></svg>';
+const ICON_DNS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>';
+const ICON_LAN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4"/><path d="M6 16v-2h12v2"/></svg>';
+const ICON_LEAVE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/><path d="M21 3v18"/></svg>';
+const ICON_DELETE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m6 6 1 15h10l1-15"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>';
 
 function networkTabStatus(n: NetInfo): { cls: string; label: string } {
   if (n.state === "error") {
@@ -1367,16 +1375,6 @@ async function openNetworkSettings(nid: string) {
         <div class="form-field"><label for="s-name">网络名称</label><input id="s-name" class="form-control" type="text" value="${esc(curName)}" placeholder="留空保持不变" maxlength="64" /></div>
         <div class="form-field"><label>虚拟网段</label>${subnetWidgetHTML({ id: "s-subnet", value: curSubnet, placeholder: "留空保持不变", chips: false })}</div>
       </div>
-      <div class="settings-row form-switch-row network-dns-row">
-        <div class="settings-row-main">
-          <div class="settings-row-title">启用 .snet 域名</div>
-          <div class="settings-row-desc">设备可通过 &lt;设备名&gt;.&lt;子域&gt;.snet 访问；启用会自动加入中继HUB。</div>
-        </div>
-        <label class="switch"><input id="s-dns-enabled" type="checkbox" ${detail.dnsEnabled ? "checked" : ""} /><span class="slider"></span></label>
-        <div class="form-field snet-subdomain-field" id="s-dns-wrap" ${detail.dnsEnabled ? "" : "hidden"}>
-          <input id="s-dns" class="form-control" type="text" value="${esc(detail.dnsLabel || "")}" placeholder=".snet 子域，例如 homenet" maxlength="63" aria-label=".snet 子域" />
-        </div>
-      </div>
       <div class="settings-row form-switch-row">
         <div class="settings-row-main"><div class="settings-row-title">新成员加入需创建者批准</div><div class="settings-row-desc">开启后，成员加入请求会出现在待审批列表。</div></div>
         <label class="switch"><input id="s-approval" type="checkbox" ${detail.approvalRequired ? "checked" : ""} /><span class="slider"></span></label>
@@ -1394,11 +1392,6 @@ async function openNetworkSettings(nid: string) {
       };
       subnetWrap.addEventListener("input", syncWarn);
       subnetWrap.addEventListener("change", syncWarn);
-      const dnsToggle = body.querySelector<HTMLInputElement>("#s-dns-enabled")!;
-      const dnsWrap = body.querySelector<HTMLElement>("#s-dns-wrap")!;
-      const syncDNSField = () => { dnsWrap.hidden = !dnsToggle.checked; };
-      dnsToggle.addEventListener("change", syncDNSField);
-      syncDNSField();
       body.querySelector("#m-submit")!.addEventListener("click", async () => {
         const name = (body.querySelector("#s-name") as HTMLInputElement).value.trim();
         const chk = subnetWidget.check();
@@ -1409,12 +1402,6 @@ async function openNetworkSettings(nid: string) {
         }
         const subnet = chk.value;
         const approval = (body.querySelector("#s-approval") as HTMLInputElement).checked;
-        const dnsLabel = (body.querySelector("#s-dns") as HTMLInputElement).value.trim();
-        const dnsEnabled = (body.querySelector("#s-dns-enabled") as HTMLInputElement).checked;
-        if (dnsEnabled && !detail!.dnsEnabled) {
-          const ok = await confirmDialog("启用 .snet 域名", "启用 .snet 域名会自动启用中继HUB，由中继HUB为网络提供 DNS。是否继续？", false);
-          if (!ok) return;
-        }
         const result = body.querySelector<HTMLElement>("#s-result")!;
         const submit = body.querySelector<HTMLButtonElement>("#m-submit")!;
         const origText = submit.textContent;
@@ -1428,8 +1415,6 @@ async function openNetworkSettings(nid: string) {
               name,
               subnet: subnet !== curSubnet ? subnet : "",
               approvalRequired: approval !== !!detail!.approvalRequired ? approval : null,
-              dnsLabel: dnsLabel !== (detail!.dnsLabel || "") ? dnsLabel : "",
-              dnsEnabled: dnsEnabled !== !!detail!.dnsEnabled ? dnsEnabled : null,
             });
             return true;
           });
@@ -2140,105 +2125,61 @@ async function promptEnableHub(nid: string, reason: string): Promise<void> {
   }
 }
 
-async function toggleLANNAT(nid: string) {
+async function setLANNAT(nid: string, enabled: boolean): Promise<boolean> {
   const net = (status?.networks ?? []).find((n) => n.networkId === nid);
-  if (!net) return;
+  if (!net) return false;
   if (!backend.setLANNAT) {
     toast("当前客户端不支持 LAN NAT", "err");
-    return;
+    return false;
   }
-  const enabled = !net.lanNat;
   const routes = (net.lanNatRoutes ?? []).join("、") || "当前网络已生效的委派路由";
-  const body = enabled
-    ? `开启后，本机 LAN 设备将通过此网络访问：${routes}。\n\n请确保已在路由器或设备上把目标网段路由到本机。LAN NAT 会把这些流量 NAT 成本机的 Snet 地址。`
-    : "关闭后，本地 LAN 设备将无法再通过本机访问该网络的委派路由。";
-  if (!(await confirmDialog(enabled ? "开启 LAN NAT" : "关闭 LAN NAT", body, enabled))) return;
-  try {
-    await backend.setLANNAT({ nid, enabled });
-    toast(enabled ? "LAN NAT 已开启" : "LAN NAT 已关闭");
-    await refresh();
-  } catch (e) {
-    toast(String(e), "err");
+  if (enabled) {
+    const body = `开启后，本机 LAN 设备将通过此网络访问：${routes}。\n\n请确保已在路由器或设备上把目标网段路由到本机。LAN NAT 会把这些流量 NAT 成本机的 Snet 地址。`;
+    if (!(await confirmDialog("开启 LAN NAT", body, true))) return false;
   }
+  await backend.setLANNAT({ nid, enabled });
+  toast(enabled ? "LAN NAT 已开启" : "LAN NAT 已关闭");
+  return true;
 }
 
-async function openHubModal(nid: string) {
-  const n = (status?.networks ?? []).find((x) => x.networkId === nid);
-  if (!n?.owner) {
-    toast("只有创建者可以管理中继HUB", "err");
-    return;
-  }
-  if (!backend.enableHub || !backend.disableHub) {
-    toast("当前平台不支持中继HUB", "err");
-    return;
-  }
-  let detail = ownerInfo[nid];
-  if (!detail) {
-    try {
-      detail = await backend.netinfo(nid);
-      ownerInfo[nid] = detail;
-    } catch {
-      // Keep the local status snapshot; the switch still reflects useHubNode.
+async function setHubEnabled(nid: string, enabled: boolean): Promise<boolean> {
+  const net = (status?.networks ?? []).find((n) => n.networkId === nid);
+  if (!net) return false;
+  if (enabled) {
+    if (!backend.enableHub) { toast("当前平台不支持中继HUB", "err"); return false; }
+  } else {
+    if (!backend.disableHub) { toast("当前平台不支持中继HUB", "err"); return false; }
+    if (net.dnsDomain) {
+      const ok = await confirmDialog("关闭中继HUB", "关闭中继HUB会影响 .snet 域名解析和依赖 Hub 的公网访问。确定关闭？", true);
+      if (!ok) return false;
     }
   }
-  const enabled = !!(n.useHubNode ?? detail?.useHubNode);
-  const hubNode = hubNodeFor(nid);
-  const statusHTML = (on: boolean, ip?: string) =>
-    on ? `已启用${ip ? ` · 虚拟 IP <code>${esc(ip)}</code>` : " · 正在分配虚拟 IP…"}` : "未启用";
-  openModal({
-    title: "中继HUB",
-    body: `<div class="settings-card">
-      <div class="settings-row">
-        <div class="settings-row-main">
-          <div class="settings-row-title">启用中继HUB</div>
-          <div class="settings-row-desc">由协调服务提供的公网中继节点，用于公网访问和 WireGuard 出口。</div>
-        </div>
-        <label class="switch"><input id="hub-enabled" type="checkbox" ${enabled ? "checked" : ""} /><span class="slider"></span></label>
-      </div>
-      <p class="msg hub-status ${enabled ? "ok" : ""}" id="hub-status">${statusHTML(enabled, hubNode?.ip)}</p>
-      <p class="msg hub-result" id="hub-result"></p>
-    </div>`,
-    footer: `<button data-close class="btn ghost">关闭</button>`,
-    onBody: (body) => {
-      const input = body.querySelector<HTMLInputElement>("#hub-enabled")!;
-      const status = body.querySelector<HTMLElement>("#hub-status")!;
-      const result = body.querySelector<HTMLElement>("#hub-result")!;
-      const setStatus = (on: boolean, ip?: string) => {
-        status.className = `msg${on ? " ok" : ""}`;
-        status.innerHTML = statusHTML(on, ip);
-      };
-      input.addEventListener("change", async () => {
-        const want = input.checked;
-        input.disabled = true;
-        result.className = "msg";
-        result.textContent = want ? "正在启用…" : "正在关闭…";
-        try {
-          if (want) await backend.enableHub!(nid);
-          else await backend.disableHub!(nid);
-          await refreshAfterDeviceChange();
-          const hub = hubNodeFor(nid);
-          setStatus(want, hub?.ip);
-          result.className = "msg ok";
-          result.textContent = want ? "中继HUB已启用" : "中继HUB已关闭";
-          toast(want ? "中继HUB已启用" : "中继HUB已关闭", "ok");
-        } catch (e) {
-          input.checked = !want;
-          setStatus(!want, hubNode?.ip);
-          result.className = "msg err";
-          result.textContent = `操作失败: ${String(e).replace(/^Error:\s*/, "")}`;
-        } finally {
-          input.disabled = false;
-        }
-      });
-      if (enabled && !hubNode?.ip) {
-        void backend.netinfo(nid).then((info) => {
-          ownerInfo[nid] = info;
-          const hub = hubNodeFor(nid);
-          if (hub?.ip) setStatus(true, hub.ip);
-        }).catch(() => {});
-      }
-    },
-  });
+  if (enabled) await backend.enableHub!(nid);
+  else await backend.disableHub!(nid);
+  toast(enabled ? "中继HUB已开启" : "中继HUB已关闭", "ok");
+  return true;
+}
+
+async function setDNSEnabled(nid: string, enabled: boolean): Promise<boolean> {
+  if (enabled) {
+    const ok = await confirmDialog("启用 .snet 域名", "启用 .snet 域名会自动启用中继HUB，由中继HUB为网络提供 DNS。是否继续？");
+    if (!ok) return false;
+  } else {
+    const ok = await confirmDialog("关闭 .snet 域名", "关闭后成员域名将不可解析，中继HUB不会自动关闭。确定关闭？", true);
+    if (!ok) return false;
+  }
+  await backend.updateSettings({ nid, name: "", subnet: "", approvalRequired: null, dnsEnabled: enabled });
+  toast(enabled ? ".snet 域名已开启" : ".snet 域名已关闭", enabled ? "ok" : undefined);
+  return true;
+}
+
+async function setDetailToggle(nid: string, kind: string, enabled: boolean): Promise<boolean> {
+  switch (kind) {
+    case "hub": return setHubEnabled(nid, enabled);
+    case "dns": return setDNSEnabled(nid, enabled);
+    case "lan-nat": return setLANNAT(nid, enabled);
+    default: return false;
+  }
 }
 
 const PUBLIC_SUFFIXES = new Set([
@@ -2505,16 +2446,6 @@ function openCreateModal() {
         <label>虚拟网段</label>
         ${subnetWidgetHTML({ id: "m-subnet", value: suggestedCreateSubnet(), placeholder: "如 10.88.1.0/24", emptyHint: "", chips: false })}
       </div>
-      <div class="settings-row form-switch-row network-dns-row">
-        <div class="settings-row-main">
-          <div class="settings-row-title">启用 .snet 域名</div>
-          <div class="settings-row-desc">设备可通过 &lt;设备名&gt;.&lt;子域&gt;.snet 访问；启用会自动加入中继HUB。</div>
-        </div>
-        <label class="switch"><input id="m-dns-enabled" type="checkbox" /><span class="slider"></span></label>
-        <div class="form-field snet-subdomain-field" id="m-dns-wrap" hidden>
-          <input id="m-dns" class="form-control" type="text" placeholder=".snet 子域，例如 homenet" maxlength="63" aria-label=".snet 子域" />
-        </div>
-      </div>
       <div class="form-toggle-row">
         <div><div class="form-toggle-title">需要审批新成员</div><div class="form-toggle-desc">加入时需你确认</div></div>
         <label class="switch"><input id="m-approval" type="checkbox" /><span class="slider"></span></label>
@@ -2584,11 +2515,6 @@ function openCreateModal() {
         policyTimer = setTimeout(() => void refreshPolicy(), 400);
       });
 
-      const dnsToggle = body.querySelector<HTMLInputElement>("#m-dns-enabled")!;
-      const dnsWrap = body.querySelector<HTMLElement>("#m-dns-wrap")!;
-      const syncDNSField = () => { dnsWrap.hidden = !dnsToggle.checked; };
-      dnsToggle.addEventListener("change", syncDNSField);
-      syncDNSField();
       nameInput.focus();
       if (defaultServer) void refreshPolicy();
       else setPolicyNote("请填写协调服务器地址");
@@ -2605,8 +2531,6 @@ function openCreateModal() {
         result.textContent = "";
         try {
           const name = (body.querySelector("#m-name") as HTMLInputElement).value.trim();
-          const dnsEnabled = (body.querySelector("#m-dns-enabled") as HTMLInputElement).checked;
-          const dnsLabel = dnsEnabled ? ((body.querySelector("#m-dns") as HTMLInputElement | null)?.value.trim() || "") : "";
           const chk = subnetWidget.check();
           if (!chk.ok) throw new Error(`网段无效：${chk.error}`);
           const subnet = chk.value;
@@ -2631,7 +2555,7 @@ function openCreateModal() {
             return;
           }
           const approvalRequired = (body.querySelector("#m-approval") as HTMLInputElement)?.checked ?? false;
-          const r: CreateResp = await backend.create({ server, port: s.wgport, name, subnet, approvalRequired, createCode, dnsLabel });
+          const r: CreateResp = await backend.create({ server, port: s.wgport, name, subnet, approvalRequired, createCode });
           const modalEl = body;
           const mBody = modalEl.querySelector<HTMLElement>(".modal-body")!;
           const mFoot = modalEl.querySelector<HTMLElement>(".modal-foot")!;
@@ -4498,6 +4422,13 @@ async function openPlanDetail(nid: string) {
   });
 }
 
+function detailToggleRow(kind: string, label: string, on: boolean, icon: string, title?: string): string {
+  return `<div class="detail-more-toggle"${title ? ` title="${esc(title)}"` : ""}>
+    <span class="detail-more-label">${icon}<span>${label}</span></span>
+    <label class="switch switch-sm"><input type="checkbox" data-detail-toggle="${kind}" ${on ? "checked" : ""} /><span class="slider"></span></label>
+  </div>`;
+}
+
 function networkDetailHTML(n: NetInfo): string {
   const r = peerDetails[n.networkId];
   const self = r?.self;
@@ -4515,6 +4446,9 @@ function networkDetailHTML(n: NetInfo): string {
   const planBadge = planName
     ? `<button type="button" class="pill custom-snet-serv custom-plan" data-plan-badge="1" title="网络套餐：${esc(planName)}${n.planExpiresAt ? `，${esc(planTimeLabel(n.planExpiresAt))} 到期` : ""}" aria-label="查看网络套餐">${esc(planName)}</button>`
     : "";
+  const ownerDetail = ownerInfo[n.networkId];
+  const hubOn = !!(ownerDetail?.useHubNode ?? n.useHubNode);
+  const dnsOn = !!(n.dnsDomain || ownerDetail?.dnsEnabled || ownerDetail?.dnsDomain);
   const dnsBadge = n.dnsDomain
     ? `<span class="pill custom-snet-serv custom-dns" title="成员域名后缀：${esc(n.dnsDomain)}">${esc(n.dnsDomain)}</span>`
     : "";
@@ -4527,14 +4461,15 @@ function networkDetailHTML(n: NetInfo): string {
   const more = `<div class="detail-more">
     <button type="button" class="btn ghost sm detail-action-label" id="detail-more-btn" title="更多" aria-label="更多">${iconMore}<span>更多</span></button>
     <div class="detail-more-menu" id="detail-more-menu" ${detailMoreOpen ? "" : "hidden"}>
-      <button type="button" data-detail-act="detail">网络详情</button>
-      ${canManage ? '<button type="button" data-detail-act="wg-export">生成 WireGuard 配置</button>' : ""}
-      ${canManage ? '<button type="button" data-detail-act="settings">编辑网络</button>' : ""}
-      ${canManage ? '<button type="button" data-detail-act="transfer">移交网络</button>' : ""}
-      ${canManage ? '<button type="button" data-detail-act="hub">中继HUB</button>' : ""}
-      ${status?.lanNatSupported && backend.setLANNAT ? `<button type="button" data-detail-act="lan-nat"${n.lanNatError ? ` title="${esc(n.lanNatError)}"` : ""}>LAN NAT <span class="detail-more-state">${n.lanNat ? "已开启" : "关闭"}</span></button>` : ""}
-      ${canManage ? "" : '<button type="button" data-detail-act="leave">退出网络</button>'}
-      ${canManage ? '<button type="button" class="danger" data-detail-act="delete">删除网络</button>' : ""}
+      <button type="button" data-detail-act="detail">${ICON_INFO}<span>网络详情</span></button>
+      ${canManage ? `<button type="button" data-detail-act="wg-export">${ICON_WG}<span>生成 WireGuard 配置</span></button>` : ""}
+      ${canManage ? `<button type="button" data-detail-act="settings">${ICON_CONFIG}<span>编辑网络</span></button>` : ""}
+      ${canManage ? `<button type="button" data-detail-act="transfer">${ICON_TRANSFER}<span>移交网络</span></button>` : ""}
+      ${canManage ? detailToggleRow("hub", "中继HUB", hubOn, ICON_HUB) : ""}
+      ${canManage ? detailToggleRow("dns", ".snet 域名", dnsOn, ICON_DNS) : ""}
+      ${status?.lanNatSupported && backend.setLANNAT ? detailToggleRow("lan-nat", "LAN NAT", !!n.lanNat, ICON_LAN, n.lanNatError) : ""}
+      ${canManage ? "" : `<button type="button" data-detail-act="leave">${ICON_LEAVE}<span>退出网络</span></button>`}
+      ${canManage ? `<button type="button" class="danger" data-detail-act="delete">${ICON_DELETE}<span>删除网络</span></button>` : ""}
     </div>
   </div>`;
   return `<div class="net-detail-head">
@@ -4875,8 +4810,6 @@ function bindNetworkDetailEvents() {
         case "wg-export": await openWireGuardExportModal(nid); break;
         case "invite": await openInviteModal(nid); break;
         case "settings": await openNetworkSettings(nid); break;
-        case "hub": await openHubModal(nid); break;
-        case "lan-nat": await toggleLANNAT(nid); break;
         case "subnets": await openSubnetRouteModal(nid); break;
         case "rotate-invite": await rotateInviteLink(nid); break;
         case "leave": await leaveNetworkFromDetail(nid); break;
@@ -4895,6 +4828,26 @@ function bindNetworkDetailEvents() {
   });
   detail.addEventListener("change", async (e) => {
     const input = e.target as HTMLInputElement;
+    if (input.dataset.detailToggle && detailNid) {
+      const nid = detailNid;
+      const kind = input.dataset.detailToggle;
+      const want = input.checked;
+      input.disabled = true;
+      try {
+        const applied = await setDetailToggle(nid, kind, want);
+        if (!applied) {
+          input.checked = !want;
+        } else {
+          await refresh();
+        }
+      } catch (err) {
+        input.checked = !want;
+        toast(String(err), "err");
+      } finally {
+        input.disabled = false;
+      }
+      return;
+    }
     if (input.dataset.ingressAllowToggle === "1") {
       const nid = input.dataset.ingressAllowNid || detailNid || "";
       const nodeId = input.dataset.ingressAllowNode || "";
