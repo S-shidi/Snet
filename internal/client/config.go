@@ -61,6 +61,9 @@ type NetworkCfg struct {
 	PlanID        string `json:"planId,omitempty"`
 	PlanName      string `json:"planName,omitempty"`
 	PlanExpiresAt int64  `json:"planExpiresAt,omitempty"`
+	// LANNAT makes this device a NAT gateway for its local LAN towards this
+	// network's active delegated routes. It is local-only and never uploaded.
+	LANNAT bool `json:"lanNat,omitempty"`
 }
 
 // SavedCreateCode remembers a verified network-creation code for one

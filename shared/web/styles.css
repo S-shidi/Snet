@@ -467,6 +467,8 @@ body.empty-mode { overflow: hidden; }
 }
 .detail-more-menu button:hover { background: rgba(255,255,255,.06); }
 .detail-more-menu button.danger { color: var(--err); }
+.detail-more-menu button[data-detail-act="lan-nat"] { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.detail-more-state { color: var(--dim); font-size: 11px; }
 .info-status { margin-bottom: 14px; }
 .status-grid.info-status-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .stat.coordinator-card .value { font-size: 14px; line-height: 1.35; }
