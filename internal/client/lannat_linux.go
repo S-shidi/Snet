@@ -96,6 +96,10 @@ func setupLANNAT(specs []lanNATSpec, ifaces []string) error {
 	if err := iptablesEnsureJump("nat", "POSTROUTING", lanNATPostChain); err != nil {
 		return fmt.Errorf("挂载 LAN NAT 地址转换链失败: %w", err)
 	}
+	if err := ensureOpenWRTFirewall(ifaces); err != nil {
+		_ = teardownLANNAT()
+		return fmt.Errorf("配置 OpenWrt fw4 转发失败: %w", err)
+	}
 	return nil
 }
 
@@ -109,6 +113,7 @@ func teardownLANNAT() error {
 	_ = iptablesDeleteChain("mangle", lanNATMarkChain)
 	_ = iptablesDeleteChain("filter", lanNATFwdChain)
 	_ = iptablesDeleteChain("nat", lanNATPostChain)
+	_ = teardownOpenWRTFirewall()
 	return nil
 }
 

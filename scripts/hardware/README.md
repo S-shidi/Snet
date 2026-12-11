@@ -191,6 +191,15 @@ Lean's LEDE 的 `amlogic/meson8b` 构建流程，见后续独立 workflow。
 **首次从没有自升级能力的旧固件升级仍需手动一次**（SSH 应用 overlay 或重刷固件）；
 从该版本起才能后续一键升级。
 
+### LAN NAT
+
+玩客云固件内置 `iptables-nft`。客户端开启网络详情「更多 → LAN NAT」后：
+
+- 使用 `br-lan` 作为 LAN 入接口；
+- 写入 `/etc/nftables.d/90-snet-lan-nat.nft`；
+- 在 `/etc/config/firewall` 注册 fw4 include，允许 LAN 与 `tun*` 之间的转发；
+- 需要设备本身有 root 权限和可用的 `fw4`。
+
 > 复用说明：`target` / `manifest.json` / 下载校验 / 进度与结果接口是通用的；
 > 其他硬件只需要新增自己的构建产物和安装策略（例如 OpenWrt 板使用
 > `sysupgrade`，普通 Linux 使用 systemd 重启），不需要重写控制台流程。

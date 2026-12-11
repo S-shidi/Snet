@@ -93,7 +93,8 @@ Linux / Docker / NAS 客户端可在网络详情「更多 → LAN NAT」中，�
 - 远端网关 B 不需要额外配置，继续使用现有的 Snet 网段 NAT。
 - 仍需要在家庭路由器或设备上添加目标网段路由；例如 `192.168.1.0/24 via 10.7.86.11`。
 - 只建议添加目标网段路由，不建议把设备默认网关直接改成本机。
-- 关闭 LAN NAT 或退出网络后，客户端会清理自己的 iptables 链。
+- 关闭 LAN NAT 或退出网络后，客户端会清理自己的 iptables 链和 fw4 include。
+- WankeCloud / OpenWrt 固件使用 `iptables-nft`，LAN 接口通常为 `br-lan`；启用时会写入 `/etc/nftables.d/90-snet-lan-nat.nft` 并注册 fw4 include，随后 reload fw4。
 
 ## 中继HUB 开关
 
