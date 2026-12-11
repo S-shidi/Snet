@@ -487,6 +487,9 @@ body.empty-mode { overflow: hidden; }
   margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px;
   background: rgba(13,19,30,.3);
 }
+/* .settings-row is declared later with horizontal padding 0; keep the modal
+   switch block's own left/right inset intact. */
+.feature-modal .feature-switch-row { padding: 12px 14px; }
 .feature-field {
   padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px;
   background: rgba(13,19,30,.3);
