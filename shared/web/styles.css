@@ -1839,7 +1839,7 @@ pre.code { user-select: all; }
 .member-summary-list { display: flex; flex-direction: column; }
 .member-summary-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 56px max-content;
+  grid-template-columns: minmax(0, 1fr) 56px minmax(0, 1fr);
   align-items: center;
   gap: 10px;
   min-height: 32px;
@@ -1904,7 +1904,7 @@ pre.code { user-select: all; }
   white-space: nowrap;
 }
 @media (max-width: 520px) {
-  .member-summary-row { grid-template-columns: minmax(0, 1fr) 56px max-content; gap: 6px; }
+  .member-summary-row { grid-template-columns: minmax(0, 1fr) 56px minmax(0, 1fr); gap: 6px; }
   .member-summary-row.has-dns { min-height: 44px; padding: 5px 0; }
   .member-summary-dns { width: calc(100% - 10px); max-width: calc(100% - 10px); margin-left: 10px; }
 }

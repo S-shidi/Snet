@@ -3718,7 +3718,7 @@ function ingressSummaryHTML(n: NetInfo, routes: IngressRoute[] | undefined, canM
   const list = routes ?? [];
   const selfTarget = !!self && list.some((r) => r.targetNodeId === self.id);
   if (!canManage && !selfTarget) return "";
-  const exposed = !!self?.allowIngress;
+  const exposed = !!self?.allowIngress && selfTarget;
   const nodes = new Map<string, NetNode>();
   if (peerDetails[n.networkId]?.self) nodes.set(peerDetails[n.networkId]!.self!.id, peerDetails[n.networkId]!.self!);
   for (const nd of peerDetails[n.networkId]?.peers ?? []) nodes.set(nd.id, nd);
