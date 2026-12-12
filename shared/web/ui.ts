@@ -3701,7 +3701,7 @@ function memberSummaryHTML(n: NetInfo, r: PeersResp | undefined, selfRole: strin
       : `<span class="member-summary-state ${state}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${icon}</span>`;
     const dotOnline = isSelf ? connected : online;
     const nodeDot = `<span class="status-dot ${dotOnline ? "ok" : "off"}" title="${dotOnline ? "在线" : "离线"}"></span>`;
-    return `<div class="member-summary-row${isSelf ? " self" : ""}${online ? "" : " offline"}">
+    return `<div class="member-summary-row${isSelf ? " self" : ""}${online ? "" : " offline"}${fqdn ? " has-dns" : ""}">
       <span class="member-summary-name" title="${esc(name)}"><span class="member-summary-name-text">${nodeDot}${crown}${esc(name)}</span>${fqdn ? `<button type="button" class="member-summary-dns" data-copy-dns="${esc(fqdn)}" title="点击复制域名">${esc(fqdn)}</button>` : ""}</span>
       ${stateHTML}
       <button type="button" class="member-summary-ip-btn" data-copy-ip="${esc(nd.ip || "")}" title="${nd.ip ? "点击复制虚拟 IP" : "无虚拟 IP"}" ${nd.ip ? "" : "disabled"}><code class="member-summary-ip">${esc(nd.ip || "-")}</code></button>
