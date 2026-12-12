@@ -14,6 +14,11 @@ import (
 // a subnet.
 const defaultSubnet = "10.88.0.0/24"
 
+// configSchemaVersion is the persisted client config schema version. Version 2
+// presets the official coordination server for clients created before the
+// default existed; it runs once so an explicit clear is preserved afterwards.
+const configSchemaVersion = 2
+
 // PendingJoin is a persisted join request awaiting the network owner's
 // approval. It is removed once approved (network added) or denied.
 type PendingJoin struct {
@@ -128,9 +133,9 @@ type Config struct {
 	DefaultServerIP string `json:"defaultServerIp,omitempty"`
 
 	// DefaultServerURL is the coordination server used for new networks when
-	// the create request leaves the address empty. It is configured by the
-	// user in the client settings; empty means no bundled/default server and
-	// the user must enter one explicitly.
+	// the create request leaves the address empty. New clients are preset to
+	// constants.DefaultServer; an empty value means the user explicitly
+	// cleared it, so create requests require an address.
 	DefaultServerURL string `json:"defaultServerUrl,omitempty"`
 
 	// Language is the UI language preference shared with native shells:
@@ -260,14 +265,18 @@ func ConfigPath() (string, error) {
 	return filepath.Join(dir, "config.json"), nil
 }
 
-// migrateConfig fills per-record compatibility fields without reading or
-// preserving any legacy global default server. It is idempotent.
+// migrateConfig fills per-record compatibility fields and presets the official
+// coordination server for configurations created before it was the default.
+// It is idempotent and preserves a later explicit clear.
 func migrateConfig(c *Config) {
 	if c == nil {
 		return
 	}
-	if c.SchemaVersion == 0 {
-		c.SchemaVersion = 1
+	if c.SchemaVersion < configSchemaVersion {
+		if c.DefaultServerURL == "" {
+			c.DefaultServerURL = constants.DefaultServer
+		}
+		c.SchemaVersion = configSchemaVersion
 	}
 	for _, nc := range c.Networks {
 		if nc != nil && nc.SnetServURL == "" {

@@ -39,8 +39,8 @@ func TestLegacyGlobalServerFieldsAreIgnoredAndRemoved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.SchemaVersion != 1 {
-		t.Fatalf("SchemaVersion = %d, want 1", cfg.SchemaVersion)
+	if cfg.SchemaVersion != configSchemaVersion {
+		t.Fatalf("SchemaVersion = %d, want %d", cfg.SchemaVersion, configSchemaVersion)
 	}
 	if got := cfg.Networks["NET1"].SnetServURL; got != constants.DefaultServer {
 		t.Fatalf("network SnetServURL = %q, want %q", got, constants.DefaultServer)
@@ -85,6 +85,9 @@ func TestLegacyConfigWithoutServerUsesDefault(t *testing.T) {
 	if got := cfg.Networks["NET1"].SnetServURL; got != constants.DefaultServer {
 		t.Fatalf("network SnetServURL = %q, want %q", got, constants.DefaultServer)
 	}
+	if cfg.DefaultServerURL != constants.DefaultServer {
+		t.Fatalf("DefaultServerURL = %q, want %q", cfg.DefaultServerURL, constants.DefaultServer)
+	}
 }
 
 func TestConfigMigrationIsIdempotent(t *testing.T) {
@@ -108,11 +111,29 @@ func TestConfigMigrationIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second.SchemaVersion != 1 ||
+	if second.SchemaVersion != configSchemaVersion ||
 		second.Networks["NET1"].SnetServURL != constants.DefaultServer {
 		t.Fatalf("migration not stable: %+v", second)
 	}
 	if second.RecoveryTokens[constants.DefaultServer] != "old-token" {
 		t.Fatalf("RecoveryTokens = %#v", second.RecoveryTokens)
+	}
+}
+
+func TestSchemaOneConfigGetsPresetDefaultServer(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	raw := `{"schemaVersion": 1, "wireguardPort": 51820, "networks": {}}`
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfigAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.DefaultServerURL != constants.DefaultServer {
+		t.Fatalf("DefaultServerURL = %q, want %q", cfg.DefaultServerURL, constants.DefaultServer)
+	}
+	if cfg.SchemaVersion != configSchemaVersion {
+		t.Fatalf("SchemaVersion = %d, want %d", cfg.SchemaVersion, configSchemaVersion)
 	}
 }

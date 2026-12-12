@@ -24,6 +24,9 @@ const (
 	directPingInterval     = 5 * time.Second
 	directDeadAfter        = 15 * time.Second
 	relayFallbackAfter     = 30 * time.Second
+	// relaySessionSwitchTimeout bounds how long a refreshed relay session may
+	// wait for HELLO acks before the client activates it anyway.
+	relaySessionSwitchTimeout = 10 * time.Second
 
 	// directPortWindow is how many ports on each side of a peer's
 	// relay-observed public port are probed in one burst. CGNAT allocates
@@ -61,15 +64,19 @@ type PathManager struct {
 	serverAddr string
 	wgAddr     *net.UDPAddr
 
-	mu         sync.RWMutex
-	ticket     protocol.RelayTicketResp
-	sessionID  [16]byte
-	ownKey     uint64
-	nextFetch  time.Time
-	relayLinks []*relayLink
-	shims      map[string]*peerShim
-	peerKeys   map[uint64]string
-	peers      map[string]protocol.Node
+	mu               sync.RWMutex
+	ticket           protocol.RelayTicketResp
+	sessionID        [16]byte
+	pendingSessionID [16]byte
+	pendingTicket    protocol.RelayTicketResp
+	pendingSince     time.Time
+	pendingAcks      map[*relayLink]bool
+	ownKey           uint64
+	nextFetch        time.Time
+	relayLinks       []*relayLink
+	shims            map[string]*peerShim
+	peerKeys         map[uint64]string
+	peers            map[string]protocol.Node
 
 	directConn  *net.UDPConn
 	directConn6 *net.UDPConn
@@ -586,6 +593,7 @@ func (pm *PathManager) refreshRelay() {
 	default:
 	}
 	sameSession := pm.sessionID == sid
+	samePending := !pm.pendingSince.IsZero() && pm.pendingSessionID == sid
 	existing := make(map[string]*relayLink, len(pm.relayLinks))
 	for _, l := range pm.relayLinks {
 		existing[l.endpoint] = l
@@ -604,32 +612,63 @@ func (pm *PathManager) refreshRelay() {
 		if keep[l] {
 			continue
 		}
+		delete(pm.pendingAcks, l)
 		if l.conn != nil {
 			toClose = append(toClose, l.conn)
 			l.conn = nil
 		}
 		l.ready = false
 	}
-	pm.ticket = ticket
-	pm.sessionID = sid
 	pm.relayLinks = links
 	pm.nextFetch = nextTicketRefresh(ticket.ExpiresAt)
-	for _, l := range links {
-		if sameSession {
-			if l.conn == nil {
+
+	helloSID := sid
+	helloTicket := ticket.Ticket
+	switch {
+	case sameSession && pm.pendingSince.IsZero():
+		// Same session: refresh its expiry on every relay without taking the
+		// link out of service.
+		pm.ticket = ticket
+		for _, l := range links {
+			if l.conn != nil {
+				hellos = append(hellos, l)
+			} else {
 				l.nextDial = time.Time{}
 			}
-			continue
 		}
-		l.ready = false
-		l.nextRegister = time.Time{}
-		l.lastRecv.Store(0)
-		if l.conn != nil {
-			l.attempt = time.Now()
-			hellos = append(hellos, l)
-		} else {
-			l.attempt = time.Time{}
-			l.nextDial = time.Time{}
+	case samePending:
+		pm.pendingTicket = ticket
+		if pm.pendingAcks == nil {
+			pm.pendingAcks = make(map[*relayLink]bool, len(links))
+		}
+		for _, l := range links {
+			if l.conn == nil {
+				l.nextDial = time.Time{}
+				continue
+			}
+			if acked, ok := pm.pendingAcks[l]; !ok || !acked {
+				pm.pendingAcks[l] = false
+				hellos = append(hellos, l)
+			}
+		}
+		helloSID = pm.pendingSessionID
+		helloTicket = pm.pendingTicket.Ticket
+	default:
+		// Keep the active session in service while the new one is registered.
+		// The relay retains the old session until it expires, so frames that
+		// race the HELLO are not dropped.
+		pm.pendingSessionID = sid
+		pm.pendingTicket = ticket
+		pm.pendingSince = time.Now()
+		pm.pendingAcks = make(map[*relayLink]bool, len(links))
+		for _, l := range links {
+			l.nextRegister = time.Time{}
+			if l.conn != nil {
+				pm.pendingAcks[l] = false
+				hellos = append(hellos, l)
+			} else {
+				l.nextDial = time.Time{}
+			}
 		}
 	}
 	pm.mu.Unlock()
@@ -637,7 +676,7 @@ func (pm *PathManager) refreshRelay() {
 		_ = conn.Close()
 	}
 	for _, l := range hellos {
-		pm.sendHello(l)
+		pm.sendHello(l, helloSID, helloTicket)
 	}
 }
 
@@ -645,9 +684,31 @@ func (pm *PathManager) refreshRelay() {
 // until each advertises a working session. Every link stays live so peers can
 // reach this node through any advertised relay.
 func (pm *PathManager) maintainRelays(now time.Time) {
-	var dials, hellos []*relayLink
+	type hello struct {
+		link   *relayLink
+		sid    [16]byte
+		ticket string
+	}
+	var dials []*relayLink
+	var hellos []hello
 	var dead []*net.UDPConn
 	pm.mu.Lock()
+	if !pm.pendingSince.IsZero() && now.Sub(pm.pendingSince) > relaySessionSwitchTimeout {
+		log.Printf("path %s: relay session switch timed out, activating pending session", pm.nid)
+		pm.sessionID = pm.pendingSessionID
+		pm.ticket = pm.pendingTicket
+		for l, acked := range pm.pendingAcks {
+			if !acked && l.conn != nil {
+				l.ready = false
+				l.attempt = now
+			}
+		}
+		pm.pendingSessionID = [16]byte{}
+		pm.pendingTicket = protocol.RelayTicketResp{}
+		pm.pendingSince = time.Time{}
+		pm.pendingAcks = nil
+	}
+	pending := !pm.pendingSince.IsZero()
 	for _, l := range pm.relayLinks {
 		if l.conn == nil {
 			if l.nextDial.IsZero() || !now.Before(l.nextDial) {
@@ -662,8 +723,25 @@ func (pm *PathManager) maintainRelays(now time.Time) {
 			dead = append(dead, l.conn)
 			l.conn = nil
 			l.ready = false
+			delete(pm.pendingAcks, l)
 			l.nextDial = now.Add(5 * time.Second)
 			continue
+		}
+		if pending {
+			if pm.pendingAcks == nil {
+				pm.pendingAcks = make(map[*relayLink]bool)
+			}
+			acked, ok := pm.pendingAcks[l]
+			if !ok {
+				acked = false
+				pm.pendingAcks[l] = false
+			}
+			if !acked {
+				if now.Sub(l.lastHello) >= 3*time.Second {
+					hellos = append(hellos, hello{link: l, sid: pm.pendingSessionID, ticket: pm.pendingTicket.Ticket})
+				}
+				continue
+			}
 		}
 		if !l.ready && !l.attempt.IsZero() && now.Sub(l.attempt) > 10*time.Second {
 			log.Printf("path %s: relay %s hello timeout, reconnecting", pm.nid, l.endpoint)
@@ -673,8 +751,8 @@ func (pm *PathManager) maintainRelays(now time.Time) {
 			l.nextDial = now.Add(5 * time.Second)
 			continue
 		}
-		if !l.ready && now.Unix()-l.lastHello.Unix() >= 3 {
-			hellos = append(hellos, l)
+		if !l.ready && now.Sub(l.lastHello) >= 3*time.Second {
+			hellos = append(hellos, hello{link: l, sid: pm.sessionID, ticket: pm.ticket.Ticket})
 		}
 	}
 	pm.mu.Unlock()
@@ -684,8 +762,8 @@ func (pm *PathManager) maintainRelays(now time.Time) {
 	for _, l := range dials {
 		pm.dialRelayLink(l)
 	}
-	for _, l := range hellos {
-		pm.sendHello(l)
+	for _, h := range hellos {
+		pm.sendHello(h.link, h.sid, h.ticket)
 	}
 }
 
@@ -722,9 +800,19 @@ func (pm *PathManager) dialRelayLink(l *relayLink) {
 	l.lastHello = time.Time{}
 	l.nextRegister = time.Time{}
 	l.lastRecv.Store(0)
+	sid := pm.sessionID
+	ticket := pm.ticket.Ticket
+	if !pm.pendingSince.IsZero() {
+		sid = pm.pendingSessionID
+		ticket = pm.pendingTicket.Ticket
+		if pm.pendingAcks == nil {
+			pm.pendingAcks = make(map[*relayLink]bool)
+		}
+		pm.pendingAcks[l] = false
+	}
 	pm.mu.Unlock()
 	go pm.relayReadLoop(l, conn)
-	pm.sendHello(l)
+	pm.sendHello(l, sid, ticket)
 }
 
 func (pm *PathManager) relayLinkRetry(l *relayLink) {
@@ -778,10 +866,8 @@ func nextTicketRefresh(expiresAt int64) time.Time {
 	return now.Add(refresh)
 }
 
-func (pm *PathManager) sendHello(l *relayLink) {
+func (pm *PathManager) sendHello(l *relayLink, sid [16]byte, ticket string) {
 	pm.mu.RLock()
-	ticket := pm.ticket
-	sid := pm.sessionID
 	conn := l.conn
 	pm.mu.RUnlock()
 	if conn == nil {
@@ -791,7 +877,7 @@ func (pm *PathManager) sendHello(l *relayLink) {
 		Type:      protocol.RelayTypeHello,
 		SessionID: sid,
 		SenderID:  pm.ownKey,
-		Payload:   []byte(ticket.Ticket),
+		Payload:   []byte(ticket),
 	}
 	pm.writeFrame(conn, f)
 	pm.mu.Lock()
@@ -799,6 +885,45 @@ func (pm *PathManager) sendHello(l *relayLink) {
 		l.lastHello = time.Now()
 	}
 	pm.mu.Unlock()
+}
+
+func (pm *PathManager) handleHelloAck(l *relayLink, conn *net.UDPConn, sid [16]byte) {
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	if l.conn != conn {
+		return
+	}
+	l.ready = true
+	l.attempt = time.Time{}
+	switch {
+	case !pm.pendingSince.IsZero() && sid == pm.pendingSessionID:
+		pm.pendingAcks[l] = true
+		if pm.pendingCompleteLocked() {
+			pm.sessionID = pm.pendingSessionID
+			pm.ticket = pm.pendingTicket
+			pm.pendingSessionID = [16]byte{}
+			pm.pendingTicket = protocol.RelayTicketResp{}
+			pm.pendingSince = time.Time{}
+			pm.pendingAcks = nil
+			log.Printf("path %s: relay session established via %s", pm.nid, l.endpoint)
+		}
+	case sid == pm.sessionID:
+		log.Printf("path %s: relay session established via %s", pm.nid, l.endpoint)
+	}
+}
+
+// pendingCompleteLocked reports whether every live relay link has acknowledged
+// the pending session. It is called with pm.mu held.
+func (pm *PathManager) pendingCompleteLocked() bool {
+	if len(pm.pendingAcks) == 0 {
+		return false
+	}
+	for l, acked := range pm.pendingAcks {
+		if l.conn != nil && !acked {
+			return false
+		}
+	}
+	return true
 }
 
 func (pm *PathManager) sendPings() {
@@ -1696,13 +1821,7 @@ func (pm *PathManager) relayReadLoop(l *relayLink, conn *net.UDPConn) {
 		}
 		switch f.Type {
 		case protocol.RelayTypeHelloAck:
-			pm.mu.Lock()
-			if l.conn == conn {
-				l.ready = true
-				l.attempt = time.Time{}
-				log.Printf("path %s: relay session established via %s", pm.nid, l.endpoint)
-			}
-			pm.mu.Unlock()
+			pm.handleHelloAck(l, conn, f.SessionID)
 		case protocol.RelayTypePong:
 			// Any valid PONG proves the relay still has our mapping.
 		case protocol.RelayTypeError:
