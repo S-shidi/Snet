@@ -217,8 +217,8 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		if req.ApprovalRequired != nil {
 			approval = *req.ApprovalRequired
 		}
-		// An empty address is resolved by Daemon.Create from the user's
-		// configured default server; there is no bundled official fallback.
+		// An empty address is resolved by Daemon.Create from the configured
+		// default server, which new clients preset to the official Cell.
 		server := req.Server
 		var tags []string
 		if req.Tags != nil {
