@@ -16,6 +16,7 @@ permissions:
 jobs:
   mirror:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
@@ -88,12 +89,13 @@ jobs:
             exit 1
           fi
           B="oss://${DL_BUCKET}/stable"
-          ossutil cp dist/Snet-latest-mac.dmg "$B/Snet-latest-mac.dmg" -f \
+          OPT="--sign-version v4 --region cn-hangzhou"
+          ossutil cp dist/Snet-latest-mac.dmg "$B/Snet-latest-mac.dmg" -f $OPT \
             --meta "Content-Type:application/octet-stream#Content-Disposition:attachment; filename=Snet-latest-mac.dmg"
-          ossutil cp dist/Snet-latest-win.exe "$B/Snet-latest-win.exe" -f \
+          ossutil cp dist/Snet-latest-win.exe "$B/Snet-latest-win.exe" -f $OPT \
             --meta "Content-Type:application/octet-stream#Content-Disposition:attachment; filename=Snet-latest-win.exe"
-          ossutil cp dist/Snet-latest-android.apk "$B/Snet-latest-android.apk" -f \
+          ossutil cp dist/Snet-latest-android.apk "$B/Snet-latest-android.apk" -f $OPT \
             --meta "Content-Type:application/vnd.android.package-archive#Content-Disposition:attachment; filename=Snet-latest-android.apk"
-          ossutil cp dist/SHA256SUMS "$B/SHA256SUMS" -f --meta "Content-Type:text/plain"
-          ossutil cp dist/version.json "$B/version.json" -f --meta "Content-Type:application/json#Cache-Control:no-cache"
+          ossutil cp dist/SHA256SUMS "$B/SHA256SUMS" -f $OPT --meta "Content-Type:text/plain"
+          ossutil cp dist/version.json "$B/version.json" -f $OPT --meta "Content-Type:application/json#Cache-Control:no-cache"
           echo "Mirrored $TAG -> $B"
