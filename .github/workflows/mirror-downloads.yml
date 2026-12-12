@@ -60,13 +60,20 @@ jobs:
           cd ..
           python3 scripts/oss/gen-version.py dist "$TAG"
 
-      - name: Setup ossutil
-        uses: manyuanrong/setup-ossutil@v2
-        with:
-          endpoint: ${{ vars.OSS_ENDPOINT }}
-          access-key-id: ${{ secrets.ALIYUN_OSS_AK_ID }}
-          access-key-secret: ${{ secrets.ALIYUN_OSS_AK_SECRET }}
-          ossutil-version: "1.7.19"
+      - name: Install ossutil
+        env:
+          OSS_ENDPOINT: ${{ vars.OSS_ENDPOINT }}
+          ALIYUN_OSS_AK_ID: ${{ secrets.ALIYUN_OSS_AK_ID }}
+          ALIYUN_OSS_AK_SECRET: ${{ secrets.ALIYUN_OSS_AK_SECRET }}
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/ossutil.zip \
+            https://github.com/aliyun/ossutil/releases/download/v1.7.18/ossutil-v1.7.18-linux-amd64.zip
+          unzip -oq /tmp/ossutil.zip -d /tmp/ossutil
+          BIN=$(find /tmp/ossutil -type f -name 'ossutil' | head -n1)
+          sudo install -m 0755 "$BIN" /usr/local/bin/ossutil
+          ossutil --version
+          ossutil config -e "$OSS_ENDPOINT" -i "$ALIYUN_OSS_AK_ID" -k "$ALIYUN_OSS_AK_SECRET"
 
       - name: Upload stable keys
         env:
