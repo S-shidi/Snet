@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-lang="zh"
+  data-title-zh="Snet · 无论你在何处，你的网络与本地 AI 始终在线"
+  data-title-en="Snet · Your network and local AI, always within reach"
+  data-desc-zh="Snet 是基于 WireGuard 的私有组网：P2P 直连优先、按需中继、跨平台、可自建服务端。随时随地访问你的本地 AI、NAS 与内网服务。"
+  data-desc-en="Snet is a WireGuard-based private mesh: P2P-first, relay on demand, cross-platform and self-hostable. Reach your local AI, NAS and intranet from anywhere.">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Snet · 无论你在何处，你的网络与本地 AI 始终在线</title>
+  <meta name="description" content="Snet 是基于 WireGuard 的私有组网：P2P 直连优先、按需中继、跨平台、可自建服务端。随时随地访问你的本地 AI、NAS 与内网服务。" />
+  <meta name="theme-color" content="#070b16" />
+  <script>document.documentElement.classList.add('reveal');</script>
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Snet · 你的网络与本地 AI，走到哪带到哪" />
+  <meta property="og:description" content="P2P 直连 + 按需中继的私有组网，全平台开箱即用。" />
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="tokens.css" />
+  <link rel="stylesheet" href="kit.css" />
+</head>
+<body>
+  <a class="skip-link" href="#main" data-zh="跳到主要内容" data-en="Skip to content">跳到主要内容</a>
+
+  <header class="site-head">
+    <div class="container">
+      <a class="brand" href="#top" aria-label="Snet">
+        <img class="brand__mark" src="assets/snet-logo.svg" alt="" width="30" height="30" />
+        <span>Snet</span>
+      </a>
+
+      <nav class="nav" aria-label="Main">
+        <a href="#features" data-zh="功能" data-en="Features">功能</a>
+        <a href="#scenarios" data-zh="场景" data-en="Use cases">场景</a>
+        <a href="#download" data-zh="下载" data-en="Download">下载</a>
+        <a href="help.html" data-zh="帮助" data-en="Guide">帮助</a>
+      </nav>
+
+      <div class="head-actions">
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" data-lang-btn="zh" aria-pressed="true">中</button>
+          <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
+        </div>
+        <a class="btn btn--ghost" href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener" aria-label="GitHub">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.72.5.1.68-.22.68-.49l-.01-1.9c-2.78.62-3.37-1.2-3.37-1.2-.46-1.18-1.12-1.5-1.12-1.5-.91-.64.07-.63.07-.63 1.01.07 1.54 1.06 1.54 1.06.9 1.57 2.36 1.12 2.94.86.09-.66.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.05 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.7 0 0 .84-.28 2.75 1.05a9.4 9.4 0 0 1 5 0c1.91-1.33 2.75-1.05 2.75-1.05.55 1.4.2 2.44.1 2.7.64.72 1.03 1.63 1.03 2.75 0 3.92-2.34 4.79-4.57 5.04.36.32.68.94.68 1.9l-.01 2.82c0 .27.18.6.69.49A10.02 10.02 0 0 0 22 12.25C22 6.58 17.52 2 12 2Z"/></svg>
+        </a>
+        <a class="btn btn--primary" href="#download">
+          <span data-zh="下载客户端" data-en="Download">下载客户端</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- HERO -->
+    <section class="hero" id="top">
+      <canvas class="hero-canvas" id="hero-canvas" aria-hidden="true"></canvas>
+      <div class="container">
+      <div class="hero-grid">
+        <div class="hero-copy">
+          <span class="eyebrow">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="9"/></svg>
+            <span data-zh="虚拟组网 · 内网穿透 · 80/443 公网访问" data-en="Virtual mesh · NAT traversal · 80/443 public access">虚拟组网 · 内网穿透 · 80/443 公网访问</span>
+          </span>
+          <h1>
+            <span data-zh="无论你在何处，" data-en="Wherever you are,">无论你在何处，</span>
+            <span class="grad" data-zh="你的网络与本地 AI 始终在线" data-en="your network and local AI stay online.">你的网络与本地 AI 始终在线</span>
+          </h1>
+          <p class="hero__sub" data-zh="把你的电脑、NAS、手机与内网服务装进同一个私有网络，公司、家庭、出差外地互访如同局域网访问体验。" data-en="Put your computers, NAS, phones and intranet services into one private network — home, office and travel all reach each other like a local LAN.">
+            把你的电脑、NAS、手机与内网服务装进同一个私有网络，公司、家庭、出差外地互访如同局域网访问体验。
+          </p>
+          <div class="hero__cta">
+            <a class="btn btn--primary" href="#download">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 20h16"/></svg>
+              <span data-zh="下载客户端" data-en="Download client">下载客户端</span>
+            </a>
+            <a class="btn btn--secondary" href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.72.5.1.68-.22.68-.49l-.01-1.9c-2.78.62-3.37-1.2-3.37-1.2-.46-1.18-1.12-1.5-1.12-1.5-.91-.64.07-.63.07-.63 1.01.07 1.54 1.06 1.54 1.06.9 1.57 2.36 1.12 2.94.86.09-.66.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.05 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.7 0 0 .84-.28 2.75 1.05a9.4 9.4 0 0 1 5 0c1.91-1.33 2.75-1.05 2.75-1.05.55 1.4.2 2.44.1 2.7.64.72 1.03 1.63 1.03 2.75 0 3.92-2.34 4.79-4.57 5.04.36.32.68.94.68 1.9l-.01 2.82c0 .27.18.6.69.49A10.02 10.02 0 0 0 22 12.25C22 6.58 17.52 2 12 2Z"/></svg>
+              <span>GitHub</span>
+            </a>
+          </div>
+          <div class="hero__meta">
+            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>macOS</span>
+            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Windows</span>
+            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Android</span>
+            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span data-zh="Linux / NAS" data-en="Linux / NAS">Linux / NAS</span></span>
+          </div>
+        </div>
+
+        <div class="hero-visual">
+          <canvas class="console3d" id="console3d" aria-hidden="true"></canvas>
+        </div>
+      </div>
+      </div>
+    </section>
+
+    <!-- VALUE -->
+    
+
+    <!-- FEATURES -->
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head section-head--center" data-reveal>
+          <span class="eyebrow" data-zh="核心能力" data-en="Capabilities">核心能力</span>
+          <h2 class="section-title" data-zh="比内网穿透更透明，比局域网更自由" data-en="More transparent than port-forwarding, freer than a LAN">比内网穿透更透明，比局域网更自由</h2>
+          <p class="lead" data-zh="每条链路、每个地址都看得见；需要时还能自建服务端，把数据握在自己手里。" data-en="Every path and address in sight; self-host the server when you want to own the data.">每条链路、每个地址都看得见；需要时还能自建服务端，把数据握在自己手里。</p>
+        </div>
+
+        <div class="grid grid--6">
+          <article class="card" data-reveal>
+            <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4M5 5l3 3m8 8 3 3M19 5l-3 3M8 16l-3 3"/></svg></span>
+            <h3 data-zh="路径与地址可见" data-en="Visible paths">路径与地址可见</h3>
+            <p data-zh="成员卡片直接显示公网地址、直连/中继状态、NAT 类型与子网路由。" data-en="Member cards show public address, direct/relay status, NAT type and subnet routes.">成员卡片直接显示公网地址、直连/中继状态、NAT 类型与子网路由。</p>
+          </article>
+          <article class="card" data-reveal>
+            <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 12h4l2 6 4-14 2 8h6"/></svg></span>
+            <h3 data-zh="连通性测试" data-en="Connectivity test">连通性测试</h3>
+            <p data-zh="对任意成员一键测试，隧道内 UDP 探测报告 RTT 与丢包，不依赖系统 ICMP。" data-en="One-click test to any member: in-tunnel UDP probes report RTT and loss, no ICMP needed.">对任意成员一键测试，隧道内 UDP 探测报告 RTT 与丢包，不依赖系统 ICMP。</p>
+          </article>
+          <article class="card" data-reveal>
+            <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 17.5h7M17.5 14v7"/></svg></span>
+            <h3 data-zh="标准 WireGuard 接入" data-en="Standard WireGuard">标准 WireGuard 接入</h3>
+            <p data-zh="一键生成 .conf 与二维码，手机、平板、软路由直接扫码导入。" data-en="Generate a .conf and QR code; import on phones, tablets and routers instantly.">一键生成 .conf 与二维码，手机、平板、软路由直接扫码导入。</p>
+          </article>
+          <article class="card" data-reveal>
+            <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg></span>
+            <h3 data-zh="可自建服务端" data-en="Self-hosted server">可自建服务端</h3>
+            <p data-zh="一个 Cell 三个容器，一条脚本起服务；协调、中继、入口都在自己手里。" data-en="One Cell, three containers, one script. Coordination, relay and ingress all yours.">一个 Cell 三个容器，一条脚本起服务；协调、中继、入口都在自己手里。</p>
+          </article>
+          <article class="card" data-reveal>
+            <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8 7.5 11 16M16 7.5 13 16M8.5 6h7"/></svg></span>
+            <h3 data-zh="官方 Hub / 网关" data-en="Hub & gateway">官方 Hub / 网关</h3>
+            <p data-zh="不改动现有 LAN，通过 Hub 或委派路由访问内网网段。" data-en="Keep your LAN untouched; reach internal subnets via Hub or delegated routes.">不改动现有 LAN，通过 Hub 或委派路由访问内网网段。</p>
+          </article>
+          <article class="card" data-reveal>
+            <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 7h18M3 12h18M3 17h18"/><circle cx="8" cy="7" r="1.6" fill="currentColor" stroke="none"/><circle cx="16" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="10" cy="17" r="1.6" fill="currentColor" stroke="none"/></svg></span>
+            <h3 data-zh="子网路由与 CGNAT" data-en="Subnet routes & CGNAT">子网路由与 CGNAT</h3>
+            <p data-zh="委派路由访问多层 NAT 后的内网，支持 100.64.0.0/10 共享地址段。" data-en="Delegated routes reach subnets behind multi-layer NAT, incl. 100.64.0.0/10.">委派路由访问多层 NAT 后的内网，支持 100.64.0.0/10 共享地址段。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- NETWORK -->
+    <section class="section section--tight" id="network">
+      <div class="container">
+        <div class="section-head section-head--center" data-reveal>
+          <span class="eyebrow" data-zh="02 / 网络能力" data-en="02 / Network">02 / 网络能力</span>
+          <h2 class="section-title" data-zh="虚拟组网 · 内网穿透 · 公网访问" data-en="Virtual mesh · NAT traversal · Public access">虚拟组网 · 内网穿透 · 公网访问</h2>
+        </div>
+        <div class="cap-steps" data-reveal>
+          <article class="cap-step green"><span class="cap-dot green"><i></i></span><h3 data-zh="虚拟组网" data-en="Virtual mesh">虚拟组网</h3><p data-zh="多设备并入同一虚拟局域网，体验接近本地局域网。" data-en="Many devices join one virtual LAN — it feels local.">多设备并入同一虚拟局域网，体验接近本地局域网。</p></article>
+          <div class="cap-arrow" aria-hidden="true">→</div>
+          <article class="cap-step blue"><span class="cap-dot blue"><i></i></span><h3 data-zh="内网穿透" data-en="NAT traversal">内网穿透</h3><p data-zh="无需改造现有 LAN，经 Hub 或委派路由访问内网网段。" data-en="Reach internal subnets via Hub or delegated routes without changing your LAN.">无需改造现有 LAN，经 Hub 或委派路由访问内网网段。</p></article>
+          <div class="cap-arrow" aria-hidden="true">→</div>
+          <article class="cap-step blue"><span class="cap-dot ring"><i></i></span><h3 data-zh="公网访问" data-en="Public access">公网访问</h3><p data-zh="官方 Hub 中继，内网服务对外可达。" data-en="Official Hub relay makes internal services reachable from the internet.">官方 Hub 中继，内网服务对外可达。</p></article>
+        </div>
+
+        <div class="devicebar" data-reveal>
+          <div class="devicebar__head"><span class="gdot"></span><span data-zh="Snet 设备" data-en="Snet device">Snet 设备</span><span class="devicebar__pill" data-zh="直连" data-en="Direct">直连</span></div>
+          <div class="devicebar__notes">
+            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg><span data-zh="支持移动网络、校园网等复杂 NAT 环境" data-en="Works across complex NAT (mobile, campus)">支持移动网络、校园网等复杂 NAT 环境</span></span>
+            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="6" cy="6" r="2.4"/><circle cx="18" cy="6" r="2.4"/><circle cx="12" cy="18" r="2.4"/><path d="M8 7.5 11 16M16 7.5 13 16M8.4 6h7.2"/></svg><span data-zh="无需公网 IP · 无需 IPv6" data-en="No public IP or IPv6 needed">无需公网 IP · 无需 IPv6</span></span>
+          </div>
+        </div>
+
+        <div class="p2p" data-reveal>
+          <div class="pathnodes">
+            <div class="pathnode start"><i></i><small data-zh="LAN / NAT 打洞优先" data-en="LAN / NAT hole-punch first">LAN / NAT 打洞优先</small></div>
+            <span class="patharrow" aria-hidden="true">→</span>
+            <div class="pathnode mid"><i></i><small data-zh="公网 hairpin 回退" data-en="Public hairpin fallback">公网 hairpin 回退</small></div>
+            <span class="patharrow" aria-hidden="true">→</span>
+            <div class="pathnode end"><i></i><small data-zh="Relay v2 按需中继" data-en="Relay v2 on demand">Relay v2 按需中继</small></div>
+          </div>
+          <div>
+            <h3 data-zh="P2P 直连优先，直连组网不限速度" data-en="P2P-first — direct links run at full speed">P2P 直连优先，直连组网不限速度</h3>
+            <p data-zh="点对点直接连接，减少中转开销，充分利用网络带宽。" data-en="Point-to-point connections cut relay overhead and use your full bandwidth.">点对点直接连接，减少中转开销，充分利用网络带宽。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PLATFORMS -->
+    <section class="section section--tight" id="platforms">
+      <div class="container">
+        <div class="section-head section-head--center" data-reveal>
+          <span class="eyebrow" data-zh="01 / 平台接入" data-en="01 / Platforms">01 / 平台接入</span>
+          <h2 class="section-title" data-zh="全平台部署，随处安装" data-en="Deploy on every platform">全平台部署，随处安装</h2>
+        </div>
+        <div class="platform-panel" data-reveal>
+          <div class="platform-panel__head"><span class="gdot"></span><span data-zh="支持平台" data-en="Supported platforms">支持平台</span></div>
+          <div class="platform-grid">
+            <div class="platform-item"><span class="pico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="5" width="16" height="11" rx="1.6"/><path d="M2 19h20"/></svg></span>macOS</div>
+            <div class="platform-item"><span class="pico"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.2 11 4v7.2H3zM12 3.8 21 2.4v8.8h-9zM3 12.6h8v7.2L3 18.6zM12 12.6h9v8.9l-9-1.3z"/></svg></span>Windows</div>
+            <div class="platform-item"><span class="pico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2.2"/><path d="M11 18h2"/></svg></span>Android</div>
+            <div class="platform-item"><span class="pico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></svg></span>Linux</div>
+            <div class="platform-item"><span class="pico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 8l9-4 9 4-9 4z"/><path d="M3 8v8l9 4 9-4V8"/></svg></span>Docker</div>
+            <div class="platform-item"><span class="pico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="3" width="16" height="8" rx="1.6"/><rect x="4" y="13" width="16" height="8" rx="1.6"/><path d="M7 7h.01M7 17h.01"/></svg></span><span data-zh="群晖 NAS" data-en="Synology NAS">群晖 NAS</span></div>
+          </div>
+          <p class="platform-note" data-zh="桌面端支持多网络并行，Android 采用稳定单网络模式" data-en="Desktop runs multiple networks; Android uses a stable single-network mode.">桌面端支持多网络并行，Android 采用稳定单网络模式</p>
+          <div class="wgrow"><span class="pico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="8" cy="9" r="4"/><path d="M11 12l8 8M16 17l2-2M13.5 14.5l2-2"/></svg></span><span><span data-zh="标准 WireGuard" data-en="Standard WireGuard">标准 WireGuard</span> · <small data-zh="一键生成 .conf 与二维码" data-en="one-click .conf and QR code">一键生成 .conf 与二维码</small></span></div>
+          <div class="strip" data-zh="一个网络 · 全平台部署安装" data-en="One network · install on every platform">一个网络 · 全平台部署安装</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCENARIOS -->
+    <section class="section section--tight" id="scenarios">
+      <div class="container">
+        <div class="section-head section-head--center" data-reveal>
+          <span class="eyebrow" data-zh="典型场景" data-en="Use cases">典型场景</span>
+          <h2 class="section-title" data-zh="为「随时在线」而生" data-en="Built to be always within reach">为「随时在线」而生</h2>
+        </div>
+        <div class="grid grid--4">
+          <article class="card" data-reveal>
+            <div class="gart gart--sm" aria-hidden="true"><svg viewBox="0 0 200 130"><use href="#artLocalai"/></svg></div>
+            <h3 data-zh="访问本地 AI" data-en="Local AI anywhere">访问本地 AI</h3>
+            <p data-zh="在外打开家里 NAS / 主机上的 Ollama、ComfyUI、Open WebUI 等本地 AI 服务。" data-en="Reach Ollama, ComfyUI, Open WebUI and other local AI services back home.">在外打开家里 NAS / 主机上的 Ollama、ComfyUI、Open WebUI 等本地 AI 服务。</p>
+          </article>
+          <article class="card" data-reveal>
+            <div class="gart gart--sm" aria-hidden="true"><svg viewBox="0 0 200 130"><use href="#artRemote"/></svg></div>
+            <h3 data-zh="远程办公 / 回家" data-en="Remote work">远程办公 / 回家</h3>
+            <p data-zh="出差旅行也能访问家里 NAS、路由器管理页与公司内网。" data-en="On the road, still reach the home NAS, router admin and office intranet.">出差旅行也能访问家里 NAS、路由器管理页与公司内网。</p>
+          </article>
+          <article class="card" data-reveal>
+            <div class="gart gart--sm" aria-hidden="true"><svg viewBox="0 0 200 130"><use href="#artCity"/></svg></div>
+            <h3 data-zh="异地组网" data-en="Cross-city mesh">异地组网</h3>
+            <p data-zh="把不同城市、不同 NAT 后的机器拉进同一个网段。" data-en="Pull machines from different cities and NATs into one subnet.">把不同城市、不同 NAT 后的机器拉进同一个网段。</p>
+          </article>
+          <article class="card" data-reveal>
+            <div class="gart gart--sm" aria-hidden="true"><svg viewBox="0 0 200 130"><use href="#artTeam"/></svg></div>
+            <h3 data-zh="小团队办公网络" data-en="Small team network">小团队办公网络</h3>
+            <p data-zh="自建一套协调服务端，数据与链路都掌握在自己手里。" data-en="Spin up your own coordination server; own both data and links.">自建一套协调服务端，数据与链路都掌握在自己手里。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- DOWNLOAD -->
+    <section class="section" id="download">
+      <div class="container">
+        <div class="section-head section-head--center" data-reveal>
+          <span class="eyebrow" data-zh="下载客户端" data-en="Download">下载客户端</span>
+          <h2 class="section-title" data-zh="选择你的平台，开始组网" data-en="Pick your platform and get connected">选择你的平台，开始组网</h2>
+          <p class="lead" data-zh="所有客户端均从 GitHub Releases 获取最新版本。手机可直接扫描右侧二维码下载 Android 客户端。" data-en="All clients come from GitHub Releases. On mobile, scan the QR to grab the Android app.">所有客户端均从 GitHub Releases 获取最新版本。手机可直接扫描右侧二维码下载 Android 客户端。</p>
+        </div>
+
+        <div class="download" id="download-grid">
+          <!-- macOS -->
+          <article class="platform" data-reveal data-os="mac">
+            <div class="platform__head">
+              <span class="platform__icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.4 12.9c0-2 1.6-3 1.7-3-.9-1.4-2.4-1.6-2.9-1.6-1.2-.1-2.4.7-3 .7-.6 0-1.6-.7-2.6-.7-1.3 0-2.6.8-3.3 2-1.4 2.4-.4 6 1 8 .7 1 1.4 2 2.5 2s1.4-.6 2.6-.6 1.5.6 2.6.6 1.8-1 2.4-2c.8-1.1 1.1-2.2 1.1-2.3-.1 0-2.1-.8-2.1-3.1zM14.6 6.9c.5-.7.9-1.6.8-2.5-.8 0-1.8.5-2.4 1.2-.5.6-.9 1.5-.8 2.4.9.1 1.8-.4 2.4-1.1z"/></svg></span>
+              <span>
+                <span class="platform__name">macOS</span>
+                <span class="platform__file">.dmg · Apple Silicon</span>
+              </span>
+              <span class="badge-detected" hidden data-zh="推荐 · 你的系统" data-en="Detected">推荐 · 你的系统</span>
+            </div>
+            <div class="platform__body">
+              <p class="platform__desc" data-zh="下载后打开 .dmg 拖入「应用程序」，首次启动设置管理密码。" data-en="Open the .dmg, drag to Applications, then set the admin password on first launch.">下载后打开 .dmg 拖入「应用程序」，首次启动设置管理密码。</p>
+              <a class="btn btn--primary" href="https://github.com/S-shidi/Snet/releases/latest" target="_blank" rel="noopener">
+                <span data-zh="下载 macOS 版" data-en="Get for macOS">下载 macOS 版</span>
+              </a>
+            </div>
+          </article>
+
+          <!-- Windows -->
+          <article class="platform" data-reveal data-os="win">
+            <div class="platform__head">
+              <span class="platform__icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 4.5 10.5 3.5v8H3zM11.5 3.4 21 2v9.5h-9.5zM3 12.5h7.5v8L3 19.5zM11.5 12.5H21V22l-9.5-1.3z"/></svg></span>
+              <span>
+                <span class="platform__name">Windows</span>
+                <span class="platform__file">Snet-v*-win-Setup.zip</span>
+              </span>
+              <span class="badge-detected" hidden data-zh="推荐 · 你的系统" data-en="Detected">推荐 · 你的系统</span>
+            </div>
+            <div class="platform__body">
+              <p class="platform__desc" data-zh="解压后运行安装程序，首次启动打开 Web 控制台设置管理密码。" data-en="Unzip and run the installer, then open the web console to set the password.">解压后运行安装程序，首次启动打开 Web 控制台设置管理密码。</p>
+              <a class="btn btn--primary" href="https://github.com/S-shidi/Snet/releases/latest" target="_blank" rel="noopener">
+                <span data-zh="下载 Windows 版" data-en="Get for Windows">下载 Windows 版</span>
+              </a>
+            </div>
+          </article>
+
+          <!-- Android -->
+          <article class="platform" data-reveal data-os="android">
+            <div class="platform__head">
+              <span class="platform__icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 9h12v8a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2zM4 9v7a1.5 1.5 0 0 1-3 0v-7a1.5 1.5 0 0 1 3 0zm19 0v7a1.5 1.5 0 0 1-3 0v-7a1.5 1.5 0 0 1 3 0zM7.5 2.2 8.6 4A7.6 7.6 0 0 1 12 3.3c1.2 0 2.4.3 3.4.7l1.1-1.8.9.5-1.1 1.9c1.6.9 2.7 2.3 2.9 3.9H5.1c.2-1.6 1.3-3 2.9-3.9L6.6 2.7zM9 6.5a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8zm6 0a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8z"/></svg></span>
+              <span>
+                <span class="platform__name">Android</span>
+                <span class="platform__file">.apk · 单网络模式</span>
+              </span>
+              <span class="badge-detected" hidden data-zh="推荐 · 你的系统" data-en="Detected">推荐 · 你的系统</span>
+            </div>
+            <div class="platform__body">
+              <p class="platform__desc" data-zh="下载 APK 安装即可；也可直接用手机扫描右侧二维码。" data-en="Install the APK, or just scan the QR code on the right with your phone.">下载 APK 安装即可；也可直接用手机扫描右侧二维码。</p>
+              <a class="btn btn--primary" href="https://github.com/S-shidi/Snet/releases/latest" target="_blank" rel="noopener">
+                <span data-zh="下载 Android 版" data-en="Get for Android">下载 Android 版</span>
+              </a>
+            </div>
+            <a class="qr" href="https://github.com/S-shidi/Snet/releases/latest" target="_blank" rel="noopener">
+              <img src="assets/qr-android-download.png" alt="Android 客户端下载二维码" width="108" height="108" />
+              <span class="qr__label">
+                <span data-zh="扫码下载 Android 客户端" data-en="Scan to get Android">扫码下载 Android 客户端</span>
+                <small data-zh="指向 GitHub Releases 最新版" data-en="Opens the latest GitHub Release">指向 GitHub Releases 最新版</small>
+              </span>
+            </a>
+          </article>
+
+          <!-- NAS / Linux -->
+          <article class="platform" data-reveal data-os="linux">
+            <div class="platform__head">
+              <span class="platform__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg></span>
+              <span>
+                <span class="platform__name">NAS / Linux</span>
+                <span class="platform__file">ghcr.io/s-shidi/snet-client</span>
+              </span>
+              <span class="badge-detected" hidden data-zh="推荐 · 你的系统" data-en="Detected">推荐 · 你的系统</span>
+            </div>
+            <div class="platform__body">
+              <p class="platform__desc" data-zh="Docker 一键部署，支持群晖 NAS、Linux 与二进制 + systemd。" data-en="Deploy with Docker on Synology NAS or Linux, or run the binary with systemd.">Docker 一键部署，支持群晖 NAS、Linux 与二进制 + systemd。</p>
+              <a class="btn btn--secondary" href="https://github.com/S-shidi/Snet/blob/master/deploy-prod/docker-client/README.md" target="_blank" rel="noopener">
+                <span data-zh="查看部署文档" data-en="Deployment guide">查看部署文档</span>
+              </a>
+            </div>
+          </article>
+        </div>
+
+        <p class="ios-hint" id="ios-hint">
+          <span data-zh="iPhone / iPad：无需 App，使用标准 WireGuard 客户端导入配置即可。" data-en="iPhone / iPad: no app needed — import the config into any standard WireGuard client.">iPhone / iPad：无需 App，使用标准 WireGuard 客户端导入配置即可。</span>
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <div class="container">
+      <span>© <span id="year">2026</span> Snet · <span data-zh="客户端 BSD-3-Clause" data-en="Client BSD-3-Clause">客户端 BSD-3-Clause</span></span>
+      <nav aria-label="Footer">
+        <a href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener">GitHub</a>
+        <a href="help.html" data-zh="帮助" data-en="Guide">帮助</a>
+        <a href="https://github.com/S-shidi/Snet/tree/master/docs" target="_blank" rel="noopener" data-zh="文档" data-en="Docs">文档</a>
+        <a href="https://github.com/S-shidi/Snet/blob/master/SECURITY.md" target="_blank" rel="noopener" data-zh="安全说明" data-en="Security">安全说明</a>
+        <a href="https://github.com/S-shidi/Snet/blob/master/LICENSE" target="_blank" rel="noopener">License</a>
+      </nav>
+    </div>
+  </footer>
+
+  <!-- glass 3D illustration sprite -->
+  <svg width="0" height="0" style="position:absolute;left:-9999px" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="gaTop" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#d3f8ff" stop-opacity="0.95"/>
+        <stop offset="1" stop-color="#5aa8e6" stop-opacity="0.82"/>
+      </linearGradient>
+      <linearGradient id="gaLeft" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#2f6fb5" stop-opacity="0.86"/>
+        <stop offset="1" stop-color="#123a6e" stop-opacity="0.94"/>
+      </linearGradient>
+      <linearGradient id="gaRight" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#57a6df" stop-opacity="0.8"/>
+        <stop offset="1" stop-color="#1a4e86" stop-opacity="0.92"/>
+      </linearGradient>
+      <linearGradient id="gaBar" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="#22d3ee" stop-opacity="0"/>
+        <stop offset="0.5" stop-color="#aef0ff" stop-opacity="0.95"/>
+        <stop offset="1" stop-color="#22d3ee" stop-opacity="0"/>
+      </linearGradient>
+    </defs>
+    <symbol id="gaCube" viewBox="0 0 100 80">
+      <polygon points="50,6 90,26 50,46 10,26" fill="url(#gaTop)"/>
+      <polygon points="10,26 50,46 50,70 10,50" fill="url(#gaLeft)"/>
+      <polygon points="90,26 50,46 50,70 90,50" fill="url(#gaRight)"/>
+      <polygon points="10,26 50,6 90,26 50,30" fill="#eaffff" opacity="0.28"/>
+    </symbol>
+    <symbol id="gaBar" viewBox="0 0 100 20">
+      <rect x="2" y="7" width="96" height="6" rx="3" fill="url(#gaBar)"/>
+      <circle cx="50" cy="10" r="3.6" fill="#e6fcff"/>
+    </symbol>
+    <symbol id="artP2p" viewBox="0 0 200 130">
+      <use href="#gaBar" x="68" y="58" width="64" height="16"/>
+      <use href="#gaCube" x="10" y="40" width="68" height="54"/>
+      <use href="#gaCube" x="122" y="40" width="68" height="54"/>
+    </symbol>
+    <symbol id="artRelay" viewBox="0 0 200 130">
+      <use href="#gaBar" x="56" y="60" width="30" height="14"/>
+      <use href="#gaBar" x="114" y="60" width="30" height="14"/>
+      <use href="#gaCube" x="6" y="54" width="54" height="43"/>
+      <use href="#gaCube" x="73" y="30" width="54" height="43"/>
+      <use href="#gaCube" x="140" y="54" width="54" height="43"/>
+    </symbol>
+    <symbol id="artPlatform" viewBox="0 0 200 130">
+      <use href="#gaCube" x="18" y="92" width="164" height="34"/>
+      <use href="#gaCube" x="30" y="56" width="44" height="35"/>
+      <use href="#gaCube" x="78" y="40" width="44" height="35"/>
+      <use href="#gaCube" x="126" y="56" width="44" height="35"/>
+    </symbol>
+    <symbol id="artLocalai" viewBox="0 0 200 130">
+      <use href="#gaBar" x="80" y="60" width="42" height="15"/>
+      <use href="#gaCube" x="14" y="46" width="64" height="51"/>
+      <use href="#gaCube" x="122" y="52" width="64" height="51"/>
+      <rect x="150" y="60" width="7" height="7" rx="1.5" fill="#d9fbff" opacity="0.85"/>
+      <rect x="160" y="60" width="7" height="7" rx="1.5" fill="#d9fbff" opacity="0.6"/>
+      <rect x="150" y="70" width="7" height="7" rx="1.5" fill="#d9fbff" opacity="0.6"/>
+      <rect x="160" y="70" width="7" height="7" rx="1.5" fill="#d9fbff" opacity="0.85"/>
+    </symbol>
+    <symbol id="artRemote" viewBox="0 0 200 130">
+      <use href="#gaBar" x="64" y="62" width="72" height="16"/>
+      <use href="#gaCube" x="8" y="46" width="62" height="50"/>
+      <use href="#gaCube" x="130" y="46" width="62" height="50"/>
+    </symbol>
+    <symbol id="artCity" viewBox="0 0 200 130">
+      <use href="#gaCube" x="10" y="70" width="54" height="43"/>
+      <use href="#gaCube" x="73" y="46" width="54" height="43"/>
+      <use href="#gaCube" x="136" y="22" width="54" height="43"/>
+      <circle cx="68" cy="86" r="3" fill="#bff4ff"/>
+      <circle cx="131" cy="62" r="3" fill="#bff4ff"/>
+    </symbol>
+    <symbol id="artTeam" viewBox="0 0 200 130">
+      <use href="#gaCube" x="30" y="64" width="46" height="37"/>
+      <use href="#gaCube" x="82" y="64" width="46" height="37"/>
+      <use href="#gaCube" x="56" y="40" width="46" height="37"/>
+      <use href="#gaCube" x="108" y="40" width="46" height="37"/>
+      <circle cx="100" cy="58" r="3.5" fill="#bff4ff"/>
+    </symbol>
+  </svg>
+
+  <script type="module" src="console3d.js"></script>
+  <script type="module" src="hero3d.js"></script>
+  <script src="app.js" defer onerror="document.documentElement.classList.remove('reveal')"></script>
+</body>
+</html>

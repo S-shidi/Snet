@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="640" viewBox="0 0 1024 640" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#2f6fed"/>
+    </marker>
+    <marker id="arrow-gray" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#9aa5b1"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1024" height="640" rx="12" fill="#f7f9fc"/>
+
+  <text x="512" y="36" text-anchor="middle" font-size="22" font-weight="700" fill="#10233f">SNET 架构 — 客户端 × Cell 协调服务端</text>
+
+  <!-- 客户端 -->
+  <rect x="24" y="70" width="280" height="360" rx="12" fill="#ffffff" stroke="#c9d4e3" stroke-width="1.5"/>
+  <rect x="24" y="70" width="280" height="40" rx="12" fill="#2f6fed"/>
+  <rect x="24" y="90" width="280" height="20" fill="#2f6fed"/>
+  <text x="164" y="96" text-anchor="middle" font-size="16" font-weight="700" fill="#ffffff">客户端</text>
+  <text x="44" y="130" font-size="13" fill="#3a4a5f">macOS / Windows / Android / Linux / NAS / 固件</text>
+
+  <rect x="44" y="148" width="240" height="44" rx="8" fill="#eef3fb" stroke="#c9d4e3" stroke-width="1"/>
+  <text x="56" y="166" font-size="13" font-weight="600" fill="#10233f">snetd — 守护进程 / WireGuard 隧道</text>
+  <text x="56" y="183" font-size="12" fill="#5a6b80">P2P 打洞 · 按需 Relay · 子网路由</text>
+
+  <rect x="44" y="204" width="240" height="44" rx="8" fill="#eef3fb" stroke="#c9d4e3" stroke-width="1"/>
+  <text x="56" y="222" font-size="13" font-weight="600" fill="#10233f">Web 控制台 · 8081/tcp</text>
+  <text x="56" y="239" font-size="12" fill="#5a6b80">建网 / 邀请 / 成员卡片 / 连通性测试</text>
+
+  <rect x="44" y="260" width="240" height="44" rx="8" fill="#eef3fb" stroke="#c9d4e3" stroke-width="1"/>
+  <text x="56" y="278" font-size="13" font-weight="600" fill="#10233f">snetctl · 127.0.0.1:19432</text>
+  <text x="56" y="295" font-size="12" fill="#5a6b80">create / join / status / peers</text>
+
+  <rect x="44" y="316" width="240" height="44" rx="8" fill="#eef3fb" stroke="#c9d4e3" stroke-width="1"/>
+  <text x="56" y="334" font-size="13" font-weight="600" fill="#10233f">config.json</text>
+  <text x="56" y="351" font-size="12" fill="#5a6b80">serverAddr · wireguardPort · natMapping</text>
+
+  <text x="164" y="392" text-anchor="middle" font-size="12" fill="#5a6b80">data: device.id / ctl-token / config.json</text>
+  <text x="164" y="410" text-anchor="middle" font-size="12" fill="#5a6b80">升级重建容器不删 data</text>
+
+  <!-- Cell -->
+  <rect x="340" y="70" width="660" height="470" rx="12" fill="#ffffff" stroke="#c9d4e3" stroke-width="1.5"/>
+  <rect x="340" y="70" width="660" height="40" rx="12" fill="#1e2f45"/>
+  <rect x="340" y="90" width="660" height="20" fill="#1e2f45"/>
+  <text x="670" y="96" text-anchor="middle" font-size="16" font-weight="700" fill="#ffffff">Cell — 一台 VPS · Docker Compose</text>
+
+  <!-- snetserv -->
+  <rect x="360" y="118" width="292" height="230" rx="10" fill="#fdf3e7" stroke="#e8c89a" stroke-width="1.5"/>
+  <text x="506" y="140" text-anchor="middle" font-size="15" font-weight="700" fill="#8a5a1a">snetserv（协调服务）</text>
+
+  <rect x="374" y="150" width="244" height="28" rx="6" fill="#ffffff" stroke="#e8c89a" stroke-width="1"/>
+  <text x="386" y="169" font-size="12.5" font-weight="600" fill="#10233f">协调 API · 8090/tcp · TLS</text>
+
+  <rect x="374" y="184" width="244" height="28" rx="6" fill="#ffffff" stroke="#e8c89a" stroke-width="1"/>
+  <text x="386" y="203" font-size="12.5" font-weight="600" fill="#10233f">公网 IP 探测 · 8091/udp</text>
+
+  <rect x="374" y="218" width="244" height="28" rx="6" fill="#ffffff" stroke="#e8c89a" stroke-width="1"/>
+  <text x="386" y="237" font-size="12.5" font-weight="600" fill="#10233f">内嵌 Hub · snet-hub0 · 51821/udp</text>
+
+  <rect x="374" y="252" width="244" height="28" rx="6" fill="#ffffff" stroke="#e8c89a" stroke-width="1"/>
+  <text x="386" y="271" font-size="12.5" font-weight="600" fill="#10233f">内部 Admin RPC · 8096/tcp</text>
+  <text x="386" y="288" font-size="11.5" fill="#8a5a1a">仅 loopback / 管理网，不暴露公网</text>
+
+  <text x="506" y="326" text-anchor="middle" font-size="11.5" fill="#8a5a1a">数据: /data/snet.db (bbolt) + /data/hub</text>
+
+  <!-- relay -->
+  <rect x="680" y="118" width="300" height="170" rx="10" fill="#e8f3ee" stroke="#8fcaa8" stroke-width="1.5"/>
+  <text x="830" y="140" text-anchor="middle" font-size="15" font-weight="700" fill="#27603c">relay（Relay v2 中继）</text>
+
+  <rect x="694" y="150" width="272" height="28" rx="6" fill="#ffffff" stroke="#8fcaa8" stroke-width="1"/>
+  <text x="706" y="169" font-size="12.5" font-weight="600" fill="#10233f">中继数据面 · 8092/udp</text>
+
+  <rect x="694" y="184" width="272" height="28" rx="6" fill="#ffffff" stroke="#8fcaa8" stroke-width="1"/>
+  <text x="706" y="203" font-size="12.5" font-weight="600" fill="#10233f">指标 / healthz · 8094/tcp（仅本机）</text>
+
+  <rect x="694" y="218" width="272" height="28" rx="6" fill="#ffffff" stroke="#8fcaa8" stroke-width="1"/>
+  <text x="706" y="237" font-size="12.5" font-weight="600" fill="#10233f">与 snetserv 共用 SNET_RELAY_SECRET</text>
+
+  <text x="830" y="270" text-anchor="middle" font-size="11.5" fill="#27603c">直连 / 打洞失败时兜底</text>
+
+  <!-- edge -->
+  <rect x="360" y="362" width="620" height="110" rx="10" fill="#eaf0fd" stroke="#aebdf2" stroke-width="1.5"/>
+  <text x="670" y="384" text-anchor="middle" font-size="15" font-weight="700" fill="#3a56d0">snet-edge（Go 内嵌 Caddy 公网 ingress）</text>
+
+  <rect x="374" y="394" width="300" height="28" rx="6" fill="#ffffff" stroke="#aebdf2" stroke-width="1"/>
+  <text x="386" y="413" font-size="12.5" font-weight="600" fill="#10233f">公网入口 · 80/443 · TLS 证书</text>
+
+  <rect x="374" y="428" width="300" height="28" rx="6" fill="#ffffff" stroke="#aebdf2" stroke-width="1"/>
+  <text x="386" y="447" font-size="12.5" font-weight="600" fill="#10233f">与 snetserv 共用网络命名空间</text>
+
+  <rect x="680" y="394" width="286" height="62" rx="6" fill="#ffffff" stroke="#aebdf2" stroke-width="1"/>
+  <text x="692" y="413" font-size="12.5" font-weight="600" fill="#10233f">与 snetserv 共用 SNET_EDGE_TOKEN</text>
+  <text x="692" y="432" font-size="11.5" fill="#5a6b80">无需外部 nginx / Caddy</text>
+
+  <text x="670" y="470" text-anchor="middle" font-size="12" fill="#3a56d0">三组件同版本 vX.Y.Z · 可多 Cell · 备份/升级/回滚独立</text>
+
+  <!-- WireGuard App -->
+  <rect x="24" y="480" width="280" height="120" rx="12" fill="#ffffff" stroke="#c9d4e3" stroke-width="1.5"/>
+  <rect x="24" y="480" width="280" height="36" rx="12" fill="#111827"/>
+  <rect x="24" y="500" width="280" height="16" fill="#111827"/>
+  <text x="164" y="504" text-anchor="middle" font-size="14" font-weight="700" fill="#ffffff">标准 WireGuard 客户端</text>
+  <text x="44" y="536" font-size="12.5" fill="#3a4a5f">iPhone / iPad / 软路由 / 任何 WG 客户端</text>
+  <text x="44" y="556" font-size="12.5" fill="#3a4a5f">一键导出 .conf / 二维码扫码导入</text>
+  <text x="44" y="576" font-size="12.5" fill="#3a4a5f">走 Hub 或委派路由访问内网网段</text>
+
+  <!-- Arrows -->
+  <line x1="304" y1="238" x2="360" y2="400" stroke="#2f6fed" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="318" y="276" font-size="12" font-weight="600" fill="#2f6fed">443/80</text>
+  <text x="318" y="294" font-size="11" fill="#5a6b80">snet-edge 入口</text>
+
+  <line x1="304" y1="115" x2="360" y2="150" stroke="#2f6fed" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="300" y="128" font-size="12" font-weight="600" fill="#2f6fed">8090/tcp · 协调 API</text>
+  <text x="300" y="145" font-size="11" fill="#5a6b80">探测 8091/udp</text>
+
+  <line x1="304" y1="330" x2="680" y2="240" stroke="#2f6fed" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="480" y="300" font-size="12" font-weight="600" fill="#2f6fed">8092/udp · Relay v2</text>
+
+  <line x1="304" y1="520" x2="360" y2="290" stroke="#9aa5b1" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arrow-gray)"/>
+  <text x="290" y="470" font-size="12" font-weight="600" fill="#5a6b80">51821/udp</text>
+  <text x="290" y="486" font-size="11" fill="#8a94a3">内嵌 Hub (WG)</text>
+
+  <line x1="660" y1="362" x2="660" y2="349" stroke="#9aa5b1" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arrow-gray)"/>
+  <text x="668" y="340" font-size="11" fill="#8a94a3">edge 转发给 snetserv（共享命名空间）</text>
+
+  <!-- footer -->
+  <text x="512" y="618" text-anchor="middle" font-size="12" fill="#8a94a3">协调: 8090/tcp · 探测: 8091/udp · 中继: 8092/udp · Hub: 51821/udp · 公网: 80/443 · 内部(勿暴露): 8094/8096</text>
+</svg>
