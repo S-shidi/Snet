@@ -49,5 +49,6 @@ jobs:
             exit 1
           fi
           ossutil cp -r website/ "oss://${SITE_BUCKET}/" -f \
-            --exclude "*.md" --exclude "*.py"
+            --exclude "*.md" --exclude "*.py" \
+            --sign-version v4 --region cn-hangzhou
           echo "Uploaded website/ -> oss://${SITE_BUCKET}/"
