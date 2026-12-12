@@ -2330,6 +2330,33 @@ body::before {
 @media (max-width: 900px) { .hero-cloud { display: none; } }
 @media (prefers-reduced-motion: reduce) { .hero-cloud { animation: none; } }
 
+/* ===== Why-Snet pillars ===== */
+.pillars { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-4); margin-bottom: var(--sp-6); }
+@media (max-width: 760px) { .pillars { grid-template-columns: 1fr; } }
+.pillar { padding: var(--sp-5); border-radius: var(--r-lg); background: var(--glass-grad); border: 1px solid var(--glass-border); -webkit-backdrop-filter: blur(16px) saturate(150%); backdrop-filter: blur(16px) saturate(150%); box-shadow: var(--glass-shadow); }
+.pillar b { font-size: 1.05rem; }
+.pillar p { margin-top: var(--sp-2); color: var(--ink-3); font-size: var(--fs-sm); line-height: 1.6; }
+
+/* download meta + docker deploy */
+.dl-meta { margin-top: var(--sp-4); text-align: center; color: var(--ink-3); font-size: var(--fs-sm); }
+.docker-deploy { margin-top: var(--sp-5); border: 1px solid var(--glass-border); border-radius: var(--r-lg); background: var(--glass-grad); -webkit-backdrop-filter: blur(16px) saturate(150%); backdrop-filter: blur(16px) saturate(150%); box-shadow: var(--glass-shadow); }
+.docker-deploy summary { cursor: pointer; padding: var(--sp-4) var(--sp-5); font-weight: 700; }
+.docker-deploy__body { padding: 0 var(--sp-5) var(--sp-5); color: var(--ink-3); font-size: var(--fs-sm); line-height: 1.7; }
+.docker-deploy pre { margin-top: var(--sp-3); background: var(--bg-elev); border: 1px solid var(--border); border-radius: var(--r); padding: var(--sp-4); overflow: auto; font-family: var(--font-mono); font-size: var(--fs-sm); line-height: 1.6; color: var(--ink-2); }
+.docker-deploy code { font-family: var(--font-mono); }
+
+/* ===== multi-column footer ===== */
+.site-foot .site-foot__grid { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr; gap: var(--sp-6); align-items: start; justify-content: initial; }
+@media (max-width: 820px) { .site-foot .site-foot__grid { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 520px) { .site-foot .site-foot__grid { grid-template-columns: 1fr; } }
+.site-foot__brand .brand { font-size: 1.15rem; }
+.site-foot__brand p { margin-top: var(--sp-3); color: var(--ink-3); font-size: var(--fs-sm); max-width: 20rem; }
+.site-foot__col { display: flex; flex-direction: column; gap: var(--sp-2); }
+.site-foot__col h4 { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.1em; color: var(--ink-3); margin-bottom: var(--sp-1); }
+.site-foot__col a { color: var(--ink-2); font-size: var(--fs-sm); }
+.site-foot__col a:hover { color: var(--ink); }
+.site-foot .site-foot__bottom { display: flex; justify-content: flex-start; margin-top: var(--sp-6); padding-top: var(--sp-4); border-top: 1px solid var(--glass-border); color: var(--ink-3); font-size: var(--fs-sm); }
+
 </style>
 </head>
 <body>
@@ -2414,9 +2441,15 @@ body::before {
     <section class="section" id="features">
       <div class="container">
         <div class="section-head section-head--center" data-reveal>
-          <span class="eyebrow" data-zh="核心能力" data-en="Capabilities">核心能力</span>
-          <h2 class="section-title" data-zh="比内网穿透更透明，比局域网更自由" data-en="More transparent than port-forwarding, freer than a LAN">比内网穿透更透明，比局域网更自由</h2>
-          <p class="lead" data-zh="每条链路、每个地址都看得见；需要时还能自建服务端，把数据握在自己手里。" data-en="Every path and address in sight; self-host the server when you want to own the data.">每条链路、每个地址都看得见；需要时还能自建服务端，把数据握在自己手里。</p>
+          <span class="eyebrow" data-zh="为什么 Snet" data-en="Why Snet">为什么 Snet</span>
+          <h2 class="section-title" data-zh="一个属于你的私有网络，像局域网一样简单" data-en="A private network of your own — as simple as a LAN">一个属于你的私有网络，像局域网一样简单</h2>
+          <p class="lead" data-zh="Snet 把你的电脑、NAS、手机与内网服务连成一张随时在线的私有网：能直连就直连，直连不了自动按需中继。" data-en="Snet links your computers, NAS, phones and intranet services into one always-on private network: direct when possible, relayed on demand.">Snet 把你的电脑、NAS、手机与内网服务连成一张随时在线的私有网：能直连就直连，直连不了自动按需中继。</p>
+        </div>
+
+        <div class="pillars" data-reveal>
+          <div class="pillar"><b data-zh="安装几分钟" data-en="Set up in minutes">安装几分钟</b><p data-zh="一键安装，扫码或邀请链接即可加入，几乎零配置。" data-en="One-click install; join by QR or invite link with almost no config.">一键安装，扫码或邀请链接即可加入，几乎零配置。</p></div>
+          <div class="pillar"><b data-zh="切换简单" data-en="Easy to switch">切换简单</b><p data-zh="标准 WireGuard，全平台可用，支持自建服务端。" data-en="Standard WireGuard, works everywhere, self-host if you want.">标准 WireGuard，全平台可用，支持自建服务端。</p></div>
+          <div class="pillar"><b data-zh="打通混合环境" data-en="Bridge hybrid envs">打通混合环境</b><p data-zh="家、公司、云与异地设备，P2P 直连优先、失败按需中继。" data-en="Home, office, cloud and remote devices: P2P-first, relay on demand.">家、公司、云与异地设备，P2P 直连优先、失败按需中继。</p></div>
         </div>
 
         <div class="grid grid--6">
@@ -2450,69 +2483,6 @@ body::before {
             <h3 data-zh="子网路由与 CGNAT" data-en="Subnet routes & CGNAT">子网路由与 CGNAT</h3>
             <p data-zh="委派路由访问多层 NAT 后的内网，支持 100.64.0.0/10 共享地址段。" data-en="Delegated routes reach subnets behind multi-layer NAT, incl. 100.64.0.0/10.">委派路由访问多层 NAT 后的内网，支持 100.64.0.0/10 共享地址段。</p>
           </article>
-        </div>
-      </div>
-    </section>
-
-    <!-- NETWORK -->
-    <section class="section section--tight" id="network">
-      <div class="container">
-        <div class="section-head section-head--center" data-reveal>
-          <span class="eyebrow" data-zh="02 / 网络能力" data-en="02 / Network">02 / 网络能力</span>
-          <h2 class="section-title" data-zh="虚拟组网 · 内网穿透 · 公网访问" data-en="Virtual mesh · NAT traversal · Public access">虚拟组网 · 内网穿透 · 公网访问</h2>
-        </div>
-        <div class="cap-steps" data-reveal>
-          <article class="cap-step green"><span class="cap-dot green"><i></i></span><h3 data-zh="虚拟组网" data-en="Virtual mesh">虚拟组网</h3><p data-zh="多设备并入同一虚拟局域网，体验接近本地局域网。" data-en="Many devices join one virtual LAN — it feels local.">多设备并入同一虚拟局域网，体验接近本地局域网。</p></article>
-          <div class="cap-arrow" aria-hidden="true">→</div>
-          <article class="cap-step blue"><span class="cap-dot blue"><i></i></span><h3 data-zh="内网穿透" data-en="NAT traversal">内网穿透</h3><p data-zh="无需改造现有 LAN，经 Hub 或委派路由访问内网网段。" data-en="Reach internal subnets via Hub or delegated routes without changing your LAN.">无需改造现有 LAN，经 Hub 或委派路由访问内网网段。</p></article>
-          <div class="cap-arrow" aria-hidden="true">→</div>
-          <article class="cap-step blue"><span class="cap-dot ring"><i></i></span><h3 data-zh="公网访问" data-en="Public access">公网访问</h3><p data-zh="官方 Hub 中继，内网服务对外可达。" data-en="Official Hub relay makes internal services reachable from the internet.">官方 Hub 中继，内网服务对外可达。</p></article>
-        </div>
-
-        <div class="devicebar" data-reveal>
-          <div class="devicebar__head"><span class="gdot"></span><span data-zh="Snet 设备" data-en="Snet device">Snet 设备</span><span class="devicebar__pill" data-zh="直连" data-en="Direct">直连</span></div>
-          <div class="devicebar__notes">
-            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg><span data-zh="支持移动网络、校园网等复杂 NAT 环境" data-en="Works across complex NAT (mobile, campus)">支持移动网络、校园网等复杂 NAT 环境</span></span>
-            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="6" cy="6" r="2.4"/><circle cx="18" cy="6" r="2.4"/><circle cx="12" cy="18" r="2.4"/><path d="M8 7.5 11 16M16 7.5 13 16M8.4 6h7.2"/></svg><span data-zh="无需公网 IP · 无需 IPv6" data-en="No public IP or IPv6 needed">无需公网 IP · 无需 IPv6</span></span>
-          </div>
-        </div>
-
-        <div class="p2p" data-reveal>
-          <div class="pathnodes">
-            <div class="pathnode start"><i></i><small data-zh="LAN / NAT 打洞优先" data-en="LAN / NAT hole-punch first">LAN / NAT 打洞优先</small></div>
-            <span class="patharrow" aria-hidden="true">→</span>
-            <div class="pathnode mid"><i></i><small data-zh="公网 hairpin 回退" data-en="Public hairpin fallback">公网 hairpin 回退</small></div>
-            <span class="patharrow" aria-hidden="true">→</span>
-            <div class="pathnode end"><i></i><small data-zh="Relay v2 按需中继" data-en="Relay v2 on demand">Relay v2 按需中继</small></div>
-          </div>
-          <div>
-            <h3 data-zh="P2P 直连优先，直连组网不限速度" data-en="P2P-first — direct links run at full speed">P2P 直连优先，直连组网不限速度</h3>
-            <p data-zh="点对点直接连接，减少中转开销，充分利用网络带宽。" data-en="Point-to-point connections cut relay overhead and use your full bandwidth.">点对点直接连接，减少中转开销，充分利用网络带宽。</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- PLATFORMS -->
-    <section class="section section--tight" id="platforms">
-      <div class="container">
-        <div class="section-head section-head--center" data-reveal>
-          <span class="eyebrow" data-zh="01 / 平台接入" data-en="01 / Platforms">01 / 平台接入</span>
-          <h2 class="section-title" data-zh="全平台部署，随处安装" data-en="Deploy on every platform">全平台部署，随处安装</h2>
-        </div>
-        <div class="platform-panel" data-reveal>
-          <div class="platform-panel__head"><span class="gdot"></span><span data-zh="支持平台" data-en="Supported platforms">支持平台</span></div>
-          <div class="platform-grid">
-            <div class="platform-item"><span class="pico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="5" width="16" height="11" rx="1.6"/><path d="M2 19h20"/></svg></span>macOS</div>
-            <div class="platform-item"><span class="pico"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.2 11 4v7.2H3zM12 3.8 21 2.4v8.8h-9zM3 12.6h8v7.2L3 18.6zM12 12.6h9v8.9l-9-1.3z"/></svg></span>Windows</div>
-            <div class="platform-item"><span class="pico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2.2"/><path d="M11 18h2"/></svg></span>Android</div>
-            <div class="platform-item"><span class="pico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></svg></span>Linux</div>
-            <div class="platform-item"><span class="pico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 8l9-4 9 4-9 4z"/><path d="M3 8v8l9 4 9-4V8"/></svg></span>Docker</div>
-            <div class="platform-item"><span class="pico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="3" width="16" height="8" rx="1.6"/><rect x="4" y="13" width="16" height="8" rx="1.6"/><path d="M7 7h.01M7 17h.01"/></svg></span><span data-zh="群晖 NAS" data-en="Synology NAS">群晖 NAS</span></div>
-          </div>
-          <p class="platform-note" data-zh="桌面端支持多网络并行，Android 采用稳定单网络模式" data-en="Desktop runs multiple networks; Android uses a stable single-network mode.">桌面端支持多网络并行，Android 采用稳定单网络模式</p>
-          <div class="wgrow"><span class="pico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="8" cy="9" r="4"/><path d="M11 12l8 8M16 17l2-2M13.5 14.5l2-2"/></svg></span><span><span data-zh="标准 WireGuard" data-en="Standard WireGuard">标准 WireGuard</span> · <small data-zh="一键生成 .conf 与二维码" data-en="one-click .conf and QR code">一键生成 .conf 与二维码</small></span></div>
-          <div class="strip" data-zh="一个网络 · 全平台部署安装" data-en="One network · install on every platform">一个网络 · 全平台部署安装</div>
         </div>
       </div>
     </section>
@@ -2555,7 +2525,7 @@ body::before {
         <div class="section-head section-head--center" data-reveal>
           <span class="eyebrow" data-zh="下载客户端" data-en="Download">下载客户端</span>
           <h2 class="section-title" data-zh="选择你的平台，开始组网" data-en="Pick your platform and get connected">选择你的平台，开始组网</h2>
-          <p class="lead" data-zh="所有客户端均从 GitHub Releases 获取最新版本。手机可直接扫描右侧二维码下载 Android 客户端。" data-en="All clients come from GitHub Releases. On mobile, scan the QR to grab the Android app.">所有客户端均从 GitHub Releases 获取最新版本。手机可直接扫描右侧二维码下载 Android 客户端。</p>
+          <p class="lead" data-zh="选择你的平台，点击即下载最新版（国内直连，无需访问 GitHub）。手机可直接扫描二维码安装 Android 客户端。" data-en="Pick your platform and download the latest build directly — no GitHub needed. On mobile, scan the QR to install the Android app.">选择你的平台，点击即下载最新版（国内直连，无需访问 GitHub）。手机可直接扫描二维码安装 Android 客户端。</p>
         </div>
 
         <div class="download" id="download-grid">
@@ -2571,7 +2541,7 @@ body::before {
             </div>
             <div class="platform__body">
               <p class="platform__desc" data-zh="下载后打开 .dmg 拖入「应用程序」，首次启动设置管理密码。" data-en="Open the .dmg, drag to Applications, then set the admin password on first launch.">下载后打开 .dmg 拖入「应用程序」，首次启动设置管理密码。</p>
-              <a class="btn btn--primary" href="https://github.com/S-shidi/Snet/releases/latest" target="_blank" rel="noopener">
+              <a class="btn btn--primary" href="https://dl.snet.ink/stable/Snet-latest-mac.dmg">
                 <span data-zh="下载 macOS 版" data-en="Get for macOS">下载 macOS 版</span>
               </a>
             </div>
@@ -2583,13 +2553,13 @@ body::before {
               <span class="platform__icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 4.5 10.5 3.5v8H3zM11.5 3.4 21 2v9.5h-9.5zM3 12.5h7.5v8L3 19.5zM11.5 12.5H21V22l-9.5-1.3z"/></svg></span>
               <span>
                 <span class="platform__name">Windows</span>
-                <span class="platform__file">Snet-v*-win-Setup.zip</span>
+                <span class="platform__file">Snet-Setup.exe</span>
               </span>
               <span class="badge-detected" hidden data-zh="推荐 · 你的系统" data-en="Detected">推荐 · 你的系统</span>
             </div>
             <div class="platform__body">
-              <p class="platform__desc" data-zh="解压后运行安装程序，首次启动打开 Web 控制台设置管理密码。" data-en="Unzip and run the installer, then open the web console to set the password.">解压后运行安装程序，首次启动打开 Web 控制台设置管理密码。</p>
-              <a class="btn btn--primary" href="https://github.com/S-shidi/Snet/releases/latest" target="_blank" rel="noopener">
+              <p class="platform__desc" data-zh="运行安装程序安装即可；首次启动打开 Web 控制台设置管理密码。" data-en="Run the installer; on first launch open the web console to set the password.">解压后运行安装程序，首次启动打开 Web 控制台设置管理密码。</p>
+              <a class="btn btn--primary" href="https://dl.snet.ink/stable/Snet-latest-win.exe">
                 <span data-zh="下载 Windows 版" data-en="Get for Windows">下载 Windows 版</span>
               </a>
             </div>
@@ -2607,15 +2577,15 @@ body::before {
             </div>
             <div class="platform__body">
               <p class="platform__desc" data-zh="下载 APK 安装即可；也可直接用手机扫描右侧二维码。" data-en="Install the APK, or just scan the QR code on the right with your phone.">下载 APK 安装即可；也可直接用手机扫描右侧二维码。</p>
-              <a class="btn btn--primary" href="https://github.com/S-shidi/Snet/releases/latest" target="_blank" rel="noopener">
+              <a class="btn btn--primary" href="https://dl.snet.ink/stable/Snet-latest-android.apk">
                 <span data-zh="下载 Android 版" data-en="Get for Android">下载 Android 版</span>
               </a>
             </div>
-            <a class="qr" href="https://github.com/S-shidi/Snet/releases/latest" target="_blank" rel="noopener">
-              <img src="data:image/png;base64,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" alt="Android 客户端下载二维码" width="108" height="108" />
+            <a class="qr" href="https://dl.snet.ink/stable/Snet-latest-android.apk" target="_blank" rel="noopener">
+              <img src="data:image/png;base64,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" alt="Android 客户端下载二维码" width="108" height="108" />
               <span class="qr__label">
                 <span data-zh="扫码下载 Android 客户端" data-en="Scan to get Android">扫码下载 Android 客户端</span>
-                <small data-zh="指向 GitHub Releases 最新版" data-en="Opens the latest GitHub Release">指向 GitHub Releases 最新版</small>
+                <small data-zh="国内直连下载（最新版）" data-en="Direct download · latest build">国内直连下载（最新版）</small>
               </span>
             </a>
           </article>
@@ -2632,12 +2602,35 @@ body::before {
             </div>
             <div class="platform__body">
               <p class="platform__desc" data-zh="Docker 一键部署，支持群晖 NAS、Linux 与二进制 + systemd。" data-en="Deploy with Docker on Synology NAS or Linux, or run the binary with systemd.">Docker 一键部署，支持群晖 NAS、Linux 与二进制 + systemd。</p>
-              <a class="btn btn--secondary" href="https://github.com/S-shidi/Snet/blob/master/deploy-prod/docker-client/README.md" target="_blank" rel="noopener">
-                <span data-zh="查看部署文档" data-en="Deployment guide">查看部署文档</span>
+              <a class="btn btn--secondary" href="#docker">
+                <span data-zh="Docker 部署步骤" data-en="Docker steps">查看部署文档</span>
               </a>
             </div>
           </article>
         </div>
+
+                <p class="dl-meta"><span data-zh="最新稳定版" data-en="Latest stable">最新稳定版</span> · <a href="https://dl.snet.ink/stable/SHA256SUMS" target="_blank" rel="noopener">SHA256</a> · <a href="https://dl.snet.ink/stable/version.json" target="_blank" rel="noopener">version.json</a></p>
+
+        <details class="docker-deploy" id="docker">
+          <summary data-zh="Linux / NAS · Docker 部署" data-en="Linux / NAS · Docker deploy">Linux / NAS · Docker 部署</summary>
+          <div class="docker-deploy__body">
+            <p data-zh="群晖 NAS 或 Linux 上用 Docker Compose 一条命令起客户端，控制台在 http://主机IP:8081。国内拉取镜像较慢时可改用镜像加速或你们的镜像源。" data-en="Run the client with one Docker Compose command on Synology NAS or Linux; the console is at http://host-IP:8081. Use a registry mirror if pulls are slow.">群晖 NAS 或 Linux 上用 Docker Compose 一条命令起客户端，控制台在 http://主机IP:8081。国内拉取镜像较慢时可改用镜像加速或你们的镜像源。</p>
+            <pre><code># compose.yaml
+services:
+  snet:
+    image: ghcr.io/s-shidi/snet-client:latest
+    container_name: snetd
+    restart: unless-stopped
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    volumes:
+      - ./data:/etc/snet</code></pre>
+            <p data-zh="保存后执行：docker compose up -d" data-en="Then run: docker compose up -d">保存后执行：docker compose up -d</p>
+          </div>
+        </details>
 
         <p class="ios-hint" id="ios-hint">
           <span data-zh="iPhone / iPad：无需 App，使用标准 WireGuard 客户端导入配置即可。" data-en="iPhone / iPad: no app needed — import the config into any standard WireGuard client.">iPhone / iPad：无需 App，使用标准 WireGuard 客户端导入配置即可。</span>
@@ -2647,16 +2640,31 @@ body::before {
   </main>
 
   <footer class="site-foot">
-    <div class="container">
-      <span>© <span id="year">2026</span> Snet · <span data-zh="客户端 BSD-3-Clause" data-en="Client BSD-3-Clause">客户端 BSD-3-Clause</span></span>
-      <nav aria-label="Footer">
-        <a href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener">GitHub</a>
+    <div class="container site-foot__grid">
+      <div class="site-foot__brand">
+        <a class="brand" href="#top" aria-label="Snet"><img class="brand__mark" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0OCA0OCIgd2lkdGg9IjQ4IiBoZWlnaHQ9IjQ4IiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IlNuZXQgbG9nbyI+CiAgPHRpdGxlPlNuZXQgbG9nbzwvdGl0bGU+CiAgPHJlY3Qgd2lkdGg9IjQ4IiBoZWlnaHQ9IjQ4IiByeD0iMTYiIGZpbGw9IiMwMTU4RkYiLz4KICA8ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgzMyAtMTE1LjUpIiBmaWxsPSIjRkZGRkZGIj4KICAgIDxwYXRoIGQ9Ik0wLjI1MzQyMTc4IDE0My4zMTc0MUMtMi41NzgwMjk2IDE0Mi42ODQ0OCAtNS4xNDYyMDU5IDE0MC45MTQ1OCAtNi43MDk3NzQgMTM4LjIwNjM5Qy05LjY3NDExMDQgMTMzLjA3MjAyIC03LjkxMjMxOTIgMTI2LjQ5NjkyIC0yLjc3Nzk0NDYgMTIzLjUzMjU5Qy0yLjc1OTAyOTQgMTIzLjUyMTY3IC0yLjc0MDA4NTYgMTIzLjUxMDggLTIuNzIxMTI4NSAxMjMuNUwtMS40NDM5NzkzIDEyNS43MTIxQy01LjMyNjA2NTEgMTI3Ljk1MzQgLTYuNjU4MTU3MyAxMzIuOTI0ODQgLTQuNDE2ODM5NiAxMzYuODA2OTJDLTMuMjE2ODMxMiAxMzguODg1MzggLTEuMjM0MjMxOSAxNDAuMjMyODggMC45NDQ3NzI3MiAxNDAuNjkyMzVDMC44OTAxMDQyOSAxNDEuMTQ5MDIgMC44MDA4OTU2OSAxNDEuNjAzNjEgMC42Nzk1NTc4IDE0Mi4wNTYzN0MwLjU2MzQxMzYyIDE0Mi40ODk4NCAwLjQyMDk2OTAxIDE0Mi45MSAwLjI1MjIxNDQzIDE0My4zMTY5M0wwLjI1MzQyMTc4IDE0My4zMTc0MVoiLz4KICAgIDxwYXRoIGQ9Ik0tMTguMjExMjAxIDEzNS42Nzk5NkMtMTUuMzc1MDkyIDEzNi4zMTA2MSAtMTIuODAxOTYgMTM4LjA4MTY3IC0xMS4yMzYyMSAxNDAuNzkzNjFDLTguMjcxODY5NyAxNDUuOTI4MDEgLTEwLjAzMzY4IDE1Mi41MDMwOCAtMTUuMTY4MDM3IDE1NS40Njc0NEMtMTUuMTg2OTU4IDE1NS40NzgzNiAtMTUuMjA1OTA2IDE1NS40ODkyMyAtMTUuMjI0ODU3IDE1NS41TC0xNi41MDIwMSAxNTMuMjg3OTNDLTEyLjYxOTkzIDE1MS4wNDY2IC0xMS4yODc4MzggMTQ2LjA3NTE2IC0xMy41MjkxNiAxNDIuMTkzMDhDLTE0LjcyNjk2NyAxNDAuMTE4NDQgLTE2LjcwNDUyMSAxMzguNzcyMDMgLTE4Ljg3ODgzOCAxMzguMzEwMThDLTE4LjgyMzk4NiAxMzcuODIyNjYgLTE4LjczMTA2NCAxMzcuMzM3MzcgLTE4LjYwMTU4MiAxMzYuODU0MTZDLTE4LjQ5MzY5IDEzNi40NTE1MSAtMTguMzYzMDk0IDEzNi4wNjAyNyAtMTguMjA5Nzk3IDEzNS42ODA1NEwtMTguMjExMjAxIDEzNS42Nzk5NloiLz4KICAgIDxwYXRoIGQ9Ik0yLjYyODU0MzkgMTMyLjcwNDg2QzYuMzMzOTQwNSAxMzkuMTIyOCA0LjEzMTcxMDEgMTQ3LjM0MTcxIC0yLjI4NjIzOTYgMTUxLjA0NzEyQy01LjA5NDg3OTIgMTUyLjY2ODY3IC04LjI0ODQyODMgMTUzLjE1ODg0IC0xMS4yMTc2NTUgMTUyLjY1OTQ1Qy0xMC42NDc0NDIgMTUxLjg0MzM4IC0xMC4xOTM5NTEgMTUwLjk2ODQ4IC05Ljg1NjU2NzQgMTUwLjAzNTE2Qy03Ljc2MTAyNDUgMTUwLjIxNTYxIC01LjU5MTQ1NzQgMTQ5Ljc3ODgxIC0zLjYzMzM4MjggMTQ4LjY0ODMyQzEuNDU0MDIxNSAxNDUuNzExMDkgMy4xOTk2OTM3IDEzOS4xOTYxMSAwLjI2MjQ4NTUgMTM0LjEwODdDLTAuODM3MTcxNTUgMTMyLjIwNDA0IC0yLjQzODMyNzggMTMwLjc2Nzc2IC00LjI3ODI5MzYgMTI5Ljg3MDI3Qy00LjAzNjY0OTcgMTI5LjI3NTE1IC0zLjcxOTI4MjIgMTI4LjcxODE3IC0zLjMyNzE5NDIgMTI4LjE5ODk0Qy0zLjE0OTIyNzEgMTI3Ljk2MzI5IC0yLjk1OTUwNTEgMTI3Ljc0MDM5IC0yLjc1ODAxNjYgMTI3LjUzMDI0Qy0wLjU3OTk2MzY4IDEyOC42NzExNyAxLjMxMDAzOTUgMTMwLjQyMTExIDIuNjI4NTQzOSAxMzIuNzA0ODZaTS0xNS4xNTMyMDYgMTUxLjM1MjUxQy0xNy4zNjc5OTYgMTUwLjIxMzkzIC0xOS4yOTE4ODUgMTQ4LjQ0NzM5IC0yMC42Mjg0OTQgMTQ2LjEzMjMyQy0yNC4zMzM5IDEzOS43MTQzNiAtMjIuMTMxNjY4IDEzMS40OTU0NSAtMTUuNzEzNzA3IDEyNy43OTAwN0MtMTIuODc1Mjk0IDEyNi4xNTEzNCAtOS42ODQ2MzUyIDEyNS42NjgwNiAtNi42ODc5MzQ5IDEyNi4xOTM5N0MtNy4yNjg5NTMzIDEyNy4wMTEzNSAtNy43MzIxMzIgMTI3Ljg4ODEyIC04LjA3Nzc3NzkgMTI4LjgyNDAxQy0xMC4xNjU5ODEgMTI4LjY0ODkgLTEyLjMyNjQ4MSAxMjkuMDg2NjQgLTE0LjI3NzExNSAxMzAuMjEyODZDLTE5LjM2NDUxMyAxMzMuMTUwMDUgLTIxLjExMDE5NSAxMzkuNjY1MDEgLTE4LjE3Mjk3IDE0NC43NTI0MUMtMTcuMDc2ODkzIDE0Ni42NTA5MSAtMTUuNDgyNjEzIDE0OC4wODQwMSAtMTMuNjUwMTg4IDE0OC45ODIwOUMtMTMuODk2MTg3IDE0OS42MDc2NCAtMTQuMjI0NDE1IDE1MC4xOTE3MSAtMTQuNjM0MzE1IDE1MC43MzQ1M0MtMTQuNzk3NzM3IDE1MC45NTA5MyAtMTQuOTcxMDg1IDE1MS4xNTY1NiAtMTUuMTU0MzI3IDE1MS4zNTE0NEwtMTUuMTUzMjA2IDE1MS4zNTI1MVoiLz4KICA8L2c+CiAgPGVsbGlwc2UgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMzMgLTExNS41KSIgY3g9Ii04Ljk5MjM5MTYiIGN5PSIxMzkuNDI2MTgiIHJ4PSIxLjkyODU3NjIiIHJ5PSIxLjkyODU4MTIiIGZpbGw9IiMzREI4NkUiLz4KPC9zdmc+Cg==" alt="" width="36" height="36" /><span>Snet</span></a>
+        <p data-zh="把你的电脑、NAS、手机与内网服务放进同一个私有网络。" data-en="Bring your computers, NAS, phones and intranet services into one private network.">把你的电脑、NAS、手机与内网服务放进同一个私有网络。</p>
+      </div>
+      <nav class="site-foot__col" aria-label="Product">
+        <h4 data-zh="产品" data-en="Product">产品</h4>
+        <a href="#features" data-zh="功能" data-en="Features">功能</a>
+        <a href="#scenarios" data-zh="场景" data-en="Use cases">场景</a>
+        <a href="#download" data-zh="下载" data-en="Download">下载</a>
         <a href="help.html" data-zh="帮助" data-en="Guide">帮助</a>
+      </nav>
+      <nav class="site-foot__col" aria-label="Resources">
+        <h4 data-zh="资源" data-en="Resources">资源</h4>
+        <a href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener">GitHub</a>
         <a href="https://github.com/S-shidi/Snet/tree/master/docs" target="_blank" rel="noopener" data-zh="文档" data-en="Docs">文档</a>
+        <a href="help.html" data-zh="使用指南" data-en="Guide">使用指南</a>
+      </nav>
+      <nav class="site-foot__col" aria-label="Security">
+        <h4 data-zh="安全与许可" data-en="Security & license">安全与许可</h4>
         <a href="https://github.com/S-shidi/Snet/blob/master/SECURITY.md" target="_blank" rel="noopener" data-zh="安全说明" data-en="Security">安全说明</a>
-        <a href="https://github.com/S-shidi/Snet/blob/master/LICENSE" target="_blank" rel="noopener">License</a>
+        <a href="https://github.com/S-shidi/Snet/blob/master/LICENSE" target="_blank" rel="noopener">License (BSD-3)</a>
       </nav>
     </div>
+    <div class="container site-foot__bottom"><span>© <span id="year">2026</span> Snet</span></div>
   </footer>
 
   <!-- glass 3D illustration sprite -->

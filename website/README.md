@@ -107,3 +107,153 @@ python3 -m http.server 8080
 - 版本号：下载按钮不写死版本，统一指向 `releases/latest`。
 - 平台变动：如新增/移除平台，更新「下载区」卡片与 `README` 映射表。
 - 文案改动后，在 320 / 375 / 768 / 1440 各看一遍，确认无横向溢出、双语齐全、扫码可跳转。
+
+## 首页结构（4 屏）
+
+1. **首屏 Hero**：主张 + 主/次 CTA + 平台条；右侧 three.js 3D 客户端（真实玻璃盒、圆盘特点块、鼠标倾斜）。
+2. **为什么 Snet**：定位一句 + 三支点（安装几分钟 / 切换简单 / 打通混合环境）+ 能力网格。
+3. **应用场景**：远程办公·回家 / 家庭 NAS / 异地组网 / 内网穿透。
+4. **客户端下载**：各平台卡 + Android 扫码 + Docker 部署（站内，不跳 GitHub）。
+> 普通分区滚动，不做整屏吸附。
+
+## 下载直链（当前为占位）
+
+下载按钮与二维码已改为**稳定 latest 直链**（Tailscale 式），当前占位域名 `dl.snet.ink`：
+
+- `https://dl.snet.ink/stable/Snet-latest-mac.dmg`
+- `https://dl.snet.ink/stable/Snet-latest-win.exe`
+- `https://dl.snet.ink/stable/Snet-latest-android.apk`（二维码也指向它）
+
+正式上线前替换为阿里云 OSS/CDN 的稳定地址（如 `https://dl.<域名>/stable/...`），并用发布流水线把产物写成这些固定键。二维码可用 `build-standalone.py` 里的方式重新生成（指向 APK 直链）。
+
+## 阿里云 OSS + CDN 规划
+
+- 对象存储：阿里云 OSS（标准存储 + 本地冗余）；区域与 CDN 同区。
+- Bucket：一个桶两个前缀即可（`/site/`、`/stable/`），或拆 `snet-site` / `snet-downloads`。
+- 站点：OSS 静态网站托管 + CDN 自定义域 `www.<域名>`（HTTPS，内地 CDN 自定义域通常需 ICP）。
+- 下载：OSS 私有 + CDN 回源 `dl.<域名>`，或先用 OSS 默认域名过渡。
+- 发布：GitHub Actions 在 release 时把 `Snet-*` 产物上传为 `/stable/Snet-latest-*` 固定键，并生成 `version.json` / `SHA256SUMS`（待接入账号与 Secrets 后启用）。
+- Linux/NAS：站内 Docker 部署说明（compose 片段），不依赖 GitHub。
+
+---
+
+## 部署到阿里云 OSS + CDN（详细）
+
+> 前提：`snet.ink` 已实名并 **ICP 备案通过**（内地 CDN 自定义域必须备案）；已购 OSS 存储包与 CDN 中国内地下行流量包。
+
+### 1. OSS 桶结构
+
+| 桶 | 用途 | 权限 | 配置 |
+|---|---|---|---|
+| `SITE_BUCKET`（如 `snet-ink`） | 官网静态站 | 公共读 | 开「静态网站托管」，默认首页 `index.html`、404 `index.html` |
+| `DL_BUCKET`（如 `snet-ink-dl`） | 安装包下载 | 私有 | CDN 私有桶回源鉴权；开防盗链 |
+
+两个桶放在**同一内地 region**（本文示例为**华东1(杭州)** `oss-cn-hangzhou`，Endpoint `oss-cn-hangzhou.aliyuncs.com`）。
+
+### 2. 对象键（稳定名）
+
+- 站点：站点文件直接放桶根目录（`index.html`、`help.html`、`assets/…`、`vendor/three/…` 等）。
+- 下载：`/stable/` 前缀下固定键：
+  - `stable/Snet-latest-mac.dmg`
+  - `stable/Snet-latest-win.exe`
+  - `stable/Snet-latest-android.apk`
+  - `stable/version.json`、`stable/SHA256SUMS`
+
+### 3. GitHub 配置（仓库 Settings）
+
+**Secrets**（不要写进代码）：
+- `ALIYUN_OSS_AK_ID`
+- `ALIYUN_OSS_AK_SECRET`
+
+**Variables**（非敏感）：
+- `OSS_ENDPOINT`：如 `oss-cn-hangzhou.aliyuncs.com`
+- `SITE_BUCKET`：站点桶名
+- `DL_BUCKET`：下载桶名
+
+> 建议用 RAM 子账号，仅授予这两个桶的 `PutObject/GetObject/ListObjects` 权限。
+
+### 4. 上传流水线
+
+- `.github/workflows/website-oss.yml`：推送 `website/**` 到 `master` → `ossutil cp -r website/ oss://$SITE_BUCKET/`（排除 `*.md`、`*.py` 等非站点文件）。
+- `.github/workflows/mirror-downloads.yml`：release `published`（或手动指定 tag）→ 等待 mac/win/android 资产 → 重命名为 stable 名 → `scripts/oss/gen-version.py` 生成 `SHA256SUMS`/`version.json` → 上传到 `oss://$DL_BUCKET/stable/`（带 `Content-Disposition: attachment`）。
+  - 资产匹配：`Snet-v*-mac.dmg`、`Snet-Setup-v*.exe`、`Snet-v*-android.apk`。
+
+### 5. CDN + DNS + 证书
+
+- CDN 新增加速域名（中国内地，需备案）：
+  - `www.snet.ink` → 源站 `SITE_BUCKET`（静态网站 endpoint），开 HTTPS（免费证书）。
+  - `dl.snet.ink` → 源站 `DL_BUCKET`（私有桶回源鉴权），开 HTTPS。
+- 云解析：`www` / `dl` 的 CNAME 指向 CDN 分配的 CNAME；apex `snet.ink` 可 301 → `www`。
+- 缓存建议：站点 HTML 短缓存（如 60s），`assets/`、`vendor/` 长缓存；`/stable/*` 不缓存或极短，保证发布即更新。
+
+### 6. 首次手动上传（可选，验证连通）
+
+```bash
+# 安装并配置 ossutil（或用 CI）
+ossutil config -e oss-cn-hangzhou.aliyuncs.com -i <AK_ID> -k <AK_SECRET>
+# 站点
+ossutil cp -r website/ oss://SITE_BUCKET/ -f
+# 下载（先放占位/真实文件到 dist/ 并重命名）
+ossutil cp dist/Snet-latest-mac.dmg oss://DL_BUCKET/stable/Snet-latest-mac.dmg -f
+```
+
+### 7. 上线检查清单
+
+- [ ] ICP 通过，`www.snet.ink`、`dl.snet.ink` 已备案
+- [ ] 两个 OSS 桶 + 静态托管/私有回源配置完成
+- [ ] CDN 域名 + 免费证书 + DNS CNAME 生效
+- [ ] Secrets/Variables 已配置
+- [ ] 推送一次 `website/` 或手动跑 `website-oss`，`https://www.snet.ink` 正常渲染
+- [ ] 跑一次 `mirror-downloads`（或发版），`https://dl.snet.ink/stable/Snet-latest-*` 点击即下
+- [ ] 扫码二维码（指向 APK 直链）可下载
+- [ ] `version.json` / `SHA256SUMS` 可访问
+
+### 附录：RAM 最小权限策略（示例）
+
+在阿里云 RAM 建子账号后，新建自定义策略（把桶名换成你的），只授予这两个桶：
+
+```json
+{
+  "Version": "1",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "oss:PutObject",
+        "oss:GetObject",
+        "oss:ListObjects",
+        "oss:ListParts",
+        "oss:AbortMultipartUpload"
+      ],
+      "Resource": [
+        "acs:oss:*:*:snet-ink",
+        "acs:oss:*:*:snet-ink/*",
+        "acs:oss:*:*:snet-ink-dl",
+        "acs:oss:*:*:snet-ink-dl/*"
+      ]
+    }
+  ]
+}
+```
+
+Region → Endpoint 对照（常用）：
+`华东1(杭州)=oss-cn-hangzhou.aliyuncs.com`、`华东2(上海)=oss-cn-shanghai.aliyuncs.com`、`华北2(北京)=oss-cn-beijing.aliyuncs.com`、`华南1(深圳)=oss-cn-shenzhen.aliyuncs.com`。
+
+### 附录：GitHub Variables / Secrets
+
+UI：仓库 **Settings → Secrets and variables → Actions**
+- **Variables**（非敏感）：`OSS_ENDPOINT`、`SITE_BUCKET`、`DL_BUCKET`
+- **Secrets**（敏感）：`ALIYUN_OSS_AK_ID`、`ALIYUN_OSS_AK_SECRET`
+
+CLI（在你本机、已 `gh auth login`，不要写入 shell 历史）：
+```bash
+gh variable set OSS_ENDPOINT --body "oss-cn-hangzhou.aliyuncs.com"
+gh variable set SITE_BUCKET --body "snet-ink"
+gh variable set DL_BUCKET   --body "snet-ink-dl"
+
+# 交互式粘贴，避免明文进历史
+gh secret set ALIYUN_OSS_AK_ID
+gh secret set ALIYUN_OSS_AK_SECRET
+```
+
+首次验证：Actions → **Deploy website to Aliyun OSS** → Run workflow；再 **Mirror release binaries to Aliyun OSS** → Run workflow（填 tag，如 `v1.4.6`），检查 OSS 两个桶与 `https://dl.snet.ink/stable/*`。

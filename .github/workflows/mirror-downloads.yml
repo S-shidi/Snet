@@ -1,0 +1,89 @@
+name: Mirror release binaries to Aliyun OSS
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to mirror (e.g. v1.4.6)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Wait for release assets
+        run: |
+          set -euo pipefail
+          echo "tag=$TAG"
+          for i in $(seq 1 20); do
+            names=$(gh release view "$TAG" --repo "${{ github.repository }}" --json assets -q '.assets[].name' 2>/dev/null || true)
+            if echo "$names" | grep -q -- '-mac.dmg' \
+               && echo "$names" | grep -q 'Snet-Setup-v' \
+               && echo "$names" | grep -q -- '-android.apk'; then
+              echo "all assets ready:"; echo "$names"; break
+            fi
+            echo "waiting for assets ($i/20)..."; sleep 30
+          done
+
+      - name: Download release assets
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          gh release download "$TAG" --repo "${{ github.repository }}" \
+            --pattern 'Snet-v*-mac.dmg' \
+            --pattern 'Snet-Setup-v*.exe' \
+            --pattern 'Snet-v*-android.apk' \
+            --dir dist
+          ls -la dist
+
+      - name: Prepare stable names + checksums
+        run: |
+          set -euo pipefail
+          cd dist
+          MAC=$(ls Snet-v*-mac.dmg | head -n1)
+          WIN=$(ls Snet-Setup-v*.exe | head -n1)
+          APK=$(ls Snet-v*-android.apk | head -n1)
+          cp "$MAC" Snet-latest-mac.dmg
+          cp "$WIN" Snet-latest-win.exe
+          cp "$APK" Snet-latest-android.apk
+          cd ..
+          python3 scripts/oss/gen-version.py dist "$TAG"
+
+      - name: Setup ossutil
+        uses: manyuanrong/setup-ossutil@v2
+        with:
+          endpoint: ${{ vars.OSS_ENDPOINT }}
+          access-key-id: ${{ secrets.ALIYUN_OSS_AK_ID }}
+          access-key-secret: ${{ secrets.ALIYUN_OSS_AK_SECRET }}
+          ossutil-version: "1.7.19"
+
+      - name: Upload stable keys
+        env:
+          DL_BUCKET: ${{ vars.DL_BUCKET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DL_BUCKET:-}" ]; then
+            echo "::error::repository variable DL_BUCKET is not set"
+            exit 1
+          fi
+          B="oss://${DL_BUCKET}/stable"
+          ossutil cp dist/Snet-latest-mac.dmg "$B/Snet-latest-mac.dmg" -f \
+            --meta "Content-Type:application/octet-stream#Content-Disposition:attachment; filename=Snet-latest-mac.dmg"
+          ossutil cp dist/Snet-latest-win.exe "$B/Snet-latest-win.exe" -f \
+            --meta "Content-Type:application/octet-stream#Content-Disposition:attachment; filename=Snet-latest-win.exe"
+          ossutil cp dist/Snet-latest-android.apk "$B/Snet-latest-android.apk" -f \
+            --meta "Content-Type:application/vnd.android.package-archive#Content-Disposition:attachment; filename=Snet-latest-android.apk"
+          ossutil cp dist/SHA256SUMS "$B/SHA256SUMS" -f --meta "Content-Type:text/plain"
+          ossutil cp dist/version.json "$B/version.json" -f --meta "Content-Type:application/json#Cache-Control:no-cache"
+          echo "Mirrored $TAG -> $B"

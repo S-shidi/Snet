@@ -277,7 +277,7 @@ function boot(logoImg) {
 
   // a second glass block, same size as the window, sitting behind it
   const backGlass = new THREE.Mesh(roundedPlate(winW, winH, winDepth, 0.16), glass(0x16223a, 0.3));
-  backGlass.position.set(0, -winH / 2, -1);
+  backGlass.position.set(0, -winH / 2, 0.6);
   group.add(backGlass);
   coreObjs.push(backGlass);
 
@@ -383,54 +383,40 @@ function boot(logoImg) {
     });
   }
 
-  // cloud-shaped feature chips: 3D glass, thickness, tilt with the product
+  // round glass feature chips: thickness + staggered Z between layers, tilt with the product
   {
-    function cloudShape(w, h) {
-      const sh = new THREE.Shape();
-      sh.moveTo(0.12 * w, 0.76 * h);
-      sh.bezierCurveTo(0.0 * w, 0.76 * h, -0.01 * w, 0.54 * h, 0.13 * w, 0.5 * h);
-      sh.bezierCurveTo(0.07 * w, 0.28 * h, 0.32 * w, 0.18 * h, 0.43 * w, 0.34 * h);
-      sh.bezierCurveTo(0.5 * w, 0.12 * h, 0.76 * w, 0.12 * h, 0.82 * w, 0.34 * h);
-      sh.bezierCurveTo(0.97 * w, 0.3 * h, 1.02 * w, 0.54 * h, 0.89 * w, 0.62 * h);
-      sh.bezierCurveTo(0.99 * w, 0.8 * h, 0.78 * w, 0.86 * h, 0.7 * w, 0.76 * h);
-      sh.lineTo(0.12 * w, 0.76 * h);
-      sh.closePath();
-      return sh;
-    }
-    function labelTex(text) {
+    function chipLabel(text) {
       const c = document.createElement("canvas");
       c.width = 512; c.height = 256;
       const g = c.getContext("2d");
       g.fillStyle = "#eaf1ff";
-      g.font = "700 84px " + FONT;
+      g.font = "700 76px " + FONT;
       g.textAlign = "center"; g.textBaseline = "middle";
-      g.fillText(text, 256, 138);
+      g.fillText(text, 256, 136);
       const t = new THREE.CanvasTexture(c);
       t.colorSpace = THREE.SRGBColorSpace;
       t.anisotropy = renderer.capabilities.getMaxAnisotropy();
       return t;
     }
-    const cw = 1.6, ch = 1.0;
-    const cloudGeo = new THREE.ExtrudeGeometry(cloudShape(cw, ch), {
-      depth: DEPTH, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 2, curveSegments: 20,
-    });
-    cloudGeo.center();
-    const cloudMat = glass(0x3d6288, 0.8);
-    const clouds = [
-      ["P2P 直连", -WORLD_W / 2 - 0.5, -0.1, 2.0, 0.1],
-      ["全平台", WORLD_W / 2 + 0.5, -winH * 0.28, 2.0, -0.1],
-      ["无需注册", -WORLD_W / 2 - 0.45, -winH * 0.6, 2.1, 0.08],
-      ["内网穿透", WORLD_W / 2 + 0.45, -winH * 0.88, 2.2, -0.08],
+    const R = 0.66;
+    const discGeo = new THREE.CylinderGeometry(R, R, DEPTH, 48);
+    discGeo.rotateX(Math.PI / 2);
+    const discMat = glass(0x33597c, 0.75);
+    const chips = [
+      ["P2P 直连", -WORLD_W / 2 - 0.55, -winH * 0.12, 1.10, 0.10],
+      ["全平台", WORLD_W / 2 + 0.55, -winH * 0.30, 1.35, -0.10],
+      ["无需注册", -WORLD_W / 2 - 0.50, -winH * 0.62, 1.65, 0.08],
+      ["内网穿透", WORLD_W / 2 + 0.50, -winH * 0.90, 1.90, -0.08],
     ];
-    clouds.forEach(function (c) {
-      const mesh = new THREE.Mesh(cloudGeo, cloudMat);
+    chips.forEach(function (c) {
+      const mesh = new THREE.Mesh(discGeo, discMat);
       mesh.position.set(c[1], c[2], c[3]);
       mesh.rotation.y = c[4];
       const label = new THREE.Mesh(
-        new THREE.PlaneGeometry(cw * 0.82, ch * 0.5),
-        new THREE.MeshBasicMaterial({ map: labelTex(c[0]), transparent: true, depthWrite: false })
+        new THREE.PlaneGeometry(R * 2.05, R * 1.0),
+        new THREE.MeshBasicMaterial({ map: chipLabel(c[0]), transparent: true, depthWrite: false })
       );
-      label.position.set(c[1], c[2], c[3] + DEPTH / 2 + 0.12);
+      label.position.set(c[1], c[2], c[3] + DEPTH / 2 + 0.06);
       label.rotation.y = c[4];
       group.add(mesh);
       group.add(label);

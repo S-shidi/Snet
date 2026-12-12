@@ -1,0 +1,43 @@
+name: Deploy website to Aliyun OSS
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "website/**"
+      - ".github/workflows/website-oss.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-oss-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup ossutil
+        uses: manyuanrong/setup-ossutil@v2
+        with:
+          endpoint: ${{ vars.OSS_ENDPOINT }}
+          access-key-id: ${{ secrets.ALIYUN_OSS_AK_ID }}
+          access-key-secret: ${{ secrets.ALIYUN_OSS_AK_SECRET }}
+          ossutil-version: "1.7.19"
+
+      - name: Upload site
+        env:
+          SITE_BUCKET: ${{ vars.SITE_BUCKET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SITE_BUCKET:-}" ]; then
+            echo "::error::repository variable SITE_BUCKET is not set"
+            exit 1
+          fi
+          ossutil cp -r website/ "oss://${SITE_BUCKET}/" -f \
+            --exclude "*.md" --exclude "*.py"
+          echo "Uploaded website/ -> oss://${SITE_BUCKET}/"
