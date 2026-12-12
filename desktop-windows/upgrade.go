@@ -50,9 +50,10 @@ func (s *SnetService) UpgradeStatus() DesktopUpgradeStatus {
 }
 
 // StartUpgrade downloads the latest Windows NSIS installer, verifies it,
-// launches a silent upgrade (/S), and restarts Snet.
-func (s *SnetService) StartUpgrade(version, assetURL string) (DesktopUpgradeStatus, error) {
-	return winUpgrader.start(s, version, assetURL)
+// launches a silent upgrade (/S), and restarts Snet. assetURLs is an ordered
+// candidate list (Aliyun first, GitHub last); expectedSHA is optional.
+func (s *SnetService) StartUpgrade(version string, assetURLs []string, expectedSHA string) (DesktopUpgradeStatus, error) {
+	return winUpgrader.start(s, version, assetURLs, expectedSHA)
 }
 
 func (u *desktopUpgrader) get() DesktopUpgradeStatus {
@@ -76,14 +77,14 @@ func (u *desktopUpgrader) fail(err error) {
 	u.mu.Unlock()
 }
 
-func (u *desktopUpgrader) start(svc *SnetService, version, assetURL string) (DesktopUpgradeStatus, error) {
+func (u *desktopUpgrader) start(svc *SnetService, version string, assetURLs []string, expectedSHA string) (DesktopUpgradeStatus, error) {
 	ver := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(version), "v"), "V")
 	if ver == "" {
 		return DesktopUpgradeStatus{}, errors.New("目标版本号不能为空")
 	}
-	dlURL := strings.TrimSpace(assetURL)
-	if dlURL == "" {
-		dlURL = fmt.Sprintf("https://github.com/S-shidi/Snet/releases/download/v%s/Snet-Setup-v%s.exe", ver, ver)
+	urls := mergeUpgradeURLs(assetURLs, winUpgradeCandidates(ver))
+	if len(urls) == 0 {
+		return DesktopUpgradeStatus{}, errors.New("安装包下载地址为空")
 	}
 
 	u.mu.Lock()
@@ -102,11 +103,11 @@ func (u *desktopUpgrader) start(svc *SnetService, version, assetURL string) (Des
 	st := u.status
 	u.mu.Unlock()
 
-	go u.runWindowsUpgrade(svc, ver, dlURL)
+	go u.runWindowsUpgrade(svc, ver, urls, expectedSHA)
 	return st, nil
 }
 
-func (u *desktopUpgrader) runWindowsUpgrade(svc *SnetService, version, assetURL string) {
+func (u *desktopUpgrader) runWindowsUpgrade(svc *SnetService, version string, assetURLs []string, expectedSHA string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 
@@ -116,7 +117,13 @@ func (u *desktopUpgrader) runWindowsUpgrade(svc *SnetService, version, assetURL 
 		return
 	}
 
-	isZip := strings.HasSuffix(strings.ToLower(assetURL), ".zip")
+	isZip := false
+	for _, u := range assetURLs {
+		if strings.HasSuffix(strings.ToLower(u), ".zip") {
+			isZip = true
+			break
+		}
+	}
 	dlName := fmt.Sprintf("Snet-Setup-v%s.exe", version)
 	if isZip {
 		dlName = fmt.Sprintf("Snet-v%s-win-Setup.zip", version)
@@ -145,7 +152,7 @@ func (u *desktopUpgrader) runWindowsUpgrade(svc *SnetService, version, assetURL 
 		}
 	}()
 
-	actualSHA, err := downloadWithMirrorFallback(ctx, assetURL, dlPath, func(dl, total int64) {
+	actualSHA, err := downloadWithMirrorFallback(ctx, assetURLs, dlPath, func(dl, total int64) {
 		select {
 		case progressCh <- [2]int64{dl, total}:
 		default:
@@ -165,8 +172,15 @@ func (u *desktopUpgrader) runWindowsUpgrade(svc *SnetService, version, assetURL 
 	})
 
 	// Best-effort SHA-256 verification against published SHA256SUMS.
-	shaURL := fmt.Sprintf("https://github.com/S-shidi/Snet/releases/download/v%s/SHA256SUMS-windows-v%s.txt", version, version)
-	if wantSHA := fetchExpectedSHA256(ctx, shaURL, dlName); wantSHA != "" && !strings.EqualFold(wantSHA, actualSHA) {
+	wantSHA := strings.TrimSpace(expectedSHA)
+	if wantSHA == "" {
+		if len(assetURLs) > 0 && strings.Contains(assetURLs[0], "/stable/") {
+			wantSHA = resolveExpectedSHA256(ctx, version, dlName)
+		} else {
+			wantSHA = githubWindowsSHA256(ctx, version, dlName)
+		}
+	}
+	if wantSHA != "" && !strings.EqualFold(wantSHA, actualSHA) {
 		_ = os.Remove(dlPath)
 		u.fail(fmt.Errorf("安装包 SHA-256 校验不匹配 (期望 %s，实际 %s)", wantSHA, actualSHA))
 		return
@@ -320,18 +334,53 @@ func fetchExpectedSHA256(ctx context.Context, shaURL, targetName string) string 
 	return ""
 }
 
-func downloadWithMirrorFallback(ctx context.Context, rawURL, destPath string, onProgress func(downloaded, total int64)) (string, error) {
-	candidates := candidateURLs(rawURL)
+func mergeUpgradeURLs(lists ...[]string) []string {
+	out := make([]string, 0)
+	seen := make(map[string]bool)
+	for _, list := range lists {
+		for _, raw := range list {
+			u := strings.TrimSpace(raw)
+			if u == "" || seen[u] {
+				continue
+			}
+			seen[u] = true
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+func resolveExpectedSHA256(ctx context.Context, version, dlName string) string {
+	// Stable mirrors publish SHA256SUMS with canonical stable names.
+	for _, base := range stableAssetBases {
+		if sum := fetchExpectedSHA256(ctx, strings.TrimRight(base, "/")+"/SHA256SUMS", "Snet-latest-win.exe"); sum != "" {
+			return sum
+		}
+	}
+	// GitHub releases publish a Windows-specific checksum file.
+	return githubWindowsSHA256(ctx, version, dlName)
+}
+
+func githubWindowsSHA256(ctx context.Context, version, dlName string) string {
+	v := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(version), "v"), "V")
+	shaURL := fmt.Sprintf("https://github.com/S-shidi/Snet/releases/download/v%s/SHA256SUMS-windows-v%s.txt", v, v)
+	return fetchExpectedSHA256(ctx, shaURL, dlName)
+}
+
+func downloadWithMirrorFallback(ctx context.Context, rawURLs []string, destPath string, onProgress func(downloaded, total int64)) (string, error) {
+	candidates := mergeUpgradeURLs(rawURLs)
 	if len(candidates) == 0 {
 		return "", errors.New("下载地址为空")
 	}
 	var lastErr error
-	for _, cand := range candidates {
-		digest, err := downloadFile(ctx, cand, destPath, onProgress)
-		if err == nil {
-			return digest, nil
+	for _, raw := range candidates {
+		for _, cand := range candidateURLs(raw) {
+			digest, err := downloadFile(ctx, cand, destPath, onProgress)
+			if err == nil {
+				return digest, nil
+			}
+			lastErr = err
 		}
-		lastErr = err
 	}
 	return "", lastErr
 }

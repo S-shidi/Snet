@@ -23,6 +23,18 @@ type LatestReleaseInfo = {
     windows: string;
     android: string;
   };
+  // Ordered download candidates (Aliyun mirrors first, GitHub last).
+  assetUrls?: {
+    darwin: string[];
+    windows: string[];
+    android: string[];
+  };
+  // SHA-256 of the stable installer per platform, when the manifest provides it.
+  sha256?: {
+    darwin?: string;
+    windows?: string;
+    android?: string;
+  };
 };
 
 let backend: Backend;
@@ -64,6 +76,92 @@ function compareClientVersions(a: string, b: string): number {
   return 0;
 }
 
+const STABLE_BASES = [
+  "https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable",
+  "https://dl.snet.ink/stable",
+];
+const GITHUB_RELEASE_BASE = "https://github.com/S-shidi/Snet/releases/download";
+
+type PlatformKey = "darwin" | "windows" | "android";
+type StableFileInfo = { file?: string; sha256?: string; size?: number };
+
+function currentPlatformKey(): PlatformKey {
+  if (isAndroidClient()) return "android";
+  if (isWailsWindows()) return "windows";
+  return "darwin";
+}
+
+function manifestPlatformAssets(version: string, files?: Record<string, StableFileInfo>): {
+  assets: LatestReleaseInfo["assets"];
+  assetUrls: NonNullable<LatestReleaseInfo["assetUrls"]>;
+  sha256: NonNullable<LatestReleaseInfo["sha256"]>;
+} {
+  const names: Record<PlatformKey, string> = {
+    darwin: String(files?.macOS?.file || ""),
+    windows: String(files?.Windows?.file || ""),
+    android: String(files?.Android?.file || ""),
+  };
+  const ghBase = `${GITHUB_RELEASE_BASE}/v${version}`;
+  const github: Record<PlatformKey, string> = {
+    darwin: `${ghBase}/Snet-v${version}-mac.dmg`,
+    windows: `${ghBase}/Snet-Setup-v${version}.exe`,
+    android: `${ghBase}/Snet-v${version}-android.apk`,
+  };
+  const assetUrls: NonNullable<LatestReleaseInfo["assetUrls"]> = { darwin: [], windows: [], android: [] };
+  for (const key of ["darwin", "windows", "android"] as PlatformKey[]) {
+    const list: string[] = [];
+    if (names[key]) {
+      for (const base of STABLE_BASES) list.push(`${base}/${names[key]}`);
+    }
+    if (github[key]) list.push(github[key]);
+    assetUrls[key] = list;
+  }
+  return {
+    assets: {
+      darwin: assetUrls.darwin[0] || github.darwin,
+      windows: assetUrls.windows[0] || github.windows,
+      android: assetUrls.android[0] || github.android,
+    },
+    assetUrls,
+    sha256: {
+      darwin: String(files?.macOS?.sha256 || ""),
+      windows: String(files?.Windows?.sha256 || ""),
+      android: String(files?.Android?.sha256 || ""),
+    },
+  };
+}
+
+async function fetchStableManifest(): Promise<LatestReleaseInfo | null> {
+  for (const base of STABLE_BASES) {
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => ctrl.abort(), 5000);
+    try {
+      const res = await fetch(`${base}/version.json`, { signal: ctrl.signal, cache: "no-store" });
+      if (!res.ok) continue;
+      const manifest = await res.json() as {
+        version?: string;
+        tag?: string;
+        files?: Record<string, StableFileInfo>;
+      };
+      const version = String(manifest.version || manifest.tag || "").trim().replace(/^v/i, "");
+      if (!version) continue;
+      const built = manifestPlatformAssets(version, manifest.files);
+      return {
+        version,
+        url: "https://github.com/S-shidi/Snet/releases/latest",
+        assets: built.assets,
+        assetUrls: built.assetUrls,
+        sha256: built.sha256,
+      };
+    } catch {
+      // Try the next mirror.
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+  return null;
+}
+
 function parseReleaseAssets(version: string, rawAssets?: Array<{ name?: string; browser_download_url?: string }>): LatestReleaseInfo["assets"] {
   const base = `https://github.com/S-shidi/Snet/releases/download/v${version}`;
   const out = {
@@ -93,6 +191,47 @@ function parseReleaseAssets(version: string, rawAssets?: Array<{ name?: string; 
 }
 
 async function fetchLatestRelease(): Promise<LatestReleaseInfo | null> {
+  // 1. Local daemon: server-side fetch, avoids browser CORS restrictions.
+  if (!isAndroidClient() && backend?.checkUpdate) {
+    try {
+      const resp = await backend.checkUpdate();
+      const version = String(resp?.latestVersion || "").trim().replace(/^v/i, "");
+      if (version) {
+        const ghBase = `${GITHUB_RELEASE_BASE}/v${version}`;
+        const assets = {
+          darwin: resp.assets?.darwin || `${ghBase}/Snet-v${version}-mac.dmg`,
+          windows: resp.assets?.windows || `${ghBase}/Snet-Setup-v${version}.exe`,
+          android: resp.assets?.android || `${ghBase}/Snet-v${version}-android.apk`,
+        };
+        const key = currentPlatformKey();
+        const urls = Array.isArray(resp.assetUrls) && resp.assetUrls.length ? resp.assetUrls : [];
+        const assetUrls: NonNullable<LatestReleaseInfo["assetUrls"]> = {
+          darwin: [assets.darwin],
+          windows: [assets.windows],
+          android: [assets.android],
+        };
+        assetUrls[key] = urls.length ? urls : [assets[key]];
+        const sha256: NonNullable<LatestReleaseInfo["sha256"]> = { darwin: "", windows: "", android: "" };
+        sha256[key] = String(resp.sha256 || "");
+        return {
+          version,
+          url: String(resp.releaseUrl || "https://github.com/S-shidi/Snet/releases/latest"),
+          publishedAt: resp.publishedAt,
+          assets,
+          assetUrls,
+          sha256,
+        };
+      }
+    } catch {
+      // Fall through to the public manifests.
+    }
+  }
+
+  // 2. Aliyun stable manifest (needs CORS on the bucket/CDN for browser fetch).
+  const stable = await fetchStableManifest();
+  if (stable) return stable;
+
+  // 3. GitHub Releases API (with ghproxy fallback).
   const urls = [
     "https://api.github.com/repos/S-shidi/Snet/releases/latest",
     "https://ghproxy.net/https://api.github.com/repos/S-shidi/Snet/releases/latest",
@@ -121,27 +260,6 @@ async function fetchLatestRelease(): Promise<LatestReleaseInfo | null> {
       // Try the fallback mirror.
     } finally {
       window.clearTimeout(timer);
-    }
-  }
-  if (backend?.checkUpdate) {
-    try {
-      const resp = await backend.checkUpdate();
-      const version = String(resp?.latestVersion || "").trim().replace(/^v/i, "");
-      if (version) {
-        const base = `https://github.com/S-shidi/Snet/releases/download/v${version}`;
-        return {
-          version,
-          url: String(resp.releaseUrl || "https://github.com/S-shidi/Snet/releases/latest"),
-          publishedAt: resp.publishedAt,
-          assets: {
-            darwin: resp.assets?.darwin || `${base}/Snet-v${version}-mac.dmg`,
-            windows: resp.assets?.windows || `${base}/Snet-Setup-v${version}.exe`,
-            android: resp.assets?.android || `${base}/Snet-v${version}-android.apk`,
-          },
-        };
-      }
-    } catch {
-      // Ignore daemon fallback failure.
     }
   }
   return null;
@@ -173,6 +291,17 @@ function currentPlatformAssetUrl(): string {
   if (isWailsWindows()) return latestRelease.assets.windows;
   if (backend?.hasDaemonControl) return latestRelease.assets.darwin;
   return latestRelease.url;
+}
+
+function currentPlatformAssetUrls(): string[] {
+  const urls = latestRelease?.assetUrls?.[currentPlatformKey()];
+  if (urls && urls.length) return urls;
+  const single = currentPlatformAssetUrl();
+  return single ? [single] : [];
+}
+
+function currentPlatformSha256(): string {
+  return latestRelease?.sha256?.[currentPlatformKey()] || "";
 }
 
 function renderUpdateBanner(): void {
@@ -448,6 +577,8 @@ async function triggerClientUpgrade(): Promise<void> {
   toast("正在后台下载更新，请保持 Snet 运行");
 
   const assetUrl = currentPlatformAssetUrl();
+  const assetUrls = currentPlatformAssetUrls();
+  const sha256 = currentPlatformSha256();
   if (isAndroidClient()) {
     const bridge = (globalThis as any).SnetAndroid;
     if (!bridge || typeof bridge.downloadAndInstallApk !== "function") {
@@ -482,7 +613,7 @@ async function triggerClientUpgrade(): Promise<void> {
       message: "正在连接下载服务器…",
     });
     try {
-      bridge.downloadAndInstallApk(assetUrl);
+      bridge.downloadAndInstallApk(assetUrl, JSON.stringify(assetUrls), sha256);
     } catch (e) {
       applyUpgradeProgress({
         state: "error",
@@ -507,7 +638,7 @@ async function triggerClientUpgrade(): Promise<void> {
       message: "正在启动升级任务…",
     });
     try {
-      const st = await backend.startDesktopUpgrade({ version: targetVer, assetUrl });
+      const st = await backend.startDesktopUpgrade({ version: targetVer, assetUrl, assetUrls, sha256 });
       applyUpgradeProgress(st);
       startDesktopUpgradePolling();
     } catch (e) {

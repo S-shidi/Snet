@@ -146,7 +146,9 @@ python3 -m http.server 8080
 | 桶 | 用途 | 权限 | 配置 |
 |---|---|---|---|
 | `SITE_BUCKET`（如 `snet-ink`） | 官网静态站 | 公共读 | 开「静态网站托管」，默认首页 `index.html`、404 `index.html` |
-| `DL_BUCKET`（如 `snet-ink-dl`） | 安装包下载 | 私有 | CDN 私有桶回源鉴权；开防盗链 |
+| `DL_BUCKET`（如 `snet-ink-dl`） | 安装包下载 + 客户端升级 | 公共读 | 安装包非机密，客户端需匿名下载；关闭「阻止公共访问」，配置 CORS |
+
+> 下载桶用**公共读**而非私有：客户端升级要在无凭证的情况下直接下载安装包和 `version.json`。防盗链/限速交给 CDN 处理即可。
 
 两个桶放在**同一内地 region**（本文示例为**华东1(杭州)** `oss-cn-hangzhou`，Endpoint `oss-cn-hangzhou.aliyuncs.com`）。
 
@@ -157,9 +159,24 @@ python3 -m http.server 8080
   - `stable/Snet-latest-mac.dmg`
   - `stable/Snet-latest-win.exe`
   - `stable/Snet-latest-android.apk`
-  - `stable/version.json`、`stable/SHA256SUMS`
+  - `stable/version.json`（客户端检查更新用的清单，含版本与各平台 `sha256`）、`stable/SHA256SUMS`
 
-### 3. GitHub 配置（仓库 Settings）
+### 3. 客户端升级（阿里云优先，GitHub 兜底）
+
+客户端会按以下顺序获取版本与安装包：
+
+1. `https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable/version.json`（备案前，OSS 默认域名）
+2. `https://dl.snet.ink/stable/version.json`（备案后 CDN）
+3. GitHub Releases API / 资产（`ghproxy.net` 兜底）
+
+`version.json` 由 `scripts/oss/gen-version.py` 生成，含 `version` 与 `files.{macOS,Windows,Android}.{file,sha256,size}`。客户端下载后按其中的 `sha256` 校验（Windows/macOS/Android 均已接入）。
+
+- **CORS**：给 `DL_BUCKET` 配置跨域规则，允许 `GET/HEAD`、`Origin: *`（Android/Docker Web 端在浏览器里 fetch `version.json`）。
+- **缓存**：`/stable/*` 全部 `Cache-Control: no-cache`（固定文件名，发布即更新）；`mirror-downloads` 已写入该头。
+- **顺序切换**：备案前保持 OSS 默认域名为第一优先；`dl.snet.ink` 生效后，把 `internal/upgradeurl` 里的两个 base 调换顺序即可（客户端也会自动回退，不切换也能用）。
+- **首次升级仍需 GitHub**：已安装的旧客户端只认识 GitHub，所以包含本逻辑的那个版本要先经 GitHub 发布；之后的新版本会自动优先走阿里云。
+
+### 4. GitHub 配置（仓库 Settings）
 
 **Secrets**（不要写进代码）：
 - `ALIYUN_OSS_AK_ID`
@@ -172,21 +189,21 @@ python3 -m http.server 8080
 
 > 建议用 RAM 子账号，仅授予这两个桶的 `PutObject/GetObject/ListObjects` 权限。
 
-### 4. 上传流水线
+### 5. 上传流水线
 
 - `.github/workflows/website-oss.yml`：推送 `website/**` 到 `master` → `ossutil cp -r website/ oss://$SITE_BUCKET/`（排除 `*.md`、`*.py` 等非站点文件）。
 - `.github/workflows/mirror-downloads.yml`：release `published`（或手动指定 tag）→ 等待 mac/win/android 资产 → 重命名为 stable 名 → `scripts/oss/gen-version.py` 生成 `SHA256SUMS`/`version.json` → 上传到 `oss://$DL_BUCKET/stable/`（带 `Content-Disposition: attachment`）。
   - 资产匹配：`Snet-v*-mac.dmg`、`Snet-Setup-v*.exe`、`Snet-v*-android.apk`。
 
-### 5. CDN + DNS + 证书
+### 6. CDN + DNS + 证书
 
 - CDN 新增加速域名（中国内地，需备案）：
   - `www.snet.ink` → 源站 `SITE_BUCKET`（静态网站 endpoint），开 HTTPS（免费证书）。
-  - `dl.snet.ink` → 源站 `DL_BUCKET`（私有桶回源鉴权），开 HTTPS。
+  - `dl.snet.ink` → 源站 `DL_BUCKET`（公共读桶），开 HTTPS；`/stable/*` 缓存设为不缓存。
 - 云解析：`www` / `dl` 的 CNAME 指向 CDN 分配的 CNAME；apex `snet.ink` 可 301 → `www`。
 - 缓存建议：站点 HTML 短缓存（如 60s），`assets/`、`vendor/` 长缓存；`/stable/*` 不缓存或极短，保证发布即更新。
 
-### 6. 首次手动上传（可选，验证连通）
+### 7. 首次手动上传（可选，验证连通）
 
 ```bash
 # 安装并配置 ossutil（或用 CI）
@@ -197,16 +214,16 @@ ossutil cp -r website/ oss://SITE_BUCKET/ -f
 ossutil cp dist/Snet-latest-mac.dmg oss://DL_BUCKET/stable/Snet-latest-mac.dmg -f
 ```
 
-### 7. 上线检查清单
+### 8. 上线检查清单
 
 - [ ] ICP 通过，`www.snet.ink`、`dl.snet.ink` 已备案
-- [ ] 两个 OSS 桶 + 静态托管/私有回源配置完成
+- [ ] 两个 OSS 桶 + 静态托管配置完成；`DL_BUCKET` 已设公共读并配 CORS
 - [ ] CDN 域名 + 免费证书 + DNS CNAME 生效
 - [ ] Secrets/Variables 已配置
 - [ ] 推送一次 `website/` 或手动跑 `website-oss`，`https://www.snet.ink` 正常渲染
 - [ ] 跑一次 `mirror-downloads`（或发版），`https://dl.snet.ink/stable/Snet-latest-*` 点击即下
 - [ ] 扫码二维码（指向 APK 直链）可下载
-- [ ] `version.json` / `SHA256SUMS` 可访问
+- [ ] `version.json` / `SHA256SUMS` 可访问，且客户端检查更新命中阿里云（不再是 GitHub 直连）
 
 ### 附录：RAM 最小权限策略（示例）
 

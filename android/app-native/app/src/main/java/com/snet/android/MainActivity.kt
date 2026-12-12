@@ -29,11 +29,13 @@ import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : AppCompatActivity() {
@@ -258,6 +260,31 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun parseUrlList(json: String): List<String> {
+        if (json.isBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(json)
+            (0 until arr.length()).mapNotNull { i ->
+                arr.optString(i, "").trim().takeIf { it.isNotEmpty() }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun sha256Hex(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
     private fun candidateDownloadUrls(rawUrl: String): List<String> {
         val u = rawUrl.trim()
         if (u.isEmpty()) return emptyList()
@@ -476,7 +503,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun downloadAndInstallApk(url: String) {
+        fun downloadAndInstallApk(url: String, urlsJson: String, sha256: String) {
             val trimmed = url.trim()
             if (trimmed.isEmpty()) {
                 sendUpgradeProgress("error", 0, 0, 0, getString(R.string.apk_url_empty), getString(R.string.apk_url_empty))
@@ -488,7 +515,10 @@ class MainActivity : AppCompatActivity() {
             Thread {
                 try {
                     val destFile = File(cacheDir, "snet-upgrade.apk")
-                    val candidates = candidateDownloadUrls(trimmed)
+                    val candidates = buildList {
+                        parseUrlList(urlsJson).forEach { add(it) }
+                        if (isEmpty()) candidateDownloadUrls(trimmed).forEach { add(it) }
+                    }.distinct()
                     var lastErr: Exception? = null
                     var ok = false
                     for (cand in candidates) {
@@ -504,6 +534,16 @@ class MainActivity : AppCompatActivity() {
                         val msg = lastErr?.message ?: getString(R.string.network_request_failed)
                         sendUpgradeProgress("error", 0, 0, 0, getString(R.string.apk_download_failed, msg), msg)
                         return@Thread
+                    }
+                    val wantSHA = sha256.trim()
+                    if (wantSHA.isNotEmpty()) {
+                        val actualSHA = sha256Hex(destFile)
+                        if (!actualSHA.equals(wantSHA, ignoreCase = true)) {
+                            destFile.delete()
+                            val msg = "安装包校验失败（SHA-256 不匹配）"
+                            sendUpgradeProgress("error", 0, 0, 0, msg, msg)
+                            return@Thread
+                        }
                     }
                     sendUpgradeProgress("installing", 98, destFile.length(), destFile.length(), getString(R.string.apk_verifying))
                     promptOrInstallApk(destFile)

@@ -396,14 +396,20 @@ func (p *ctlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/desktop/upgrade" && r.Method == http.MethodPost {
 		var req struct {
-			Version  string `json:"version"`
-			AssetURL string `json:"assetUrl"`
+			Version   string   `json:"version"`
+			AssetURL  string   `json:"assetUrl"`
+			AssetURLs []string `json:"assetUrls"`
+			SHA256    string   `json:"sha256"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		st, err := p.service.StartUpgrade(req.Version, req.AssetURL)
+		assetURLs := req.AssetURLs
+		if len(assetURLs) == 0 && strings.TrimSpace(req.AssetURL) != "" {
+			assetURLs = []string{req.AssetURL}
+		}
+		st, err := p.service.StartUpgrade(req.Version, assetURLs, req.SHA256)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return

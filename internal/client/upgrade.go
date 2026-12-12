@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/S-shidi/snet/internal/upgradeurl"
 	"github.com/S-shidi/snet/shared/buildinfo"
 )
 
@@ -64,8 +65,30 @@ type UpdateCheckResp struct {
 	ReleaseNotes     string            `json:"releaseNotes,omitempty"`
 	AssetName        string            `json:"assetName,omitempty"`
 	AssetURL         string            `json:"assetUrl,omitempty"`
+	AssetURLs        []string          `json:"assetUrls,omitempty"`
+	SHA256           string            `json:"sha256,omitempty"`
 	SHA256URL        string            `json:"sha256Url,omitempty"`
 	Assets           map[string]string `json:"assets,omitempty"`
+}
+
+// stableManifest mirrors the version.json produced by scripts/oss/gen-version.py.
+type stableManifest struct {
+	Tag     string                        `json:"tag"`
+	Version string                        `json:"version"`
+	Files   map[string]stableManifestFile `json:"files"`
+}
+
+type stableManifestFile struct {
+	File   string `json:"file"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
+
+var stableManifestLabels = map[string]string{
+	"darwin":  "macOS",
+	"windows": "Windows",
+	"android": "Android",
+	"openwrt": "OpenWrt",
 }
 
 // CompareVersions compares two semantic version strings (with or without a
@@ -129,10 +152,128 @@ type githubReleaseAsset struct {
 	Size               int64  `json:"size"`
 }
 
-// CheckUpdate queries the GitHub Releases API (falling back to ghproxy.net)
-// and returns the latest version metadata for the given platform.
+// CheckUpdate queries the Aliyun OSS stable manifest first, then falls back to
+// the GitHub Releases API (with ghproxy.net as a mirror). It returns the latest
+// version metadata for the given platform.
 func CheckUpdate(ctx context.Context, platform string) (UpdateCheckResp, error) {
+	if strings.TrimSpace(platform) == "" {
+		platform = PlatformKind()
+	}
+	if resp, err := checkStableManifest(ctx, buildinfo.Version, platform, upgradeurl.ManifestURLs(), upgradeurl.StableBases()); err == nil {
+		return resp, nil
+	}
 	return CheckLatestRelease(ctx, buildinfo.Version, platform, defaultReleaseAPIEndpoints)
+}
+
+// CheckStableManifest is the exported form used by tests and callers that want
+// to probe specific manifest endpoints and asset roots.
+func CheckStableManifest(ctx context.Context, currentVersion, platform string, manifestURLs, assetBases []string) (UpdateCheckResp, error) {
+	return checkStableManifest(ctx, currentVersion, platform, manifestURLs, assetBases)
+}
+
+func checkStableManifest(ctx context.Context, currentVersion, platform string, manifestURLs, assetBases []string) (UpdateCheckResp, error) {
+	platform = strings.ToLower(strings.TrimSpace(platform))
+	// Platforms without a downloadable asset (e.g. Docker/linux) still get the
+	// version from the manifest; only mapped platforms require a file entry.
+	label, mapped := stableManifestLabels[platform]
+	cur := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(currentVersion), "v"), "V")
+	if len(manifestURLs) == 0 {
+		manifestURLs = upgradeurl.ManifestURLs()
+	}
+	if len(assetBases) == 0 {
+		assetBases = upgradeurl.StableBases()
+	}
+
+	client := &http.Client{Timeout: 8 * time.Second}
+	var lastErr error
+	for _, ep := range manifestURLs {
+		reqCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+		req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, ep, nil)
+		if err != nil {
+			cancel()
+			lastErr = err
+			continue
+		}
+		req.Header.Set("User-Agent", "snet-client/"+cur)
+		resp, err := client.Do(req)
+		if err != nil {
+			cancel()
+			lastErr = err
+			continue
+		}
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		resp.Body.Close()
+		cancel()
+		if readErr != nil {
+			lastErr = readErr
+			continue
+		}
+		if resp.StatusCode != http.StatusOK {
+			lastErr = fmt.Errorf("stable manifest %s: HTTP %d", ep, resp.StatusCode)
+			continue
+		}
+		var manifest stableManifest
+		if err := json.Unmarshal(body, &manifest); err != nil {
+			lastErr = err
+			continue
+		}
+		latest := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(manifest.Version), "v"), "V")
+		if latest == "" {
+			lastErr = fmt.Errorf("stable manifest %s returned empty version", ep)
+			continue
+		}
+		var entry stableManifestFile
+		if mapped {
+			var hasEntry bool
+			entry, hasEntry = manifest.Files[label]
+			if !hasEntry || strings.TrimSpace(entry.File) == "" {
+				lastErr = fmt.Errorf("stable manifest %s missing %s entry", ep, label)
+				continue
+			}
+		}
+
+		urls := make([]string, 0, len(assetBases)+1)
+		if entry.File != "" {
+			for _, base := range assetBases {
+				base = strings.TrimRight(strings.TrimSpace(base), "/")
+				if base != "" {
+					urls = append(urls, base+"/"+entry.File)
+				}
+			}
+			if gh := upgradeurl.GitHubURL(latest, platform); gh != "" {
+				urls = append(urls, gh)
+			}
+		}
+		primary := ""
+		if len(urls) > 0 {
+			primary = urls[0]
+		}
+
+		supported := UpgradeSupportedForPlatform(platform)
+		if platform == PlatformOpenWRT {
+			supported = FirmwareUpdateSupported()
+		}
+		out := UpdateCheckResp{
+			CurrentVersion:   cur,
+			LatestVersion:    latest,
+			HasUpdate:        CompareVersions(cur, latest) < 0,
+			UpgradeSupported: supported,
+			Platform:         platform,
+			ReleaseURL:       defaultReleasePageURL,
+			AssetName:        entry.File,
+			AssetURL:         primary,
+			AssetURLs:        urls,
+			SHA256:           strings.ToLower(strings.TrimSpace(entry.SHA256)),
+		}
+		if primary != "" {
+			out.Assets = map[string]string{platform: primary}
+		}
+		return out, nil
+	}
+	if lastErr == nil {
+		lastErr = errors.New("无法连接更新服务器")
+	}
+	return UpdateCheckResp{}, lastErr
 }
 
 // CheckLatestRelease queries the provided release API endpoints in order and
@@ -363,7 +504,22 @@ func parseSHA256Sums(content, targetFileName string) string {
 // verifies its integrity and optional SHA-256 digest, and atomically writes it
 // to destPath. It returns the computed SHA-256 hex digest.
 func DownloadAndVerifyAsset(ctx context.Context, assetURL, expectedSHA256, destPath string, onProgress func(downloaded, total int64)) (string, error) {
-	candidates := DownloadURLCandidates(assetURL)
+	return DownloadAndVerifyAssetURLs(ctx, DownloadURLCandidates(assetURL), expectedSHA256, destPath, onProgress)
+}
+
+// DownloadAndVerifyAssetURLs tries each URL in order (skipping duplicates),
+// verifying the downloaded file on the first successful transfer.
+func DownloadAndVerifyAssetURLs(ctx context.Context, assetURLs []string, expectedSHA256, destPath string, onProgress func(downloaded, total int64)) (string, error) {
+	candidates := make([]string, 0, len(assetURLs))
+	seen := make(map[string]bool, len(assetURLs))
+	for _, raw := range assetURLs {
+		u := strings.TrimSpace(raw)
+		if u == "" || seen[u] {
+			continue
+		}
+		seen[u] = true
+		candidates = append(candidates, u)
+	}
 	if len(candidates) == 0 {
 		return "", errors.New("安装包下载地址为空")
 	}
@@ -383,6 +539,28 @@ func DownloadAndVerifyAsset(ctx context.Context, assetURL, expectedSHA256, destP
 		lastErr = err
 	}
 	return "", lastErr
+}
+
+// ExpandAssetURLs merges explicit candidate URLs with the platform defaults so
+// callers always get a GitHub fallback even when the manifest omitted it.
+func ExpandAssetURLs(version, platform string, urls []string) []string {
+	out := make([]string, 0, len(urls)+len(upgradeurl.StableBases())+1)
+	seen := make(map[string]bool)
+	add := func(u string) {
+		u = strings.TrimSpace(u)
+		if u == "" || seen[u] {
+			return
+		}
+		seen[u] = true
+		out = append(out, u)
+	}
+	for _, u := range urls {
+		add(u)
+	}
+	for _, u := range upgradeurl.Candidates(version, platform, "") {
+		add(u)
+	}
+	return out
 }
 
 func downloadSingleCandidate(ctx context.Context, urlStr, expectedSHA256, destPath string, onProgress func(downloaded, total int64)) (string, error) {
@@ -609,4 +787,3 @@ func (m *upgradeDownloadManager) start(version, assetURL, sha256URL, expectedSHA
 
 	return st, nil
 }
-

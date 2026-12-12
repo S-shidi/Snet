@@ -231,6 +231,8 @@ export type UpdateCheckResp = {
   releaseNotes?: string;
   assetName?: string;
   assetUrl?: string;
+  assetUrls?: string[];
+  sha256?: string;
   sha256Url?: string;
   assets?: Record<string, string>;
 };
@@ -342,7 +344,7 @@ export interface Backend {
   /** Check for client updates via the local daemon */
   checkUpdate?(platform?: string): Promise<UpdateCheckResp>;
   /** Start desktop one-click self-upgrade (macOS / Windows Wails) */
-  startDesktopUpgrade?(params: { version: string; assetUrl?: string }): Promise<UpgradeProgress>;
+  startDesktopUpgrade?(params: { version: string; assetUrl?: string; assetUrls?: string[]; sha256?: string }): Promise<UpgradeProgress>;
   /** Poll desktop self-upgrade progress (macOS / Windows Wails) */
   desktopUpgradeStatus?(): Promise<UpgradeProgress>;
   /** Start a firmware (OpenWrt hardware) overlay upgrade */

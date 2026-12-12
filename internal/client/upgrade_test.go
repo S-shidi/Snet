@@ -71,6 +71,89 @@ func TestCheckLatestReleaseWithFallback(t *testing.T) {
 	}
 }
 
+func TestCheckStableManifest(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/stable/version.json" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"tag": "v1.4.10",
+			"version": "1.4.10",
+			"files": {
+				"macOS":   {"file": "Snet-latest-mac.dmg", "size": 10, "sha256": "AABBCC"},
+				"Windows": {"file": "Snet-latest-win.exe", "size": 20, "sha256": "DDEEFF"},
+				"Android": {"file": "Snet-latest-android.apk", "size": 30, "sha256": "112233"}
+			}
+		}`))
+	}))
+	defer srv.Close()
+
+	base := srv.URL + "/stable"
+	resp, err := CheckStableManifest(context.Background(), "1.4.9", "darwin",
+		[]string{base + "/version.json"}, []string{base})
+	if err != nil {
+		t.Fatalf("CheckStableManifest failed: %v", err)
+	}
+	if !resp.HasUpdate || resp.LatestVersion != "1.4.10" {
+		t.Fatalf("unexpected response: %+v", resp)
+	}
+	if resp.AssetURL != base+"/Snet-latest-mac.dmg" {
+		t.Fatalf("AssetURL = %q", resp.AssetURL)
+	}
+	if resp.SHA256 != "aabbcc" {
+		t.Fatalf("SHA256 = %q", resp.SHA256)
+	}
+	if len(resp.AssetURLs) < 2 || resp.AssetURLs[len(resp.AssetURLs)-1] != "https://github.com/S-shidi/Snet/releases/download/v1.4.10/Snet-v1.4.10-mac.dmg" {
+		t.Fatalf("AssetURLs = %#v", resp.AssetURLs)
+	}
+
+	// A platform missing from the manifest must fail so callers fall back to
+	// the GitHub release API.
+	if _, err := CheckStableManifest(context.Background(), "1.4.9", "openwrt",
+		[]string{base + "/version.json"}, []string{base}); err == nil {
+		t.Fatal("expected error for missing OpenWrt entry")
+	}
+
+	// A platform with no downloadable asset (Docker/linux) still learns the
+	// version from the manifest so it can show the update banner.
+	linuxResp, err := CheckStableManifest(context.Background(), "1.4.9", "linux",
+		[]string{base + "/version.json"}, []string{base})
+	if err != nil {
+		t.Fatalf("linux manifest failed: %v", err)
+	}
+	if linuxResp.LatestVersion != "1.4.10" || !linuxResp.HasUpdate || linuxResp.AssetURL != "" {
+		t.Fatalf("unexpected linux response: %+v", linuxResp)
+	}
+}
+
+func TestDownloadAndVerifyAssetURLsFallback(t *testing.T) {
+	payload := append([]byte{'P', 'K', 0x03, 0x04}, []byte(strings.Repeat("snet-apk-payload-", 512))...)
+	sum := sha256.Sum256(payload)
+	wantSHA := hex.EncodeToString(sum[:])
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/good.apk" {
+			_, _ = w.Write(payload)
+			return
+		}
+		http.Error(w, "nope", http.StatusBadGateway)
+	}))
+	defer srv.Close()
+
+	dest := filepath.Join(t.TempDir(), "good.apk")
+	gotSHA, err := DownloadAndVerifyAssetURLs(context.Background(),
+		[]string{srv.URL + "/bad.apk", "", srv.URL + "/good.apk", srv.URL + "/good.apk"},
+		wantSHA, dest, nil)
+	if err != nil {
+		t.Fatalf("DownloadAndVerifyAssetURLs failed: %v", err)
+	}
+	if gotSHA != wantSHA {
+		t.Fatalf("gotSHA = %q, want %q", gotSHA, wantSHA)
+	}
+}
+
 func TestDownloadAndVerifyAsset(t *testing.T) {
 	// Minimal valid ZIP/APK header ("PK\x03\x04") + payload.
 	payload := append([]byte{'P', 'K', 0x03, 0x04}, []byte(strings.Repeat("snet-apk-payload-", 1024))...)
