@@ -165,7 +165,14 @@ class SnetVpnService : VpnService() {
     private fun establishTunnel(): ParcelFileDescriptor? {
         val builder = Builder()
             .setSession("Snet")
-            .setMtu(1320)
+            // 1200 keeps the outer WireGuard packet within the IPv6 minimum
+            // path MTU used on mobile carriers (1280):
+            //   1200 (inner) + 40 (outer IPv6) + 8 (UDP) + 32 (WireGuard) = 1280.
+            // The previous 1320 produced ~1400-byte outer packets, which are
+            // silently dropped on 1280 IPv6/CLAT paths (small control probes
+            // still pass, so the node looks online/direct while the browser
+            // stalls on full-size TCP data).
+            .setMtu(1200)
             .setBlocking(false)
             // The overlay is IPv4-only. Without allowFamily, Android blocks
             // IPv6 for apps inside an IPv4-only VPN, so the carrier's IPv6
