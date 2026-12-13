@@ -2,6 +2,11 @@ name: Build Windows App
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional test release tag (do not start with v)"
+        required: false
+        default: ""
   push:
     tags:
       - 'v*'
@@ -201,5 +206,20 @@ jobs:
           files: |
             Snet-Setup-v${{ steps.vars.outputs.VERSION }}.exe
             Snet-v${{ steps.vars.outputs.VERSION }}-win-Setup.zip
+            SHA256SUMS-windows-v${{ steps.vars.outputs.VERSION }}.txt
+          fail_on_unmatched_files: true
+
+      - name: Publish Windows test release
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.release_tag != '' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.release_tag }}
+          name: "Snet v${{ steps.vars.outputs.VERSION }} Windows test"
+          prerelease: true
+          generate_release_notes: false
+          files: |
+            Snet-Setup-v${{ steps.vars.outputs.VERSION }}.exe
+            Snet-v${{ steps.vars.outputs.VERSION }}-win-Setup.zip
+            Snet-v${{ steps.vars.outputs.VERSION }}-win-portable.zip
             SHA256SUMS-windows-v${{ steps.vars.outputs.VERSION }}.txt
           fail_on_unmatched_files: true
