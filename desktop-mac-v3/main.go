@@ -64,17 +64,10 @@ func main() {
 		MinHeight:        600,
 		Hidden:           false,
 		URL:              "/",
-		BackgroundType:   application.BackgroundTypeTranslucent,
-		BackgroundColour: application.NewRGBA(9, 12, 19, 190),
+		BackgroundColour: application.NewRGB(13, 16, 23),
 		Mac: application.MacWindow{
 			TitleBar:   application.MacTitleBarHiddenInset,
 			Appearance: application.NSAppearanceNameDarkAqua,
-			Backdrop:   application.MacBackdropLiquidGlass,
-			LiquidGlass: application.MacLiquidGlass{
-				Style:        application.LiquidGlassStyleDark,
-				Material:     application.NSVisualEffectMaterialUnderWindowBackground,
-				CornerRadius: 28,
-			},
 		},
 	})
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
