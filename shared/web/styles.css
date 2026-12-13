@@ -1887,8 +1887,8 @@ pre.code { user-select: all; }
 }
 .member-summary-name .network-owner-mark { vertical-align: -2px; }
 .member-summary-dns {
-  display: block; width: calc(100% - 12px); max-width: calc(100% - 12px);
-  margin-left: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  display: block; width: 100%; max-width: 100%;
+  margin-left: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   padding: 0; border: 0; background: none; color: var(--dim);
   font: 10.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
   text-align: left; opacity: .82; cursor: pointer;
@@ -1906,7 +1906,7 @@ pre.code { user-select: all; }
 @media (max-width: 520px) {
   .member-summary-row { grid-template-columns: minmax(0, 1fr) 56px minmax(0, 1fr); gap: 6px; }
   .member-summary-row.has-dns { min-height: 44px; padding: 5px 0; }
-  .member-summary-dns { width: calc(100% - 10px); max-width: calc(100% - 10px); margin-left: 10px; }
+  .member-summary-dns { width: 100%; max-width: 100%; margin-left: 0; }
 }
 
 
