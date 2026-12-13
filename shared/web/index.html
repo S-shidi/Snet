@@ -25,9 +25,9 @@
       <p class="auth-subtitle">您的私域网络</p>
     </div>
     <div class="auth-steps">
-      <div class="step done"><span class="step-num">1</span> 设置密码</div>
+      <div class="step current"><span class="step-num">1</span> 同意协议</div>
       <div class="step-line"></div>
-      <div class="step"><span class="step-num">2</span> 绑定服务器</div>
+      <div class="step"><span class="step-num">2</span> 设置密码</div>
     </div>
     <form id="setup-form" class="auth-form" autocomplete="off">
       <p class="auth-desc">首次使用，请设置管理密码</p>
@@ -49,8 +49,12 @@
           </button>
         </div>
       </div>
+      <div class="field check-row">
+        <label><input id="setup-agree" type="checkbox" /> 我已阅读并同意<a href="#" id="setup-legal-link">《用户使用与隐私协议》</a></label>
+      </div>
+      <p class="auth-desc" style="margin-top:9px">官方协调服务器已预置，可直接使用；需要自建服务时可在“设置 → 协调服务器”中修改。</p>
       <p class="msg" id="setup-result"></p>
-      <button id="setup-submit" type="submit" class="btn-full">设置密码并继续</button>
+      <button id="setup-submit" type="submit" class="btn-full">同意并设置密码</button>
     </form>
   </div>
 </div>
@@ -173,6 +177,43 @@
         <div class="card-head"><h3>原始状态 JSON</h3></div>
         <pre id="status-json" class="json"></pre>
       </div>
+    </div>
+  </div>
+</div>
+
+<div id="onboarding" hidden>
+  <div class="onboarding-card">
+    <div class="onboarding-logo">
+      <img src="snet-logo.svg" width="46" height="46" alt="" />
+      <div class="l-title">欢迎使用 Snet</div>
+      <div class="l-sub">您的私域网络</div>
+    </div>
+
+    <div id="onb-legal-step">
+      <h2>使用前请阅读并同意</h2>
+      <p class="auth-desc">本协议说明软件用途、使用规范、数据处理方式及责任边界。不同意请停止使用并卸载本软件。</p>
+      <div class="onboarding-block">
+        <h3>用户使用与隐私协议</h3>
+        <p class="hint">我们会在本地保存设备与网络配置；协调服务器会处理网络成员与路由元数据；公网访问入口可能处理 HTTP 请求日志。</p>
+        <a href="#" id="onb-legal-link" class="settings-link">查看完整协议</a>
+      </div>
+      <div class="field check-row" style="margin-top:14px">
+        <label><input id="onb-agree" type="checkbox" /> 我已阅读并同意《用户使用与隐私协议》</label>
+      </div>
+      <p class="msg" id="onb-legal-msg"></p>
+      <button type="button" id="onb-agree-btn" class="btn-full">同意并继续</button>
+      <p class="onboarding-skip"><a id="onb-decline">不同意，停止使用</a></p>
+    </div>
+
+    <div id="onb-network-step" hidden>
+      <h2>创建或加入第一个网络</h2>
+      <p class="auth-desc">协调服务器已预置。创建一个新网络，或使用邀请链接加入已有网络。</p>
+      <p class="msg" id="onb-network-msg"></p>
+      <div class="onboarding-actions">
+        <button type="button" class="btn-full" id="onb-create">创建网络</button>
+        <button type="button" class="btn-full ghost" id="onb-join">加入网络</button>
+      </div>
+      <p class="onboarding-skip"><a id="onb-later">稍后设置</a><span>稍后也可以从控制台创建或加入网络</span></p>
     </div>
   </div>
 </div>

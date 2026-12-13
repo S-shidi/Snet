@@ -14,18 +14,19 @@ var (
 )
 
 type trayMenuItems struct {
-	status     *application.MenuItem
-	deviceID   *application.MenuItem
-	pending    *application.MenuItem
-	allowRelay *application.MenuItem
-	routeMenu  *application.MenuItem
-	join       *application.MenuItem
-	manage     *application.MenuItem
-	open       *application.MenuItem
-	settings   *application.MenuItem
-	about      *application.MenuItem
-	more       *application.MenuItem
-	quit       *application.MenuItem
+	status      *application.MenuItem
+	deviceID    *application.MenuItem
+	pending     *application.MenuItem
+	allowRelay  *application.MenuItem
+	routeMenu   *application.MenuItem
+	ingressMenu *application.MenuItem
+	join        *application.MenuItem
+	manage      *application.MenuItem
+	open        *application.MenuItem
+	settings    *application.MenuItem
+	about       *application.MenuItem
+	more        *application.MenuItem
+	quit        *application.MenuItem
 }
 
 var trayItems trayMenuItems
@@ -61,7 +62,7 @@ func setTrayLanguage(pref string) bool {
 var trayMessages = map[string]map[string]string{
 	"zh-CN": {
 		"notConnected": "未连接", "allowRelay": "允许本设备作为中继网关", "subnetRoutes": "子网路由",
-		"loading": "正在加载…", "publicIP": "公网 %s", "openPanel": "打开控制面板", "quit": "退出 Snet", "noRoutes": "暂无子网路由",
+		"loading": "正在加载…", "publicAccess": "公网访问", "copyPublicURL": "点击复制公网地址", "openPanel": "打开控制面板", "quit": "退出 Snet", "noRoutes": "暂无子网路由",
 		"disconnected": "已断开", "error": "异常", "connected": "已连接", "waitingPath": "等待路径", "starting": "启动中",
 		"summaryConnected": "%s · %d 个网络已连接", "summaryConnecting": "%s · 正在连接",
 		"summaryNotConnected": "%s · 未连接", "summaryErrors": "%s · %d 个网络异常",
@@ -72,7 +73,7 @@ var trayMessages = map[string]map[string]string{
 	},
 	"zh-TW": {
 		"notConnected": "未連線", "allowRelay": "允許本裝置作為中繼閘道器", "subnetRoutes": "子網路路由",
-		"loading": "正在載入…", "publicIP": "公網 %s", "openPanel": "開啟控制台", "quit": "結束 Snet", "noRoutes": "暫無子網路路由",
+		"loading": "正在載入…", "publicAccess": "公網存取", "copyPublicURL": "點擊複製公網位址", "openPanel": "開啟控制台", "quit": "結束 Snet", "noRoutes": "暫無子網路路由",
 		"disconnected": "已中斷", "error": "異常", "connected": "已連線", "waitingPath": "等待路徑", "starting": "啟動中",
 		"summaryConnected": "%s · %d 個網路已連線", "summaryConnecting": "%s · 正在連線",
 		"summaryNotConnected": "%s · 未連線", "summaryErrors": "%s · %d 個網路異常",
@@ -83,7 +84,7 @@ var trayMessages = map[string]map[string]string{
 	},
 	"en": {
 		"notConnected": "Not connected", "allowRelay": "Allow this device as a relay gateway", "subnetRoutes": "Subnet routes",
-		"loading": "Loading…", "publicIP": "Public %s", "openPanel": "Open dashboard", "quit": "Quit Snet", "noRoutes": "No subnet routes",
+		"loading": "Loading…", "publicAccess": "Public access", "copyPublicURL": "Click to copy public URL", "openPanel": "Open dashboard", "quit": "Quit Snet", "noRoutes": "No subnet routes",
 		"disconnected": "Disconnected", "error": "Error", "connected": "Connected", "waitingPath": "Waiting for path", "starting": "Starting",
 		"summaryConnected": "%s · %d networks connected", "summaryConnecting": "%s · connecting",
 		"summaryNotConnected": "%s · not connected", "summaryErrors": "%s · %d network errors",
@@ -132,6 +133,9 @@ func applyTrayLanguage() {
 	}
 	if trayItems.routeMenu != nil {
 		trayItems.routeMenu.SetLabel(trayT("subnetRoutes"))
+	}
+	if trayItems.ingressMenu != nil {
+		trayItems.ingressMenu.SetLabel(trayT("publicAccess"))
 	}
 	if trayItems.open != nil {
 		trayItems.open.SetLabel(trayT("openPanel"))

@@ -1528,7 +1528,7 @@ pre.code { user-select: all; }
 
 /* ── first-run onboarding overlay ───────── */
 #onboarding {
-  position: fixed; inset: 0; z-index: 100;
+  position: fixed; inset: 0; z-index: 90;
   display: flex; align-items: center; justify-content: center;
   padding: 24px 16px; overflow-y: auto;
   background: rgba(4,6,12,.6); backdrop-filter: blur(3px);
@@ -1562,6 +1562,20 @@ pre.code { user-select: all; }
 .onboarding-skip { margin: 18px 0 0; font-size: 12px; text-align: center; }
 .onboarding-skip a { color: var(--accent2); cursor: pointer; }
 .onboarding-skip span { display: block; margin-top: 4px; color: var(--faint); }
+.onboarding-actions { display: grid; gap: 10px; margin-top: 16px; }
+.onboarding-actions .btn-full { margin: 0; }
+.onboarding-actions .btn-full.ghost {
+  background: transparent; border: 1px solid var(--border2); color: var(--text);
+  box-shadow: none;
+}
+.legal-doc { display: flex; flex-direction: column; gap: 16px; font-size: 13px; line-height: 1.75; color: var(--dim); }
+.legal-meta {
+  display: grid; gap: 4px; padding: 12px 14px; border: 1px solid var(--border);
+  border-radius: var(--radius-s); background: var(--bg2); color: var(--dim);
+}
+.legal-section h4 { margin: 0 0 6px; color: var(--text); font-size: 13.5px; }
+.legal-section p { margin: 0 0 7px; }
+.legal-section p:last-child { margin-bottom: 0; }
 @media (max-width: 480px) {
   .onboarding-card { padding: 24px 20px; }
 }

@@ -590,6 +590,22 @@ func (d *Daemon) SaveConfig() error {
 	return d.save()
 }
 
+// AcceptLegal records the user's acceptance of a specific agreement version.
+// The timestamp is generated locally; callers cannot backdate it.
+func (d *Daemon) AcceptLegal(version, platform string) error {
+	version = strings.TrimSpace(version)
+	platform = strings.TrimSpace(platform)
+	if version == "" {
+		return fmt.Errorf("协议版本不能为空")
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.cfg.LegalAcceptedVersion = version
+	d.cfg.LegalAcceptedAt = time.Now().Unix()
+	d.cfg.LegalAcceptedPlatform = platform
+	return d.save()
+}
+
 // DefaultServerIP returns the pinned dial IP for the official coordination
 // server (empty when unset).
 func (d *Daemon) DefaultServerIP() string {
@@ -5455,24 +5471,27 @@ func (d *Daemon) Status() (map[string]any, error) {
 		upgradeSupported = FirmwareUpdateSupported()
 	}
 	return map[string]any{
-		"version":          buildinfo.Version,
-		"commit":           buildinfo.Commit,
-		"buildDate":        buildinfo.BuildDate,
-		"platform":         platform,
-		"target":           TargetKind(),
-		"updateKind":       UpdateKind(),
-		"upgradeSupported": upgradeSupported,
-		"lanNatSupported":  lanNATSupported(),
-		"deviceId":         d.cfg.DeviceID,
-		"deviceName":       d.hostnameLocked(),
-		"defaultServer":    d.cfg.DefaultServerURL,
-		"language":         d.cfg.Language,
-		"wgPort":           d.cfg.WireguardPort,
-		"rxSpeed":          rxSpeed,
-		"txSpeed":          txSpeed,
-		"networks":         nets,
-		"pendingJoins":     pending,
-		"natMapping":       d.nat.status(),
+		"version":               buildinfo.Version,
+		"commit":                buildinfo.Commit,
+		"buildDate":             buildinfo.BuildDate,
+		"platform":              platform,
+		"target":                TargetKind(),
+		"updateKind":            UpdateKind(),
+		"upgradeSupported":      upgradeSupported,
+		"lanNatSupported":       lanNATSupported(),
+		"deviceId":              d.cfg.DeviceID,
+		"deviceName":            d.hostnameLocked(),
+		"defaultServer":         d.cfg.DefaultServerURL,
+		"language":              d.cfg.Language,
+		"legalAcceptedVersion":  d.cfg.LegalAcceptedVersion,
+		"legalAcceptedAt":       d.cfg.LegalAcceptedAt,
+		"legalAcceptedPlatform": d.cfg.LegalAcceptedPlatform,
+		"wgPort":                d.cfg.WireguardPort,
+		"rxSpeed":               rxSpeed,
+		"txSpeed":               txSpeed,
+		"networks":              nets,
+		"pendingJoins":          pending,
+		"natMapping":            d.nat.status(),
 		// Relay switches: whether this device may act as a gateway for the
 		// network, and whether it honours the network's delegated routes.
 		"allowRelay":            d.cfg.RelayAllowed() && relayGatewaySupported(),

@@ -8,6 +8,7 @@ import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo
 import { $, esc, SPIN, fmtBytes, onlineCount, toast, copyText, renderQR, loadQR, openModal, closeModal, confirmDialog, initTabs } from "./utils.js";
 import { routeCheck, subnetCheck, subnetWidgetHTML, subnetWidgetInit } from "./subnet.js";
 import { getLocalePreference, setLocale } from "./i18n.js";
+import { LEGAL_VERSION, LEGAL_TITLE, legalHTML, readLocalLegalAcceptance, writeLocalLegalAcceptance, hasCurrentLegalAcceptance } from "./legal.js";
 
 // Optional hook: a platform adapter (Android WebView) can call refresh from
 // native code after a background daemon op completes, to reconcile the
@@ -283,6 +284,43 @@ function canSelfUpgradeClient(): boolean {
 
 function isDockerOrWebClient(): boolean {
   return !isAndroidClient() && !backend?.hasDaemonControl;
+}
+
+function legalPlatform(): string {
+  if (isAndroidClient()) return "android";
+  if (backend?.hasDaemonControl) return "desktop";
+  return "web";
+}
+
+export function openLegalModal(): void {
+  openModal({
+    title: LEGAL_TITLE,
+    body: legalHTML(),
+    wide: true,
+    footer: '<button data-close class="btn ghost">关闭</button>',
+  });
+}
+
+function daemonHasCurrentLegal(): boolean {
+  return status?.legalAcceptedVersion === LEGAL_VERSION;
+}
+
+function localHasCurrentLegal(): boolean {
+  return hasCurrentLegalAcceptance(readLocalLegalAcceptance());
+}
+
+function hasAnyCurrentLegal(): boolean {
+  return daemonHasCurrentLegal() || localHasCurrentLegal();
+}
+
+function syncLegalAcceptance(): void {
+  if (daemonHasCurrentLegal() || !localHasCurrentLegal() || !backend.acceptLegal) return;
+  void backend.acceptLegal(LEGAL_VERSION, legalPlatform()).catch(() => {});
+}
+
+function markLegalAccepted(): void {
+  writeLocalLegalAcceptance(legalPlatform());
+  void backend.acceptLegal?.(LEGAL_VERSION, legalPlatform()).catch(() => {});
 }
 
 function currentPlatformAssetUrl(): string {
@@ -818,6 +856,7 @@ async function refresh() {
     renderNetworks();
     renderNetworkDetail();
     renderStatus();
+    maybeShowOnboarding();
     notifyAndroidNetworkConfig();
     // Drive the Android VpnService from the authoritative daemon status, not
     // from individual UI actions. This is what starts the TUN after a pending
@@ -2974,6 +3013,13 @@ function openSettingsModal() {
   const relayGatewaySupported = status?.relayGatewaySupported !== false;
   const allowRelay = relayGatewaySupported && status?.allowRelay === true;
   const relayErr = status?.relayError || "";
+  const legalAccepted = status?.legalAcceptedVersion === LEGAL_VERSION;
+  const legalDate = status?.legalAcceptedAt
+    ? new Date(status.legalAcceptedAt * 1000).toLocaleDateString()
+    : "";
+  const legalStateText = legalAccepted
+    ? `已同意 V1.0${legalDate ? `（${legalDate}）` : ""}`
+    : "尚未同意或协议已更新";
   openModal({
     title: "设置",
     body: `<div class="settings-shell">
@@ -3088,7 +3134,7 @@ function openSettingsModal() {
       </section>
 
       <section class="settings-group">
-        <div class="settings-group-head"><h3>关于与更新</h3><span>Snet</span></div>
+        <div class="settings-group-head"><h3>关于</h3><span>Snet</span></div>
         <div class="settings-card settings-about">
           <p class="about-intro">Snet构建独属于你的私域网络，无论身在何处，轻松直连你的家庭与公司网络，让你的网络更安全更隐私</p>
           <div class="about-meta">
@@ -3099,13 +3145,26 @@ function openSettingsModal() {
           <div class="about-version">
             <div class="about-version-main">
               <span>当前版本：<code id="about-version">v${esc(status?.version || "-")}</code></span>
-              <span class="about-update" id="about-update">正在检查更新…</span>
+              <span class="about-update">许可证：BSD-3-Clause</span>
             </div>
-            <div class="about-version-actions">
-              <button type="button" id="btn-check-update" class="btn ghost sm">检查更新</button>
-              <button type="button" id="btn-do-upgrade" class="btn primary sm" hidden>立即升级</button>
-              <a id="about-release-link" href="https://github.com/S-shidi/Snet/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases ↗</a>
+            <a id="about-release-link" href="https://github.com/S-shidi/Snet/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases ↗</a>
+          </div>
+        </div>
+      </section>
+
+      <section class="settings-group">
+        <div class="settings-group-head"><h3>更新</h3><span>版本与升级</span></div>
+        <div class="settings-card settings-update">
+          <div class="settings-row">
+            <div class="settings-row-main">
+              <div class="settings-row-title">软件更新</div>
+              <div class="settings-row-desc">检查最新版本并升级客户端</div>
             </div>
+            <span class="about-update" id="about-update">正在检查更新…</span>
+          </div>
+          <div class="about-version-actions">
+            <button type="button" id="btn-check-update" class="btn ghost sm">检查更新</button>
+            <button type="button" id="btn-do-upgrade" class="btn primary sm" hidden>立即升级</button>
           </div>
 
           <div class="upgrade-docker-box" id="about-docker-upgrade" hidden>
@@ -3153,6 +3212,19 @@ function openSettingsModal() {
               <p class="msg" id="fw-msg"></p>
             </div>
           </details>` : ""}
+        </div>
+      </section>
+
+      <section class="settings-group">
+        <div class="settings-group-head"><h3>法律与隐私</h3><span>协议与数据说明</span></div>
+        <div class="settings-card">
+          <div class="settings-row">
+            <div class="settings-row-main">
+              <div class="settings-row-title">用户使用与隐私协议</div>
+              <div class="settings-row-desc">${esc(legalStateText)}</div>
+            </div>
+            <button type="button" id="s-legal-view" class="btn ghost sm">查看</button>
+          </div>
         </div>
       </section>
 
@@ -3248,6 +3320,7 @@ function openSettingsModal() {
           fwApply.disabled = false;
         }
       });
+      body.querySelector("#s-legal-view")?.addEventListener("click", () => openLegalModal());
       const deviceIdEl = body.querySelector<HTMLElement>("#s-device-id");
       const copyDeviceID = async () => {
         if (!status?.deviceId) return;
@@ -5206,6 +5279,79 @@ async function ensureDaemon() {
     if (btn) btn.disabled = false;
     await refresh();
   }
+}
+
+/* ── First-run onboarding ─────────────────────────────────────── */
+const ONBOARDING_NETWORK_KEY = "snet.onboarding.network.done";
+let onboardingBound = false;
+
+function onboardingNetworkDone(): boolean {
+  try { return localStorage.getItem(ONBOARDING_NETWORK_KEY) === "1"; } catch { return false; }
+}
+
+function bindOnboarding(): void {
+  if (onboardingBound) return;
+  onboardingBound = true;
+  $("#onb-legal-link")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    openLegalModal();
+  });
+  const agree = $("#onb-agree") as HTMLInputElement | null;
+  const agreeBtn = $("#onb-agree-btn") as HTMLButtonElement | null;
+  const legalMsg = $("#onb-legal-msg") as HTMLElement | null;
+  const syncAgreeState = () => {
+    if (agreeBtn) agreeBtn.disabled = !agree?.checked;
+  };
+  agree?.addEventListener("change", syncAgreeState);
+  syncAgreeState();
+  agreeBtn?.addEventListener("click", () => {
+    if (!agree?.checked) {
+      if (legalMsg) { legalMsg.className = "msg err"; legalMsg.textContent = "请先阅读并勾选同意协议"; }
+      return;
+    }
+    if (legalMsg) { legalMsg.className = "msg"; legalMsg.textContent = ""; }
+    markLegalAccepted();
+    maybeShowOnboarding();
+  });
+  $("#onb-decline")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    toast("如不同意协议，请停止使用并卸载本软件", "err");
+  });
+  $("#onb-create")?.addEventListener("click", () => { openCreateModal(); });
+  $("#onb-join")?.addEventListener("click", () => { openJoinModal(); });
+  $("#onb-later")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    try { localStorage.setItem(ONBOARDING_NETWORK_KEY, "1"); } catch {}
+    const ov = $("#onboarding") as HTMLElement | null;
+    if (ov) ov.hidden = true;
+  });
+}
+
+function maybeShowOnboarding(): void {
+  const ov = $("#onboarding") as HTMLElement | null;
+  if (!ov) return;
+  bindOnboarding();
+  const legalStep = $("#onb-legal-step") as HTMLElement | null;
+  const networkStep = $("#onb-network-step") as HTMLElement | null;
+  if (!hasAnyCurrentLegal()) {
+    if (legalStep) legalStep.hidden = false;
+    if (networkStep) networkStep.hidden = true;
+    ov.hidden = false;
+    return;
+  }
+  syncLegalAcceptance();
+  if (!status) {
+    ov.hidden = true;
+    return;
+  }
+  const hasNetworks = (status.networks?.length ?? 0) > 0 || (status.pendingJoins?.length ?? 0) > 0;
+  if (hasNetworks || onboardingNetworkDone()) {
+    ov.hidden = true;
+    return;
+  }
+  if (legalStep) legalStep.hidden = true;
+  if (networkStep) networkStep.hidden = false;
+  ov.hidden = false;
 }
 
 /* ── Event bindings ───────────────────────────────────────────── */

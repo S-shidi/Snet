@@ -848,6 +848,22 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		w.WriteHeader(204)
 	})
 
+	mux.HandleFunc("POST /ctl/legal/accept", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Version  string `json:"version"`
+			Platform string `json:"platform"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.AcceptLegal(req.Version, req.Platform); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		w.WriteHeader(204)
+	})
+
 	mux.HandleFunc("GET /ctl/server-ip", func(w http.ResponseWriter, r *http.Request) {
 		writeCtlJSON(w, 200, map[string]string{"ip": d.DefaultServerIP()})
 	})

@@ -2,7 +2,8 @@
  * Thin adapter: provides Backend + auth flow, delegates UI to shared/ui.ts.
  */
 import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq, NetworkCreationPolicy } from "../../../shared/web/types.js";
-import { init } from "../../../shared/web/ui.js";
+import { init, openLegalModal } from "../../../shared/web/ui.js";
+import { writeLocalLegalAcceptance } from "../../../shared/web/legal.js";
 import { initI18n } from "../../../shared/web/i18n.js";
 
 const NS = "/ctl";
@@ -109,6 +110,10 @@ const backend: Backend = {
 
   async status(): Promise<DaemonStatus | null> {
     try { return await api("/status"); } catch { return null; }
+  },
+
+  async acceptLegal(version: string, platform: string): Promise<void> {
+    await api("/legal/accept", jsonPost("/legal/accept", { version, platform }));
   },
 
   async create(params: { server: string; port: number; name: string; subnet: string; approvalRequired: boolean; createCode?: string; description?: string; tags?: string[]; visibility?: string; dnsLabel?: string; dnsEnabled?: boolean }): Promise<CreateResp> {
@@ -483,7 +488,8 @@ document.addEventListener("DOMContentLoaded", () => {
   initI18n();
   // Login form
   const loginSubmit = document.getElementById("login-submit");
-  if (loginSubmit) loginSubmit.addEventListener("click", async () => {
+  if (loginSubmit) loginSubmit.addEventListener("click", async (event) => {
+    event.preventDefault();
     const pw = (document.getElementById("login-password") as HTMLInputElement)?.value;
     const remember = (document.getElementById("login-remember") as HTMLInputElement)?.checked ?? true;
     const result = document.getElementById("login-result")!;
@@ -502,10 +508,17 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Setup form
   const setupSubmit = document.getElementById("setup-submit");
-  if (setupSubmit) setupSubmit.addEventListener("click", async () => {
+  document.getElementById("setup-legal-link")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    openLegalModal();
+  });
+  if (setupSubmit) setupSubmit.addEventListener("click", async (event) => {
+    event.preventDefault();
     const pw = (document.getElementById("setup-password") as HTMLInputElement)?.value;
     const pw2 = (document.getElementById("setup-password2") as HTMLInputElement)?.value;
+    const agree = (document.getElementById("setup-agree") as HTMLInputElement)?.checked;
     const result = document.getElementById("setup-result")!;
+    if (!agree) { result.className = "msg"; result.textContent = "请先阅读并勾选同意《用户使用与隐私协议》"; return; }
     if (!pw || pw.length < 8) { result.className = "msg"; result.textContent = "密码至少需要 8 个字符"; return; }
     if (pw !== pw2) { result.className = "msg"; result.textContent = "两次输入不一致"; return; }
     (setupSubmit as HTMLButtonElement).disabled = true;
@@ -513,6 +526,7 @@ document.addEventListener("DOMContentLoaded", () => {
     try {
       await doSetPassword("", pw);
       await doLogin(pw, true);
+      writeLocalLegalAcceptance(isWailsDesktop() ? "desktop" : isAndroidWebView() ? "android" : "web");
       await routeAfterAuth();
     } catch (e) {
       result.className = "msg"; result.textContent = "设置失败: " + e;

@@ -124,6 +124,12 @@ export type DaemonStatus = {
   defaultServer?: string;
   /** Shared UI language preference: auto, zh-CN, zh-TW or en */
   language?: string;
+  /** Version of the user/privacy agreement accepted on this device. */
+  legalAcceptedVersion?: string;
+  /** Unix seconds when the agreement was accepted. */
+  legalAcceptedAt?: number;
+  /** Platform that recorded the acceptance (web/desktop/android). */
+  legalAcceptedPlatform?: string;
   wgPort?: number;
   rxSpeed?: number;
   txSpeed?: number;
@@ -251,6 +257,8 @@ export type UpgradeProgress = {
 export interface Backend {
   /** Get daemon status (returns null on failure) */
   status(): Promise<DaemonStatus | null>;
+  /** Record acceptance of the user/privacy agreement in the local daemon. */
+  acceptLegal?(version: string, platform: string): Promise<void>;
   /** Public ingress routes for a network (owner only) */
   ingressRoutes?(nid: string): Promise<IngressRoute[]>;
   /** Create a public ingress route (owner only) */
