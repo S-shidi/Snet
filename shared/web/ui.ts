@@ -5317,7 +5317,13 @@ function runTrayAction(detail?: TrayAction): void {
     else void refresh();
     return;
   }
-  if (action === "dashboard" || action === "networks") { void refresh(); }
+  if (action === "networks") {
+    const first = (status?.networks ?? []).find((n) => n.serverState !== "gone");
+    if (first) void openNetworkDetail(first.networkId);
+    else openNetworkChooser();
+    return;
+  }
+  if (action === "dashboard") { void refresh(); }
 }
 
 function drainTrayAction(): void {

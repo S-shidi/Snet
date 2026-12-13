@@ -271,7 +271,7 @@ func setupSystray(app *application.App, window *application.WebviewWindow, svc *
 	joinItem := menu.Add(trayT("join")).SetBitmap(blankIcon())
 	joinItem.OnClick(func(*application.Context) { trayAction(window, "join", "") })
 	manageItem := menu.Add(trayT("manage")).SetBitmap(windowIcon())
-	manageItem.OnClick(func(*application.Context) { trayAction(window, "dashboard", "") })
+	manageItem.OnClick(func(*application.Context) { trayAction(window, "networks", "") })
 
 	routeRoot := menu.AddSubmenu(trayT("subnetRoutes"))
 	routeMenuItem := menu.FindByLabel(trayT("subnetRoutes"))
