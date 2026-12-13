@@ -5295,5 +5295,45 @@ export async function init(b: Backend) {
   }, 1200);
   setInterval(() => {
     if (!document.hidden && !refreshing) refresh();
-  }, 5000);
+  }, 5000);  bindTrayActions();
+}
+
+/* ── Native tray deep links ───────────────────────────────────── */
+type TrayAction = { action?: string; nid?: string };
+
+function runTrayAction(detail?: TrayAction): void {
+  const action = String(detail?.action || "");
+  if (action === "join") { openJoinModal(); return; }
+  if (action === "settings") { openSettingsModal(); return; }
+  if (action === "about") {
+    openSettingsModal();
+    setTimeout(() => document.querySelector(".settings-about")?.scrollIntoView({ block: "center", behavior: "smooth" }), 100);
+    return;
+  }
+  if (action === "network" && detail?.nid) { void openNetworkDetail(detail.nid); return; }
+  if (action === "pending") {
+    const pid = (status?.pendingJoins ?? [])[0]?.pendingId;
+    if (pid) openPendingDetail(pid);
+    else void refresh();
+    return;
+  }
+  if (action === "dashboard" || action === "networks") { void refresh(); }
+}
+
+function drainTrayAction(): void {
+  const pending = (globalThis as any).__snetTrayPending as TrayAction | undefined;
+  if (!pending) return;
+  delete (globalThis as any).__snetTrayPending;
+  runTrayAction(pending);
+}
+
+function bindTrayActions(): void {
+  const w = window as any;
+  if (!w.__snetTrayActionBound) {
+    w.__snetTrayActionBound = true;
+    window.addEventListener("snet-tray-action", (event) => {
+      runTrayAction((event as CustomEvent<TrayAction>).detail);
+    });
+  }
+  setTimeout(drainTrayAction, 0);
 }
