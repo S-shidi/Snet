@@ -61,9 +61,11 @@ func main() {
 		MinHeight:        600,
 		Hidden:           false,
 		URL:              "/",
-		BackgroundColour: application.NewRGB(13, 16, 23),
+		BackgroundType:   application.BackgroundTypeTranslucent,
+		BackgroundColour: application.NewRGBA(9, 12, 19, 190),
 		Windows: application.WindowsWindow{
-			Theme: application.Dark,
+			Theme:        application.Dark,
+			BackdropType: application.Acrylic,
 		},
 	})
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {

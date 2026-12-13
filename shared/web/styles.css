@@ -2432,3 +2432,196 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
   background: rgba(255,255,255,.02);
   box-shadow: none;
 }
+
+/* ════════════════════════════════════════════════════════════════
+   Liquid Glass 26 — dark, single design layer for every platform.
+   Native macOS/Windows window glass sits behind this layer; unsupported
+   platforms show the same surfaces over the ambient background.
+   ════════════════════════════════════════════════════════════════ */
+:root {
+  --glass-bg: rgba(18, 25, 40, .58);
+  --glass-bg-strong: rgba(12, 18, 30, .72);
+  --glass-bg-soft: rgba(255, 255, 255, .055);
+  --glass-border: rgba(255, 255, 255, .16);
+  --glass-border-strong: rgba(255, 255, 255, .26);
+  --glass-highlight: rgba(255, 255, 255, .52);
+  --glass-shadow: 0 24px 64px rgba(0, 0, 0, .42);
+  --glass-blur: 24px;
+  --glass-sat: 160%;
+  --glass-radius-lg: 28px;
+  --glass-radius: 24px;
+  --glass-radius-sm: 16px;
+}
+
+html { background: #070a11; }
+body {
+  background: transparent;
+  isolation: isolate;
+}
+body::before {
+  content: "";
+  position: fixed;
+  inset: -12%;
+  z-index: -2;
+  pointer-events: none;
+  background:
+    radial-gradient(48% 42% at 78% 8%, rgba(92, 122, 255, .22), transparent 70%),
+    radial-gradient(42% 38% at 12% 88%, rgba(48, 181, 146, .16), transparent 72%),
+    radial-gradient(38% 34% at 50% 48%, rgba(140, 94, 255, .10), transparent 72%);
+  filter: blur(48px) saturate(1.1);
+}
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: .035;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.8'/%3E%3C/svg%3E");
+}
+html.wails-desktop body { background: rgba(7, 10, 17, .42); }
+html.wails-desktop body::before { opacity: .72; }
+
+/* Header and floating segmented tabs. */
+header {
+  background: linear-gradient(180deg, rgba(24, 33, 52, .72), rgba(13, 20, 33, .58));
+  border-bottom: 1px solid rgba(255, 255, 255, .09);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .22);
+  backdrop-filter: blur(28px) saturate(170%);
+  -webkit-backdrop-filter: blur(28px) saturate(170%);
+}
+header::after { background: rgba(255, 255, 255, .075); }
+.network-tabs { align-items: center; gap: 6px; padding-top: 2px; padding-bottom: 9px; }
+.network-tab {
+  height: 36px; padding: 0 14px; border-radius: 999px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, .045);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05);
+}
+.network-tab:hover { background: rgba(255, 255, 255, .09); }
+.network-tab.active {
+  color: var(--text); background: linear-gradient(145deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, .055) 55%, rgba(82, 119, 255, .13));
+  border-color: var(--glass-border-strong); margin-bottom: 0;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .24), inset 0 1px 0 rgba(255, 255, 255, .58), inset 0 -1px 0 rgba(0, 0, 0, .16);
+}
+.network-tab-add {
+  width: 36px; height: 36px; margin: 0; border-radius: 50%;
+  border: 1px solid var(--glass-border);
+  background: rgba(255, 255, 255, .05);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12);
+}
+
+/* One glass layer per top-level surface; inner rows stay flat. */
+.card, .net, .subnet-route-summary, .member-summary, .settings-card,
+.settings-panel, .settings-profile, .auth-card, .modal, .network-choice-card,
+.invite-link-box, .join-link-box, .net-menu, .detail-more-menu,
+.header-dropdown, .toast {
+  background:
+    linear-gradient(150deg, rgba(255, 255, 255, .11), rgba(255, 255, 255, .035) 42%, rgba(9, 14, 24, .52));
+  border: 1px solid var(--glass-border);
+  border-radius: var(--glass-radius);
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight), inset 0 -1px 0 rgba(0, 0, 0, .18);
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+}
+.card, .settings-panel, .auth-card { border-radius: var(--glass-radius-lg); }
+.net { transition: border-color .18s ease, box-shadow .18s ease, background .18s ease; }
+.net:hover { border-color: var(--glass-border-strong); box-shadow: 0 28px 72px rgba(0,0,0,.48), inset 0 1px 0 rgba(255,255,255,.62); }
+.modal {
+  background: linear-gradient(155deg, rgba(30, 41, 64, .90), rgba(11, 17, 29, .88));
+  border-radius: var(--glass-radius-lg);
+  box-shadow: 0 36px 100px rgba(0,0,0,.58), inset 0 1px 0 rgba(255,255,255,.58), inset 0 -1px 0 rgba(0,0,0,.2);
+}
+.modal-head { background: transparent; border-bottom: 1px solid rgba(255,255,255,.09); }
+.modal-foot { background: transparent; border-top: 1px solid rgba(255,255,255,.09); }
+.modal-backdrop { background: rgba(3, 7, 14, .56); backdrop-filter: blur(18px) saturate(125%); -webkit-backdrop-filter: blur(18px) saturate(125%); }
+.net-menu, .detail-more-menu, .header-dropdown { border-radius: 18px; }
+.settings-profile {
+  border-radius: var(--glass-radius);
+  background:
+    radial-gradient(240px 140px at 5% 0%, rgba(110,146,255,.17), transparent 72%),
+    linear-gradient(145deg, rgba(255,255,255,.12), rgba(15,21,33,.56));
+}
+.settings-card { border-radius: 20px; }
+.settings-card .settings-row, .settings-row, .settings-editor { background: transparent; }
+.member-section .member-card, .member-card {
+  background: transparent; border: 0; box-shadow: none;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+.member-section .member-card { border-top: 1px solid rgba(255,255,255,.075); }
+.member-section .member-card:first-child { border-top: 0; }
+.member-section .member-card.self { background: rgba(110,146,255,.08); }
+.member-section .member-card:hover { background: rgba(255,255,255,.035); }
+.subnet-route-row, .member-summary-row { border-top-color: rgba(255,255,255,.075); }
+.toast { border-radius: 18px; background: rgba(20, 29, 46, .82); }
+
+/* Controls: translucent fills, no per-control backdrop filters. */
+.btn {
+  border-radius: 999px;
+  border: 1px solid var(--glass-border);
+  background: linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,.035));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 6px 18px rgba(0,0,0,.16);
+}
+.btn.ghost { background: linear-gradient(145deg, rgba(255,255,255,.085), rgba(255,255,255,.025)); }
+.btn.ghost:hover { background: rgba(255,255,255,.12); border-color: var(--glass-border-strong); }
+.btn.icon { border-radius: 50%; background: rgba(255,255,255,.045); }
+.btn.icon:hover { background: rgba(255,255,255,.10); }
+.btn:not(.ghost):not(.danger):not(.icon), .btn-full {
+  background: linear-gradient(140deg, rgba(122,158,255,.95), rgba(110,146,255,.78) 55%, rgba(145,116,255,.86));
+  border-color: rgba(190,207,255,.45);
+  box-shadow: 0 10px 26px rgba(110,146,255,.30), inset 0 1px 0 rgba(255,255,255,.42);
+}
+.btn:active { transform: scale(.98) translateY(0); }
+.btn.sm { border-radius: 999px; }
+.btn.big { border-radius: 20px; }
+input[type=text], input[type=number], input[type=password], input[type=url], textarea, select, .form-control {
+  background: rgba(5, 10, 18, .50);
+  border: 1px solid rgba(255,255,255,.13);
+  border-radius: 14px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.07), inset 0 -1px 0 rgba(0,0,0,.18);
+}
+input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, input[type=url]:focus, textarea:focus, select:focus, .form-control:focus {
+  border-color: rgba(145,175,255,.72);
+  box-shadow: 0 0 0 3px rgba(110,146,255,.18), inset 0 1px 0 rgba(255,255,255,.08);
+}
+.switch .slider {
+  background: rgba(255,255,255,.12);
+  border: 1px solid rgba(255,255,255,.14);
+  box-shadow: inset 0 1px 3px rgba(0,0,0,.35);
+}
+.switch input:checked + .slider { background: linear-gradient(135deg, rgba(76,198,160,.92), rgba(58,170,140,.9)); }
+.switch .slider::before { box-shadow: 0 2px 7px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.7); }
+
+/* Ambient cards keep text crisp; no blur on nested content. */
+.pill, .network-dot, .status-dot, .live-dot { text-shadow: none; }
+.auth-form { background: transparent; box-shadow: none; border: 0; }
+.empty-state, .update-banner { background: rgba(255,255,255,.04); border-color: var(--glass-border); }
+.empty-state { border-style: solid; }
+
+@media (max-width: 640px) {
+  :root { --glass-blur: 16px; --glass-radius: 20px; --glass-radius-lg: 24px; }
+  body::before { filter: blur(34px) saturate(1.05); }
+  .card, .net, .settings-card, .subnet-route-summary, .member-summary, .auth-card { border-radius: var(--glass-radius); }
+  .modal { border-radius: 24px; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .card, .net, .subnet-route-summary, .member-summary, .settings-card,
+  .settings-panel, .settings-profile, .auth-card, .modal, .network-choice-card,
+  .invite-link-box, .join-link-box, .net-menu, .detail-more-menu,
+  .header-dropdown, .toast, header {
+    backdrop-filter: none; -webkit-backdrop-filter: none;
+    background: rgba(15, 22, 36, .96);
+  }
+  body::before, body::after { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn, .net, .network-tab, .member-card, .settings-card { transition: none; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .card, .net, .subnet-route-summary, .member-summary, .settings-card,
+  .settings-panel, .settings-profile, .auth-card, .modal, .network-choice-card,
+  .invite-link-box, .join-link-box, .net-menu, .detail-more-menu,
+  .header-dropdown, .toast, header {
+    background: rgba(16, 23, 37, .96);
+  }
+}
