@@ -190,7 +190,9 @@ func trayAction(window *application.WebviewWindow, action, nid string) {
 	payload, _ := json.Marshal(map[string]string{"action": action, "nid": nid})
 	data := string(payload)
 	js := fmt.Sprintf("window.__snetTrayPending=%s;window.dispatchEvent(new CustomEvent('snet-tray-action',{detail:%s}));", data, data)
-	time.AfterFunc(120*time.Millisecond, func() { window.ExecJS(js) })
+	time.AfterFunc(120*time.Millisecond, func() {
+		application.InvokeSync(func() { window.ExecJS(js) })
+	})
 }
 
 func activeNetworkCount() int {
@@ -767,7 +769,18 @@ func watchTrayStatus(statusItem, allowRelayItem *application.MenuItem, networkIt
 			}
 			statusItem.SetLabel(st.Label)
 			statusItem.SetBitmap(dotIcon(st.Color))
-			statusItem.SetHidden(len(st.Networks) > 0)
+			statusItem.SetHidden(false)
+			if trayItems.deviceID != nil {
+				trayItems.deviceID.SetLabel(trayTF("deviceID", trayShortID(st.DeviceID)))
+				trayItems.deviceID.SetTooltip(st.DeviceID)
+			}
+			if trayItems.pending != nil {
+				trayItems.pending.SetLabel(trayTF("pending", st.PendingCount))
+				trayItems.pending.SetHidden(st.PendingCount == 0)
+			}
+			if trayItems.more != nil {
+				trayItems.more.SetHidden(len(st.Networks) <= len(networkItems))
+			}
 			allowRelayItem.SetBitmap(relayCheckIcon(st.AllowRelay))
 			if netSig != lastNetworkState {
 				updateTrayNetworkItems(networkItems, st.Networks)

@@ -210,7 +210,9 @@ func trayAction(window *application.WebviewWindow, action, nid string) {
 	payload, _ := json.Marshal(map[string]string{"action": action, "nid": nid})
 	data := string(payload)
 	js := fmt.Sprintf("window.__snetTrayPending=%s;window.dispatchEvent(new CustomEvent('snet-tray-action',{detail:%s}));", data, data)
-	time.AfterFunc(120*time.Millisecond, func() { window.ExecJS(js) })
+	time.AfterFunc(120*time.Millisecond, func() {
+		application.InvokeSync(func() { window.ExecJS(js) })
+	})
 }
 
 func activeNetworkCount() int {
