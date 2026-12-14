@@ -8,6 +8,7 @@ import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo
 import { $, esc, SPIN, fmtBytes, onlineCount, toast, copyText, renderQR, loadQR, openModal, closeModal, confirmDialog, initTabs } from "./utils.js";
 import { routeCheck, subnetCheck, subnetWidgetHTML, subnetWidgetInit } from "./subnet.js";
 import { getLocalePreference, setLocale } from "./i18n.js";
+import { LEGAL_VERSION, LEGAL_TITLE, legalHTML, readLocalLegalAcceptance, writeLocalLegalAcceptance, hasCurrentLegalAcceptance, clearLocalLegalAcceptance } from "./legal.js";
 
 // Optional hook: a platform adapter (Android WebView) can call refresh from
 // native code after a background daemon op completes, to reconcile the
@@ -283,6 +284,47 @@ function canSelfUpgradeClient(): boolean {
 
 function isDockerOrWebClient(): boolean {
   return !isAndroidClient() && !backend?.hasDaemonControl;
+}
+
+function legalPlatform(): string {
+  if (isAndroidClient()) return "android";
+  if (backend?.hasDaemonControl) return "desktop";
+  return "web";
+}
+
+export function openLegalModal(): void {
+  openModal({
+    title: LEGAL_TITLE,
+    body: legalHTML(),
+    wide: true,
+    footer: '<button data-close class="btn ghost">关闭</button>',
+  });
+}
+
+function daemonHasCurrentLegal(): boolean {
+  return status?.legalAcceptedVersion === LEGAL_VERSION;
+}
+
+function localHasCurrentLegal(): boolean {
+  return hasCurrentLegalAcceptance(readLocalLegalAcceptance());
+}
+
+function hasAnyCurrentLegal(): boolean {
+  return daemonHasCurrentLegal() || localHasCurrentLegal();
+}
+
+function syncLegalAcceptance(): void {
+  if (daemonHasCurrentLegal()) {
+    clearLocalLegalAcceptance();
+    return;
+  }
+  if (!localHasCurrentLegal() || !backend?.acceptLegal) return;
+  void backend.acceptLegal(LEGAL_VERSION, legalPlatform()).catch(() => {});
+}
+
+function markLegalAccepted(): void {
+  writeLocalLegalAcceptance(legalPlatform());
+  if (backend?.acceptLegal) void backend.acceptLegal(LEGAL_VERSION, legalPlatform()).catch(() => {});
 }
 
 function currentPlatformAssetUrl(): string {
@@ -818,6 +860,7 @@ async function refresh() {
     renderNetworks();
     renderNetworkDetail();
     renderStatus();
+    maybeShowOnboarding();
     notifyAndroidNetworkConfig();
     // Drive the Android VpnService from the authoritative daemon status, not
     // from individual UI actions. This is what starts the TUN after a pending
@@ -2620,21 +2663,24 @@ function openCreateModal() {
         <input id="m-name" class="form-control" type="text" placeholder="例如：家庭网络" maxlength="64" autofocus />
       </div>
       <div class="form-field">
-        <div class="form-label-row">
-          <label for="m-server">协调服务器</label>
-          <a class="settings-link" href="https://github.com/S-shidi/Snet/blob/master/docs/server-deployment.md" target="_blank" rel="noopener noreferrer">如何创建协调服务器？</a>
-        </div>
-        <input id="m-server" class="form-control" type="url" value="${esc(defaultServer)}" placeholder="例如 https://snet.example.com:8090" autocomplete="off" />
-        <p class="hint" id="m-policy-note"></p>
-      </div>
-      <div class="form-field">
         <label>虚拟网段</label>
         ${subnetWidgetHTML({ id: "m-subnet", value: suggestedCreateSubnet(), placeholder: "如 10.88.1.0/24", emptyHint: "", chips: false })}
       </div>
-      <div class="form-toggle-row">
-        <div><div class="form-toggle-title">需要审批新成员</div><div class="form-toggle-desc">加入时需你确认</div></div>
-        <label class="switch"><input id="m-approval" type="checkbox" /><span class="slider"></span></label>
-      </div>
+      <details class="form-advanced">
+        <summary>高级配置</summary>
+        <div class="form-field">
+          <div class="form-label-row">
+            <label for="m-server">协调服务器</label>
+            <a class="settings-link" href="https://github.com/S-shidi/Snet/blob/master/docs/server-deployment.md" target="_blank" rel="noopener noreferrer">如何创建协调服务器？</a>
+          </div>
+          <input id="m-server" class="form-control" type="url" value="${esc(defaultServer)}" placeholder="例如 https://snet.example.com:8090" autocomplete="off" />
+          <p class="hint" id="m-policy-note"></p>
+        </div>
+        <div class="form-toggle-row">
+          <div><div class="form-toggle-desc">成员加入需审批</div></div>
+          <label class="switch"><input id="m-approval" type="checkbox" /><span class="slider"></span></label>
+        </div>
+      </details>
       <p class="msg" id="m-result"></p>
     </div>`,
     footer: `<button data-close class="btn ghost">取消</button><button id="m-submit" class="btn">创建网络</button>`,
@@ -2974,6 +3020,13 @@ function openSettingsModal() {
   const relayGatewaySupported = status?.relayGatewaySupported !== false;
   const allowRelay = relayGatewaySupported && status?.allowRelay === true;
   const relayErr = status?.relayError || "";
+  const legalAccepted = status?.legalAcceptedVersion === LEGAL_VERSION;
+  const legalDate = status?.legalAcceptedAt
+    ? new Date(status.legalAcceptedAt * 1000).toLocaleDateString()
+    : "";
+  const legalStateText = legalAccepted
+    ? `已同意 V1.0${legalDate ? `（${legalDate}）` : ""}`
+    : "尚未同意或协议已更新";
   openModal({
     title: "设置",
     body: `<div class="settings-shell">
@@ -3034,7 +3087,7 @@ function openSettingsModal() {
             </div>
             <div class="settings-server-input-row">
               <input id="s-default-server" class="form-control" type="url" value="${esc(status?.defaultServer || "")}" placeholder="例如 https://snet.example.com:8090" autocomplete="off" aria-label="协调服务器地址" ${!status ? "disabled" : ""} />
-              <button id="s-default-server-save" type="button" class="btn sm" ${!status ? "disabled" : ""}>保存</button>
+              <button id="s-default-server-save" type="button" class="btn ghost sm" ${!status ? "disabled" : ""}>保存</button>
             </div>
             <p class="msg" id="s-default-server-msg"></p>
           </div>
@@ -3088,7 +3141,7 @@ function openSettingsModal() {
       </section>
 
       <section class="settings-group">
-        <div class="settings-group-head"><h3>关于与更新</h3><span>Snet</span></div>
+        <div class="settings-group-head"><h3>关于</h3><span>Snet</span></div>
         <div class="settings-card settings-about">
           <p class="about-intro">Snet构建独属于你的私域网络，无论身在何处，轻松直连你的家庭与公司网络，让你的网络更安全更隐私</p>
           <div class="about-meta">
@@ -3096,15 +3149,24 @@ function openSettingsModal() {
             <span>邮箱 <a href="mailto:s.shidi@gmail.com">s.shidi@gmail.com</a></span>
             <span>微信 <b>S-shidi</b></span>
           </div>
+        </div>
+      </section>
+
+      <section class="settings-group">
+        <div class="settings-group-head"><h3>更新</h3><span>版本与升级</span></div>
+        <div class="settings-card settings-update">
           <div class="about-version">
             <div class="about-version-main">
               <span>当前版本：<code id="about-version">v${esc(status?.version || "-")}</code></span>
-              <span class="about-update" id="about-update">正在检查更新…</span>
+              <span class="about-update">许可证：BSD-3-Clause</span>
             </div>
-            <div class="about-version-actions">
+            <a id="about-release-link" href="https://github.com/S-shidi/Snet/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases ↗</a>
+          </div>
+          <div class="settings-update-status">
+            <span class="about-update" id="about-update">正在检查更新…</span>
+            <div class="settings-row-actions">
               <button type="button" id="btn-check-update" class="btn ghost sm">检查更新</button>
               <button type="button" id="btn-do-upgrade" class="btn primary sm" hidden>立即升级</button>
-              <a id="about-release-link" href="https://github.com/S-shidi/Snet/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases ↗</a>
             </div>
           </div>
 
@@ -3153,6 +3215,19 @@ function openSettingsModal() {
               <p class="msg" id="fw-msg"></p>
             </div>
           </details>` : ""}
+        </div>
+      </section>
+
+      <section class="settings-group">
+        <div class="settings-group-head"><h3>法律与隐私</h3><span>协议与数据说明</span></div>
+        <div class="settings-card">
+          <div class="settings-row">
+            <div class="settings-row-main">
+              <div class="settings-row-title">用户使用与隐私协议</div>
+              <div class="settings-row-desc">${esc(legalStateText)}</div>
+            </div>
+            <button type="button" id="s-legal-view" class="btn ghost sm">查看</button>
+          </div>
         </div>
       </section>
 
@@ -3248,6 +3323,7 @@ function openSettingsModal() {
           fwApply.disabled = false;
         }
       });
+      body.querySelector("#s-legal-view")?.addEventListener("click", () => openLegalModal());
       const deviceIdEl = body.querySelector<HTMLElement>("#s-device-id");
       const copyDeviceID = async () => {
         if (!status?.deviceId) return;
@@ -3833,9 +3909,12 @@ function memberSummaryHTML(n: NetInfo, r: PeersResp | undefined, selfRole: strin
     const dotOnline = isSelf ? connected : online;
     const nodeDot = `<span class="status-dot ${dotOnline ? "ok" : "off"}" title="${dotOnline ? "在线" : "离线"}"></span>`;
     return `<div class="member-summary-row${isSelf ? " self" : ""}${online ? "" : " offline"}${fqdn ? " has-dns" : ""}">
-      <span class="member-summary-name" title="${esc(name)}"><span class="member-summary-name-text">${nodeDot}${crown}${esc(name)}</span>${fqdn ? `<button type="button" class="member-summary-dns" data-copy-dns="${esc(fqdn)}" title="点击复制域名">${esc(fqdn)}</button>` : ""}</span>
+      <span class="member-summary-name" title="${esc(name)}"><span class="member-summary-name-text">${nodeDot}${crown}${esc(name)}</span></span>
       ${stateHTML}
-      <button type="button" class="member-summary-ip-btn" data-copy-ip="${esc(nd.ip || "")}" title="${nd.ip ? "点击复制虚拟 IP" : "无虚拟 IP"}" ${nd.ip ? "" : "disabled"}><code class="member-summary-ip">${esc(nd.ip || "-")}</code></button>
+      <div class="member-summary-right">
+        <button type="button" class="member-summary-ip-btn" data-copy-ip="${esc(nd.ip || "")}" title="${nd.ip ? "点击复制虚拟 IP" : "无虚拟 IP"}" ${nd.ip ? "" : "disabled"}><code class="member-summary-ip">${esc(nd.ip || "-")}</code></button>
+        ${fqdn ? `<button type="button" class="member-summary-dns" data-copy-dns="${esc(fqdn)}" title="点击复制域名">${esc(fqdn)}</button>` : ""}
+      </div>
     </div>`;
   }).join("");
 
@@ -5206,6 +5285,170 @@ async function ensureDaemon() {
     if (btn) btn.disabled = false;
     await refresh();
   }
+}
+
+/* ── First-run onboarding ─────────────────────────────────────── */
+const ONBOARDING_NETWORK_KEY = "snet.onboarding.network.done";
+let onboardingBound = false;
+let firstRunPasswordHandler: ((password: string) => Promise<void>) | null = null;
+
+function onboardingNetworkDone(): boolean {
+  try { return localStorage.getItem(ONBOARDING_NETWORK_KEY) === "1"; } catch { return false; }
+}
+
+function syncOnboardingMiddleHeight(): void {
+  const middle = document.querySelector<HTMLElement>("#onboarding .onb-middle");
+  if (!middle) return;
+  const steps = Array.from(document.querySelectorAll<HTMLElement>("#onboarding .onb-step"));
+  if (!steps.length) return;
+  const hidden = steps.map((el) => el.hidden);
+  steps.forEach((el) => { el.hidden = false; el.style.visibility = "hidden"; });
+  const max = Math.max(...steps.map((el) => el.scrollHeight));
+  steps.forEach((el, i) => { el.hidden = hidden[i]; el.style.visibility = ""; });
+  if (max > 0) middle.style.height = `${max}px`;
+}
+
+function bindOnboarding(): void {
+  if (onboardingBound) return;
+  onboardingBound = true;
+  window.addEventListener("resize", syncOnboardingMiddleHeight);
+  $("#onb-legal-link")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    openLegalModal();
+  });
+  const agree = $("#onb-agree") as HTMLInputElement | null;
+  const agreeBtn = $("#onb-agree-btn") as HTMLButtonElement | null;
+  const legalMsg = $("#onb-legal-msg") as HTMLElement | null;
+  const syncAgreeState = () => {
+    if (agreeBtn) agreeBtn.disabled = !agree?.checked;
+  };
+  agree?.addEventListener("change", syncAgreeState);
+  syncAgreeState();
+  agreeBtn?.addEventListener("click", () => {
+    if (!agree?.checked) {
+      if (legalMsg) { legalMsg.className = "msg err"; legalMsg.textContent = "请先阅读并勾选同意协议"; }
+      return;
+    }
+    if (legalMsg) { legalMsg.className = "msg"; legalMsg.textContent = ""; }
+    markLegalAccepted();
+    if (firstRunPasswordHandler) {
+      showOnboardingStep("password");
+      return;
+    }
+    maybeShowOnboarding();
+  });
+  $("#onb-decline")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    toast("如不同意协议，请停止使用并卸载本软件", "err");
+  });
+  const pw = $("#onb-password") as HTMLInputElement | null;
+  const pw2 = $("#onb-password2") as HTMLInputElement | null;
+  const pwBtn = $("#onb-password-submit") as HTMLButtonElement | null;
+  const pwMsg = $("#onb-password-msg") as HTMLElement | null;
+  const submitPassword = async () => {
+    if (!firstRunPasswordHandler || !pw || !pw2) return;
+    if (pw.value.length < 8) {
+      if (pwMsg) { pwMsg.className = "msg err"; pwMsg.textContent = "密码至少需要 8 个字符"; }
+      return;
+    }
+    if (pw.value !== pw2.value) {
+      if (pwMsg) { pwMsg.className = "msg err"; pwMsg.textContent = "两次输入不一致"; }
+      return;
+    }
+    if (pwMsg) { pwMsg.className = "msg"; pwMsg.textContent = "正在设置…"; }
+    if (pwBtn) pwBtn.disabled = true;
+    try {
+      await firstRunPasswordHandler(pw.value);
+      firstRunPasswordHandler = null;
+      if (pw) pw.value = "";
+      if (pw2) pw2.value = "";
+      showOnboardingStep("network");
+    } catch (err) {
+      if (pwMsg) { pwMsg.className = "msg err"; pwMsg.textContent = `设置失败: ${String(err)}`; }
+    } finally {
+      if (pwBtn) pwBtn.disabled = false;
+    }
+  };
+  pwBtn?.addEventListener("click", () => { void submitPassword(); });
+  pw2?.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); void submitPassword(); } });
+  document.querySelectorAll<HTMLButtonElement>("[data-onb-eye]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const input = document.getElementById(btn.dataset.onbEye || "") as HTMLInputElement | null;
+      if (!input) return;
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      btn.textContent = show ? "隐藏" : "显示";
+      btn.setAttribute("aria-label", show ? "隐藏密码" : "显示密码");
+    });
+  });
+  $("#onb-create")?.addEventListener("click", () => { openCreateModal(); });
+  $("#onb-join")?.addEventListener("click", () => { openJoinModal(); });
+  $("#onb-later")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    try { localStorage.setItem(ONBOARDING_NETWORK_KEY, "1"); } catch {}
+    const ov = $("#onboarding") as HTMLElement | null;
+    if (ov) ov.hidden = true;
+  });
+}
+
+function showOnboardingStep(step: "legal" | "password" | "network"): void {
+  const ov = $("#onboarding") as HTMLElement | null;
+  const legalStep = $("#onb-legal-step") as HTMLElement | null;
+  const passwordStep = $("#onb-password-step") as HTMLElement | null;
+  const networkStep = $("#onb-network-step") as HTMLElement | null;
+  const legalActions = $("#onb-legal-actions") as HTMLElement | null;
+  const passwordActions = $("#onb-password-actions") as HTMLElement | null;
+  const networkActions = $("#onb-network-actions") as HTMLElement | null;
+  if (!ov) return;
+  syncOnboardingMiddleHeight();
+  if (legalStep) legalStep.hidden = step !== "legal";
+  if (passwordStep) passwordStep.hidden = step !== "password";
+  if (networkStep) networkStep.hidden = step !== "network";
+  if (legalActions) legalActions.hidden = step !== "legal";
+  if (passwordActions) passwordActions.hidden = step !== "password";
+  if (networkActions) networkActions.hidden = step !== "network";
+  ov.hidden = false;
+}
+
+export function showFirstRunGate(
+  onSetPassword: (password: string) => Promise<void>,
+  skipLegal = false,
+): void {
+  const ov = $("#onboarding") as HTMLElement | null;
+  if (!ov) return;
+  bindOnboarding();
+  firstRunPasswordHandler = onSetPassword;
+  if (!skipLegal) {
+    const agree = $("#onb-agree") as HTMLInputElement | null;
+    const agreeBtn = $("#onb-agree-btn") as HTMLButtonElement | null;
+    const legalMsg = $("#onb-legal-msg") as HTMLElement | null;
+    if (agree) agree.checked = false;
+    if (agreeBtn) agreeBtn.disabled = true;
+    if (legalMsg) { legalMsg.className = "msg"; legalMsg.textContent = ""; }
+  }
+  showOnboardingStep(skipLegal ? "password" : "legal");
+}
+
+function maybeShowOnboarding(): void {
+  const ov = $("#onboarding") as HTMLElement | null;
+  if (!ov) return;
+  bindOnboarding();
+  if (!hasAnyCurrentLegal()) {
+    try { localStorage.removeItem(ONBOARDING_NETWORK_KEY); } catch {}
+    showOnboardingStep("legal");
+    return;
+  }
+  syncLegalAcceptance();
+  if (!status) {
+    ov.hidden = true;
+    return;
+  }
+  const hasNetworks = (status.networks?.length ?? 0) > 0 || (status.pendingJoins?.length ?? 0) > 0;
+  if (hasNetworks || onboardingNetworkDone()) {
+    ov.hidden = true;
+    return;
+  }
+  showOnboardingStep("network");
 }
 
 /* ── Event bindings ───────────────────────────────────────────── */

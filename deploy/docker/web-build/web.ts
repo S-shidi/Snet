@@ -2,7 +2,8 @@
  * Thin adapter: provides Backend + auth flow, delegates UI to shared/ui.ts.
  */
 import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq, NetworkCreationPolicy } from "../../../shared/web/types.js";
-import { init } from "../../../shared/web/ui.js";
+import { init, showFirstRunGate } from "../../../shared/web/ui.js";
+import { LEGAL_VERSION, writeLocalLegalAcceptance, clearLocalLegalAcceptance } from "../../../shared/web/legal.js";
 import { initI18n } from "../../../shared/web/i18n.js";
 
 const NS = "/ctl";
@@ -109,6 +110,10 @@ const backend: Backend = {
 
   async status(): Promise<DaemonStatus | null> {
     try { return await api("/status"); } catch { return null; }
+  },
+
+  async acceptLegal(version: string, platform: string): Promise<void> {
+    await api("/legal/accept", jsonPost("/legal/accept", { version, platform }));
   },
 
   async create(params: { server: string; port: number; name: string; subnet: string; approvalRequired: boolean; createCode?: string; description?: string; tags?: string[]; visibility?: string; dnsLabel?: string; dnsEnabled?: boolean }): Promise<CreateResp> {
@@ -483,7 +488,8 @@ document.addEventListener("DOMContentLoaded", () => {
   initI18n();
   // Login form
   const loginSubmit = document.getElementById("login-submit");
-  if (loginSubmit) loginSubmit.addEventListener("click", async () => {
+  if (loginSubmit) loginSubmit.addEventListener("click", async (event) => {
+    event.preventDefault();
     const pw = (document.getElementById("login-password") as HTMLInputElement)?.value;
     const remember = (document.getElementById("login-remember") as HTMLInputElement)?.checked ?? true;
     const result = document.getElementById("login-result")!;
@@ -502,7 +508,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Setup form
   const setupSubmit = document.getElementById("setup-submit");
-  if (setupSubmit) setupSubmit.addEventListener("click", async () => {
+  if (setupSubmit) setupSubmit.addEventListener("click", async (event) => {
+    event.preventDefault();
     const pw = (document.getElementById("setup-password") as HTMLInputElement)?.value;
     const pw2 = (document.getElementById("setup-password2") as HTMLInputElement)?.value;
     const result = document.getElementById("setup-result")!;
@@ -513,6 +520,7 @@ document.addEventListener("DOMContentLoaded", () => {
     try {
       await doSetPassword("", pw);
       await doLogin(pw, true);
+      writeLocalLegalAcceptance(isWailsDesktop() ? "desktop" : isAndroidWebView() ? "android" : "web");
       await routeAfterAuth();
     } catch (e) {
       result.className = "msg"; result.textContent = "设置失败: " + e;
@@ -552,7 +560,23 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   (async () => {
     const authState = await checkAuth();
-    if (authState === "no_password") { showPage("setup-page"); return; }
+    if (authState === "no_password") {
+      showPage("");
+      // A fresh daemon must drive first-run state. Stale browser preferences
+      // from an earlier test deployment must not skip the agreement, password
+      // step, or the create/join guide.
+      try { localStorage.removeItem("snet.onboarding.network.done"); } catch {}
+      const freshStatus = await backend.status().catch(() => null);
+      const skipLegal = freshStatus?.legalAcceptedVersion === LEGAL_VERSION;
+      if (!skipLegal) clearLocalLegalAcceptance();
+      showFirstRunGate(async (password) => {
+        await doSetPassword("", password);
+        await doLogin(password, true);
+        writeLocalLegalAcceptance(isWailsDesktop() ? "desktop" : isAndroidWebView() ? "android" : "web");
+        await routeAfterAuth();
+      }, skipLegal);
+      return;
+    }
     if (authState === "needs_login") { showPage("login-page"); return; }
     await routeAfterAuth();
   })();

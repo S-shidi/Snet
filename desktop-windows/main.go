@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"embed"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -13,7 +14,9 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -61,11 +64,9 @@ func main() {
 		MinHeight:        600,
 		Hidden:           false,
 		URL:              "/",
-		BackgroundType:   application.BackgroundTypeTranslucent,
-		BackgroundColour: application.NewRGBA(9, 12, 19, 190),
+		BackgroundColour: application.NewRGB(13, 16, 23),
 		Windows: application.WindowsWindow{
-			Theme:        application.Dark,
-			BackdropType: application.Acrylic,
+			Theme: application.Dark,
 		},
 	})
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
@@ -73,13 +74,13 @@ func main() {
 		e.Cancel()
 		window.Hide()
 	})
-	statusItem, allowRelayItem, networkItems, routeRoot, menu := setupSystray(app, window, svc)
+	statusItem, allowRelayItem, networkItems, routeRoot, ingressRoot, menu := setupSystray(app, window, svc)
 	var trayWatchOnce sync.Once
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		log.Printf("Snet: application started")
 		showWindow(window)
 		trayWatchOnce.Do(func() {
-			go watchTrayStatus(statusItem, allowRelayItem, networkItems, routeRoot, menu)
+			go watchTrayStatus(statusItem, allowRelayItem, networkItems, routeRoot, ingressRoot, menu)
 		})
 		watchShowRequests(showEvent, func() {
 			log.Printf("Snet: second launch requested window")
@@ -117,7 +118,101 @@ func showWindow(window *application.WebviewWindow) {
 	window.Focus()
 }
 
-func setupSystray(app *application.App, window *application.WebviewWindow, svc *SnetService) (*application.MenuItem, *application.MenuItem, []*application.MenuItem, *application.Menu, *application.Menu) {
+var (
+	trayNetworksMu      sync.Mutex
+	trayNetworkSnapshot []trayNetwork
+	trayBusyNetworks    = map[string]bool{}
+	trayCurrentDeviceID string
+)
+
+func setNetworkActive(nid string, active bool) error {
+	path := "/ctl/leave"
+	if active {
+		path = "/ctl/rejoin"
+	}
+	token, err := readCtlToken()
+	if err != nil {
+		return err
+	}
+	body, _ := json.Marshal(map[string]string{"nid": nid})
+	req, err := http.NewRequest(http.MethodPost, "http://"+ctlAddr+path, strings.NewReader(string(body)))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("X-Ctl-Token", token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		b, _ := io.ReadAll(resp.Body)
+		msg := strings.TrimSpace(string(b))
+		if msg == "" {
+			msg = resp.Status
+		}
+		return fmt.Errorf("%s", msg)
+	}
+	return nil
+}
+
+func toggleTrayNetwork(idx int, want bool, item *application.MenuItem, menu *application.Menu) {
+	trayNetworksMu.Lock()
+	if idx >= len(trayNetworkSnapshot) {
+		trayNetworksMu.Unlock()
+		return
+	}
+	n := trayNetworkSnapshot[idx]
+	if trayBusyNetworks[n.NID] || n.Active == want {
+		trayNetworksMu.Unlock()
+		return
+	}
+	trayBusyNetworks[n.NID] = true
+	trayNetworksMu.Unlock()
+	go func() {
+		err := setNetworkActive(n.NID, want)
+		trayNetworksMu.Lock()
+		delete(trayBusyNetworks, n.NID)
+		trayNetworksMu.Unlock()
+		if err != nil {
+			log.Printf("tray network %s active=%v: %v", n.NID, want, err)
+		}
+	}()
+}
+
+func activeNetworkCount() int {
+	trayNetworksMu.Lock()
+	defer trayNetworksMu.Unlock()
+	n := 0
+	for _, network := range trayNetworkSnapshot {
+		if network.Active {
+			n++
+		}
+	}
+	return n
+}
+
+func confirmQuit(app *application.App, window *application.WebviewWindow, svc *SnetService) {
+	n := activeNetworkCount()
+	if n == 0 {
+		svc.ShutdownDaemon()
+		app.Quit()
+		return
+	}
+	dlg := app.Dialog.Question().
+		SetTitle(trayT("quitConfirmTitle")).
+		SetMessage(trayTF("quitConfirmMessage", n)).
+		AttachToWindow(window)
+	dlg.AddButton(trayT("quit")).SetAsDefault().OnClick(func() {
+		svc.ShutdownDaemon()
+		app.Quit()
+	})
+	dlg.AddButton(trayT("cancel")).SetAsCancel()
+	dlg.Show()
+}
+
+func setupSystray(app *application.App, window *application.WebviewWindow, svc *SnetService) (*application.MenuItem, *application.MenuItem, []*application.MenuItem, *application.Menu, *application.Menu, *application.Menu) {
 	tray := app.SystemTray.New()
 	if len(trayIcon) == 0 {
 		log.Printf("Snet: tray icon is empty; continuing without icon")
@@ -125,23 +220,75 @@ func setupSystray(app *application.App, window *application.WebviewWindow, svc *
 		tray.SetIcon(trayIcon)
 	}
 	tray.SetTooltip("Snet")
-	tray.OnClick(func() { tray.OpenMenu() })
+	var trayClickMu sync.Mutex
+	var trayClickTimer *time.Timer
+	var trayLastClick time.Time
+	tray.OnClick(func() {
+		trayClickMu.Lock()
+		now := time.Now()
+		if !trayLastClick.IsZero() && now.Sub(trayLastClick) < 500*time.Millisecond {
+			trayLastClick = time.Time{}
+			if trayClickTimer != nil {
+				trayClickTimer.Stop()
+				trayClickTimer = nil
+			}
+			trayClickMu.Unlock()
+			showWindow(window)
+			return
+		}
+		trayLastClick = now
+		if trayClickTimer != nil {
+			trayClickMu.Unlock()
+			return
+		}
+		trayClickTimer = time.AfterFunc(500*time.Millisecond, func() {
+			application.InvokeSync(func() { tray.OpenMenu() })
+			trayClickMu.Lock()
+			trayClickTimer = nil
+			trayLastClick = time.Time{}
+			trayClickMu.Unlock()
+		})
+		trayClickMu.Unlock()
+	})
 	tray.OnRightClick(func() { tray.OpenMenu() })
-	tray.OnDoubleClick(func() { showWindow(window) })
+	tray.OnDoubleClick(func() {
+		trayClickMu.Lock()
+		trayLastClick = time.Time{}
+		if trayClickTimer != nil {
+			trayClickTimer.Stop()
+			trayClickTimer = nil
+		}
+		trayClickMu.Unlock()
+		showWindow(window)
+	})
 
 	menu := app.NewMenu()
-	statusItem := menu.Add(trayT("notConnected")).SetEnabled(true).SetBitmap(dotIcon(color.RGBA{R: 239, G: 68, B: 68, A: 255}))
-	allowRelayItem := menu.Add(trayT("allowRelay")).SetBitmap(blankIcon())
-	// Windows cannot host the delegated relay gateway safely; keep the
-	// capability hidden instead of letting users toggle a non-functional option.
-	allowRelayItem.SetHidden(true)
-	// Fixed pool of top-level network rows. Hiding/showing pre-created items
-	// keeps each network visible directly in the tray without a duplicate
-	// "网络状态" submenu.
+	statusItem := menu.Add(trayT("notConnected")).SetBitmap(windowIcon())
+
+	deviceItem := menu.Add(trayTF("deviceID", "-")).SetBitmap(idIcon())
+	deviceItem.OnClick(func(*application.Context) {
+		trayNetworksMu.Lock()
+		id := trayCurrentDeviceID
+		trayNetworksMu.Unlock()
+		if id != "" && !copyTrayText(app, id) {
+			log.Printf("tray: copy device id failed")
+		}
+	})
+	menu.AddSeparator()
+
 	const maxTrayNetworks = 16
 	networkItems := make([]*application.MenuItem, 0, maxTrayNetworks)
 	for i := 0; i < maxTrayNetworks; i++ {
-		networkItems = append(networkItems, menu.Add("").SetHidden(true).SetEnabled(true))
+		idx := i
+		var item *application.MenuItem
+		item = menu.Add("").SetBitmap(dotIcon(color.RGBA{R: 239, G: 68, B: 68, A: 255})).SetHidden(true)
+		item.OnClick(func(*application.Context) {
+			trayNetworksMu.Lock()
+			active := idx < len(trayNetworkSnapshot) && trayNetworkSnapshot[idx].Active
+			trayNetworksMu.Unlock()
+			toggleTrayNetwork(idx, !active, item, menu)
+		})
+		networkItems = append(networkItems, item)
 	}
 	menu.AddSeparator()
 	routeRoot := menu.AddSubmenu(trayT("subnetRoutes"))
@@ -150,23 +297,59 @@ func setupSystray(app *application.App, window *application.WebviewWindow, svc *
 		routeMenuItem.SetBitmap(subnetIcon())
 	}
 	routeRoot.Add(trayT("loading")).SetEnabled(false).SetBitmap(blankIcon())
-	openItem := menu.Add(trayT("openPanel"))
-	openItem.SetBitmap(windowIcon())
+	ingressRoot := menu.AddSubmenu(trayT("publicAccess"))
+	ingressMenuItem := menu.FindByLabel(trayT("publicAccess"))
+	if ingressMenuItem == nil {
+		ingressMenuItem = menu.ItemAt(3 + maxTrayNetworks + 2)
+	}
+	if ingressMenuItem != nil {
+		ingressMenuItem.SetBitmap(globeIcon()).SetHidden(true)
+	}
+	ingressRoot.Add(trayT("loading")).SetEnabled(false)
+	menu.AddSeparator()
+
+	allowRelayItem := menu.Add(trayT("allowRelay")).SetBitmap(blankIcon())
+	// Windows cannot host the delegated relay gateway safely.
+	allowRelayItem.SetHidden(true)
+	openItem := menu.Add(trayT("openPanel")).SetBitmap(windowIcon())
 	openItem.OnClick(func(*application.Context) { showWindow(window) })
-	quitItem := menu.Add(trayT("quit"))
-	quitItem.SetBitmap(quitIcon())
-	quitItem.OnClick(func(*application.Context) {
-		log.Printf("Snet: quit requested from tray")
-		svc.ShutdownDaemon()
-		app.Quit()
-	})
+
+	menu.AddSeparator()
+	quitItem := menu.Add(trayT("quit")).SetBitmap(quitIcon())
+	quitItem.OnClick(func(*application.Context) { confirmQuit(app, window, svc) })
+
 	tray.SetMenu(menu)
-	trayItems = trayMenuItems{status: statusItem, allowRelay: allowRelayItem, routeMenu: routeMenuItem, open: openItem, quit: quitItem}
-	return statusItem, allowRelayItem, networkItems, routeRoot, menu
+	trayItems = trayMenuItems{
+		status: statusItem, deviceID: deviceItem,
+		allowRelay: allowRelayItem, routeMenu: routeMenuItem,
+		ingressMenu: ingressMenuItem, open: openItem, quit: quitItem,
+	}
+	return statusItem, allowRelayItem, networkItems, routeRoot, ingressRoot, menu
 }
 
 func blankIcon() []byte {
 	return makeIcon(func(*image.RGBA) {})
+}
+
+func copyTrayText(app *application.App, text string) bool {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return false
+	}
+	if app != nil && app.Clipboard != nil && app.Clipboard.SetText(text) {
+		return true
+	}
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("pbcopy")
+	case "windows":
+		cmd = exec.Command("cmd", "/c", "clip")
+	default:
+		return false
+	}
+	cmd.Stdin = strings.NewReader(text)
+	return cmd.Run() == nil
 }
 
 func relayCheckIcon(on bool) []byte {
@@ -297,6 +480,27 @@ func windowIcon() []byte {
 	})
 }
 
+func idIcon() []byte {
+	ink := color.RGBA{R: 0, G: 0, B: 0, A: 255}
+	return makeIcon(func(img *image.RGBA) {
+		drawLine(img, 2, 4, 13, 4, ink)
+		drawLine(img, 2, 4, 2, 12, ink)
+		drawLine(img, 13, 4, 13, 12, ink)
+		drawLine(img, 2, 12, 13, 12, ink)
+		drawLine(img, 5, 7, 10, 7, ink)
+		drawLine(img, 5, 10, 8, 10, ink)
+	})
+}
+
+func globeIcon() []byte {
+	ink := color.RGBA{R: 0, G: 0, B: 0, A: 255}
+	return makeIcon(func(img *image.RGBA) {
+		drawLine(img, 3, 13, 11, 5, ink)
+		drawLine(img, 7, 4, 12, 4, ink)
+		drawLine(img, 12, 4, 12, 9, ink)
+	})
+}
+
 func quitIcon() []byte {
 	ink := color.RGBA{R: 239, G: 68, B: 68, A: 255}
 	return makeIcon(func(img *image.RGBA) {
@@ -308,6 +512,7 @@ func quitIcon() []byte {
 type trayStatusResponse struct {
 	Networks []struct {
 		NetworkID   string `json:"networkId"`
+		NodeID      string `json:"nodeId"`
 		Name        string `json:"name"`
 		IP          string `json:"ip"`
 		Active      bool   `json:"active"`
@@ -321,14 +526,24 @@ type trayStatusResponse struct {
 			TxBytes int64 `json:"TxBytes"`
 		} `json:"peerStats"`
 		RelayPath *struct {
-			Ready       bool `json:"ready"`
-			DirectReady int  `json:"directReady"`
-			RelayReady  int  `json:"relayReady"`
+			Ready       bool   `json:"ready"`
+			DirectReady int    `json:"directReady"`
+			RelayReady  int    `json:"relayReady"`
+			PublicIP    string `json:"publicIP"`
+			NATType     string `json:"natType"`
 		} `json:"relayPath"`
 	} `json:"networks"`
-	AllowRelay bool   `json:"allowRelay"`
-	Language   string `json:"language"`
-	UseRelay   bool   `json:"useRelay"`
+	AllowRelay   bool   `json:"allowRelay"`
+	UseRelay     bool   `json:"useRelay"`
+	Language     string `json:"language"`
+	Version      string `json:"version"`
+	DeviceID     string `json:"deviceId"`
+	PendingJoins []struct {
+		PendingID string `json:"pendingId"`
+		NetworkID string `json:"networkId"`
+		Status    string `json:"status"`
+		Err       string `json:"error"`
+	} `json:"pendingJoins"`
 }
 
 type trayRoute struct {
@@ -337,31 +552,48 @@ type trayRoute struct {
 	Active  bool
 }
 
+type trayIngress struct {
+	Domain    string
+	Scheme    string
+	Port      int
+	Status    string
+	LastError string
+	Enabled   bool
+}
+
 type trayNetwork struct {
 	NID      string
+	NodeID   string
 	Name     string
 	IP       string
 	Status   string
+	Active   bool
 	Online   bool
 	Owner    bool
 	JoinedAt string
 	Color    color.RGBA
 	Routes   []trayRoute
+	Ingress  []trayIngress
 }
 
 type trayStatus struct {
-	Label      string
-	Color      color.RGBA
-	AllowRelay bool
-	Active     int
-	Online     int
-	Networks   []trayNetwork
+	Label        string
+	Color        color.RGBA
+	AllowRelay   bool
+	Version      string
+	DeviceID     string
+	PendingCount int
+	Active       int
+	Online       int
+	Errors       int
+	Networks     []trayNetwork
 }
 
 func queryTrayStatus() trayStatus {
 	red := color.RGBA{R: 239, G: 68, B: 68, A: 255}
 	yellow := color.RGBA{R: 217, G: 161, B: 58, A: 255}
 	green := color.RGBA{R: 52, G: 199, B: 123, A: 255}
+	gray := color.RGBA{R: 105, G: 118, B: 140, A: 255}
 	empty := trayStatus{Label: trayT("notConnected"), Color: red}
 	token, err := readCtlToken()
 	if err != nil {
@@ -387,6 +619,13 @@ func queryTrayStatus() trayStatus {
 	setTrayLanguage(st.Language)
 	out := empty
 	out.AllowRelay = st.AllowRelay
+	out.Version = st.Version
+	out.DeviceID = st.DeviceID
+	for _, p := range st.PendingJoins {
+		if p.Status != "denied" {
+			out.PendingCount++
+		}
+	}
 	for _, n := range st.Networks {
 		if n.ServerState == "gone" {
 			continue
@@ -426,15 +665,21 @@ func queryTrayStatus() trayStatus {
 			ip = "-"
 		}
 		routes := queryTrayRoutes(token, n.NetworkID)
+		ingress := queryTrayIngress(token, n.NetworkID, n.NodeID, st.DeviceID)
 		out.Networks = append(out.Networks, trayNetwork{
-			NID: n.NetworkID, Name: name, IP: ip, Status: status, Online: online,
-			Owner: n.Owner, JoinedAt: n.JoinedAt, Color: statusColor, Routes: routes,
+			NID: n.NetworkID, NodeID: n.NodeID, Name: name, IP: ip,
+			Active: n.Active, Status: status, Online: online,
+			Owner: n.Owner, JoinedAt: n.JoinedAt, Color: statusColor,
+			Routes: routes, Ingress: ingress,
 		})
 		if n.Active {
 			out.Active++
 		}
 		if online {
 			out.Online++
+		}
+		if n.State == "error" {
+			out.Errors++
 		}
 	}
 	sort.SliceStable(out.Networks, func(i, j int) bool {
@@ -453,9 +698,23 @@ func queryTrayStatus() trayStatus {
 		}
 		return a.Name < b.Name
 	})
-	if len(out.Networks) == 0 {
-		out.Label = trayT("notConnected")
+	v := trayProduct(st.Version)
+	switch {
+	case len(out.Networks) == 0:
+		out.Label = trayTF("summaryNotConnected", v)
 		out.Color = red
+	case out.Errors > 0:
+		out.Label = trayTF("summaryErrors", v, out.Errors)
+		out.Color = red
+	case out.Online > 0:
+		out.Label = trayTF("summaryConnected", v, out.Online)
+		out.Color = green
+	case out.Active > 0:
+		out.Label = trayTF("summaryConnecting", v)
+		out.Color = yellow
+	default:
+		out.Label = trayTF("summaryNotConnected", v)
+		out.Color = gray
 	}
 	return out
 }
@@ -504,6 +763,74 @@ func queryTrayRoutes(token, nid string) []trayRoute {
 	return out
 }
 
+var (
+	trayIngressMu    sync.Mutex
+	trayIngressCache = map[string]trayIngressCacheEntry{}
+)
+
+type trayIngressCacheEntry struct {
+	at     time.Time
+	routes []trayIngress
+}
+
+func queryTrayIngress(token, nid, nodeID, deviceID string) []trayIngress {
+	trayIngressMu.Lock()
+	if entry, ok := trayIngressCache[nid]; ok && time.Since(entry.at) < 20*time.Second {
+		out := append([]trayIngress(nil), entry.routes...)
+		trayIngressMu.Unlock()
+		return out
+	}
+	trayIngressMu.Unlock()
+
+	req, err := http.NewRequest(http.MethodGet, "http://"+ctlAddr+"/ctl/ingress?nid="+url.QueryEscape(nid), nil)
+	if err != nil {
+		return nil
+	}
+	req.Header.Set("X-Ctl-Token", token)
+	resp, err := (&http.Client{Timeout: 3 * time.Second}).Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	var routes []struct {
+		TargetNodeID   string `json:"targetNodeId"`
+		TargetDeviceID string `json:"targetDeviceId"`
+		Domain         string `json:"domain"`
+		Scheme         string `json:"scheme"`
+		Port           int    `json:"port"`
+		Enabled        bool   `json:"enabled"`
+		Status         string `json:"status"`
+		LastError      string `json:"lastError"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&routes); err != nil {
+		return nil
+	}
+	out := make([]trayIngress, 0, len(routes))
+	for _, r := range routes {
+		if r.Domain == "" || r.Port <= 0 {
+			continue
+		}
+		if deviceID != "" && r.TargetDeviceID == deviceID || nodeID != "" && r.TargetNodeID == nodeID {
+			scheme := strings.TrimSpace(r.Scheme)
+			if scheme == "" {
+				scheme = "http"
+			}
+			out = append(out, trayIngress{
+				Domain: r.Domain, Scheme: scheme, Port: r.Port,
+				Status: r.Status, LastError: r.LastError, Enabled: r.Enabled,
+			})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Domain < out[j].Domain })
+	trayIngressMu.Lock()
+	trayIngressCache[nid] = trayIngressCacheEntry{at: time.Now(), routes: append([]trayIngress(nil), out...)}
+	trayIngressMu.Unlock()
+	return out
+}
+
 func updateTrayNetworkItems(items []*application.MenuItem, networks []trayNetwork) {
 	for i, item := range items {
 		if i >= len(networks) {
@@ -515,7 +842,8 @@ func updateTrayNetworkItems(items []*application.MenuItem, networks []trayNetwor
 		if network.IP == "-" {
 			label = network.Name
 		}
-		item.SetLabel(label).SetBitmap(dotIcon(network.Color)).SetHidden(false)
+		tooltip := network.Status
+		item.SetLabel(label).SetBitmap(dotIcon(network.Color)).SetTooltip(tooltip).SetHidden(false)
 	}
 }
 
@@ -539,6 +867,7 @@ func rebuildTrayRoutes(root *application.Menu, networks []trayNetwork) {
 			root.AddSeparator()
 		}
 		total++
+		root.Add(network.Name).SetEnabled(false)
 		for _, route := range network.Routes {
 			route := route
 			nid := network.NID
@@ -558,27 +887,67 @@ func rebuildTrayRoutes(root *application.Menu, networks []trayNetwork) {
 	}
 }
 
-func watchTrayStatus(statusItem, allowRelayItem *application.MenuItem, networkItems []*application.MenuItem, routeRoot, menu *application.Menu) {
+func rebuildTrayIngress(root *application.Menu, menuItem *application.MenuItem, networks []trayNetwork) {
+	root.Clear()
+	total := 0
+	for _, network := range networks {
+		if len(network.Ingress) == 0 {
+			continue
+		}
+		if total > 0 {
+			root.AddSeparator()
+		}
+		total++
+		root.Add(network.Name).SetEnabled(false)
+		for _, ing := range network.Ingress {
+			publicURL := "https://" + ing.Domain
+			upstream := ing.Scheme + "://127.0.0.1:" + fmt.Sprint(ing.Port)
+			label := publicURL + " → " + upstream
+			item := root.Add(label)
+			item.SetTooltip(trayT("copyPublicURL"))
+			item.OnClick(func(*application.Context) {
+				if !copyTrayText(nil, publicURL) {
+					log.Printf("tray: copy public url failed")
+				}
+			})
+		}
+	}
+	if menuItem != nil {
+		menuItem.SetHidden(total == 0)
+	}
+}
+
+func watchTrayStatus(statusItem, allowRelayItem *application.MenuItem, networkItems []*application.MenuItem, routeRoot, ingressRoot, menu *application.Menu) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	lastRoutes := "\x00"
+	lastIngress := "\x00"
 	lastNetworkState := "\x00"
 	for {
 		langChanged := trayLangDirty
 		trayLangDirty = false
 		st := queryTrayStatus()
+		trayNetworksMu.Lock()
+		trayNetworkSnapshot = append([]trayNetwork(nil), st.Networks...)
+		trayCurrentDeviceID = st.DeviceID
+		trayNetworksMu.Unlock()
 		sig := trayRouteSignature(st.Networks)
+		ingressSig := trayIngressSignature(st.Networks)
 		netSig := trayNetworkSignature(st.Networks)
 		changed := false
 		application.InvokeSync(func() {
 			if langChanged {
 				applyTrayLanguage()
 				lastRoutes = "\x00"
+				lastIngress = "\x00"
 				lastNetworkState = "\x00"
 			}
 			statusItem.SetLabel(st.Label)
-			statusItem.SetBitmap(dotIcon(st.Color))
-			statusItem.SetHidden(len(st.Networks) > 0)
+			statusItem.SetHidden(false)
+			if trayItems.deviceID != nil {
+				trayItems.deviceID.SetLabel(trayTF("deviceID", trayShortID(st.DeviceID)))
+				trayItems.deviceID.SetTooltip(st.DeviceID)
+			}
 			allowRelayItem.SetBitmap(relayCheckIcon(st.AllowRelay))
 			if netSig != lastNetworkState {
 				updateTrayNetworkItems(networkItems, st.Networks)
@@ -590,12 +959,42 @@ func watchTrayStatus(statusItem, allowRelayItem *application.MenuItem, networkIt
 				lastRoutes = sig
 				changed = true
 			}
+			if ingressSig != lastIngress {
+				rebuildTrayIngress(ingressRoot, trayItems.ingressMenu, st.Networks)
+				lastIngress = ingressSig
+				changed = true
+			}
 		})
 		if changed {
 			updateTrayMenu(menu)
 		}
 		<-ticker.C
 	}
+}
+
+func trayIngressSignature(networks []trayNetwork) string {
+	var b strings.Builder
+	for _, n := range networks {
+		b.WriteString(n.NID)
+		b.WriteByte(':')
+		for _, r := range n.Ingress {
+			b.WriteString(r.Domain)
+			b.WriteByte(':')
+			b.WriteString(r.Scheme)
+			b.WriteByte(':')
+			fmt.Fprint(&b, r.Port)
+			b.WriteByte(':')
+			b.WriteString(r.Status)
+			if r.Enabled {
+				b.WriteByte('+')
+			} else {
+				b.WriteByte('-')
+			}
+			b.WriteByte(',')
+		}
+		b.WriteByte(';')
+	}
+	return b.String()
 }
 
 func trayNetworkSignature(networks []trayNetwork) string {

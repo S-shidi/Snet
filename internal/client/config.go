@@ -127,6 +127,12 @@ type Config struct {
 	// Empty means no password is set (authentication disabled).
 	WebPasswordHash string `json:"webPasswordHash,omitempty"`
 
+	// LegalAcceptance is recorded locally after the user accepts the current
+	// user/privacy agreement. It is never uploaded to a coordination server.
+	LegalAcceptedVersion  string `json:"legalAcceptedVersion,omitempty"`
+	LegalAcceptedAt       int64  `json:"legalAcceptedAt,omitempty"`
+	LegalAcceptedPlatform string `json:"legalAcceptedPlatform,omitempty"`
+
 	// DefaultServerIP optionally pins the TCP dial address for the official
 	// coordination server (DefaultServer) to a literal IP, so the control
 	// plane works without client-side DNS. The URL hostname is kept for TLS.
