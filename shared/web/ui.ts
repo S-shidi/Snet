@@ -5296,9 +5296,22 @@ function onboardingNetworkDone(): boolean {
   try { return localStorage.getItem(ONBOARDING_NETWORK_KEY) === "1"; } catch { return false; }
 }
 
+function syncOnboardingMiddleHeight(): void {
+  const middle = document.querySelector<HTMLElement>("#onboarding .onb-middle");
+  if (!middle) return;
+  const steps = Array.from(document.querySelectorAll<HTMLElement>("#onboarding .onb-step"));
+  if (!steps.length) return;
+  const hidden = steps.map((el) => el.hidden);
+  steps.forEach((el) => { el.hidden = false; el.style.visibility = "hidden"; });
+  const max = Math.max(...steps.map((el) => el.scrollHeight));
+  steps.forEach((el, i) => { el.hidden = hidden[i]; el.style.visibility = ""; });
+  if (max > 0) middle.style.height = `${max}px`;
+}
+
 function bindOnboarding(): void {
   if (onboardingBound) return;
   onboardingBound = true;
+  window.addEventListener("resize", syncOnboardingMiddleHeight);
   $("#onb-legal-link")?.addEventListener("click", (e) => {
     e.preventDefault();
     openLegalModal();
@@ -5387,6 +5400,7 @@ function showOnboardingStep(step: "legal" | "password" | "network"): void {
   const passwordActions = $("#onb-password-actions") as HTMLElement | null;
   const networkActions = $("#onb-network-actions") as HTMLElement | null;
   if (!ov) return;
+  syncOnboardingMiddleHeight();
   if (legalStep) legalStep.hidden = step !== "legal";
   if (passwordStep) passwordStep.hidden = step !== "password";
   if (networkStep) networkStep.hidden = step !== "network";
