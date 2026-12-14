@@ -1779,7 +1779,11 @@ func (d *Daemon) SyncNetworks() error {
 		}
 		details, err := api.DeviceNetworks(deviceID, recoveryToken)
 		if err != nil {
-			return fmt.Errorf("fetch device networks from %s: %w", server, err)
+			// One stale recovery token must not prevent other servers from
+			// restoring their memberships. Local networks are only removed
+			// after an explicit 404 check below.
+			log.Printf("sync networks: fetch device networks from %s: %v", server, err)
+			continue
 		}
 		d.mu.Lock()
 		pub := d.publicKeyLocked()
