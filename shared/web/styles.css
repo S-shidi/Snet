@@ -1562,6 +1562,18 @@ pre.code { user-select: all; }
 .onboarding-skip { margin: 18px 0 0; font-size: 12px; text-align: center; }
 .onboarding-skip a { color: var(--accent2); cursor: pointer; }
 .onboarding-skip span { display: block; margin-top: 4px; color: var(--faint); }
+#onb-legal-step .check-row {
+  display: flex; justify-content: center; align-items: center;
+  margin-top: 14px; margin-bottom: 0;
+}
+#onb-legal-step .check-row label {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  color: var(--dim); font-size: 13px; cursor: pointer;
+}
+#onb-legal-step .check-row input[type=checkbox] { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+#onb-password-step .field { margin-bottom: 12px; }
+#onb-password-step .field label { display: block; margin-bottom: 6px; color: var(--dim); font-size: 12px; font-weight: 500; }
+#onb-password-step .form-control { width: 100%; }
 .onboarding-actions { display: grid; gap: 10px; margin-top: 16px; }
 .onboarding-actions .btn-full { margin: 0; }
 .onboarding-actions .btn-full.ghost {

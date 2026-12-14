@@ -2,8 +2,8 @@
  * Thin adapter: provides Backend + auth flow, delegates UI to shared/ui.ts.
  */
 import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq, NetworkCreationPolicy } from "../../../shared/web/types.js";
-import { init, showLegalGate } from "../../../shared/web/ui.js";
-import { LEGAL_VERSION, writeLocalLegalAcceptance, readLocalLegalAcceptance, hasCurrentLegalAcceptance, clearLocalLegalAcceptance } from "../../../shared/web/legal.js";
+import { init, showFirstRunGate } from "../../../shared/web/ui.js";
+import { LEGAL_VERSION, writeLocalLegalAcceptance, clearLocalLegalAcceptance } from "../../../shared/web/legal.js";
 import { initI18n } from "../../../shared/web/i18n.js";
 
 const NS = "/ctl";
@@ -561,16 +561,20 @@ document.addEventListener("DOMContentLoaded", () => {
   (async () => {
     const authState = await checkAuth();
     if (authState === "no_password") {
-      showPage("setup-page");
+      showPage("");
       // A fresh daemon must drive first-run state. Stale browser preferences
-      // from an earlier test deployment must not skip the agreement or the
-      // create/join guide.
+      // from an earlier test deployment must not skip the agreement, password
+      // step, or the create/join guide.
       try { localStorage.removeItem("snet.onboarding.network.done"); } catch {}
       const freshStatus = await backend.status().catch(() => null);
-      if (freshStatus?.legalAcceptedVersion !== LEGAL_VERSION) {
-        clearLocalLegalAcceptance();
-        void showLegalGate();
-      }
+      const skipLegal = freshStatus?.legalAcceptedVersion === LEGAL_VERSION;
+      if (!skipLegal) clearLocalLegalAcceptance();
+      showFirstRunGate(async (password) => {
+        await doSetPassword("", password);
+        await doLogin(password, true);
+        writeLocalLegalAcceptance(isWailsDesktop() ? "desktop" : isAndroidWebView() ? "android" : "web");
+        await routeAfterAuth();
+      }, skipLegal);
       return;
     }
     if (authState === "needs_login") { showPage("login-page"); return; }

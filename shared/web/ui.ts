@@ -5290,7 +5290,7 @@ async function ensureDaemon() {
 /* ── First-run onboarding ─────────────────────────────────────── */
 const ONBOARDING_NETWORK_KEY = "snet.onboarding.network.done";
 let onboardingBound = false;
-let legalGateResolve: ((accepted: boolean) => void) | null = null;
+let firstRunPasswordHandler: ((password: string) => Promise<void>) | null = null;
 
 function onboardingNetworkDone(): boolean {
   try { return localStorage.getItem(ONBOARDING_NETWORK_KEY) === "1"; } catch { return false; }
@@ -5318,12 +5318,8 @@ function bindOnboarding(): void {
     }
     if (legalMsg) { legalMsg.className = "msg"; legalMsg.textContent = ""; }
     markLegalAccepted();
-    if (legalGateResolve) {
-      const resolve = legalGateResolve;
-      legalGateResolve = null;
-      const ov = $("#onboarding") as HTMLElement | null;
-      if (ov) ov.hidden = true;
-      resolve(true);
+    if (firstRunPasswordHandler) {
+      showOnboardingStep("password");
       return;
     }
     maybeShowOnboarding();
@@ -5332,6 +5328,36 @@ function bindOnboarding(): void {
     e.preventDefault();
     toast("如不同意协议，请停止使用并卸载本软件", "err");
   });
+  const pw = $("#onb-password") as HTMLInputElement | null;
+  const pw2 = $("#onb-password2") as HTMLInputElement | null;
+  const pwBtn = $("#onb-password-submit") as HTMLButtonElement | null;
+  const pwMsg = $("#onb-password-msg") as HTMLElement | null;
+  const submitPassword = async () => {
+    if (!firstRunPasswordHandler || !pw || !pw2) return;
+    if (pw.value.length < 8) {
+      if (pwMsg) { pwMsg.className = "msg err"; pwMsg.textContent = "密码至少需要 8 个字符"; }
+      return;
+    }
+    if (pw.value !== pw2.value) {
+      if (pwMsg) { pwMsg.className = "msg err"; pwMsg.textContent = "两次输入不一致"; }
+      return;
+    }
+    if (pwMsg) { pwMsg.className = "msg"; pwMsg.textContent = "正在设置…"; }
+    if (pwBtn) pwBtn.disabled = true;
+    try {
+      await firstRunPasswordHandler(pw.value);
+      firstRunPasswordHandler = null;
+      if (pw) pw.value = "";
+      if (pw2) pw2.value = "";
+      showOnboardingStep("network");
+    } catch (err) {
+      if (pwMsg) { pwMsg.className = "msg err"; pwMsg.textContent = `设置失败: ${String(err)}`; }
+    } finally {
+      if (pwBtn) pwBtn.disabled = false;
+    }
+  };
+  pwBtn?.addEventListener("click", () => { void submitPassword(); });
+  pw2?.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); void submitPassword(); } });
   $("#onb-create")?.addEventListener("click", () => { openCreateModal(); });
   $("#onb-join")?.addEventListener("click", () => { openJoinModal(); });
   $("#onb-later")?.addEventListener("click", (e) => {
@@ -5342,22 +5368,35 @@ function bindOnboarding(): void {
   });
 }
 
-export function showLegalGate(): Promise<boolean> {
+function showOnboardingStep(step: "legal" | "password" | "network"): void {
   const ov = $("#onboarding") as HTMLElement | null;
   const legalStep = $("#onb-legal-step") as HTMLElement | null;
+  const passwordStep = $("#onb-password-step") as HTMLElement | null;
   const networkStep = $("#onb-network-step") as HTMLElement | null;
-  if (!ov || !legalStep) return Promise.resolve(false);
-  bindOnboarding();
-  if (legalStep) legalStep.hidden = false;
-  if (networkStep) networkStep.hidden = true;
-  const agree = $("#onb-agree") as HTMLInputElement | null;
-  const agreeBtn = $("#onb-agree-btn") as HTMLButtonElement | null;
-  const legalMsg = $("#onb-legal-msg") as HTMLElement | null;
-  if (agree) agree.checked = false;
-  if (agreeBtn) agreeBtn.disabled = true;
-  if (legalMsg) { legalMsg.className = "msg"; legalMsg.textContent = ""; }
+  if (!ov) return;
+  if (legalStep) legalStep.hidden = step !== "legal";
+  if (passwordStep) passwordStep.hidden = step !== "password";
+  if (networkStep) networkStep.hidden = step !== "network";
   ov.hidden = false;
-  return new Promise((resolve) => { legalGateResolve = resolve; });
+}
+
+export function showFirstRunGate(
+  onSetPassword: (password: string) => Promise<void>,
+  skipLegal = false,
+): void {
+  const ov = $("#onboarding") as HTMLElement | null;
+  if (!ov) return;
+  bindOnboarding();
+  firstRunPasswordHandler = onSetPassword;
+  if (!skipLegal) {
+    const agree = $("#onb-agree") as HTMLInputElement | null;
+    const agreeBtn = $("#onb-agree-btn") as HTMLButtonElement | null;
+    const legalMsg = $("#onb-legal-msg") as HTMLElement | null;
+    if (agree) agree.checked = false;
+    if (agreeBtn) agreeBtn.disabled = true;
+    if (legalMsg) { legalMsg.className = "msg"; legalMsg.textContent = ""; }
+  }
+  showOnboardingStep(skipLegal ? "password" : "legal");
 }
 
 function maybeShowOnboarding(): void {
@@ -5365,10 +5404,12 @@ function maybeShowOnboarding(): void {
   if (!ov) return;
   bindOnboarding();
   const legalStep = $("#onb-legal-step") as HTMLElement | null;
+  const passwordStep = $("#onb-password-step") as HTMLElement | null;
   const networkStep = $("#onb-network-step") as HTMLElement | null;
   if (!hasAnyCurrentLegal()) {
     try { localStorage.removeItem(ONBOARDING_NETWORK_KEY); } catch {}
     if (legalStep) legalStep.hidden = false;
+    if (passwordStep) passwordStep.hidden = true;
     if (networkStep) networkStep.hidden = true;
     ov.hidden = false;
     return;
@@ -5384,6 +5425,7 @@ function maybeShowOnboarding(): void {
     return;
   }
   if (legalStep) legalStep.hidden = true;
+  if (passwordStep) passwordStep.hidden = true;
   if (networkStep) networkStep.hidden = false;
   ov.hidden = false;
 }
