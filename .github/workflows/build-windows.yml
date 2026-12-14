@@ -214,6 +214,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.release_tag }}
+          target_commitish: ${{ github.sha }}
           name: "Snet v${{ steps.vars.outputs.VERSION }} Windows test"
           prerelease: true
           generate_release_notes: false
