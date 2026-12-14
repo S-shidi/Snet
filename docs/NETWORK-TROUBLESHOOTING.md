@@ -85,7 +85,7 @@ Relay v2 模式下 `probeLoop` 会跳过公网 IP 探测，`d.selfPub` / `Networ
 
 ## 本地 LAN NAT
 
-Linux / Docker / NAS 客户端可在网络详情「更多 → LAN NAT」中，把本机作为家庭局域网的出口网关。
+Linux / Docker / NAS 客户端可在网络详情「更多 → LAN NAT」中，把本机作为家庭局域网的出口网关。macOS 已有 PF 原型，发布前需要在 Intel / Apple Silicon 真机验证。
 
 - 从本机 LAN 接口进入的流量会被标记并 NAT 成本机的 Snet 地址，再转发到该网络已生效的委派路由。
 - 按接口标记，因此同一个 LAN 接口上的多个 IP 网段都会覆盖，不需要配置源网段。
@@ -95,6 +95,7 @@ Linux / Docker / NAS 客户端可在网络详情「更多 → LAN NAT」中，�
 - 只建议添加目标网段路由，不建议把设备默认网关直接改成本机。
 - 关闭 LAN NAT 或退出网络后，客户端会清理自己的 iptables 链和 fw4 include。
 - WankeCloud / OpenWrt 固件使用 `iptables-nft`，LAN 接口通常为 `br-lan`；启用时会写入 `/etc/nftables.d/90-snet-lan-nat.nft` 并注册 fw4 include，随后 reload fw4。
+- macOS 使用独立 PF anchor `com.apple/snet-lan`，不覆盖 relay gateway 的 `com.apple/snet` anchor；仅处理 IPv4 私有/CGNAT 网段，teardown 只清理自己的规则，不关闭系统 PF。
 
 ## 中继HUB 开关
 
