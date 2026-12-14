@@ -184,6 +184,7 @@
       </div>
     </header>
 
+    <div class="onb-middle">
     <div id="onb-legal-step" class="onb-step">
       <div class="onb-hero" aria-hidden="true">
         <svg viewBox="0 0 160 104" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
@@ -207,10 +208,6 @@
         <label><input id="onb-agree" type="checkbox" /> 我已阅读并同意《用户使用与隐私协议》</label>
       </div>
       <p class="msg" id="onb-legal-msg"></p>
-      <div class="onb-actions">
-        <button type="button" id="onb-agree-btn" class="btn-full">同意并继续</button>
-        <p class="onboarding-skip"><a id="onb-decline">不同意，停止使用</a></p>
-      </div>
     </div>
 
     <div id="onb-password-step" class="onb-step" hidden>
@@ -241,9 +238,6 @@
         </div>
       </div>
       <p class="msg" id="onb-password-msg"></p>
-      <div class="onb-actions">
-        <button type="button" id="onb-password-submit" class="btn-full">设置密码并继续</button>
-      </div>
     </div>
 
     <div id="onb-network-step" class="onb-step" hidden>
@@ -269,10 +263,21 @@
         </button>
       </div>
       <p class="msg" id="onb-network-msg"></p>
-      <div class="onb-actions">
+    </div>
+    </div>
+
+    <footer class="onb-foot">
+      <div class="onb-actions" id="onb-legal-actions">
+        <button type="button" id="onb-agree-btn" class="btn-full">同意并继续</button>
+        <p class="onboarding-skip"><a id="onb-decline">不同意，停止使用</a></p>
+      </div>
+      <div class="onb-actions" id="onb-password-actions" hidden>
+        <button type="button" id="onb-password-submit" class="btn-full">设置密码并继续</button>
+      </div>
+      <div class="onb-actions" id="onb-network-actions" hidden>
         <p class="onboarding-skip"><a id="onb-later">稍后设置</a><span>稍后也可以从控制台创建或加入网络</span></p>
       </div>
-    </div>
+    </footer>
   </div>
 </div>
 <script src="app.js"></script>

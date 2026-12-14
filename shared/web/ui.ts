@@ -5383,10 +5383,16 @@ function showOnboardingStep(step: "legal" | "password" | "network"): void {
   const legalStep = $("#onb-legal-step") as HTMLElement | null;
   const passwordStep = $("#onb-password-step") as HTMLElement | null;
   const networkStep = $("#onb-network-step") as HTMLElement | null;
+  const legalActions = $("#onb-legal-actions") as HTMLElement | null;
+  const passwordActions = $("#onb-password-actions") as HTMLElement | null;
+  const networkActions = $("#onb-network-actions") as HTMLElement | null;
   if (!ov) return;
   if (legalStep) legalStep.hidden = step !== "legal";
   if (passwordStep) passwordStep.hidden = step !== "password";
   if (networkStep) networkStep.hidden = step !== "network";
+  if (legalActions) legalActions.hidden = step !== "legal";
+  if (passwordActions) passwordActions.hidden = step !== "password";
+  if (networkActions) networkActions.hidden = step !== "network";
   ov.hidden = false;
 }
 
