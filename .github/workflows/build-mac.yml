@@ -48,15 +48,22 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Build snetd daemon
+      - name: Build snetd daemon (universal)
         run: |
+          set -euo pipefail
           export PATH=$PATH:$(go env GOPATH)/bin
           VERSION=$(cat VERSION)
           COMMIT=$(git rev-parse --short HEAD)
           BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath \
-            -ldflags="-s -w -X github.com/S-shidi/snet/shared/buildinfo.Version=${VERSION} -X github.com/S-shidi/snet/shared/buildinfo.Commit=${COMMIT} -X github.com/S-shidi/snet/shared/buildinfo.BuildDate=${BUILD_DATE}" \
-            -o dist/snetd-darwin-arm64 ./cmd/client/snetd
+          mkdir -p dist
+          for arch in arm64 amd64; do
+            CGO_ENABLED=0 GOOS=darwin GOARCH=${arch} go build -trimpath \
+              -ldflags="-s -w -X github.com/S-shidi/snet/shared/buildinfo.Version=${VERSION} -X github.com/S-shidi/snet/shared/buildinfo.Commit=${COMMIT} -X github.com/S-shidi/snet/shared/buildinfo.BuildDate=${BUILD_DATE}" \
+              -o dist/snetd-darwin-${arch} ./cmd/client/snetd
+          done
+          lipo -create -output dist/snetd-darwin-universal \
+            dist/snetd-darwin-arm64 dist/snetd-darwin-amd64
+          lipo -info dist/snetd-darwin-universal
 
       - name: Get Version Info
         id: vars
@@ -70,12 +77,21 @@ jobs:
           set -euo pipefail
           ./frontend/build-frontend.sh
 
-      - name: Build Wails Binary (No Bundle)
+      - name: Build Wails Binary (Universal, No Bundle)
         working-directory: ./desktop-mac-v3
         run: |
           set -euo pipefail
-          CGO_ENABLED=1 go build -tags desktop,production -trimpath -buildvcs=false \
-            -ldflags "-w -s" -o Snet .
+          export MACOSX_DEPLOYMENT_TARGET=12.0
+          export CGO_CFLAGS="-mmacosx-version-min=12.0"
+          export CGO_LDFLAGS="-mmacosx-version-min=12.0"
+          for arch in arm64 amd64; do
+            CGO_ENABLED=1 GOOS=darwin GOARCH=${arch} go build -tags desktop,production -trimpath -buildvcs=false \
+              -ldflags "-w -s" -o "Snet-${arch}" .
+          done
+          lipo -create -output Snet Snet-arm64 Snet-amd64
+          rm -f Snet-arm64 Snet-amd64
+          lipo -info Snet
+          file Snet
 
       - name: Compile Icon Composer Icon
         working-directory: ./desktop-mac-v3/build
@@ -96,7 +112,7 @@ jobs:
             --enable-on-demand-resources NO \
             --development-region en \
             --target-device mac \
-            --minimum-deployment-target 10.13 \
+            --minimum-deployment-target 12.0 \
             --platform macosx; then
             echo "actool failed: compiling appicon.icon requires Xcode 26 / macOS 26 SDK." >&2
             exit 1
@@ -123,9 +139,9 @@ jobs:
           cp Snet "$APP_DIR/Contents/MacOS/Snet"
           chmod +x "$APP_DIR/Contents/MacOS/Snet"
 
-          test -f ../dist/snetd-darwin-arm64
+          test -f ../dist/snetd-darwin-universal
           test -f scripts/install-daemon.sh
-          cp ../dist/snetd-darwin-arm64 "$APP_DIR/Contents/Resources/snetd"
+          cp ../dist/snetd-darwin-universal "$APP_DIR/Contents/Resources/snetd"
           cp scripts/install-daemon.sh "$APP_DIR/Contents/Resources/install-daemon.sh"
           cp build/darwin/icons.icns "$APP_DIR/Contents/Resources/icon.icns"
           cp build/darwin/Assets.car "$APP_DIR/Contents/Resources/Assets.car"
@@ -157,7 +173,7 @@ jobs:
               <key>CFBundleInfoDictionaryVersion</key>
               <string>6.0</string>
               <key>LSMinimumSystemVersion</key>
-              <string>10.13</string>
+              <string>12.0</string>
               <key>LSUIElement</key>
               <true/>
               <key>NSHighResolutionCapable</key>
@@ -169,6 +185,18 @@ jobs:
           echo "=== 检查 .app 结构 ==="
           find "$APP_DIR" -type f
           plutil -lint "$APP_DIR/Contents/Info.plist"
+
+      - name: Verify Universal Binaries
+        working-directory: ./desktop-mac-v3
+        run: |
+          set -euo pipefail
+          lipo -info build/Snet.app/Contents/MacOS/Snet
+          lipo -info build/Snet.app/Contents/Resources/snetd
+          file build/Snet.app/Contents/MacOS/Snet build/Snet.app/Contents/Resources/snetd
+          lipo -archs build/Snet.app/Contents/MacOS/Snet | grep -q x86_64
+          lipo -archs build/Snet.app/Contents/MacOS/Snet | grep -q arm64
+          lipo -archs build/Snet.app/Contents/Resources/snetd | grep -q x86_64
+          lipo -archs build/Snet.app/Contents/Resources/snetd | grep -q arm64
 
       - name: Manual Codesign (Clean Room)
         working-directory: ./desktop-mac-v3

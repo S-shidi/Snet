@@ -179,9 +179,15 @@ tasks:
         fi
       - cp "{{.BIN_DIR}}/{{.APP_NAME}}" "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/MacOS"
       - cp build/darwin/Info.plist "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents"
-      - test -f ../dist/snetd-darwin-arm64
+      - |
+        if [ -f ../dist/snetd-darwin-universal ]; then
+          SNETD_BIN=../dist/snetd-darwin-universal
+        else
+          test -f ../dist/snetd-darwin-arm64
+          SNETD_BIN=../dist/snetd-darwin-arm64
+        fi
       - test -f scripts/install-daemon.sh
-      - cp ../dist/snetd-darwin-arm64 "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources/snetd"
+      - cp "$SNETD_BIN" "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources/snetd"
       - cp scripts/install-daemon.sh "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources/install-daemon.sh"
       - chmod +x "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources/snetd" "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources/install-daemon.sh"
 

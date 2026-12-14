@@ -188,3 +188,43 @@ Tahoe 只原生渲染 Icon Composer 的 `.icon` 图标。只提供旧式 `.icns`
 **注意：logo 图层用 PNG，不用 SVG**
 
 白色主图形放在 `build/appicon.icon/Assets/snet_icon_logo.png`（由 `snet_icon_vector.svg` 渲染出的透明 PNG），`icon.json` 引用这个 PNG。原因是 Icon Composer 的 SVG 渲染器不会把父级 `<g fill="#FFFFFF">` 继承给子 `<path>`，编译后白色图形会消失，只剩带自身 `fill` 的绿点。修改 logo 后需要重新从 SVG 生成该 PNG。
+
+
+## 10. Universal（Apple Silicon + Intel）构建
+
+`Build macOS App` 工作流当前构建通用包：
+
+- `snetd-darwin-arm64` + `snetd-darwin-amd64` → `lipo` 合并
+- Wails App 同时构建 `arm64` 与 `amd64` → `lipo` 合并
+- 同一个 `Snet.app` 同时包含两种架构
+- DMG 仍命名为 `Snet-vX.Y.Z-mac.dmg`
+- 最低系统版本为 macOS 12.0
+
+完成后必须验证：
+
+```bash
+lipo -info Snet.app/Contents/MacOS/Snet
+lipo -info Snet.app/Contents/Resources/snetd
+codesign --verify --deep --strict Snet.app
+```
+
+如果 Apple Silicon runner 上的 `darwin/amd64` CGO 构建失败，替代方案是使用 Intel runner（`macos-13`）构建 amd64，再在最终 job 中合并。
+
+## 11. macOS LAN NAT（原型）
+
+macOS 端新增 `internal/client/lannat_darwin.go`，复用现有 PF 基础设施：
+
+- 独立 PF anchor：`com.apple/snet-lan`
+- 不覆盖 relay gateway 的 `com.apple/snet` anchor
+- 仅处理 IPv4 私有网段与 CGNAT
+- 开启 `net.inet.ip.forwarding`
+- 使用 lan subnet 与委派 route 双重限制 NAT 范围
+- teardown 只清理自己的 anchor，不关闭系统 PF
+
+这是原型实现，发布前必须在 Intel 与 Apple Silicon 真机验证：
+
+- LAN 设备通过 Mac 访问远端委派子网
+- 多网络、多 LAN 接口
+- 与 relay gateway 同时开启
+- snetd 重启后的清理与恢复
+- 不破坏用户已有 PF 规则

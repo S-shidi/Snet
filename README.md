@@ -87,7 +87,7 @@ WireGuard App ──51821/udp─► snetserv（内嵌 Hub, snet-hub0）
 
 > 如果你使用自建协调服务器，请先完成下方「快速部署协调服务端」，再回来安装客户端。
 
-- **macOS（Apple Silicon）**：从 [Latest Release](https://github.com/S-shidi/Snet/releases/latest) 下载 `.dmg`。
+- **macOS（Apple Silicon / Intel，macOS 12+）**：从 [Latest Release](https://github.com/S-shidi/Snet/releases/latest) 下载通用 `.dmg`。
 - **Windows**：从 [Latest Release](https://github.com/S-shidi/Snet/releases/latest) 下载 `Snet-v*-win-Setup.zip`，解压后运行安装程序。
 - **Android**：从 [Latest Release](https://github.com/S-shidi/Snet/releases/latest) 下载 APK。
 - **NAS / Linux**：[Docker 客户端部署](deploy-prod/docker-client/README.md)。
