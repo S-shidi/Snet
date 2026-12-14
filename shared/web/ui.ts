@@ -5290,7 +5290,6 @@ async function ensureDaemon() {
 /* ── First-run onboarding ─────────────────────────────────────── */
 const ONBOARDING_NETWORK_KEY = "snet.onboarding.network.done";
 let onboardingBound = false;
-let onboardingTotalSteps = 0;
 let firstRunPasswordHandler: ((password: string) => Promise<void>) | null = null;
 
 function onboardingNetworkDone(): boolean {
@@ -5379,30 +5378,6 @@ function bindOnboarding(): void {
   });
 }
 
-function updateOnboardingProgress(step: "legal" | "password" | "network"): void {
-  const total = onboardingTotalSteps || 2;
-  const number = step === "legal" ? 1 : total === 3 ? (step === "password" ? 2 : 3) : 2;
-  const current = step === "legal" ? 0 : total === 3 ? (step === "password" ? 1 : 2) : 2;
-  const card = $("#onb-card") as HTMLElement | null;
-  if (card) { card.dataset.step = step; card.dataset.total = String(total); }
-  const count = $("#onb-step-count") as HTMLElement | null;
-  if (count) count.textContent = `${number} / ${total}`;
-  const segs = document.querySelectorAll<HTMLElement>("[data-onb-seg]");
-  const labels = document.querySelectorAll<HTMLElement>("[data-onb-label]");
-  segs.forEach((el) => {
-    const idx = Number(el.dataset.onbSeg);
-    el.hidden = total === 2 && idx === 1;
-    el.classList.toggle("is-done", idx < current);
-    el.classList.toggle("is-current", idx === current);
-  });
-  labels.forEach((el) => {
-    const idx = Number(el.dataset.onbLabel);
-    el.hidden = total === 2 && idx === 1;
-    el.classList.toggle("is-done", idx < current);
-    el.classList.toggle("is-current", idx === current);
-  });
-}
-
 function showOnboardingStep(step: "legal" | "password" | "network"): void {
   const ov = $("#onboarding") as HTMLElement | null;
   const legalStep = $("#onb-legal-step") as HTMLElement | null;
@@ -5412,7 +5387,6 @@ function showOnboardingStep(step: "legal" | "password" | "network"): void {
   if (legalStep) legalStep.hidden = step !== "legal";
   if (passwordStep) passwordStep.hidden = step !== "password";
   if (networkStep) networkStep.hidden = step !== "network";
-  updateOnboardingProgress(step);
   ov.hidden = false;
 }
 
@@ -5423,7 +5397,6 @@ export function showFirstRunGate(
   const ov = $("#onboarding") as HTMLElement | null;
   if (!ov) return;
   bindOnboarding();
-  onboardingTotalSteps = 3;
   firstRunPasswordHandler = onSetPassword;
   if (!skipLegal) {
     const agree = $("#onb-agree") as HTMLInputElement | null;
@@ -5440,7 +5413,6 @@ function maybeShowOnboarding(): void {
   const ov = $("#onboarding") as HTMLElement | null;
   if (!ov) return;
   bindOnboarding();
-  if (!onboardingTotalSteps) onboardingTotalSteps = 2;
   if (!hasAnyCurrentLegal()) {
     try { localStorage.removeItem(ONBOARDING_NETWORK_KEY); } catch {}
     showOnboardingStep("legal");
