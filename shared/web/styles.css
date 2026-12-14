@@ -1536,12 +1536,22 @@ pre.code { user-select: all; }
 }
 #onboarding[hidden] { display: none; }
 .onboarding-card {
-  width: 100%; max-width: 440px; padding: 30px 32px;
+  width: 100%; max-width: 440px; height: 624px; max-height: calc(100dvh - 48px); overflow-y: auto; padding: 30px 32px;
   background: var(--card); border: 1px solid var(--border2); border-radius: 16px;
   box-shadow: var(--shadow); animation: pop .2s ease;
 }
 .onboarding-card h2 { margin: 0 0 6px; font-size: 18px; text-align: center; }
 .onboarding-card h3 { margin: 0 0 10px; font-size: 14px; }
+#onb-legal-step, #onb-password-step, #onb-network-step { min-height: 410px; }
+#onb-legal-step[hidden], #onb-password-step[hidden], #onb-network-step[hidden] { display: none !important; }
+.onb-step-icon {
+  width: 58px; height: 58px; margin: 2px auto 14px; display: grid; place-items: center;
+  border-radius: 18px; color: #fff;
+  background: linear-gradient(140deg, var(--accent), #7c5cff 58%, #3fb68b);
+  box-shadow: 0 10px 26px rgba(79,140,255,.28), inset 0 1px 0 rgba(255,255,255,.22);
+}
+.onb-step-icon svg { width: 28px; height: 28px; }
+#onb-password-submit { margin-top: 16px; }
 .onboarding-logo {
   display: flex; flex-direction: column; align-items: center; gap: 8px;
   margin-bottom: 18px; text-align: center;

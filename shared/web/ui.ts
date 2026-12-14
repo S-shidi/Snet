@@ -3087,7 +3087,7 @@ function openSettingsModal() {
             </div>
             <div class="settings-server-input-row">
               <input id="s-default-server" class="form-control" type="url" value="${esc(status?.defaultServer || "")}" placeholder="例如 https://snet.example.com:8090" autocomplete="off" aria-label="协调服务器地址" ${!status ? "disabled" : ""} />
-              <button id="s-default-server-save" type="button" class="btn sm" ${!status ? "disabled" : ""}>保存</button>
+              <button id="s-default-server-save" type="button" class="btn ghost sm" ${!status ? "disabled" : ""}>保存</button>
             </div>
             <p class="msg" id="s-default-server-msg"></p>
           </div>
