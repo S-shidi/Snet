@@ -224,9 +224,32 @@ func setupSystray(app *application.App, window *application.WebviewWindow, svc *
 		tray.SetIcon(trayIcon)
 	}
 	tray.SetTooltip("Snet")
-	tray.OnClick(func() { tray.OpenMenu() })
+	var trayClickMu sync.Mutex
+	var trayClickTimer *time.Timer
+	tray.OnClick(func() {
+		trayClickMu.Lock()
+		if trayClickTimer != nil {
+			trayClickMu.Unlock()
+			return
+		}
+		trayClickTimer = time.AfterFunc(250*time.Millisecond, func() {
+			application.InvokeSync(func() { tray.OpenMenu() })
+			trayClickMu.Lock()
+			trayClickTimer = nil
+			trayClickMu.Unlock()
+		})
+		trayClickMu.Unlock()
+	})
 	tray.OnRightClick(func() { tray.OpenMenu() })
-	tray.OnDoubleClick(func() { showWindow(window) })
+	tray.OnDoubleClick(func() {
+		trayClickMu.Lock()
+		if trayClickTimer != nil {
+			trayClickTimer.Stop()
+			trayClickTimer = nil
+		}
+		trayClickMu.Unlock()
+		showWindow(window)
+	})
 
 	menu := app.NewMenu()
 	statusItem := menu.Add(trayT("notConnected")).SetBitmap(windowIcon())

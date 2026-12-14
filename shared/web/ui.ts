@@ -314,13 +314,13 @@ function hasAnyCurrentLegal(): boolean {
 }
 
 function syncLegalAcceptance(): void {
-  if (daemonHasCurrentLegal() || !localHasCurrentLegal() || !backend.acceptLegal) return;
+  if (daemonHasCurrentLegal() || !localHasCurrentLegal() || !backend?.acceptLegal) return;
   void backend.acceptLegal(LEGAL_VERSION, legalPlatform()).catch(() => {});
 }
 
 function markLegalAccepted(): void {
   writeLocalLegalAcceptance(legalPlatform());
-  void backend.acceptLegal?.(LEGAL_VERSION, legalPlatform()).catch(() => {});
+  if (backend?.acceptLegal) void backend.acceptLegal(LEGAL_VERSION, legalPlatform()).catch(() => {});
 }
 
 function currentPlatformAssetUrl(): string {
@@ -2659,21 +2659,24 @@ function openCreateModal() {
         <input id="m-name" class="form-control" type="text" placeholder="例如：家庭网络" maxlength="64" autofocus />
       </div>
       <div class="form-field">
-        <div class="form-label-row">
-          <label for="m-server">协调服务器</label>
-          <a class="settings-link" href="https://github.com/S-shidi/Snet/blob/master/docs/server-deployment.md" target="_blank" rel="noopener noreferrer">如何创建协调服务器？</a>
-        </div>
-        <input id="m-server" class="form-control" type="url" value="${esc(defaultServer)}" placeholder="例如 https://snet.example.com:8090" autocomplete="off" />
-        <p class="hint" id="m-policy-note"></p>
-      </div>
-      <div class="form-field">
         <label>虚拟网段</label>
         ${subnetWidgetHTML({ id: "m-subnet", value: suggestedCreateSubnet(), placeholder: "如 10.88.1.0/24", emptyHint: "", chips: false })}
       </div>
-      <div class="form-toggle-row">
-        <div><div class="form-toggle-title">需要审批新成员</div><div class="form-toggle-desc">加入时需你确认</div></div>
-        <label class="switch"><input id="m-approval" type="checkbox" /><span class="slider"></span></label>
-      </div>
+      <details class="form-advanced">
+        <summary>高级配置</summary>
+        <div class="form-field">
+          <div class="form-label-row">
+            <label for="m-server">协调服务器</label>
+            <a class="settings-link" href="https://github.com/S-shidi/Snet/blob/master/docs/server-deployment.md" target="_blank" rel="noopener noreferrer">如何创建协调服务器？</a>
+          </div>
+          <input id="m-server" class="form-control" type="url" value="${esc(defaultServer)}" placeholder="例如 https://snet.example.com:8090" autocomplete="off" />
+          <p class="hint" id="m-policy-note"></p>
+        </div>
+        <div class="form-toggle-row">
+          <div><div class="form-toggle-title">需要审批新成员</div><div class="form-toggle-desc">加入时需你确认</div></div>
+          <label class="switch"><input id="m-approval" type="checkbox" /><span class="slider"></span></label>
+        </div>
+      </details>
       <p class="msg" id="m-result"></p>
     </div>`,
     footer: `<button data-close class="btn ghost">取消</button><button id="m-submit" class="btn">创建网络</button>`,
@@ -3029,14 +3032,14 @@ function openSettingsModal() {
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2.2"/><path d="M2 20h20"/><path d="M8 16h8"/></svg>
           </div>
           <div class="settings-profile-copy">
-            <h2 class="settings-device-name" id="s-device-name">${esc(status?.deviceName || "未设置")}</h2>
+            <div class="settings-device-name-row">
+              <h2 class="settings-device-name" id="s-device-name">${esc(status?.deviceName || "未设置")}</h2>
+              <button type="button" id="s-rename-device" class="btn ghost sm">重命名</button>
+            </div>
             <div class="settings-device-id-row">
               <code class="settings-device-id" id="s-device-id" role="button" tabindex="0" title="点击复制设备 ID" aria-label="点击复制设备 ID">${esc(status?.deviceId || "-")}</code>
             </div>
           </div>
-        </div>
-        <div class="settings-profile-actions">
-          <button type="button" id="s-rename-device" class="btn ghost sm">重命名</button>
         </div>
       </section>
 
@@ -3142,6 +3145,12 @@ function openSettingsModal() {
             <span>邮箱 <a href="mailto:s.shidi@gmail.com">s.shidi@gmail.com</a></span>
             <span>微信 <b>S-shidi</b></span>
           </div>
+        </div>
+      </section>
+
+      <section class="settings-group">
+        <div class="settings-group-head"><h3>更新</h3><span>版本与升级</span></div>
+        <div class="settings-card settings-update">
           <div class="about-version">
             <div class="about-version-main">
               <span>当前版本：<code id="about-version">v${esc(status?.version || "-")}</code></span>
@@ -3149,22 +3158,16 @@ function openSettingsModal() {
             </div>
             <a id="about-release-link" href="https://github.com/S-shidi/Snet/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases ↗</a>
           </div>
-        </div>
-      </section>
-
-      <section class="settings-group">
-        <div class="settings-group-head"><h3>更新</h3><span>版本与升级</span></div>
-        <div class="settings-card settings-update">
           <div class="settings-row">
             <div class="settings-row-main">
               <div class="settings-row-title">软件更新</div>
               <div class="settings-row-desc">检查最新版本并升级客户端</div>
             </div>
-            <span class="about-update" id="about-update">正在检查更新…</span>
-          </div>
-          <div class="about-version-actions">
-            <button type="button" id="btn-check-update" class="btn ghost sm">检查更新</button>
-            <button type="button" id="btn-do-upgrade" class="btn primary sm" hidden>立即升级</button>
+            <div class="settings-row-actions">
+              <span class="about-update" id="about-update">正在检查更新…</span>
+              <button type="button" id="btn-check-update" class="btn ghost sm">检查更新</button>
+              <button type="button" id="btn-do-upgrade" class="btn primary sm" hidden>立即升级</button>
+            </div>
           </div>
 
           <div class="upgrade-docker-box" id="about-docker-upgrade" hidden>
@@ -4072,7 +4075,10 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
         <div class="member-card-name"><span class="member-name-text">${hubName}</span>${rename}</div>
         <div class="member-card-status">${path}</div>
         <div class="member-card-right">
-          <button type="button" class="member-card-ip-btn" data-copy-ip="${esc(nd.ip || "")}" title="${nd.ip ? "点击复制虚拟 IP" : "无虚拟 IP"}" ${nd.ip ? "" : "disabled"}><code class="member-card-ip">${esc(nd.ip || "-")}</code></button>
+          <div class="member-card-ip-wrap">
+            <button type="button" class="member-card-ip-btn" data-copy-ip="${esc(nd.ip || "")}" title="${nd.ip ? "点击复制虚拟 IP" : "无虚拟 IP"}" ${nd.ip ? "" : "disabled"}><code class="member-card-ip">${esc(nd.ip || "-")}</code></button>
+            ${fqdn ? `<button type="button" class="member-card-dns" data-copy-dns="${esc(fqdn)}" title="点击复制域名"><code>${esc(fqdn)}</code></button>` : ""}
+          </div>
           ${hasBody ? `<button type="button" class="member-card-toggle" data-member-toggle aria-expanded="${!collapsed}" aria-label="${collapsed ? "展开详情" : "收起详情"}" title="${collapsed ? "展开" : "收起"}">${chevron}</button>` : ""}
         </div>
       </div>
@@ -4092,13 +4098,7 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="13" height="13" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
           </button>
         </div>
-        ${fqdn ? `<div class="member-card-line member-device-line">
-          <span class="member-card-label">域名</span>
-          <button type="button" class="member-device-id" data-copy-dns="${esc(fqdn)}" title="点击复制域名">
-            <code>${esc(fqdn)}</code>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="13" height="13" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
-          </button>
-        </div>` : ""}`}
+        `}
         ${publicLine}
       </div>
       ${foot}
@@ -5284,6 +5284,7 @@ async function ensureDaemon() {
 /* ── First-run onboarding ─────────────────────────────────────── */
 const ONBOARDING_NETWORK_KEY = "snet.onboarding.network.done";
 let onboardingBound = false;
+let legalGateResolve: ((accepted: boolean) => void) | null = null;
 
 function onboardingNetworkDone(): boolean {
   try { return localStorage.getItem(ONBOARDING_NETWORK_KEY) === "1"; } catch { return false; }
@@ -5311,6 +5312,14 @@ function bindOnboarding(): void {
     }
     if (legalMsg) { legalMsg.className = "msg"; legalMsg.textContent = ""; }
     markLegalAccepted();
+    if (legalGateResolve) {
+      const resolve = legalGateResolve;
+      legalGateResolve = null;
+      const ov = $("#onboarding") as HTMLElement | null;
+      if (ov) ov.hidden = true;
+      resolve(true);
+      return;
+    }
     maybeShowOnboarding();
   });
   $("#onb-decline")?.addEventListener("click", (e) => {
@@ -5325,6 +5334,24 @@ function bindOnboarding(): void {
     const ov = $("#onboarding") as HTMLElement | null;
     if (ov) ov.hidden = true;
   });
+}
+
+export function showLegalGate(): Promise<boolean> {
+  const ov = $("#onboarding") as HTMLElement | null;
+  const legalStep = $("#onb-legal-step") as HTMLElement | null;
+  const networkStep = $("#onb-network-step") as HTMLElement | null;
+  if (!ov || !legalStep) return Promise.resolve(false);
+  bindOnboarding();
+  if (legalStep) legalStep.hidden = false;
+  if (networkStep) networkStep.hidden = true;
+  const agree = $("#onb-agree") as HTMLInputElement | null;
+  const agreeBtn = $("#onb-agree-btn") as HTMLButtonElement | null;
+  const legalMsg = $("#onb-legal-msg") as HTMLElement | null;
+  if (agree) agree.checked = false;
+  if (agreeBtn) agreeBtn.disabled = true;
+  if (legalMsg) { legalMsg.className = "msg"; legalMsg.textContent = ""; }
+  ov.hidden = false;
+  return new Promise((resolve) => { legalGateResolve = resolve; });
 }
 
 function maybeShowOnboarding(): void {

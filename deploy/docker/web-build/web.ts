@@ -2,8 +2,8 @@
  * Thin adapter: provides Backend + auth flow, delegates UI to shared/ui.ts.
  */
 import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq, NetworkCreationPolicy } from "../../../shared/web/types.js";
-import { init, openLegalModal } from "../../../shared/web/ui.js";
-import { writeLocalLegalAcceptance } from "../../../shared/web/legal.js";
+import { init, showLegalGate } from "../../../shared/web/ui.js";
+import { writeLocalLegalAcceptance, readLocalLegalAcceptance, hasCurrentLegalAcceptance } from "../../../shared/web/legal.js";
 import { initI18n } from "../../../shared/web/i18n.js";
 
 const NS = "/ctl";
@@ -508,17 +508,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Setup form
   const setupSubmit = document.getElementById("setup-submit");
-  document.getElementById("setup-legal-link")?.addEventListener("click", (e) => {
-    e.preventDefault();
-    openLegalModal();
-  });
   if (setupSubmit) setupSubmit.addEventListener("click", async (event) => {
     event.preventDefault();
     const pw = (document.getElementById("setup-password") as HTMLInputElement)?.value;
     const pw2 = (document.getElementById("setup-password2") as HTMLInputElement)?.value;
-    const agree = (document.getElementById("setup-agree") as HTMLInputElement)?.checked;
     const result = document.getElementById("setup-result")!;
-    if (!agree) { result.className = "msg"; result.textContent = "请先阅读并勾选同意《用户使用与隐私协议》"; return; }
     if (!pw || pw.length < 8) { result.className = "msg"; result.textContent = "密码至少需要 8 个字符"; return; }
     if (pw !== pw2) { result.className = "msg"; result.textContent = "两次输入不一致"; return; }
     (setupSubmit as HTMLButtonElement).disabled = true;
@@ -566,7 +560,13 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   (async () => {
     const authState = await checkAuth();
-    if (authState === "no_password") { showPage("setup-page"); return; }
+    if (authState === "no_password") {
+      showPage("setup-page");
+      if (!hasCurrentLegalAcceptance(readLocalLegalAcceptance())) {
+        void showLegalGate();
+      }
+      return;
+    }
     if (authState === "needs_login") { showPage("login-page"); return; }
     await routeAfterAuth();
   })();
