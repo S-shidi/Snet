@@ -2109,7 +2109,7 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
 .settings-update .about-version { margin: 0; padding: 0; border-top: 0; justify-content: space-between; }
 .settings-update-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .settings-row-actions { justify-content: flex-end; flex-wrap: wrap; }
-.settings-server-input-row .btn { height: 35px; }
+.settings-server-input-row .btn { height: 34px; }
 .upgrade-docker-box {
   margin-top: 4px;
   padding: 12px 14px;

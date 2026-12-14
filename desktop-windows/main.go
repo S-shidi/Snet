@@ -177,10 +177,6 @@ func toggleTrayNetwork(idx int, want bool, item *application.MenuItem, menu *app
 		trayNetworksMu.Unlock()
 		if err != nil {
 			log.Printf("tray network %s active=%v: %v", n.NID, want, err)
-			application.InvokeSync(func() {
-				item.SetChecked(!want)
-				menu.Update()
-			})
 		}
 	}()
 }
@@ -285,9 +281,12 @@ func setupSystray(app *application.App, window *application.WebviewWindow, svc *
 	for i := 0; i < maxTrayNetworks; i++ {
 		idx := i
 		var item *application.MenuItem
-		item = menu.AddCheckbox("", false).SetHidden(true)
-		item.OnClick(func(ctx *application.Context) {
-			toggleTrayNetwork(idx, ctx.IsChecked(), item, menu)
+		item = menu.Add("").SetBitmap(dotIcon(color.RGBA{R: 239, G: 68, B: 68, A: 255})).SetHidden(true)
+		item.OnClick(func(*application.Context) {
+			trayNetworksMu.Lock()
+			active := idx < len(trayNetworkSnapshot) && trayNetworkSnapshot[idx].Active
+			trayNetworksMu.Unlock()
+			toggleTrayNetwork(idx, !active, item, menu)
 		})
 		networkItems = append(networkItems, item)
 	}
@@ -300,6 +299,9 @@ func setupSystray(app *application.App, window *application.WebviewWindow, svc *
 	routeRoot.Add(trayT("loading")).SetEnabled(false).SetBitmap(blankIcon())
 	ingressRoot := menu.AddSubmenu(trayT("publicAccess"))
 	ingressMenuItem := menu.FindByLabel(trayT("publicAccess"))
+	if ingressMenuItem == nil {
+		ingressMenuItem = menu.ItemAt(3 + maxTrayNetworks + 2)
+	}
 	if ingressMenuItem != nil {
 		ingressMenuItem.SetBitmap(globeIcon()).SetHidden(true)
 	}
@@ -479,7 +481,7 @@ func windowIcon() []byte {
 }
 
 func idIcon() []byte {
-	ink := color.RGBA{R: 105, G: 118, B: 140, A: 255}
+	ink := color.RGBA{R: 0, G: 0, B: 0, A: 255}
 	return makeIcon(func(img *image.RGBA) {
 		drawLine(img, 2, 4, 13, 4, ink)
 		drawLine(img, 2, 4, 2, 12, ink)
@@ -491,7 +493,7 @@ func idIcon() []byte {
 }
 
 func globeIcon() []byte {
-	ink := color.RGBA{R: 105, G: 118, B: 140, A: 255}
+	ink := color.RGBA{R: 0, G: 0, B: 0, A: 255}
 	return makeIcon(func(img *image.RGBA) {
 		drawLine(img, 3, 13, 11, 5, ink)
 		drawLine(img, 7, 4, 12, 4, ink)
@@ -841,13 +843,7 @@ func updateTrayNetworkItems(items []*application.MenuItem, networks []trayNetwor
 			label = network.Name
 		}
 		tooltip := network.Status
-		trayNetworksMu.Lock()
-		busy := trayBusyNetworks[network.NID]
-		trayNetworksMu.Unlock()
 		item.SetLabel(label).SetBitmap(dotIcon(network.Color)).SetTooltip(tooltip).SetHidden(false)
-		if !busy {
-			item.SetChecked(network.Active)
-		}
 	}
 }
 
