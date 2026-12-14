@@ -8,7 +8,7 @@ import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo
 import { $, esc, SPIN, fmtBytes, onlineCount, toast, copyText, renderQR, loadQR, openModal, closeModal, confirmDialog, initTabs } from "./utils.js";
 import { routeCheck, subnetCheck, subnetWidgetHTML, subnetWidgetInit } from "./subnet.js";
 import { getLocalePreference, setLocale } from "./i18n.js";
-import { LEGAL_VERSION, LEGAL_TITLE, legalHTML, readLocalLegalAcceptance, writeLocalLegalAcceptance, hasCurrentLegalAcceptance } from "./legal.js";
+import { LEGAL_VERSION, LEGAL_TITLE, legalHTML, readLocalLegalAcceptance, writeLocalLegalAcceptance, hasCurrentLegalAcceptance, clearLocalLegalAcceptance } from "./legal.js";
 
 // Optional hook: a platform adapter (Android WebView) can call refresh from
 // native code after a background daemon op completes, to reconcile the
@@ -314,7 +314,11 @@ function hasAnyCurrentLegal(): boolean {
 }
 
 function syncLegalAcceptance(): void {
-  if (daemonHasCurrentLegal() || !localHasCurrentLegal() || !backend?.acceptLegal) return;
+  if (daemonHasCurrentLegal()) {
+    clearLocalLegalAcceptance();
+    return;
+  }
+  if (!localHasCurrentLegal() || !backend?.acceptLegal) return;
   void backend.acceptLegal(LEGAL_VERSION, legalPlatform()).catch(() => {});
 }
 
@@ -2673,7 +2677,7 @@ function openCreateModal() {
           <p class="hint" id="m-policy-note"></p>
         </div>
         <div class="form-toggle-row">
-          <div><div class="form-toggle-title">需要审批新成员</div><div class="form-toggle-desc">加入时需你确认</div></div>
+          <div><div class="form-toggle-desc">成员加入需审批</div></div>
           <label class="switch"><input id="m-approval" type="checkbox" /><span class="slider"></span></label>
         </div>
       </details>

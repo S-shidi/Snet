@@ -199,3 +199,7 @@ export function writeLocalLegalAcceptance(platform: string): LegalAcceptance {
 export function hasCurrentLegalAcceptance(record: LegalAcceptance | null | undefined): boolean {
   return !!record && record.version === LEGAL_VERSION;
 }
+
+export function clearLocalLegalAcceptance(): void {
+  try { localStorage.removeItem(LEGAL_STORAGE_KEY); } catch {}
+}
