@@ -2,6 +2,11 @@ name: Build macOS App
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional test release tag (do not start with v)"
+        required: false
+        default: ""
   push:
     branches:
       - feat/per-route-relay-toggle
@@ -250,3 +255,16 @@ jobs:
           files: |
             desktop-mac-v3/build/Snet-v*.dmg
           generate_release_notes: true
+
+      - name: Publish macOS test release
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.release_tag != '' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.release_tag }}
+          target_commitish: ${{ github.sha }}
+          name: "Snet v${{ steps.vars.outputs.VERSION }} macOS test"
+          prerelease: true
+          generate_release_notes: false
+          files: |
+            desktop-mac-v3/build/Snet-v*.dmg
+          fail_on_unmatched_files: true
