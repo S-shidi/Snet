@@ -201,6 +201,9 @@ jobs:
             TERMINAL_APP="/Applications/Utilities/Terminal.app"
           fi
           ln -s "$TERMINAL_APP" "$STAGE/终端.app"
+          cat > "$STAGE/安装命令.txt" <<'TXT'
+          sudo xattr -cr /Applications/Snet.app && open /Applications/Snet.app
+          TXT
           if ! command -v create-dmg >/dev/null 2>&1; then
             brew install create-dmg || true
           fi
@@ -208,12 +211,13 @@ jobs:
             --volname "Snet Installer" \
             --background "dmg-background.png" \
             --window-pos 200 120 \
-            --window-size 900 420 \
-            --icon-size 100 \
-            --icon "Snet.app" 180 190 \
+            --window-size 960 480 \
+            --icon-size 96 \
+            --icon "Snet.app" 160 230 \
             --hide-extension "Snet.app" \
-            --app-drop-link 450 190 \
-            --icon "终端.app" 720 190 \
+            --app-drop-link 390 230 \
+            --icon "安装命令.txt" 625 230 \
+            --icon "终端.app" 830 230 \
             "$DMG_NAME" \
             "$STAGE"; then
             rm -f "$DMG_NAME"

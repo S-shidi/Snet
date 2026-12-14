@@ -5290,6 +5290,7 @@ async function ensureDaemon() {
 /* ── First-run onboarding ─────────────────────────────────────── */
 const ONBOARDING_NETWORK_KEY = "snet.onboarding.network.done";
 let onboardingBound = false;
+let onboardingTotalSteps = 0;
 let firstRunPasswordHandler: ((password: string) => Promise<void>) | null = null;
 
 function onboardingNetworkDone(): boolean {
@@ -5358,6 +5359,16 @@ function bindOnboarding(): void {
   };
   pwBtn?.addEventListener("click", () => { void submitPassword(); });
   pw2?.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); void submitPassword(); } });
+  document.querySelectorAll<HTMLButtonElement>("[data-onb-eye]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const input = document.getElementById(btn.dataset.onbEye || "") as HTMLInputElement | null;
+      if (!input) return;
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      btn.textContent = show ? "隐藏" : "显示";
+      btn.setAttribute("aria-label", show ? "隐藏密码" : "显示密码");
+    });
+  });
   $("#onb-create")?.addEventListener("click", () => { openCreateModal(); });
   $("#onb-join")?.addEventListener("click", () => { openJoinModal(); });
   $("#onb-later")?.addEventListener("click", (e) => {
@@ -5365,6 +5376,30 @@ function bindOnboarding(): void {
     try { localStorage.setItem(ONBOARDING_NETWORK_KEY, "1"); } catch {}
     const ov = $("#onboarding") as HTMLElement | null;
     if (ov) ov.hidden = true;
+  });
+}
+
+function updateOnboardingProgress(step: "legal" | "password" | "network"): void {
+  const total = onboardingTotalSteps || 2;
+  const number = step === "legal" ? 1 : total === 3 ? (step === "password" ? 2 : 3) : 2;
+  const current = step === "legal" ? 0 : total === 3 ? (step === "password" ? 1 : 2) : 2;
+  const card = $("#onb-card") as HTMLElement | null;
+  if (card) { card.dataset.step = step; card.dataset.total = String(total); }
+  const count = $("#onb-step-count") as HTMLElement | null;
+  if (count) count.textContent = `${number} / ${total}`;
+  const segs = document.querySelectorAll<HTMLElement>("[data-onb-seg]");
+  const labels = document.querySelectorAll<HTMLElement>("[data-onb-label]");
+  segs.forEach((el) => {
+    const idx = Number(el.dataset.onbSeg);
+    el.hidden = total === 2 && idx === 1;
+    el.classList.toggle("is-done", idx < current);
+    el.classList.toggle("is-current", idx === current);
+  });
+  labels.forEach((el) => {
+    const idx = Number(el.dataset.onbLabel);
+    el.hidden = total === 2 && idx === 1;
+    el.classList.toggle("is-done", idx < current);
+    el.classList.toggle("is-current", idx === current);
   });
 }
 
@@ -5377,6 +5412,7 @@ function showOnboardingStep(step: "legal" | "password" | "network"): void {
   if (legalStep) legalStep.hidden = step !== "legal";
   if (passwordStep) passwordStep.hidden = step !== "password";
   if (networkStep) networkStep.hidden = step !== "network";
+  updateOnboardingProgress(step);
   ov.hidden = false;
 }
 
@@ -5387,6 +5423,7 @@ export function showFirstRunGate(
   const ov = $("#onboarding") as HTMLElement | null;
   if (!ov) return;
   bindOnboarding();
+  onboardingTotalSteps = 3;
   firstRunPasswordHandler = onSetPassword;
   if (!skipLegal) {
     const agree = $("#onb-agree") as HTMLInputElement | null;
@@ -5403,15 +5440,10 @@ function maybeShowOnboarding(): void {
   const ov = $("#onboarding") as HTMLElement | null;
   if (!ov) return;
   bindOnboarding();
-  const legalStep = $("#onb-legal-step") as HTMLElement | null;
-  const passwordStep = $("#onb-password-step") as HTMLElement | null;
-  const networkStep = $("#onb-network-step") as HTMLElement | null;
+  if (!onboardingTotalSteps) onboardingTotalSteps = 2;
   if (!hasAnyCurrentLegal()) {
     try { localStorage.removeItem(ONBOARDING_NETWORK_KEY); } catch {}
-    if (legalStep) legalStep.hidden = false;
-    if (passwordStep) passwordStep.hidden = true;
-    if (networkStep) networkStep.hidden = true;
-    ov.hidden = false;
+    showOnboardingStep("legal");
     return;
   }
   syncLegalAcceptance();
@@ -5424,10 +5456,7 @@ function maybeShowOnboarding(): void {
     ov.hidden = true;
     return;
   }
-  if (legalStep) legalStep.hidden = true;
-  if (passwordStep) passwordStep.hidden = true;
-  if (networkStep) networkStep.hidden = false;
-  ov.hidden = false;
+  showOnboardingStep("network");
 }
 
 /* ── Event bindings ───────────────────────────────────────────── */

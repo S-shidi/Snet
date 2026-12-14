@@ -173,64 +173,120 @@
 </div>
 
 <div id="onboarding" hidden>
-  <div class="onboarding-card">
-    <div class="onboarding-logo">
-      <img src="snet-logo.svg" width="46" height="46" alt="" />
-      <div class="l-title">欢迎使用 Snet</div>
-      <div class="l-sub">您的私域网络</div>
+  <div class="onboarding-card" id="onb-card" data-step="legal" data-total="3">
+    <header class="onb-head">
+      <div class="onb-brand">
+        <img src="snet-logo.svg" width="30" height="30" alt="" />
+        <div class="onb-brand-copy">
+          <b>Snet</b>
+          <span>您的私域网络</span>
+        </div>
+      </div>
+      <div class="onb-step-count" id="onb-step-count">1 / 3</div>
+    </header>
+
+    <div class="onb-progress" id="onb-progress" aria-hidden="true">
+      <span data-onb-seg="0"></span>
+      <span data-onb-seg="1"></span>
+      <span data-onb-seg="2"></span>
+    </div>
+    <div class="onb-progress-labels" id="onb-progress-labels" aria-hidden="true">
+      <span data-onb-label="0">协议</span>
+      <span data-onb-label="1">密码</span>
+      <span data-onb-label="2">网络</span>
     </div>
 
-    <div id="onb-legal-step">
-      <div class="onb-step-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="m9 13 2 2 4-4"/></svg>
+    <div id="onb-legal-step" class="onb-step">
+      <div class="onb-hero" aria-hidden="true">
+        <svg viewBox="0 0 160 104" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="48" y="17" width="50" height="66" rx="6"/>
+          <path d="M62 33h23M62 43h17M62 53h13" opacity=".7"/>
+          <path d="M102 32h19v44h-19" opacity=".45"/>
+          <circle cx="28" cy="30" r="4"/><circle cx="28" cy="78" r="4"/><circle cx="133" cy="65" r="4"/>
+          <path d="M32 33l11 25M32 74l12-23M121 64l9 1" opacity=".35"/>
+          <path d="M69 66l7 7 15-17"/>
+        </svg>
       </div>
       <h2>使用前请阅读并同意</h2>
-      <p class="auth-desc">本协议说明软件用途、使用规范、数据处理方式及责任边界。不同意请停止使用并卸载本软件。</p>
-      <div class="onboarding-block">
-        <h3>用户使用与隐私协议</h3>
-        <p class="hint">我们会在本地保存设备与网络配置；协调服务器会处理网络成员与路由元数据；公网访问入口可能处理 HTTP 请求日志。</p>
-        <a href="#" id="onb-legal-link" class="settings-link">查看完整协议</a>
-      </div>
-      <div class="field check-row" style="margin-top:14px">
+      <p class="onb-lead">请确认以下数据处理方式，不同意请停止使用并卸载本软件。</p>
+      <ul class="onb-points">
+        <li>本地保存设备、网络与密钥配置</li>
+        <li>协调服务器处理成员、路由与在线状态元数据</li>
+        <li>公网访问入口可能处理请求与访问日志</li>
+      </ul>
+      <p class="onb-link-row"><a href="#" id="onb-legal-link" class="settings-link">查看完整协议</a></p>
+      <div class="field check-row">
         <label><input id="onb-agree" type="checkbox" /> 我已阅读并同意《用户使用与隐私协议》</label>
       </div>
       <p class="msg" id="onb-legal-msg"></p>
-      <button type="button" id="onb-agree-btn" class="btn-full">同意并继续</button>
-      <p class="onboarding-skip"><a id="onb-decline">不同意，停止使用</a></p>
+      <div class="onb-actions">
+        <button type="button" id="onb-agree-btn" class="btn-full">同意并继续</button>
+        <p class="onboarding-skip"><a id="onb-decline">不同意，停止使用</a></p>
+      </div>
     </div>
 
-    <div id="onb-password-step" hidden>
-      <div class="onb-step-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 14v3"/></svg>
+    <div id="onb-password-step" class="onb-step" hidden>
+      <div class="onb-hero" aria-hidden="true">
+        <svg viewBox="0 0 160 104" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="62" y="18" width="36" height="64" rx="7"/>
+          <path d="M77 27h6" opacity=".8"/>
+          <rect x="70" y="53" width="20" height="17" rx="3"/>
+          <path d="M75 53v-4a5 5 0 0 1 10 0v4M80 60v4"/>
+          <circle cx="31" cy="31" r="4"/><circle cx="30" cy="76" r="4"/><circle cx="129" cy="42" r="4"/>
+          <path d="M35 34l24 28M34 72l25-20M113 43l-11 9" opacity=".35"/>
+        </svg>
       </div>
       <h2>设置管理密码</h2>
+      <p class="onb-lead">管理密码用于保护本机 Web 控制台。</p>
       <div class="field">
         <label for="onb-password">新密码</label>
-        <input id="onb-password" class="form-control" type="password" placeholder="至少 8 个字符" autocomplete="new-password" />
+        <div class="onb-password-wrap">
+          <input id="onb-password" class="form-control" type="password" placeholder="至少 8 个字符" autocomplete="new-password" />
+          <button type="button" class="onb-eye" data-onb-eye="onb-password" aria-label="显示密码">显示</button>
+        </div>
       </div>
       <div class="field">
         <label for="onb-password2">确认密码</label>
-        <input id="onb-password2" class="form-control" type="password" placeholder="再次输入" autocomplete="new-password" />
+        <div class="onb-password-wrap">
+          <input id="onb-password2" class="form-control" type="password" placeholder="再次输入" autocomplete="new-password" />
+          <button type="button" class="onb-eye" data-onb-eye="onb-password2" aria-label="显示密码">显示</button>
+        </div>
       </div>
       <p class="msg" id="onb-password-msg"></p>
-      <button type="button" id="onb-password-submit" class="btn-full">设置密码并继续</button>
+      <div class="onb-actions">
+        <button type="button" id="onb-password-submit" class="btn-full">设置密码并继续</button>
+      </div>
     </div>
 
-    <div id="onb-network-step" hidden>
-      <div class="onb-step-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="7" r="2.5"/><circle cx="18" cy="17" r="2.5"/><path d="m8.4 11 7.2-3M8.4 13l7.2 3"/></svg>
+    <div id="onb-network-step" class="onb-step" hidden>
+      <div class="onb-hero" aria-hidden="true">
+        <svg viewBox="0 0 160 104" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="38" cy="52" r="10"/>
+          <circle cx="116" cy="30" r="10"/>
+          <circle cx="116" cy="76" r="10"/>
+          <path d="M48 49l56-16M48 55l56 16" opacity=".5"/>
+          <path d="M116 25v10M111 30h10"/>
+          <path d="M35 48h6v8h-6zM31 52h10" opacity=".8"/>
+        </svg>
       </div>
       <h2>创建或加入第一个网络</h2>
-      <p class="msg" id="onb-network-msg"></p>
-      <div class="onboarding-actions">
-        <button type="button" class="btn-full" id="onb-create">创建网络</button>
-        <button type="button" class="btn-full ghost" id="onb-join">加入网络</button>
+      <div class="onb-choice-grid">
+        <button type="button" class="onb-choice onb-choice-primary" id="onb-create">
+          <span class="onb-choice-title">创建网络</span>
+          <span class="onb-choice-desc">建立一个新的私有网络</span>
+        </button>
+        <button type="button" class="onb-choice" id="onb-join">
+          <span class="onb-choice-title">加入网络</span>
+          <span class="onb-choice-desc">使用邀请链接加入已有网络</span>
+        </button>
       </div>
-      <p class="onboarding-skip"><a id="onb-later">稍后设置</a><span>稍后也可以从控制台创建或加入网络</span></p>
+      <p class="msg" id="onb-network-msg"></p>
+      <div class="onb-actions">
+        <p class="onboarding-skip"><a id="onb-later">稍后设置</a><span>稍后也可以从控制台创建或加入网络</span></p>
+      </div>
     </div>
   </div>
 </div>
-
 <script src="app.js"></script>
 </body>
 </html>
