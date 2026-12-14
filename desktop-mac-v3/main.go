@@ -244,16 +244,30 @@ func setupSystray(app *application.App, window *application.WebviewWindow, svc *
 	tray.SetTooltip("Snet")
 	var trayClickMu sync.Mutex
 	var trayClickTimer *time.Timer
+	var trayLastClick time.Time
 	tray.OnClick(func() {
 		trayClickMu.Lock()
+		now := time.Now()
+		if !trayLastClick.IsZero() && now.Sub(trayLastClick) < 500*time.Millisecond {
+			trayLastClick = time.Time{}
+			if trayClickTimer != nil {
+				trayClickTimer.Stop()
+				trayClickTimer = nil
+			}
+			trayClickMu.Unlock()
+			showWindow(window)
+			return
+		}
+		trayLastClick = now
 		if trayClickTimer != nil {
 			trayClickMu.Unlock()
 			return
 		}
-		trayClickTimer = time.AfterFunc(250*time.Millisecond, func() {
+		trayClickTimer = time.AfterFunc(500*time.Millisecond, func() {
 			application.InvokeSync(func() { tray.OpenMenu() })
 			trayClickMu.Lock()
 			trayClickTimer = nil
+			trayLastClick = time.Time{}
 			trayClickMu.Unlock()
 		})
 		trayClickMu.Unlock()
@@ -261,6 +275,7 @@ func setupSystray(app *application.App, window *application.WebviewWindow, svc *
 	tray.OnRightClick(func() { tray.OpenMenu() })
 	tray.OnDoubleClick(func() {
 		trayClickMu.Lock()
+		trayLastClick = time.Time{}
 		if trayClickTimer != nil {
 			trayClickTimer.Stop()
 			trayClickTimer = nil

@@ -636,17 +636,7 @@ details.cgnat-compact[open] .warn-chevron { transform: rotate(180deg); }
 .member-card-status { display: flex; align-items: center; justify-content: center; justify-self: center; flex: none; }
 .member-card-status .member-summary-state svg { width: 18px; height: 18px; display: block; }
 .member-card-right { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; justify-self: end; }
-.member-card-ip-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; min-width: 0; }
 .member-card-ip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
-.member-card-dns {
-  display: inline-flex; max-width: 100%; border: 0; padding: 0; background: none;
-  color: var(--faint); font: inherit; cursor: pointer; text-align: right;
-}
-.member-card-dns code {
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: var(--dim); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px;
-}
-.member-card-dns:hover code { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
 .member-card-ip-btn {
   display: inline-flex; min-width: 0; max-width: 100%;
   border: 0; background: none; margin: 0; padding: 0;
@@ -2049,14 +2039,11 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
   box-shadow: 0 9px 24px rgba(110,146,255,.26), inset 0 1px 0 rgba(255,255,255,.24);
 }
 .settings-avatar svg { width: 22px; height: 22px; }
-.settings-profile-copy { min-width: 0; flex: 1 1 auto; }
-.settings-device-name-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.settings-profile-copy { min-width: 0; }
 .settings-device-name {
   margin: 0 0 5px; color: var(--text); font-size: 18px; font-weight: 650; line-height: 1.25;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.settings-device-name-row .settings-device-name { margin: 0; flex: 1 1 auto; }
-.settings-device-name-row .btn { flex: none; }
 .settings-device-id-row { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--faint); font-size: 10.5px; }
 .settings-device-id {
   max-width: 260px; padding: 2px 6px; border: 1px solid rgba(148,163,184,.12); border-radius: 5px;
@@ -2117,10 +2104,11 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
 .settings-about .about-version { margin-top: 2px; padding-top: 13px; justify-content: space-between; }
 .about-version-main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .about-version-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.settings-update { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+.settings-update { display: flex; flex-direction: column; gap: 10px; padding: 0; }
 .settings-update .about-version { margin: 0; padding: 0; border-top: 0; justify-content: space-between; }
-.settings-update .settings-row { align-items: center; }
+.settings-update-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .settings-row-actions { justify-content: flex-end; flex-wrap: wrap; }
+.settings-server-input-row .btn { height: 35px; }
 .upgrade-docker-box {
   margin-top: 4px;
   padding: 12px 14px;
@@ -2307,6 +2295,7 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
 
 @media (max-width: 520px) {
   .settings-profile { align-items: flex-start; flex-direction: column; }
+  .settings-profile-actions { width: 100%; justify-content: flex-end; }
   .settings-device-id { max-width: 180px; }
   .settings-row-actions { justify-content: flex-start; }
 }
