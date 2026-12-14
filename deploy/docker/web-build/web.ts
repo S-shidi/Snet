@@ -3,7 +3,7 @@
  */
 import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq, NetworkCreationPolicy } from "../../../shared/web/types.js";
 import { init, showLegalGate } from "../../../shared/web/ui.js";
-import { writeLocalLegalAcceptance, readLocalLegalAcceptance, hasCurrentLegalAcceptance } from "../../../shared/web/legal.js";
+import { LEGAL_VERSION, writeLocalLegalAcceptance, readLocalLegalAcceptance, hasCurrentLegalAcceptance, clearLocalLegalAcceptance } from "../../../shared/web/legal.js";
 import { initI18n } from "../../../shared/web/i18n.js";
 
 const NS = "/ctl";
@@ -562,7 +562,13 @@ document.addEventListener("DOMContentLoaded", () => {
     const authState = await checkAuth();
     if (authState === "no_password") {
       showPage("setup-page");
-      if (!hasCurrentLegalAcceptance(readLocalLegalAcceptance())) {
+      // A fresh daemon must drive first-run state. Stale browser preferences
+      // from an earlier test deployment must not skip the agreement or the
+      // create/join guide.
+      try { localStorage.removeItem("snet.onboarding.network.done"); } catch {}
+      const freshStatus = await backend.status().catch(() => null);
+      if (freshStatus?.legalAcceptedVersion !== LEGAL_VERSION) {
+        clearLocalLegalAcceptance();
         void showLegalGate();
       }
       return;

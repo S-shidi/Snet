@@ -5367,6 +5367,7 @@ function maybeShowOnboarding(): void {
   const legalStep = $("#onb-legal-step") as HTMLElement | null;
   const networkStep = $("#onb-network-step") as HTMLElement | null;
   if (!hasAnyCurrentLegal()) {
+    try { localStorage.removeItem(ONBOARDING_NETWORK_KEY); } catch {}
     if (legalStep) legalStep.hidden = false;
     if (networkStep) networkStep.hidden = true;
     ov.hidden = false;
