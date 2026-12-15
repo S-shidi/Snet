@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -19,6 +20,11 @@ import (
 // firewall configuration. Loading the anchor is idempotent: every call
 // replaces exactly this anchor.
 const relayPFAnchor = "com.apple/snet"
+
+// macPFMu serializes changes to distinct PF anchors. pfctl updates the
+// system-wide firewall; overlapping LAN NAT and relay-gateway updates can
+// otherwise block each other and produce long UI stalls.
+var macPFMu sync.Mutex
 
 var pfInterfaceRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 
@@ -115,6 +121,8 @@ func ensurePFEnabled() error {
 // subnets. Unlike Linux there is no per-rule insertion API: the private PF
 // anchor is replaced as a whole, which also keeps repeated calls idempotent.
 func setupRelayGateway(subnets []string) error {
+	macPFMu.Lock()
+	defer macPFMu.Unlock()
 	valid := make([]string, 0, len(subnets))
 	for _, raw := range subnets {
 		sub := strings.TrimSpace(raw)

@@ -58,17 +58,19 @@ func lanNATInterfaceSubnets(ifaces []string) []lanNATInterfaceSubnet {
 // to the detected LAN subnets and active delegated routes; it does not replace
 // the system's PF rules.
 func setupLANNAT(specs []lanNATSpec, ifaces []string) error {
+	macPFMu.Lock()
+	defer macPFMu.Unlock()
 	if len(specs) == 0 {
-		_ = teardownLANNAT()
+		_ = teardownLANNATUnlocked()
 		return errors.New("当前网络没有已生效的委派路由")
 	}
 	if len(ifaces) == 0 {
-		_ = teardownLANNAT()
+		_ = teardownLANNATUnlocked()
 		return errors.New("未检测到可用的本地 LAN 接口")
 	}
 	lanSubnets := lanNATInterfaceSubnets(ifaces)
 	if len(lanSubnets) == 0 {
-		_ = teardownLANNAT()
+		_ = teardownLANNATUnlocked()
 		return errors.New("未检测到可用的本地 LAN 子网")
 	}
 	entries := make([]lanNATPFEntry, 0, len(specs)*len(lanSubnets))
@@ -82,7 +84,17 @@ func setupLANNAT(specs []lanNATSpec, ifaces []string) error {
 			if route == "" {
 				continue
 			}
+			_, routeNet, err := net.ParseCIDR(route)
+			if err != nil || routeNet.IP.To4() == nil {
+				continue
+			}
+			if ones, _ := routeNet.Mask.Size(); ones == 0 {
+				continue
+			}
 			for _, lan := range lanSubnets {
+				if subnetsOverlap(lan.Subnet, route) {
+					continue
+				}
 				entries = append(entries, lanNATPFEntry{
 					LANInterface: lan.Iface,
 					LANSubnet:    lan.Subnet,
@@ -97,7 +109,7 @@ func setupLANNAT(specs []lanNATSpec, ifaces []string) error {
 		return err
 	}
 	if rules == "" {
-		_ = teardownLANNAT()
+		_ = teardownLANNATUnlocked()
 		return errors.New("没有可用的 IPv4 LAN NAT 规则")
 	}
 	if err := ensureIPForwardingDarwin(); err != nil {
@@ -111,16 +123,31 @@ func setupLANNAT(specs []lanNATSpec, ifaces []string) error {
 	cmd := exec.CommandContext(ctx, "/sbin/pfctl", "-a", lanNATPFAnchor, "-f", "-")
 	cmd.Stdin = strings.NewReader(rules)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		_ = teardownLANNAT()
+		_ = teardownLANNATUnlocked()
 		return fmt.Errorf("加载 LAN NAT PF 规则失败: %w (%s)", err, cleanPFOutput(string(out)))
 	}
 	return nil
 }
 
 func teardownLANNAT() error {
-	// Flush only our private anchor. Never disable PF or touch user rules.
+	macPFMu.Lock()
+	defer macPFMu.Unlock()
+	return teardownLANNATUnlocked()
+}
+
+func teardownLANNATUnlocked() error {
+	// Flush rules, NAT rules and states in our private anchor. `-F rules`
+	// alone leaves nat rules active, so existing LAN connections keep being
+	// translated after LAN NAT is switched off.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_ = exec.CommandContext(ctx, "/sbin/pfctl", "-a", lanNATPFAnchor, "-F", "rules").Run()
-	return nil
+	out, err := exec.CommandContext(ctx, "/sbin/pfctl", "-a", lanNATPFAnchor, "-F", "all").CombinedOutput()
+	if err == nil {
+		return nil
+	}
+	msg := cleanPFOutput(string(out))
+	if strings.Contains(msg, "No such file") || strings.Contains(msg, "not found") {
+		return nil
+	}
+	return fmt.Errorf("清理 LAN NAT PF 规则失败: %w (%s)", err, msg)
 }
