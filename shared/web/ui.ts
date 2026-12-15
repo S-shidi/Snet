@@ -742,6 +742,7 @@ function checkForUpdatesOnce(force = false): Promise<void> {
 /* ── Refresh ──────────────────────────────────────────────────── */
 let refreshing = false;
 let refreshAgain = false;
+let optionalRefreshing = false;
 let lastAndroidNetSig = "";
 
 // Android needs a new VpnService.Builder when the set of joined networks (or
@@ -855,13 +856,14 @@ async function refresh() {
     renderHeader();
     renderNetworks();
     void checkForUpdatesOnce();
-    await Promise.all([refreshOwnerInfo(), refreshPeerSubnets(), refreshWireGuardExports(), refreshIngressInfo()]);
-    renderHeader();
-    renderNetworks();
+    // Render everything the daemon already knows before waiting on the
+    // coordination server. Peer/owner/ingress detail is enrichment and must
+    // never hold the first useful paint or a network toggle response.
     renderNetworkDetail();
     renderStatus();
     maybeShowOnboarding();
     notifyAndroidNetworkConfig();
+    startBackgroundRefresh();
     // Drive the Android VpnService from the authoritative daemon status, not
     // from individual UI actions. This is what starts the TUN after a pending
     // join is approved in the background, and stops it when the last network
@@ -869,6 +871,27 @@ async function refresh() {
     syncAndroidVpnState();
   } while (refreshAgain);
   refreshing = false;
+}
+
+function startBackgroundRefresh(): void {
+  if (optionalRefreshing) return;
+  optionalRefreshing = true;
+  void Promise.all([
+    refreshOwnerInfo(),
+    refreshPeerSubnets(),
+    refreshWireGuardExports(),
+    refreshIngressInfo(),
+  ]).then(() => {
+    if (!status) return;
+    renderHeader();
+    renderNetworks();
+    renderNetworkDetail();
+    renderStatus();
+  }).catch(() => {
+    // Enrichment is best-effort; cached data stays on screen.
+  }).finally(() => {
+    optionalRefreshing = false;
+  });
 }
 
 /* ── Owner info cache ─────────────────────────────────────────── */
@@ -892,7 +915,7 @@ async function refreshOwnerInfo(force = false) {
   await Promise.all(
     ownerNets.map(async (n) => {
       try {
-        ownerInfo[n.networkId] = await withTimeout(backend.netinfo(n.networkId), 5000, "网络详情加载超时");
+        ownerInfo[n.networkId] = await withTimeout(backend.netinfo(n.networkId), 3000, "网络详情加载超时");
       } catch {
         delete ownerInfo[n.networkId];
       }
@@ -930,7 +953,7 @@ async function refreshPeerSubnets(force = false) {
   await Promise.all(
     (status.networks ?? []).map(async (n) => {
       try {
-        const r = await withTimeout(backend.peers(n.networkId), 5000, "成员信息加载超时");
+        const r = await withTimeout(backend.peers(n.networkId), 3000, "成员信息加载超时");
         peerDetails[n.networkId] = r;
         delete peerErrors[n.networkId];
         const list = r.peers ?? [];
@@ -2020,7 +2043,7 @@ async function showMembers(nid: string) {
   }
   const myIp = mine?.ip;
   if (mine?.owner) {
-    const r = await backend.netinfo(nid);
+    const r = await withTimeout(backend.netinfo(nid), 3000, "成员信息加载超时");
     ownerInfo[nid] = r;
     const rows = onlineFirst((r.nodes ?? []).filter((nd) => !nd.isHub), (nd) => nd.ip === myIp || !!nd.online).map((nd) => {
       const online = nd.online ? '<span class="pill ok">在线</span>' : '<span class="pill off">离线</span>';
@@ -2451,8 +2474,8 @@ async function openIngressModal(nid: string) {
   let peers: PeersResp | undefined;
   try {
     [routes, peers] = await Promise.all([
-      backend.ingressRoutes(nid),
-      backend.peers(nid).catch(() => undefined),
+      withTimeout(backend.ingressRoutes(nid), 3000, "公网访问加载超时"),
+      withTimeout(backend.peers(nid), 3000, "成员信息加载超时").catch(() => undefined),
     ]);
   } catch (err) {
     toast(String(err), "err");
@@ -2530,7 +2553,7 @@ async function openIngressModal(nid: string) {
           try {
             await backend.deleteIngress!({ nid, routeId: id });
             toast("已删除");
-            await refreshIngressInfo();
+            await refreshIngressInfo(true);
             // The server revokes the target device's ingress consent when its
             // last mapping is gone; refresh peer/owner snapshots so the
             // "已允许公网访问" note disappears with the now-hidden switch.
@@ -2563,7 +2586,7 @@ async function openIngressModal(nid: string) {
         try {
           await backend.createIngress!({ nid, targetNodeId: target.value, domain: domain.value.trim(), scheme: scheme.value, port: Number(port.value) });
           toast("已添加公网访问");
-          await refreshIngressInfo();
+          await refreshIngressInfo(true);
           renderNetworkDetail();
           await openIngressModal(nid);
         } catch (err) {
@@ -4389,7 +4412,7 @@ async function openNetworkDetailModal(nid: string) {
     footer: `<button data-close class="btn ghost">关闭</button>`,
     onBody: (body) => {
       const pre = body.querySelector<HTMLElement>("#net-detail-json");
-      void backend.netinfo(nid).then((r) => {
+      void withTimeout(backend.netinfo(nid), 3000, "网络详情加载超时").then((r) => {
         ownerInfo[nid] = r;
         if (pre && body.isConnected) pre.textContent = formatSafe(r);
       }).catch((e) => {
@@ -4420,12 +4443,17 @@ async function deleteNetworkFromDetail(nid: string, btn: HTMLButtonElement) {
   }
 }
 
-async function refreshIngressInfo(): Promise<void> {
+let lastIngressFetch = 0;
+
+async function refreshIngressInfo(force = false): Promise<void> {
   if (!backend.ingressRoutes) return;
+  const now = Date.now();
+  if (!force && now - lastIngressFetch < 10000) return;
+  lastIngressFetch = now;
   const nets = (status?.networks ?? []).filter((n) => n.serverState !== "gone");
   await Promise.all(nets.map(async (n) => {
     try {
-      ingressInfo[n.networkId] = await withTimeout(backend.ingressRoutes!(n.networkId), 5000, "公网访问加载超时");
+      ingressInfo[n.networkId] = await withTimeout(backend.ingressRoutes!(n.networkId), 3000, "公网访问加载超时");
     } catch {
       // Keep the last known list; retry on the next refresh.
     }
@@ -4437,7 +4465,7 @@ async function refreshWireGuardExports(force = false): Promise<void> {
   const ownerNets = (status?.networks ?? []).filter((n) => n.owner);
   await Promise.all(ownerNets.map(async (n) => {
     try {
-      const items = await withTimeout(backend.wireguardExports(n.networkId), 5000, "WireGuard 配置加载超时");
+      const items = await withTimeout(backend.wireguardExports(n.networkId), 3000, "WireGuard 配置加载超时");
       const m: Record<string, WireGuardExport> = {};
       for (const e of items) m[e.nodeId] = e;
       wgExports[n.networkId] = m;
@@ -4836,8 +4864,8 @@ async function openNetworkDetail(nid: string) {
   renderNetworkDetail();
   try {
     const [peers, info] = await Promise.all([
-      withTimeout(backend.peers(nid), 5000, "成员信息加载超时"),
-      backend.netinfo(nid),
+      withTimeout(backend.peers(nid), 3000, "成员信息加载超时"),
+      withTimeout(backend.netinfo(nid), 3000, "网络详情加载超时"),
     ]);
     peerDetails[nid] = peers;
     ownerInfo[nid] = info;
@@ -5142,7 +5170,7 @@ function bindNetworkDetailEvents() {
         await backend.setIngressAllowed({ nid, nodeId, allow });
         ingressAllowBusy.delete(key);
         renderNetworkDetail();
-        void refreshIngressInfo().then(() => renderNetworkDetail()).catch(() => {});
+        void refreshIngressInfo(true).then(() => renderNetworkDetail()).catch(() => {});
         void refreshPeerSubnets(true).then(() => renderNetworkDetail()).catch(() => {});
       } catch (err) {
         ingressAllowBusy.delete(key);

@@ -9,4 +9,6 @@ func setupRelayGateway(subnets []string) error {
 	return ErrRelayGatewayUnsupported
 }
 
+func teardownRelayGateway(_ []string) error { return nil }
+
 func relayGatewaySupported() bool { return false }

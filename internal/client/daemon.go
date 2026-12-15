@@ -378,6 +378,14 @@ type Daemon struct {
 	lanNATApplyMu    sync.Mutex
 	lanNATPendingKey string
 	lanNATClean      bool
+	// relayGateway* mirror the LAN NAT workers: relay gateway PF setup must
+	// not block daemon status, network tabs, or member detail requests.
+	relayGatewaySeq        uint64
+	relayGatewayApplyMu    sync.Mutex
+	relayGatewayPendingKey string
+	relayGatewayKey        string
+	relayGatewaySubnets    []string
+	relayGatewayClean      bool
 	// relayErr records why the local relay gateway setup failed (empty when
 	// the gateway is healthy or not enabled). It is reported to the
 	// coordination server so delegated routes stay pending with a reason.
@@ -4266,15 +4274,88 @@ func (d *Daemon) runLANNATAsync(seq uint64, specs []lanNATSpec, ifaces []string,
 func (d *Daemon) applyRelayGatewayLocked() {
 	if !d.cfg.RelayAllowed() {
 		d.relayErr = ""
+		if d.relayGatewayClean {
+			return
+		}
+		old := append([]string(nil), d.relayGatewaySubnets...)
+		if lanNATAsync() {
+			d.relayGatewaySeq++
+			seq := d.relayGatewaySeq
+			d.relayGatewayPendingKey = ""
+			d.relayGatewayClean = true
+			go d.runRelayGatewayAsync(seq, old, "", false)
+			return
+		}
+		_ = teardownRelayGateway(old)
+		d.relayGatewayKey = ""
+		d.relayGatewaySubnets = nil
+		d.relayGatewayClean = true
 		return
 	}
 	subnets := relayGatewaySubnets(d.cfg.Networks)
+	sort.Strings(subnets)
+	key := strings.Join(subnets, ",")
+	if key == d.relayGatewayKey || key == d.relayGatewayPendingKey {
+		return
+	}
+	d.relayGatewayClean = false
+	if lanNATAsync() {
+		d.relayGatewaySeq++
+		seq := d.relayGatewaySeq
+		d.relayGatewayPendingKey = key
+		go d.runRelayGatewayAsync(seq, subnets, key, true)
+		return
+	}
 	if err := setupRelayGateway(subnets); err != nil {
 		d.relayErr = describeRelayGatewayError(err)
 		log.Printf("relay gateway setup failed: %v", err)
 		return
 	}
 	d.relayErr = ""
+	d.relayGatewayKey = key
+	d.relayGatewaySubnets = append([]string(nil), subnets...)
+	d.relayGatewayClean = false
+}
+
+// runRelayGatewayAsync applies a relay-gateway PF/IP-forwarding plan outside
+// d.mu. Only the newest plan publishes its result.
+func (d *Daemon) runRelayGatewayAsync(seq uint64, subnets []string, key string, enabled bool) {
+	d.relayGatewayApplyMu.Lock()
+	defer d.relayGatewayApplyMu.Unlock()
+	d.mu.Lock()
+	current := seq == d.relayGatewaySeq
+	d.mu.Unlock()
+	if !current {
+		return
+	}
+	var err error
+	if enabled {
+		err = setupRelayGateway(subnets)
+	} else {
+		err = teardownRelayGateway(subnets)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if seq != d.relayGatewaySeq {
+		return
+	}
+	d.relayGatewayPendingKey = ""
+	if err != nil {
+		d.relayErr = describeRelayGatewayError(err)
+		d.relayGatewayClean = false
+		log.Printf("relay gateway apply failed: %v", err)
+		return
+	}
+	d.relayErr = ""
+	if !enabled {
+		d.relayGatewayKey = ""
+		d.relayGatewaySubnets = nil
+		d.relayGatewayClean = true
+		return
+	}
+	d.relayGatewayKey = key
+	d.relayGatewaySubnets = append([]string(nil), subnets...)
+	d.relayGatewayClean = false
 }
 
 // publishRelayCapabilityLocked reports this node's gateway capability to the

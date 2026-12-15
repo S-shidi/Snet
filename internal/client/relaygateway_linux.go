@@ -236,4 +236,25 @@ func setupRelayGateway(subnets []string) error {
 	return nil
 }
 
+func teardownRelayGateway(subnets []string) error {
+	bin := iptablesBin()
+	if bin == "" {
+		return nil
+	}
+	for _, raw := range subnets {
+		sub := strings.TrimSpace(raw)
+		if sub == "" {
+			continue
+		}
+		for _, args := range [][]string{
+			{"-s", sub, "-j", "ACCEPT"},
+			{"-d", sub, "-j", "ACCEPT"},
+		} {
+			_ = exec.Command(bin, append([]string{"-t", "filter", "-D", "FORWARD"}, args...)...).Run()
+		}
+		_ = exec.Command(bin, "-t", "nat", "-D", "POSTROUTING", "-s", sub, "-j", "MASQUERADE").Run()
+	}
+	return nil
+}
+
 func relayGatewaySupported() bool { return true }

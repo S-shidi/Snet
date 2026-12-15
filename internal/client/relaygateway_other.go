@@ -9,3 +9,5 @@ package client
 func setupRelayGateway(subnets []string) error {
 	return ErrRelayGatewayUnsupported
 }
+
+func teardownRelayGateway(_ []string) error { return nil }

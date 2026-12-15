@@ -159,4 +159,20 @@ func setupRelayGateway(subnets []string) error {
 	return nil
 }
 
+func teardownRelayGateway(_ []string) error {
+	macPFMu.Lock()
+	defer macPFMu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "/sbin/pfctl", "-a", relayPFAnchor, "-F", "all").CombinedOutput()
+	if err == nil {
+		return nil
+	}
+	msg := cleanPFOutput(string(out))
+	if strings.Contains(msg, "No such file") || strings.Contains(msg, "not found") {
+		return nil
+	}
+	return fmt.Errorf("清理中继网关 PF 规则失败: %w (%s)", err, msg)
+}
+
 func relayGatewaySupported() bool { return true }
