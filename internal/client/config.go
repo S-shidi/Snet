@@ -392,7 +392,8 @@ func (c *Config) Save() error {
 
 // SaveAt persists the config to an explicit path, creating parent dirs.
 func (c *Config) SaveAt(path string) error {
-	if dir := filepath.Dir(path); dir != "." {
+	dir := filepath.Dir(path)
+	if dir != "." {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
 		}
@@ -401,5 +402,39 @@ func (c *Config) SaveAt(path string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0o600)
+	// Write to a sibling temp file and rename. A crash or SIGTERM while
+	// saving must not leave a truncated config behind: losing config.json
+	// loses the legal acceptance, which would re-open first-run onboarding.
+	tmp, err := os.CreateTemp(dir, ".snet-config-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		// Windows cannot replace an existing file with Rename. Keep the
+		// fallback only there; Unix keeps the atomic path above.
+		if removeErr := os.Remove(path); removeErr != nil && !os.IsNotExist(removeErr) {
+			return err
+		}
+		if renameErr := os.Rename(tmpName, path); renameErr != nil {
+			return renameErr
+		}
+	}
+	return nil
 }
