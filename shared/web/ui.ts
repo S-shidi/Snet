@@ -2837,14 +2837,25 @@ async function ensureSnetForServices(nid: string): Promise<boolean> {
   if (!ok) return false;
   try {
     await backend.updateSettings({ nid, name: "", subnet: "", approvalRequired: null, dnsEnabled: true });
-    await refresh();
-    await refreshOwnerInfo(true).catch(() => {});
-    const updated = (status?.networks ?? []).find((n) => n.networkId === nid);
-    if (!updated || !networkDnsDomain(updated, peerDetails[nid])) {
-      toast("已保存，但 .snet 域名尚未生效，请稍后重试", "err");
-      return false;
+    // The server may take a moment to publish the generated .snet label and
+    // Hub DNS address. Poll briefly so the first click can continue straight
+    // into the services form instead of asking the user to click again.
+    for (let i = 0; i < 6; i++) {
+      await refresh();
+      await refreshOwnerInfo(true).catch(() => {});
+      const updated = (status?.networks ?? []).find((n) => n.networkId === nid);
+      if (networkDnsDomain(updated, peerDetails[nid])) return true;
+      try {
+        const p = await backend.peers(nid);
+        peerDetails[nid] = p;
+        if (networkDnsDomain(updated, p)) return true;
+      } catch {
+        // Keep polling; the daemon may still be applying the new settings.
+      }
+      await sleep(300);
     }
-    return true;
+    toast("已保存，但 .snet 域名尚未生效，请稍后重试", "err");
+    return false;
   } catch (e) {
     toast(`开启 .snet 域名失败: ${String(e).replace(/^Error:\s*/, "")}`, "err");
     return false;
@@ -3001,9 +3012,10 @@ function openServicesModal(nid: string) {
         if (!label) { msgEl.textContent = "请输入子域名"; return; }
         if (ipv4ToInt(targetIp) === null) { msgEl.textContent = "请输入有效的 IPv4 地址"; return; }
         if (portRaw && (!Number.isInteger(port) || port < 1 || port > 65535)) { msgEl.textContent = "端口必须在 1-65535 之间，或留空"; return; }
-        if (!editingLabel && draft.some((s) => s.label === label)) { msgEl.textContent = `子域名 ${label} 已存在`; return; }
-        const svc: NetworkService = { name, label, targetIp, port: port || 0, scheme };
+        if (["hub","localhost","www","api","dns","gateway","mail","snet"].includes(label)) { msgEl.textContent = `子域名 ${label} 为保留名称`; return; }
         const idx = editingLabel ? draft.findIndex((s) => s.label === editingLabel) : -1;
+        if (draft.some((s, i) => i !== idx && s.label === label)) { msgEl.textContent = `子域名 ${label} 已存在`; return; }
+        const svc: NetworkService = { name, label, targetIp, port: port || 0, scheme };
         if (idx >= 0) draft[idx] = svc; else draft.push(svc);
         editingLabel = "";
         nameEl.value = ""; labelEl.value = ""; ipEl.value = ""; portEl.value = "";
@@ -4530,7 +4542,6 @@ function serviceSummaryHTML(n: NetInfo, services: NetworkService[] | undefined, 
   if (services === undefined) empty = "加载中…";
   else if (!dnsReady) empty = "需先开启 .snet 域名与中继 HUB 后配置";
   else if (canManage) empty = "暂未配置快捷服务，点击右上角配置";
-  else return "";
 
   return `<section class="subnet-route-summary service-summary" ${cardSectionAttrs("services")} aria-label="快捷服务">
     <div class="subnet-route-summary-head" ${cardHeadAttrs("services")}><h3>快捷服务</h3><span class="hint">${list.length} 个</span>${cardHeadRight(`<div class="detail-head-actions">${config}</div>`, "services")}</div>
