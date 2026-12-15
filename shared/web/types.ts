@@ -267,7 +267,7 @@ export interface Backend {
   /** Create a public ingress route (owner only) */
   createIngress?(params: CreateIngressReq & { nid: string }): Promise<IngressRoute>;
   /** Update/delete a public ingress route (owner only) */
-  updateIngress?(params: { nid: string; routeId: string; enabled?: boolean; domain?: string; scheme?: string; port?: number }): Promise<IngressRoute>;
+  updateIngress?(params: { nid: string; routeId: string; targetNodeId?: string; enabled?: boolean; domain?: string; scheme?: string; port?: number }): Promise<IngressRoute>;
   deleteIngress?(params: { nid: string; routeId: string }): Promise<void>;
   /** Permit/deny public ingress for this device (device only) */
   setIngressAllowed?(params: { nid: string; nodeId: string; allow: boolean }): Promise<void>;
