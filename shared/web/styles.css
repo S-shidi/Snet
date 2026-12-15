@@ -2448,11 +2448,11 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
 }
 
 /* ── public ingress exposure warning ─────────────────────────── */
-.subnet-route-summary.ingress-exposed {
+.detail-card.ingress-exposed {
   border-color: rgba(217,161,58,.4);
   background: rgba(217,161,58,.08);
 }
-.subnet-route-summary.ingress-exposed .subnet-route-summary-head h3 { color: var(--warn); }
+.detail-card.ingress-exposed .detail-card-title h3 { color: var(--warn); }
 .ingress-exposure-note {
   display: flex; align-items: flex-start; gap: 7px;
   margin: 0 0 9px; color: var(--warn); font-size: 11.5px; line-height: 1.5;
@@ -2553,4 +2553,52 @@ body.app-booting #header-more { visibility: hidden !important; pointer-events: n
 @media (max-width: 560px) {
   .services-form-grid { grid-template-columns: minmax(0, 1fr); }
   .service-url { font-size: 11px; padding-right: 30px; }
+}
+
+
+/* ── Unified detail cards ───────────────────────────────────── */
+.detail-card {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(17,24,39,.42);
+}
+.detail-card-head {
+  display: flex; align-items: center; gap: 8px;
+  min-height: 32px; margin-bottom: 8px;
+  cursor: pointer; user-select: none;
+}
+.detail-card-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.detail-card-title h3 {
+  margin: 0; color: var(--text); font-size: 13px; font-weight: 700; line-height: 1.2;
+}
+.detail-card-title .hint { font-size: 11px; color: var(--dim); }
+[data-collapsed="1"] .detail-card-head { margin-bottom: 0; }
+.icon-btn {
+  width: 28px; height: 28px; padding: 0 !important;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.icon-btn svg { width: 15px; height: 15px; display: block; }
+.route-edit svg, .route-del svg { width: 14px; height: 14px; display: block; }
+.services-form-row {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) 120px;
+  gap: 10px 12px;
+  margin-top: 10px;
+}
+.service-warning {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  padding: 10px 12px; margin-bottom: 12px;
+  border: 1px solid rgba(245,158,11,.35); border-radius: 8px;
+  background: rgba(245,158,11,.10); color: var(--warn);
+  font-size: 12px; line-height: 1.5;
+}
+.service-unavailable-note {
+  margin: 2px 0 8px; padding: 8px 10px; border-radius: 7px;
+  background: rgba(245,158,11,.10); color: var(--warn);
+  font-size: 11.5px; line-height: 1.5;
+}
+@media (max-width: 560px) {
+  .services-form-row { grid-template-columns: minmax(0, 1fr); }
+  .service-warning { flex-direction: column; align-items: stretch; }
 }

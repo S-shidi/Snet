@@ -9,6 +9,7 @@ type NetworkService struct {
 	TargetIP string `json:"targetIp"`
 	Port     int    `json:"port,omitempty"`
 	Scheme   string `json:"scheme,omitempty"`
+	Domain   string `json:"domain,omitempty"`
 }
 
 type setServicesReq struct {

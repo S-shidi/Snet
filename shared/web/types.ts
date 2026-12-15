@@ -199,7 +199,7 @@ export type IngressRoute = {
   updatedAt?: number;
 };
 export type CreateIngressReq = { targetNodeId: string; domain: string; scheme?: string; port: number };
-export type NetworkService = { name: string; label: string; targetIp: string; port?: number; scheme?: "http" | "https" };
+export type NetworkService = { name: string; label: string; targetIp: string; port?: number; scheme?: "http" | "https"; domain?: string };
 export type IngressEdgeRoute = { id: string; domain: string; upstream: string; scheme: string; port: number };
 
 export type NetNode = { id: string; ip: string; publicKey?: string; deviceId?: string; deviceName?: string; dnsName?: string; online?: boolean; role?: string; natType?: string; allowRelay?: boolean; relayError?: string; endpoint?: string; endpointV6?: string; publicIPv4?: string; publicIPv6?: string; isHub?: boolean; allowIngress?: boolean };
