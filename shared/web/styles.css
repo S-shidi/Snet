@@ -2602,3 +2602,29 @@ body.app-booting #header-more { visibility: hidden !important; pointer-events: n
   .services-form-row { grid-template-columns: minmax(0, 1fr); }
   .service-warning { flex-direction: column; align-items: stretch; }
 }
+
+/* ── Network detail header: name left, actions right, badges wrap ── */
+.detail-title-row {
+  display: flex; align-items: flex-start; gap: 10px; flex-wrap: nowrap; min-width: 0;
+}
+.detail-title-main {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  min-width: 0; flex: 1 1 auto;
+}
+.detail-title-main .detail-title {
+  min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.detail-title-row > .detail-head-actions { margin-left: 0; flex: none; align-self: flex-start; }
+
+/* ── Spacing between detail cards ───────────────────────────── */
+.detail-card + .detail-card { margin-top: 8px; }
+
+/* ── Creator member rows (same divider list as the member view) ── */
+.member-owner-actions {
+  grid-column: 1 / -1;
+  display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px;
+  padding: 2px 0 8px;
+}
+.member-owner-actions .btn { height: 24px; padding: 0 9px; font-size: 11px; }
+.member-owner-actions .btn svg { width: 12px; height: 12px; }
+.route-actions .icon-btn { width: 24px; height: 24px; }

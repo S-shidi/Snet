@@ -1855,8 +1855,8 @@ async function openSubnetRouteModal(nid: string) {
           <td><code class="route-cidr">${esc(rt.cidr)}</code>${(() => { const c = routeCheck(rt.cidr); return c.ok && c.scope === "public" ? `<span class="pill warn route-scope">公网出口</span>` : ""; })()}${why}</td>
           <td><span class="route-badge ${badgeClass}">${badgeText}</span></td>
           <td class="route-actions">
-            <button type="button" class="route-edit" data-edit-route="${esc(rt.targetNodeId)}|${esc(rt.cidr)}" title="编辑该路由" aria-label="编辑该路由">${ICON_EDIT}</button>
-            <button type="button" class="route-del" data-del-route="${esc(rt.targetNodeId)}|${esc(rt.cidr)}" title="删除该路由" aria-label="删除该路由">${ICON_DELETE}</button>
+            <button type="button" class="btn ghost sm icon-btn" data-edit-route="${esc(rt.targetNodeId)}|${esc(rt.cidr)}" title="编辑该路由" aria-label="编辑该路由">${ICON_EDIT}</button>
+            <button type="button" class="btn danger ghost sm icon-btn" data-del-route="${esc(rt.targetNodeId)}|${esc(rt.cidr)}" title="删除该路由" aria-label="删除该路由">${ICON_DELETE}</button>
           </td>
         </tr>`;
       })
@@ -4582,8 +4582,7 @@ function serviceSummaryHTML(n: NetInfo, services: NetworkService[] | undefined, 
     : "";
   let empty = "";
   if (services === undefined) empty = "加载中…";
-  else if (!dnsReady) empty = "需先开启 .snet 域名与中继 HUB 后配置";
-  else if (canManage) empty = "暂未配置快捷服务，点击右上角配置";
+  else if (canManage) empty = dnsReady ? "暂未配置快捷服务，点击右上角配置" : "暂未配置快捷服务，点击右上角配置（开启 .snet 域名后生效）";
 
   const notice = unavailable
     ? `<div class="service-unavailable-note" role="note">快捷服务暂不可用：所依赖的中继 HUB 与 .snet 域名已关闭。开启后将自动恢复。</div>`
@@ -4603,24 +4602,18 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
     : "";
   if (!r) return detailCardHTML({ card: "members", title: "成员", hint: "加载中…", actions: `<div class="detail-head-actions">${invite}</div>`, body: `<p class="hint member-empty">${peerErrors[n.networkId] ? "该网络已失效或加载失败" : "正在获取成员信息…"}</p>` });
   const self = r.self;
-
-  // A stopped network has no live tunnel, so peer snapshots from before the
-  // disconnect must not keep rendering "online"/"relay" labels.
   const connected = n.active === true && n.serverState !== "gone";
   const list = sortMemberList(self ? [self, ...(r.peers ?? [])] : (r.peers ?? []), self, connected)
     .filter((nd) => !nd.isHub);
   if (!list.length) return detailCardHTML({ card: "members", title: "成员", hint: "0 位", actions: `<div class="detail-head-actions">${invite}</div>`, body: `<p class="hint member-empty">暂无成员信息</p>` });
   const directMap: Record<string, PeerDirect> = n.relayPath?.peerDirect ?? {};
   const relayReady = (n.relayPath?.relayReady ?? 0) > 0;
-  const cardArrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg>';
-  const cardCross = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
-  const chevron = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
-  const cards = list.map((nd) => {
+  const arrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg>';
+  const cross = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
+  const rows = list.map((nd) => {
     const isSelf = nd.ip === n.ip || (!!self && nd.id === self.id);
     const online = connected && !!nd.online;
     const pd = directMap[nd.id];
-    // Same status symbol as the member view: arrow for online, cross for
-    // offline; a "本设备" pill for the current device.
     let state: "self" | "direct" | "relay" | "offline";
     let label: string;
     if (isSelf) {
@@ -4633,113 +4626,46 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
       else if (p === "relay") { state = "relay"; label = "在线 · 与节点中继"; }
       else { state = "relay"; label = "在线 · 正在尝试直连，当前使用中继"; }
     }
-    const path = isSelf
+    const stateHTML = isSelf
       ? '<span class="member-summary-self" role="status" title="当前设备">本设备</span>'
-      : `<span class="member-summary-state ${state}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${state === "offline" ? cardCross : cardArrow}</span>`;
+      : `<span class="member-summary-state ${state}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${state === "offline" ? cross : arrow}</span>`;
     const role = String(isSelf ? selfRole : (nd.role || "member")).trim().toLowerCase();
     const crown = role === "owner" && !nd.isHub
       ? `<span class="network-owner-mark" title="我创建的网络" aria-label="我创建的网络">${ICON_CROWN}</span>`
       : "";
     const dotOnline = isSelf ? connected : online;
     const statusDot = `<span class="status-dot ${dotOnline ? "ok" : "off"}" title="${dotOnline ? "在线" : "离线"}"></span>`;
-    const shownDeviceName = selfAwareDeviceName(nd, isSelf);
-    const deviceName = shownDeviceName || (nd.deviceId || "").slice(0, 8);
-    const nameHTML = deviceName ? (shownDeviceName ? esc(deviceName) : `<span class="muted mono">${esc(deviceName)}</span>`) : "-";
-    const hubName = nd.isHub
-      ? `<span class="hub-name">${statusDot}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M17.5 19a4.5 4.5 0 0 0 .5-8.97A6.5 6.5 0 0 0 5.2 12.2 3.5 3.5 0 0 0 6.5 19h11Z"/></svg> 中继HUB</span>`
-      : `${statusDot}${crown}${nameHTML}`;
-    const selfPublic = n.relayPath?.publicIP || nd.publicIPv4 || (isPublicEndpoint4(nd.endpoint) ? nd.endpoint : "");
-    const peerPublic = [nd.publicIPv4, pd?.public, pd?.addr, pd?.lan, nd.endpoint].find(isPublicEndpoint4) || "";
-    const public4 = isSelf
-      ? (selfPublic || "未检测到公网地址")
-      : (peerPublic || "未检测到公网地址");
-    const selfV6 = nd.publicIPv6 || nd.endpointV6 || "";
-    const public6 = isSelf ? (selfV6 || "未检测到IPv6信息") : (pd?.ipv6 || nd.endpointV6 || "-");
-    const showPublic6 = isSelf ? true : public6 !== "-" && public6 !== public4;
-    const last = isSelf
-      ? (connected ? "当前设备" : "已断开")
-      : (connected ? lastActiveLabel(pd, online) : "未连接");
-    const publicLine = canManage && !nd.isHub
-      ? `<div class="member-card-line member-card-public"><span class="member-card-label">公网 IP</span><span class="member-card-value"><code class="member-endpoint">${esc(public4)}</code>${showPublic6 ? `<code class="member-endpoint member-endpoint-v6">${esc(public6)}</code>` : ""}</span></div>`
-      : "";
-    const fqdn = nd.dnsName && n.dnsDomain ? `${nd.dnsName}.${n.dnsDomain}` : "";
+    const name = selfAwareDeviceName(nd, isSelf) || (nd.deviceId || "").slice(0, 8) || (nd.id || "").slice(0, 8);
+    const fqdn = nd.dnsName && (n.dnsDomain || r?.dnsDomain) ? `${nd.dnsName}.${n.dnsDomain || r?.dnsDomain}` : "";
     const dnsUrl = fqdn ? `http://${fqdn}` : "";
     const wgExport = nd.deviceId?.startsWith("wg-") ? wgExports[n.networkId]?.[nd.id] : undefined;
+    const rename = nd.isHub ? "" : isSelf
+      ? `<button type="button" class="btn ghost sm member-row-action" data-detail-rename="${esc(localDeviceName() || nd.deviceName || "")}" title="重命名设备" aria-label="重命名设备">${ICON_EDIT}<span>重命名</span></button>`
+      : `<button type="button" class="btn ghost sm member-row-action" data-detail-rename-node="${esc(nd.id)}" data-rename-name="${esc(nd.deviceName || "")}" data-rename-nid="${esc(n.networkId)}" title="重命名设备" aria-label="重命名设备">${ICON_EDIT}<span>重命名</span></button>`;
+    const editIP = canManage && !nd.isHub
+      ? `<button type="button" class="btn ghost sm member-row-action" data-detail-edit-ip="${esc(nd.id)}" data-edit-ip-nid="${esc(n.networkId)}" data-current-ip="${esc(nd.ip || "")}" title="修改虚拟 IP">修改IP</button>`
+      : "";
     const wgConfig = canManage && wgExport
-      ? `<button type="button" class="btn ghost sm" data-wg-config="${esc(nd.id)}" data-wg-name="${esc(nd.deviceName || "WireGuard 客户端")}">查看配置</button>`
+      ? `<button type="button" class="btn ghost sm member-row-action" data-wg-config="${esc(nd.id)}" data-wg-name="${esc(nd.deviceName || "WireGuard 客户端")}">查看配置</button>`
       : "";
     const diag = !isSelf && canManage
-      ? `<button type="button" class="btn ghost sm" data-detail-ping="${esc(nd.id)}" data-ping-nid="${esc(n.networkId)}" data-ping-target="${esc(nd.ip || "")}" title="测试与该设备的连接响应速度与丢包">测试</button>`
+      ? `<button type="button" class="btn ghost sm member-row-action" data-detail-ping="${esc(nd.id)}" data-ping-nid="${esc(n.networkId)}" data-ping-target="${esc(nd.ip || "")}" title="测试与该设备的连接响应速度与丢包">测试</button>`
       : "";
     const kick = !isSelf && canManage
-      ? `<button type="button" class="btn danger ghost sm" data-detail-kick="${esc(nd.id)}" ${nd.isHub ? 'data-hub="1"' : ""}>${nd.isHub ? "移除" : "踢出"}</button>`
+      ? `<button type="button" class="btn danger ghost sm member-row-action" data-detail-kick="${esc(nd.id)}">踢出</button>`
       : "";
-    const renameIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
-    const rename = nd.isHub || (!canManage && !isSelf)
-      ? ""
-      : isSelf
-        ? `<button type="button" class="member-edit" data-detail-rename="${esc(localDeviceName() || nd.deviceName || "")}" title="重命名设备" aria-label="重命名设备">${renameIcon}</button>`
-        : `<button type="button" class="member-edit" data-detail-rename-node="${esc(nd.id)}" data-rename-name="${esc(nd.deviceName || "")}" data-rename-nid="${esc(n.networkId)}" title="重命名设备" aria-label="重命名设备">${renameIcon}</button>`;
-    const editIP = canManage && !nd.isHub
-      ? `<button type="button" class="btn ghost sm" data-detail-edit-ip="${esc(nd.id)}" data-edit-ip-nid="${esc(n.networkId)}" data-current-ip="${esc(nd.ip || "")}" title="修改虚拟 IP">修改IP</button>`
-      : "";
-    const foot = `<div class="member-card-foot">
-      <span class="member-card-last">${esc(last)}</span>
-      <span class="member-card-actions">${editIP}${wgConfig}${diag}${kick}</span>
+    const actions = [rename, editIP, wgConfig, diag, kick].filter(Boolean).join("");
+    return `<div class="member-summary-row owner-row${isSelf ? " self" : ""}${online ? "" : " offline"}${fqdn ? " has-dns" : ""}">
+      <span class="member-summary-name" title="${esc(name)}"><span class="member-summary-name-text">${statusDot}${crown}${esc(name)}</span></span>
+      ${stateHTML}
+      <div class="member-summary-right">
+        <button type="button" class="member-summary-ip-btn" data-copy-ip="${esc(nd.ip || "")}" title="${nd.ip ? "点击复制虚拟 IP" : "无虚拟 IP"}" ${nd.ip ? "" : "disabled"}><code class="member-summary-ip">${esc(nd.ip || "-")}</code></button>
+        ${fqdn ? `<button type="button" class="member-summary-dns" data-copy-dns="${esc(dnsUrl)}" title="点击复制 ${esc(dnsUrl)}">${esc(fqdn)}</button>` : ""}
+      </div>
+      ${actions ? `<div class="member-owner-actions">${actions}</div>` : ""}
     </div>`;
-    const hubRole = nd.isHub
-      ? `<div class="member-hub-role">
-          <b>官方 WireGuard Hub（公网访问数据面）</b>
-          <p>为处于 NAT 或防火墙后的设备提供稳定的公网接入点。</p>
-          <ul>
-            <li>公网访问（域名 → 设备 SNET IP:port）经 Hub 的 WireGuard 接口转发到目标设备。</li>
-            <li>只转发端到端加密的 WireGuard 流量，不解析业务内容，也不保存流量。</li>
-            <li>由协调服务自动加入网络；移除后公网访问会停止，重新创建公网映射会自动恢复。</li>
-          </ul>
-          <p class="member-hub-meta">节点 ID <code>${esc(nd.id || "-")}</code> · 虚拟 IP <code>${esc(nd.ip || "-")}</code></p>
-        </div>`
-      : "";
-    const hasBody = true;
-    const cardKey = `${n.networkId}/${nd.id}`;
-    const collapsed = hasBody && !expandedCards.has(cardKey);
-    return `<article class="member-card${isSelf ? " self" : ""}${online ? "" : " offline"}${hasBody && collapsed ? " is-collapsed" : ""}" data-member-id="${esc(nd.id)}">
-      <div class="member-card-head"${hasBody ? ' data-member-toggle="1"' : ""}>
-        <div class="member-card-name"><span class="member-name-text">${hubName}</span>${rename}</div>
-        <div class="member-card-status">${path}</div>
-        <div class="member-card-right">
-          <button type="button" class="member-card-ip-btn" data-copy-ip="${esc(nd.ip || "")}" title="${nd.ip ? "点击复制虚拟 IP" : "无虚拟 IP"}" ${nd.ip ? "" : "disabled"}><code class="member-card-ip">${esc(nd.ip || "-")}</code></button>
-          ${hasBody ? `<button type="button" class="member-card-toggle" data-member-toggle aria-expanded="${!collapsed}" aria-label="${collapsed ? "展开详情" : "收起详情"}" title="${collapsed ? "展开" : "收起"}">${chevron}</button>` : ""}
-        </div>
-      </div>
-      <div class="member-card-body">
-        ${nd.isHub ? hubRole : `
-        <div class="member-card-line member-device-line">
-          <span class="member-card-label">设备 ID</span>
-          <button type="button" class="member-device-id" data-copy-device-id="${esc(nd.deviceId || "")}" title="${nd.deviceId ? "点击复制设备 ID" : "无设备 ID"}" ${nd.deviceId ? "" : "disabled"}>
-            <code>${esc(nd.deviceId || "-")}</code>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="13" height="13" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
-          </button>
-        </div>
-        <div class="member-card-line member-device-line">
-          <span class="member-card-label">节点 ID</span>
-          <button type="button" class="member-device-id" data-copy-node-id="${esc(nd.id || "")}" title="${nd.id ? "点击复制节点 ID" : "无节点 ID"}" ${nd.id ? "" : "disabled"}>
-            <code>${esc(nd.id || "-")}</code>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="13" height="13" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
-          </button>
-        </div>
-        ${fqdn ? `<div class="member-card-line member-device-line">
-          <span class="member-card-label">域名</span>
-          <button type="button" class="member-device-id" data-copy-dns="${esc(dnsUrl)}" title="点击复制 ${esc(dnsUrl)}">
-            <code>${esc(fqdn)}</code>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="13" height="13" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
-          </button>
-        </div>` : ""}`}
-        ${publicLine}
-      </div>
-      ${foot}
-    </article>`;
   }).join("");
-  return detailCardHTML({ card: "members", title: "成员", hint: `${list.length} 位`, actions: `<div class="detail-head-actions">${invite}</div>`, body: `<div class="member-grid">${cards}</div>` });
+  return detailCardHTML({ card: "members", title: "成员", hint: `${list.length} 位`, actions: `<div class="detail-head-actions">${invite}</div>`, body: `<div class="member-summary-list">${rows}</div>` });
 }
 
 function openRenameDeviceModal(current: string, target?: { nid: string; nodeId: string }) {
@@ -5385,8 +5311,10 @@ function networkDetailHTML(n: NetInfo): string {
   return `<div class="net-detail-head">
     <div class="detail-heading">
       <div class="detail-title-row">
-        <div class="detail-title">${esc(n.name || n.networkId)}</div>
-        ${badges}
+        <div class="detail-title-main">
+          <div class="detail-title">${esc(n.name || n.networkId)}</div>
+          ${badges}
+        </div>
         <div class="detail-head-actions">
           ${more}
           <label class="switch detail-conn-switch" title="连接 / 断开" aria-label="连接 / 断开">
