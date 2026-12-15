@@ -52,6 +52,40 @@ func TestLANNATSourceIPAcceptsPrivateAndCGNATOnly(t *testing.T) {
 	}
 }
 
+func TestSetLANNATAllowsEnableWithoutDelegatedRoutes(t *testing.T) {
+	if !lanNATSupported() {
+		t.Skip("LAN NAT is not supported on this platform")
+	}
+	d, cfgPath := newTestDaemon(t)
+	d.lanNATClean = true
+	d.cfg.Networks = map[string]*NetworkCfg{"N1": {Name: "NoRoutes", Active: true}}
+	if err := d.SetLANNAT("N1", true); err != nil {
+		t.Fatalf("SetLANNAT enable without routes: %v", err)
+	}
+	if !d.cfg.Networks["N1"].LANNAT {
+		t.Fatal("LAN NAT was not enabled")
+	}
+	if msg := d.lanNATErrs["N1"]; msg != "" {
+		t.Fatalf("unexpected LAN NAT error while waiting for routes: %q", msg)
+	}
+	reloaded, err := LoadConfigAt(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reloaded.Networks["N1"].LANNAT {
+		t.Fatal("enabled LAN NAT was not persisted")
+	}
+	if err := d.SetLANNAT("N1", false); err != nil {
+		t.Fatalf("SetLANNAT disable: %v", err)
+	}
+	if reloaded, err = LoadConfigAt(cfgPath); err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.Networks["N1"].LANNAT {
+		t.Fatal("disabled LAN NAT was not persisted")
+	}
+}
+
 func parseTestIP(raw string) net.IP {
 	return net.ParseIP(raw)
 }

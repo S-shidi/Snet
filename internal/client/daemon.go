@@ -4336,14 +4336,14 @@ func (d *Daemon) applyLANNATLocked() {
 			delete(d.lanNATErrs, nid)
 			continue
 		}
+		routes := d.lanNATRoutes[nid]
+		if len(routes) == 0 {
+			delete(d.lanNATErrs, nid)
+			continue
+		}
 		rt := d.nets[nid]
 		if rt == nil || rt.tun == nil {
 			d.lanNATErrs[nid] = "隧道尚未就绪"
-			continue
-		}
-		routes := d.lanNATRoutes[nid]
-		if len(routes) == 0 {
-			d.lanNATErrs[nid] = "当前网络没有已生效的委派路由"
 			continue
 		}
 		delete(d.lanNATErrs, nid)
@@ -4624,10 +4624,6 @@ func (d *Daemon) SetLANNAT(nid string, enabled bool) error {
 	if nc == nil {
 		d.mu.Unlock()
 		return fmt.Errorf("网络 %s 未找到", nid)
-	}
-	if enabled && len(d.lanNATRoutes[nid]) == 0 {
-		d.mu.Unlock()
-		return errors.New("当前网络没有已生效的委派路由，暂时无法开启 LAN NAT")
 	}
 	nc.LANNAT = enabled
 	if err := d.save(); err != nil {
