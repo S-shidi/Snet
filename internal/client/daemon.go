@@ -371,6 +371,13 @@ type Daemon struct {
 	lanNATRoutes map[string][]string
 	// lanNATKey is the last successfully applied rule signature.
 	lanNATKey string
+	// lanNATSeq orders asynchronous PF applies; only the newest plan may
+	// publish its result. PF commands can block for seconds on macOS and must
+	// never run while d.mu is held.
+	lanNATSeq        uint64
+	lanNATApplyMu    sync.Mutex
+	lanNATPendingKey string
+	lanNATClean      bool
 	// relayErr records why the local relay gateway setup failed (empty when
 	// the gateway is healthy or not enabled). It is reported to the
 	// coordination server so delegated routes stay pending with a reason.
@@ -4123,6 +4130,10 @@ func (d *Daemon) SetNodeRole(nid, nodeID, role string) error {
 // pending instead of blackholing traffic.
 // applyLANNATLocked rebuilds local LAN NAT rules from the current per-network
 // switches and active delegated routes. Caller must hold d.mu.
+//
+// PF on macOS can block for seconds while the anchor is loaded. The rule set is
+// therefore snapshotted under d.mu and applied by one serialized goroutine;
+// daemon status and unrelated UI operations must never wait on pfctl.
 func (d *Daemon) applyLANNATLocked() {
 	if !lanNATSupported() {
 		return
@@ -4153,8 +4164,20 @@ func (d *Daemon) applyLANNATLocked() {
 		specs = append(specs, lanNATSpec{NetworkID: nid, TUN: rt.tun.InterfaceName(), Routes: append([]string(nil), routes...)})
 	}
 	if len(specs) == 0 {
+		if d.lanNATClean && d.lanNATPendingKey == "" {
+			return
+		}
+		if lanNATAsync() {
+			d.lanNATSeq++
+			seq := d.lanNATSeq
+			d.lanNATPendingKey = ""
+			d.lanNATClean = true
+			go d.runLANNATAsync(seq, nil, nil, "")
+			return
+		}
 		_ = teardownLANNAT()
 		d.lanNATKey = ""
+		d.lanNATClean = true
 		return
 	}
 	ifaces := lanNATInterfaces()
@@ -4165,7 +4188,15 @@ func (d *Daemon) applyLANNATLocked() {
 		return
 	}
 	key := lanNATRuleKey(specs, ifaces)
-	if key == d.lanNATKey {
+	if key == d.lanNATKey || key == d.lanNATPendingKey {
+		return
+	}
+	d.lanNATClean = false
+	if lanNATAsync() {
+		d.lanNATSeq++
+		seq := d.lanNATSeq
+		d.lanNATPendingKey = key
+		go d.runLANNATAsync(seq, specs, ifaces, key)
 		return
 	}
 	if err := setupLANNAT(specs, ifaces); err != nil {
@@ -4176,6 +4207,57 @@ func (d *Daemon) applyLANNATLocked() {
 		return
 	}
 	d.lanNATKey = key
+	for _, spec := range specs {
+		delete(d.lanNATErrs, spec.NetworkID)
+	}
+}
+
+// runLANNATAsync serializes PF changes and publishes only the newest result.
+// It never holds d.mu while executing pfctl or reading interfaces.
+func (d *Daemon) runLANNATAsync(seq uint64, specs []lanNATSpec, ifaces []string, key string) {
+	d.lanNATApplyMu.Lock()
+	defer d.lanNATApplyMu.Unlock()
+
+	d.mu.Lock()
+	current := seq == d.lanNATSeq
+	d.mu.Unlock()
+	if !current {
+		return
+	}
+
+	var err error
+	if len(specs) == 0 {
+		err = teardownLANNAT()
+	} else {
+		err = setupLANNAT(specs, ifaces)
+	}
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if seq != d.lanNATSeq {
+		return
+	}
+	d.lanNATPendingKey = ""
+	if err != nil {
+		d.lanNATKey = ""
+		d.lanNATClean = false
+		if len(specs) == 0 {
+			log.Printf("LAN NAT teardown failed: %v", err)
+			return
+		}
+		for _, spec := range specs {
+			d.lanNATErrs[spec.NetworkID] = describeRelayGatewayError(err)
+		}
+		log.Printf("LAN NAT setup failed: %v", err)
+		return
+	}
+	if len(specs) == 0 {
+		d.lanNATKey = ""
+		d.lanNATClean = true
+		return
+	}
+	d.lanNATKey = key
+	d.lanNATClean = false
 	for _, spec := range specs {
 		delete(d.lanNATErrs, spec.NetworkID)
 	}

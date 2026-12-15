@@ -5434,6 +5434,12 @@ function maybeShowOnboarding(): void {
   if (!ov) return;
   bindOnboarding();
   if (!hasAnyCurrentLegal()) {
+    // A transient daemon restart must not look like a fresh install and
+    // re-open the agreement. Wait for authoritative status first.
+    if (!status) {
+      ov.hidden = true;
+      return;
+    }
     try { localStorage.removeItem(ONBOARDING_NETWORK_KEY); } catch {}
     showOnboardingStep("legal");
     return;

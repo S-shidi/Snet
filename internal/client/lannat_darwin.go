@@ -4,11 +4,13 @@
 package client
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 // lanNATPFAnchor is private to LAN NAT. The relay gateway uses
@@ -104,7 +106,9 @@ func setupLANNAT(specs []lanNATSpec, ifaces []string) error {
 	if err := ensurePFEnabled(); err != nil {
 		return err
 	}
-	cmd := exec.Command("/sbin/pfctl", "-a", lanNATPFAnchor, "-f", "-")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/sbin/pfctl", "-a", lanNATPFAnchor, "-f", "-")
 	cmd.Stdin = strings.NewReader(rules)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		_ = teardownLANNAT()
@@ -115,6 +119,8 @@ func setupLANNAT(specs []lanNATSpec, ifaces []string) error {
 
 func teardownLANNAT() error {
 	// Flush only our private anchor. Never disable PF or touch user rules.
-	_ = exec.Command("/sbin/pfctl", "-a", lanNATPFAnchor, "-F", "rules").Run()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = exec.CommandContext(ctx, "/sbin/pfctl", "-a", lanNATPFAnchor, "-F", "rules").Run()
 	return nil
 }

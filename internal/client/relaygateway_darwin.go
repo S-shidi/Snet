@@ -3,12 +3,14 @@
 package client
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
 	"os/exec"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // The macOS gateway uses PF instead of iptables. Rules are kept in a private
@@ -61,7 +63,9 @@ func pfGatewayRules(iface string, subnets []string) string {
 }
 
 func ensureIPForwardingDarwin() error {
-	out, err := exec.Command("/usr/sbin/sysctl", "-w", "net.inet.ip.forwarding=1").CombinedOutput()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "/usr/sbin/sysctl", "-w", "net.inet.ip.forwarding=1").CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("开启 IP 转发失败: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
@@ -92,13 +96,15 @@ func cleanPFOutput(out string) string {
 }
 
 func ensurePFEnabled() error {
-	out, err := exec.Command("/sbin/pfctl", "-E").CombinedOutput()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "/sbin/pfctl", "-E").CombinedOutput()
 	if err == nil {
 		return nil
 	}
 	// -E fails when PF is already enabled on some macOS versions. Verify the
 	// current state before treating it as an error.
-	state, _ := exec.Command("/sbin/pfctl", "-s", "info").CombinedOutput()
+	state, _ := exec.CommandContext(ctx, "/sbin/pfctl", "-s", "info").CombinedOutput()
 	if strings.Contains(string(state), "Status: Enabled") {
 		return nil
 	}
@@ -134,7 +140,9 @@ func setupRelayGateway(subnets []string) error {
 		return errors.New("未找到 IPv4 默认路由接口，无法配置 PF NAT")
 	}
 	rules := pfGatewayRules(iface, valid)
-	cmd := exec.Command("/sbin/pfctl", "-a", relayPFAnchor, "-f", "-")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/sbin/pfctl", "-a", relayPFAnchor, "-f", "-")
 	cmd.Stdin = strings.NewReader(rules)
 	out, err := cmd.CombinedOutput()
 	if err != nil {

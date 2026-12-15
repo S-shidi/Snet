@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"runtime"
 	"strings"
 )
 
@@ -59,3 +60,8 @@ func lanNATPFConfig(entries []lanNATPFEntry) (string, error) {
 	}
 	return nat.String() + pass.String(), nil
 }
+
+// lanNATAsync reports whether LAN NAT commands must be serialized off the
+// daemon mutex. macOS pfctl can block on system firewall state; Linux
+// iptables/nft commands are fast enough to keep the existing synchronous path.
+func lanNATAsync() bool { return runtime.GOOS == "darwin" }
