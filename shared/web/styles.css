@@ -2561,7 +2561,8 @@ body.app-booting #header-more { visibility: hidden !important; pointer-events: n
   padding: 12px 14px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: rgba(17,24,39,.42);
+  background: linear-gradient(180deg, rgba(24,33,50,.88), rgba(15,21,33,.9));
+  box-shadow: 0 1px 0 rgba(255,255,255,.035), 0 16px 40px rgba(0,0,0,.16);
 }
 .detail-card-head {
   display: flex; align-items: center; gap: 8px;
