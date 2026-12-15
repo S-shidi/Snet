@@ -4162,6 +4162,16 @@ func (d *Daemon) UpdateSettings(nid, name, subnet string, approvalRequired *bool
 	if so.dnsLabel != nil {
 		nc.DNSDomain = strings.TrimSpace(*so.dnsLabel) + ".snet"
 	}
+	// Enabling .snet may auto-generate the subdomain and Hub DNS IP on the
+	// server. Pull the authoritative values now so the very next status
+	// refresh (and the quick-services enable flow) sees the new domain
+	// without waiting for the background peer sync.
+	if so.dnsLabel != nil || so.dnsEnabled != nil {
+		if st, perr := api.PeersState(nid, nc.Token, false); perr == nil {
+			nc.DNSDomain = st.DNSDomain
+			nc.DNSIP = st.DNSIP
+		}
+	}
 	return d.save()
 }
 
@@ -4221,7 +4231,7 @@ func (d *Daemon) CreateIngress(nid string, req protocol.CreateIngressReq) (proto
 	return api.CreateIngress(nid, nc.Token, req)
 }
 
-func (d *Daemon) UpdateIngress(nid, routeID string, req protocol.UpdateIngressReq) (protocol.IngressRoute, error) {
+func (d *Daemon) UpdateIngress(nid, routeID, targetNodeID string, req protocol.UpdateIngressReq) (protocol.IngressRoute, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	nc := d.cfg.Networks[nid]
@@ -4235,7 +4245,7 @@ func (d *Daemon) UpdateIngress(nid, routeID string, req protocol.UpdateIngressRe
 	if err != nil {
 		return protocol.IngressRoute{}, err
 	}
-	return api.UpdateIngress(nid, nc.Token, routeID, req)
+	return api.UpdateIngress(nid, nc.Token, routeID, targetNodeID, req)
 }
 
 func (d *Daemon) DeleteIngress(nid, routeID string) error {

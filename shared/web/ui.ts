@@ -1017,6 +1017,10 @@ function cardBodyWrap(card: string, inner: string): string {
   return `<div class="card-body" id="card-body-${card}">${inner}</div>`;
 }
 
+function cardHeadRight(actions: string, card: string): string {
+  return `<div class="card-head-right">${actions}${cardCollapseBtn(card)}</div>`;
+}
+
 async function openExternalUrl(url: string): Promise<boolean> {
   if (!url) return false;
   if (backend.openExternal) {
@@ -1830,7 +1834,10 @@ async function openSubnetRouteModal(nid: string) {
           <td class="route-target">${target}</td>
           <td><code class="route-cidr">${esc(rt.cidr)}</code>${(() => { const c = routeCheck(rt.cidr); return c.ok && c.scope === "public" ? `<span class="pill warn route-scope">公网出口</span>` : ""; })()}${why}</td>
           <td><span class="route-badge ${badgeClass}">${badgeText}</span></td>
-          <td class="route-actions"><button type="button" class="route-del" data-del-route="${esc(rt.targetNodeId)}|${esc(rt.cidr)}" title="删除该路由" aria-label="删除该路由">🗑️</button></td>
+          <td class="route-actions">
+            <button type="button" class="route-edit" data-edit-route="${esc(rt.targetNodeId)}|${esc(rt.cidr)}" title="编辑该路由" aria-label="编辑该路由">✏️</button>
+            <button type="button" class="route-del" data-del-route="${esc(rt.targetNodeId)}|${esc(rt.cidr)}" title="删除该路由" aria-label="删除该路由">🗑️</button>
+          </td>
         </tr>`;
       })
       .join("");
@@ -1885,9 +1892,36 @@ async function openSubnetRouteModal(nid: string) {
       const addBtn = body.querySelector<HTMLButtonElement>("#sr-route-add");
       const routeResult = body.querySelector<HTMLElement>("#sr-route-result");
       let draft: RelayRoute[] = routes.map((r) => ({ ...r }));
+      let editingKey = "";
+      const addBtnHTML = addBtn ? addBtn.innerHTML : "";
 
       const rerender = () => {
         if (rowsEl) rowsEl.innerHTML = renderRows(draft);
+      };
+
+      const resetEditing = () => {
+        editingKey = "";
+        if (addBtn) addBtn.innerHTML = addBtnHTML;
+      };
+
+      const setEditing = (rt: RelayRoute) => {
+        editingKey = `${rt.targetNodeId}|${rt.cidr}`;
+        if (targetEl) {
+          if (![...targetEl.options].some((o) => o.value === rt.targetNodeId)) {
+            const nd = nodes.find((n) => n.id === rt.targetNodeId);
+            const opt = document.createElement("option");
+            opt.value = rt.targetNodeId;
+            opt.textContent = nd ? deviceLabelText(nd) : rt.targetNodeId;
+            targetEl.appendChild(opt);
+          }
+          targetEl.value = rt.targetNodeId;
+        }
+        if (cidrEl) cidrEl.value = rt.cidr;
+        if (addBtn) addBtn.innerHTML = "更新路由";
+        if (routeResult) {
+          routeResult.className = "msg";
+          routeResult.textContent = "正在编辑已有路由，修改后点击“更新路由”";
+        }
       };
 
       const syncFromServer = async () => {
@@ -1940,12 +1974,23 @@ async function openSubnetRouteModal(nid: string) {
             return;
           }
           const cidr = chk.value;
-          if (draft.some((r) => r.cidr === cidr)) {
+          const editIndex = editingKey ? draft.findIndex((r) => `${r.targetNodeId}|${r.cidr}` === editingKey) : -1;
+          if (draft.some((r, i) => i !== editIndex && r.cidr === cidr)) {
             if (routeResult) { routeResult.className = "msg"; routeResult.textContent = "该网段已被其他节点委派，不可重复添加"; }
             return;
           }
-          const ok = await persist([...draft, { targetNodeId: target, cidr, status: "pending" }], "委派已添加，等待目标节点确认");
-          if (ok) cidrEl.value = "";
+          let next: RelayRoute[];
+          if (editIndex >= 0) {
+            next = draft.slice();
+            next[editIndex] = { ...next[editIndex], targetNodeId: target, cidr };
+          } else {
+            next = [...draft, { targetNodeId: target, cidr, status: "pending" }];
+          }
+          const ok = await persist(next, editIndex >= 0 ? "委派路由已更新" : "委派已添加，等待目标节点确认");
+          if (ok) {
+            resetEditing();
+            cidrEl.value = "";
+          }
         };
 
         addBtn.addEventListener("click", () => void addRoute());
@@ -1953,11 +1998,20 @@ async function openSubnetRouteModal(nid: string) {
           if (e.key === "Enter") { e.preventDefault(); void addRoute(); }
         });
         rowsEl.addEventListener("click", async (e) => {
-          const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-del-route]");
+          const target = e.target as HTMLElement;
+          const editBtn = target.closest<HTMLButtonElement>("[data-edit-route]");
+          if (editBtn) {
+            const [nodeId, cidr] = (editBtn.dataset.editRoute ?? "").split("|");
+            const rt = draft.find((r) => r.targetNodeId === nodeId && r.cidr === cidr);
+            if (rt) setEditing(rt);
+            return;
+          }
+          const btn = target.closest<HTMLButtonElement>("[data-del-route]");
           if (!btn) return;
           const [nodeId, cidr] = (btn.dataset.delRoute ?? "").split("|");
           const next = draft.filter((r) => !(r.targetNodeId === nodeId && r.cidr === cidr));
           if (next.length === draft.length) return;
+          if (editingKey === `${nodeId}|${cidr}`) resetEditing();
           await persist(next, "委派路由已删除");
         });
       }
@@ -2635,6 +2689,7 @@ async function openIngressModal(nid: string) {
         <div class="settings-row-desc">${esc(targetLabel)} · ${esc(r.scheme)}://:${r.port}${r.lastError ? " · " + esc(r.lastError) : ""}</div>
       </div>
       <div class="settings-row-actions">
+        ${backend.updateIngress ? `<button type="button" class="btn ghost sm" data-ingress-edit="${esc(r.id)}">编辑</button>` : ""}
         <button type="button" class="btn danger ghost sm" data-ingress-delete="${esc(r.id)}">删除</button>
       </div>
     </div>`;
@@ -2706,12 +2761,36 @@ async function openIngressModal(nid: string) {
         });
       });
       const add = root.querySelector<HTMLButtonElement>("#ingress-add");
+      const scheme = root.querySelector<HTMLSelectElement>("#ingress-scheme")!;
+      const target = root.querySelector<HTMLSelectElement>("#ingress-target")!;
+      const domain = root.querySelector<HTMLInputElement>("#ingress-domain")!;
+      const port = root.querySelector<HTMLInputElement>("#ingress-port")!;
+      const msg = root.querySelector<HTMLElement>("#ingress-msg")!;
+      let editingId = "";
+      root.querySelectorAll<HTMLButtonElement>("[data-ingress-edit]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const id = btn.dataset.ingressEdit || "";
+          const route = routes.find((r) => r.id === id);
+          if (!route) return;
+          editingId = id;
+          domain.value = route.domain;
+          scheme.value = route.scheme === "https" ? "https" : "http";
+          port.value = String(route.port);
+          if (![...target.options].some((o) => o.value === route.targetNodeId)) {
+            const nd = nodeByID.get(route.targetNodeId);
+            const opt = document.createElement("option");
+            opt.value = route.targetNodeId;
+            opt.textContent = nd ? (nd.deviceName || nd.deviceId || nd.ip) : route.targetNodeId;
+            target.appendChild(opt);
+          }
+          target.value = route.targetNodeId;
+          if (add) add.textContent = "更新映射";
+          msg.className = "msg";
+          msg.textContent = "正在编辑已有映射，修改后点击“更新映射”";
+          domain.focus();
+        });
+      });
       add?.addEventListener("click", async () => {
-        const scheme = root.querySelector<HTMLSelectElement>("#ingress-scheme")!;
-        const target = root.querySelector<HTMLSelectElement>("#ingress-target")!;
-        const domain = root.querySelector<HTMLInputElement>("#ingress-domain")!;
-        const port = root.querySelector<HTMLInputElement>("#ingress-port")!;
-        const msg = root.querySelector<HTMLElement>("#ingress-msg")!;
         if (!target.value) { msg.className = "msg"; msg.textContent = "请选择目标设备"; return; }
         if (!domain.value.trim()) { msg.className = "msg"; msg.textContent = "请输入域名"; return; }
         if (ingressDomainIsCoordination(domain.value, mine.snetServUrl || "")) {
@@ -2720,11 +2799,21 @@ async function openIngressModal(nid: string) {
           return;
         }
         add.disabled = true;
-        msg.className = "msg"; msg.textContent = "添加中…";
+        msg.className = "msg"; msg.textContent = editingId ? "更新中…" : "添加中…";
         try {
-          await backend.createIngress!({ nid, targetNodeId: target.value, domain: domain.value.trim(), scheme: scheme.value, port: Number(port.value) });
-          toast("已添加公网访问");
+          if (editingId) {
+            await backend.updateIngress!({
+              nid, routeId: editingId, targetNodeId: target.value,
+              domain: domain.value.trim(), scheme: scheme.value, port: Number(port.value),
+            });
+            toast("公网访问已更新");
+          } else {
+            await backend.createIngress!({ nid, targetNodeId: target.value, domain: domain.value.trim(), scheme: scheme.value, port: Number(port.value) });
+            toast("已添加公网访问");
+          }
           await refreshIngressInfo(true);
+          await refreshPeerSubnets(true);
+          await refreshOwnerInfo(true);
           renderNetworkDetail();
           await openIngressModal(nid);
         } catch (err) {
@@ -2743,7 +2832,7 @@ function sanitizeServiceLabel(raw: string): string {
 async function ensureSnetForServices(nid: string): Promise<boolean> {
   const net = (status?.networks ?? []).find((n) => n.networkId === nid);
   if (!net) return false;
-  if (isDnsReadyForServices(net)) return true;
+  if (isDnsReadyForServices(net, peerDetails[nid])) return true;
   const ok = await confirmDialog("开启 .snet 域名", "快捷服务需要 .snet 域名解析，是否开启中继 HUB 与 .snet 域名？");
   if (!ok) return false;
   try {
@@ -2751,7 +2840,7 @@ async function ensureSnetForServices(nid: string): Promise<boolean> {
     await refresh();
     await refreshOwnerInfo(true).catch(() => {});
     const updated = (status?.networks ?? []).find((n) => n.networkId === nid);
-    if (!updated || !updated.dnsDomain) {
+    if (!updated || !networkDnsDomain(updated, peerDetails[nid])) {
       toast("已保存，但 .snet 域名尚未生效，请稍后重试", "err");
       return false;
     }
@@ -2774,7 +2863,7 @@ async function openServicesFlow(nid: string) {
 function openServicesModal(nid: string) {
   const net = (status?.networks ?? []).find((n) => n.networkId === nid);
   if (!net) return;
-  const domain = String(net.dnsDomain || "").trim();
+  const domain = networkDnsDomain(net, peerDetails[nid]);
   if (!domain) { void openServicesFlow(nid); return; }
   let draft: NetworkService[] = (servicesInfo[nid] ?? []).map((s) => ({ ...s }));
   let editingLabel = "";
@@ -2848,7 +2937,7 @@ function openServicesModal(nid: string) {
       const renderList = () => {
         countEl.textContent = `${draft.length} 个`;
         listEl.innerHTML = draft.length ? draft.map((svc) => {
-          const url = serviceUrl(net, svc) || `${svc.label}.${domain}`;
+          const url = serviceUrl(net, svc, peerDetails[nid]) || `${svc.label}.${domain}`;
           const port = svc.port ? `:${svc.port}` : "";
           return `<div class="settings-row">
             <div class="settings-row-main">
@@ -4201,7 +4290,7 @@ function subnetRouteSummaryHTML(n: NetInfo, r: PeersResp | undefined, routes: Re
     : "";
   const emptyText = canManage ? "暂未配置任何路由信息，请点击右上角按钮配置" : "暂无已生效路由";
   return `<section class="subnet-route-summary" ${cardSectionAttrs("subnet")} aria-label="子网路由">
-    <div class="subnet-route-summary-head" ${cardHeadAttrs("subnet")}><h3>子网路由</h3><span class="hint">网络已下发</span><div class="detail-head-actions">${config}</div>${cardCollapseBtn("subnet")}</div>
+    <div class="subnet-route-summary-head" ${cardHeadAttrs("subnet")}><h3>子网路由</h3><span class="hint">网络已下发</span>${cardHeadRight(`<div class="detail-head-actions">${config}</div>`, "subnet")}</div>
     ${cardBodyWrap("subnet", `<div class="subnet-route-list">${rows || `<div class="subnet-route-empty">${emptyText}</div>`}</div>`)}
   </section>`;
 }
@@ -4233,7 +4322,7 @@ function sortMemberList(list: NetNode[], self: NetNode | undefined, connected: b
 }
 
 function memberSummaryHTML(n: NetInfo, r: PeersResp | undefined, selfRole: string): string {
-  const memberHead = (count: string) => `<div class="member-summary-head" ${cardHeadAttrs("members")}><h3>成员</h3><span class="hint">${count}</span>${cardCollapseBtn("members")}</div>`;
+  const memberHead = (count: string) => `<div class="member-summary-head" ${cardHeadAttrs("members")}><h3>成员</h3><span class="hint">${count}</span>${cardHeadRight("", "members")}</div>`;
   if (!r) return `<section class="member-summary" ${cardSectionAttrs("members")} aria-label="成员">${memberHead("加载中…")}${cardBodyWrap("members", `<p class="hint member-empty">${peerErrors[n.networkId] ? "该网络已失效或加载失败" : "正在获取成员信息…"}</p>`)}</section>`;
   const self = r.self;
   const connected = n.active === true && n.serverState !== "gone";
@@ -4341,7 +4430,7 @@ function ingressSummaryHTML(n: NetInfo, routes: IngressRoute[] | undefined, canM
     ? `<div class="ingress-exposure-note" role="note"><span class="ingress-exposure-mark">!</span><span>本设备已允许公网访问，创建者可将本机端口映射到公网。请确认对外服务安全，不再需要时请关闭“允许公网访问”。</span></div>`
     : "";
   return `<section class="subnet-route-summary${exposed ? " ingress-exposed" : ""}" ${cardSectionAttrs("ingress")} aria-label="公网访问">
-    <div class="subnet-route-summary-head" ${cardHeadAttrs("ingress")}><h3>公网访问</h3><span class="hint">${list.length} 条</span><div class="ingress-head-actions detail-head-actions">${allowControl}${config}</div>${cardCollapseBtn("ingress")}</div>
+    <div class="subnet-route-summary-head" ${cardHeadAttrs("ingress")}><h3>公网访问</h3><span class="hint">${list.length} 条</span>${cardHeadRight(`<div class="ingress-head-actions detail-head-actions">${allowControl}${config}</div>`, "ingress")}</div>
     ${cardBodyWrap("ingress", `${security}<div class="subnet-route-list">${rows || `<div class="subnet-route-empty">${empty}</div>`}</div>`)}
   </section>`;
 }
@@ -4369,23 +4458,30 @@ function ipInCIDR(ip: string, cidr: string): boolean {
   return ((ipInt & mask) >>> 0) === ((baseInt & mask) >>> 0);
 }
 
-function isDnsReadyForServices(n: NetInfo): boolean {
-  const domain = String(n.dnsDomain || "").trim();
+function networkDnsDomain(n: NetInfo | undefined, r?: PeersResp | undefined): string {
+  const nid = n?.networkId || "";
+  const owner = nid ? ownerInfo[nid] : undefined;
+  const fromOwner = String(owner?.dnsDomain || (owner?.dnsLabel ? `${owner.dnsLabel}.snet` : "") || "").trim();
+  return String(n?.dnsDomain || r?.dnsDomain || fromOwner || "").trim();
+}
+
+function isDnsReadyForServices(n: NetInfo, r?: PeersResp | undefined): boolean {
+  const domain = networkDnsDomain(n, r);
   if (!domain) return false;
-  if (n.dnsIp) return true;
+  if (n.dnsIp || r?.dnsIp) return true;
   const detail = ownerInfo[n.networkId];
   if (detail?.dnsIp) return true;
   if (detail) return !!detail.dnsEnabled && detail.useHubNode !== false;
   return false;
 }
 
-function serviceDomain(n: NetInfo, svc: NetworkService): string {
-  const domain = String(n.dnsDomain || "").trim();
+function serviceDomain(n: NetInfo, svc: NetworkService, r?: PeersResp | undefined): string {
+  const domain = networkDnsDomain(n, r);
   return domain ? `${svc.label}.${domain}` : "";
 }
 
-function serviceUrl(n: NetInfo, svc: NetworkService): string {
-  const host = serviceDomain(n, svc);
+function serviceUrl(n: NetInfo, svc: NetworkService, r?: PeersResp | undefined): string {
+  const host = serviceDomain(n, svc, r);
   if (!host) return "";
   const scheme = svc.scheme === "https" ? "https" : "http";
   const port = Number(svc.port) || 0;
@@ -4408,17 +4504,21 @@ function serviceStatus(n: NetInfo, r: PeersResp | undefined, routes: RelayRoute[
 
 function serviceSummaryHTML(n: NetInfo, services: NetworkService[] | undefined, canManage: boolean, r: PeersResp | undefined, routes: RelayRoute[] | undefined): string {
   const list = services ?? [];
-  const dnsReady = isDnsReadyForServices(n);
-  if (!canManage && (!list.length || !dnsReady)) return "";
+  const dnsReady = isDnsReadyForServices(n, r);
+  if (!canManage && !list.length) return "";
   const copyIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="13" height="13" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
+  const arrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg>';
+  const cross = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
   const rows = list.map((svc) => {
-    const url = serviceUrl(n, svc);
+    const url = serviceUrl(n, svc, r);
     const st = serviceStatus(n, r, routes, svc);
-    const host = serviceDomain(n, svc) || svc.targetIp;
+    const host = serviceDomain(n, svc, r) || svc.targetIp;
     const display = url || host;
+    const state = st.ok ? "direct" : "no-relay";
+    const label = st.ok ? "可用" : "未生效";
     return `<div class="subnet-route-row service-row">
       <span class="subnet-route-node service-name" title="${esc(svc.name)}">${esc(svc.name)}</span>
-      <span class="service-state ${st.ok ? "ok" : "warn"}" title="${st.ok ? "服务目标可达" : "路由未生效或网关离线"}"><span class="status-dot ${st.ok ? "ok" : "off"}"></span>${esc(st.label)}</span>
+      <span class="subnet-route-state ${state}" role="img" aria-label="${label}" title="${st.ok ? "服务目标可达" : "路由未生效或网关离线"}">${st.ok ? arrow : cross}</span>
       <button type="button" class="subnet-route-cidr service-url" data-open-service="${esc(url)}" title="${esc(display)}">${esc(display)}</button>
       <button type="button" class="service-copy" data-copy-service-url="${esc(url)}" title="复制地址" aria-label="复制地址">${copyIcon}</button>
     </div>`;
@@ -4433,7 +4533,7 @@ function serviceSummaryHTML(n: NetInfo, services: NetworkService[] | undefined, 
   else return "";
 
   return `<section class="subnet-route-summary service-summary" ${cardSectionAttrs("services")} aria-label="快捷服务">
-    <div class="subnet-route-summary-head" ${cardHeadAttrs("services")}><h3>快捷服务</h3><span class="hint">${list.length} 个</span><div class="detail-head-actions">${config}</div>${cardCollapseBtn("services")}</div>
+    <div class="subnet-route-summary-head" ${cardHeadAttrs("services")}><h3>快捷服务</h3><span class="hint">${list.length} 个</span>${cardHeadRight(`<div class="detail-head-actions">${config}</div>`, "services")}</div>
     ${cardBodyWrap("services", `<div class="subnet-route-list">${rows || `<div class="subnet-route-empty">${empty}</div>`}</div>`)}
   </section>`;
 }
@@ -4442,7 +4542,7 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
   const invite = canManage
     ? `<button type="button" class="btn ghost sm detail-action-label" data-detail-act="invite" title="邀请成员" aria-label="邀请成员">${ICON_INVITE}<span>邀请</span></button>`
     : "";
-  const sectionHead = (count: string) => `<div class="subnet-route-summary-head" ${cardHeadAttrs("members")}><h3>成员</h3><span class="hint">${count}</span><div class="detail-head-actions">${invite}</div>${cardCollapseBtn("members")}</div>`;
+  const sectionHead = (count: string) => `<div class="subnet-route-summary-head" ${cardHeadAttrs("members")}><h3>成员</h3><span class="hint">${count}</span>${cardHeadRight(`<div class="detail-head-actions">${invite}</div>`, "members")}</div>`;
   if (!r) return `<section class="subnet-route-summary member-section" ${cardSectionAttrs("members")} aria-label="成员">${sectionHead("加载中…")}${cardBodyWrap("members", `<p class="hint member-empty">${peerErrors[n.networkId] ? "该网络已失效或加载失败" : "正在获取成员信息…"}</p>`)}</section>`;
   const self = r.self;
 
@@ -5409,7 +5509,7 @@ function bindNetworkDetailEvents() {
       if (url) {
         const ok = await openExternalUrl(url);
         if (!ok) {
-          await copyText(url, openServiceBtn);
+          await copyText(url, null, true);
           toast("当前客户端无法直接打开，已复制地址");
         }
       }
@@ -5418,7 +5518,7 @@ function bindNetworkDetailEvents() {
     const copyServiceBtn = target.closest<HTMLButtonElement>("[data-copy-service-url]");
     if (copyServiceBtn) {
       const url = copyServiceBtn.dataset.copyServiceUrl || "";
-      if (url) await copyText(url, copyServiceBtn);
+      if (url) await copyText(url);
       return;
     }
     const subnetConfig = target.closest<HTMLButtonElement>("[data-subnet-route-config]");

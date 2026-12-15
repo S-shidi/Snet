@@ -423,9 +423,23 @@ func (c *apiClient) CreateIngress(nid, token string, req protocol.CreateIngressR
 	return out, err
 }
 
-func (c *apiClient) UpdateIngress(nid, token, routeID string, req protocol.UpdateIngressReq) (protocol.IngressRoute, error) {
+type updateIngressReq struct {
+	TargetNodeID string `json:"targetNodeId,omitempty"`
+	Domain       string `json:"domain,omitempty"`
+	Scheme       string `json:"scheme,omitempty"`
+	Port         int    `json:"port,omitempty"`
+	Enabled      *bool  `json:"enabled,omitempty"`
+}
+
+func (c *apiClient) UpdateIngress(nid, token, routeID, targetNodeID string, req protocol.UpdateIngressReq) (protocol.IngressRoute, error) {
 	var out protocol.IngressRoute
-	err := c.do(http.MethodPatch, "/api/v1/networks/"+nid+"/ingress/"+routeID, token, req, &out)
+	err := c.do(http.MethodPatch, "/api/v1/networks/"+nid+"/ingress/"+routeID, token, updateIngressReq{
+		TargetNodeID: targetNodeID,
+		Domain:       req.Domain,
+		Scheme:       req.Scheme,
+		Port:         req.Port,
+		Enabled:      req.Enabled,
+	}, &out)
 	return out, err
 }
 

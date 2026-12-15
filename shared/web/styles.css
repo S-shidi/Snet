@@ -1327,6 +1327,12 @@ select.form-control option { background: var(--bg); color: var(--text); }
   color: var(--dim); cursor: pointer; font-size: 14px; line-height: 1;
 }
 .route-del:hover { background: var(--err-soft); color: var(--err); }
+.route-edit {
+  padding: 3px 5px; border: 0; border-radius: 5px; background: none;
+  color: var(--dim); cursor: pointer; font-size: 14px; line-height: 1;
+}
+.route-edit:hover { background: rgba(255,255,255,.08); color: var(--text); }
+.route-actions { white-space: nowrap; }
 .route-empty { padding: 26px 12px !important; text-align: center; color: var(--faint); font-size: 12.5px; }
 @media (max-width: 620px) {
   .route-form { grid-template-columns: 1fr; }
@@ -2499,10 +2505,18 @@ body.app-booting #header-actions,
 body.app-booting #header-more { visibility: hidden !important; pointer-events: none !important; }
 
 /* ── Detail card collapse + quick services ─────────────────── */
-.subnet-route-summary-head, .member-summary-head { cursor: pointer; user-select: none; }
+.subnet-route-summary-head, .member-summary-head {
+  cursor: pointer; user-select: none; align-items: center; min-height: 28px;
+}
+.member-summary-head { align-items: center; }
+.card-head-right {
+  margin-left: auto; display: flex; align-items: center; gap: 8px; flex: none;
+}
+.card-head-right .detail-head-actions,
+.card-head-right .ingress-head-actions { margin-left: 0; }
 .card-collapse-btn {
   flex: none; display: inline-flex; align-items: center; justify-content: center;
-  width: 24px; height: 24px; padding: 0; margin-left: 2px;
+  width: 24px; height: 24px; padding: 0; margin-left: 0;
   border: 0; border-radius: 50%; background: transparent; color: var(--dim);
   cursor: pointer; transition: color .15s, background .15s;
 }
@@ -2512,21 +2526,21 @@ body.app-booting #header-more { visibility: hidden !important; pointer-events: n
 [data-collapsed="1"] .card-body { display: none; }
 [data-collapsed="1"] .subnet-route-summary-head,
 [data-collapsed="1"] .member-summary-head { margin-bottom: 0; }
-.service-row { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.4fr) 28px; }
+
+/* Service rows mirror subnet-route rows: name / centered status icon / URL.
+   The copy button is absolutely positioned like the route switch so the
+   middle status column stays exactly centered. */
+.service-row { grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr); }
 .service-name { text-align: left; }
-.service-state {
-  display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
-  font-size: 11px; color: var(--dim);
-}
-.service-state.ok { color: var(--ok); }
-.service-state.warn { color: var(--warn); }
-.service-state .status-dot { flex: none; }
 .service-url {
-  padding-right: 0; text-align: right; cursor: pointer;
-  border: 0; background: none; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  display: block; width: 100%; min-width: 0; padding-right: 34px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  text-align: right; cursor: pointer; border: 0; background: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 .service-url:hover { color: var(--accent2); text-decoration: underline; }
 .service-copy {
+  position: absolute; right: 0; top: 50%; transform: translateY(-50%); z-index: 1;
   display: inline-flex; align-items: center; justify-content: center;
   width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px;
   background: transparent; color: var(--dim); cursor: pointer;
@@ -2538,7 +2552,5 @@ body.app-booting #header-more { visibility: hidden !important; pointer-events: n
 }
 @media (max-width: 560px) {
   .services-form-grid { grid-template-columns: minmax(0, 1fr); }
-  .service-row { grid-template-columns: minmax(0, 0.9fr) auto minmax(0, 1.2fr) 24px; gap: 6px; }
-  .service-state { font-size: 10px; }
-  .service-url { font-size: 11px; }
+  .service-url { font-size: 11px; padding-right: 30px; }
 }

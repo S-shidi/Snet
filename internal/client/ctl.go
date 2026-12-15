@@ -733,18 +733,19 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 
 	mux.HandleFunc("PATCH /ctl/ingress", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Nid     string `json:"nid"`
-			RouteID string `json:"routeId"`
-			Domain  string `json:"domain"`
-			Scheme  string `json:"scheme"`
-			Port    int    `json:"port"`
-			Enabled *bool  `json:"enabled"`
+			Nid          string `json:"nid"`
+			RouteID      string `json:"routeId"`
+			TargetNodeID string `json:"targetNodeId"`
+			Domain       string `json:"domain"`
+			Scheme       string `json:"scheme"`
+			Port         int    `json:"port"`
+			Enabled      *bool  `json:"enabled"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeCtlErr(w, 400, err)
 			return
 		}
-		route, err := d.UpdateIngress(req.Nid, req.RouteID, protocol.UpdateIngressReq{
+		route, err := d.UpdateIngress(req.Nid, req.RouteID, req.TargetNodeID, protocol.UpdateIngressReq{
 			Domain: req.Domain, Scheme: req.Scheme, Port: req.Port, Enabled: req.Enabled,
 		})
 		if err != nil {
