@@ -4016,6 +4016,7 @@ function memberSummaryHTML(n: NetInfo, r: PeersResp | undefined, selfRole: strin
       : "";
     const name = nd.isHub ? "中继HUB" : (selfAwareDeviceName(nd, isSelf) || (nd.id || "").slice(0, 8));
     const fqdn = nd.dnsName && n.dnsDomain ? `${nd.dnsName}.${n.dnsDomain}` : "";
+    const dnsUrl = fqdn ? `http://${fqdn}` : "";
     const icon = state === "offline" ? cross : arrow;
     const stateHTML = isSelf
       ? `<span class="member-summary-self" role="status" title="当前设备">本设备</span>`
@@ -4027,7 +4028,7 @@ function memberSummaryHTML(n: NetInfo, r: PeersResp | undefined, selfRole: strin
       ${stateHTML}
       <div class="member-summary-right">
         <button type="button" class="member-summary-ip-btn" data-copy-ip="${esc(nd.ip || "")}" title="${nd.ip ? "点击复制虚拟 IP" : "无虚拟 IP"}" ${nd.ip ? "" : "disabled"}><code class="member-summary-ip">${esc(nd.ip || "-")}</code></button>
-        ${fqdn ? `<button type="button" class="member-summary-dns" data-copy-dns="${esc(fqdn)}" title="点击复制域名">${esc(fqdn)}</button>` : ""}
+        ${fqdn ? `<button type="button" class="member-summary-dns" data-copy-dns="${esc(dnsUrl)}" title="点击复制 ${esc(dnsUrl)}">${esc(fqdn)}</button>` : ""}
       </div>
     </div>`;
   }).join("");
@@ -4149,6 +4150,7 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
       ? `<div class="member-card-line member-card-public"><span class="member-card-label">公网 IP</span><span class="member-card-value"><code class="member-endpoint">${esc(public4)}</code>${showPublic6 ? `<code class="member-endpoint member-endpoint-v6">${esc(public6)}</code>` : ""}</span></div>`
       : "";
     const fqdn = nd.dnsName && n.dnsDomain ? `${nd.dnsName}.${n.dnsDomain}` : "";
+    const dnsUrl = fqdn ? `http://${fqdn}` : "";
     const wgExport = nd.deviceId?.startsWith("wg-") ? wgExports[n.networkId]?.[nd.id] : undefined;
     const wgConfig = canManage && wgExport
       ? `<button type="button" class="btn ghost sm" data-wg-config="${esc(nd.id)}" data-wg-name="${esc(nd.deviceName || "WireGuard 客户端")}">查看配置</button>`
@@ -4214,7 +4216,7 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
         </div>
         ${fqdn ? `<div class="member-card-line member-device-line">
           <span class="member-card-label">域名</span>
-          <button type="button" class="member-device-id" data-copy-dns="${esc(fqdn)}" title="点击复制域名">
+          <button type="button" class="member-device-id" data-copy-dns="${esc(dnsUrl)}" title="点击复制 ${esc(dnsUrl)}">
             <code>${esc(fqdn)}</code>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="13" height="13" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
           </button>
