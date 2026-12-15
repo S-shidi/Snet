@@ -210,7 +210,7 @@ codesign --verify --deep --strict Snet.app
 
 如果 Apple Silicon runner 上的 `darwin/amd64` CGO 构建失败，替代方案是使用 Intel runner（`macos-13`）构建 amd64，再在最终 job 中合并。
 
-## 11. macOS LAN NAT（原型）
+## 11. macOS LAN NAT
 
 macOS 端新增 `internal/client/lannat_darwin.go`，复用现有 PF 基础设施：
 
@@ -221,9 +221,8 @@ macOS 端新增 `internal/client/lannat_darwin.go`，复用现有 PF 基础设�
 - 使用 lan subnet 与委派 route 双重限制 NAT 范围
 - teardown 只清理自己的 anchor，不关闭系统 PF
 
-这是原型实现，发布前必须在 Intel 与 Apple Silicon 真机验证：
+当前实现已在 Mac 真机验证 LAN 设备通过本机访问远端委派子网。正式使用前仍建议覆盖以下场景：
 
-- LAN 设备通过 Mac 访问远端委派子网
 - 多网络、多 LAN 接口
 - 与 relay gateway 同时开启
 - snetd 重启后的清理与恢复

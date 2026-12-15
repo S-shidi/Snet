@@ -138,7 +138,9 @@ export type DaemonStatus = {
   target?: string;
   updateKind?: string;
   upgradeSupported?: boolean;
+  starting?: boolean;
   lanNatSupported?: boolean;
+  lanNatPending?: boolean;
   networks?: NetInfo[];
   pendingJoins?: PendingJoin[];
   natMapping?: NatStatus;

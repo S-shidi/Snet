@@ -435,6 +435,13 @@ type Daemon struct {
 	// the background loops. Later Start calls (Android VPN restarts) only
 	// re-bring-up active tunnels instead of duplicating loops.
 	started bool
+	// starting is true while the initial local network bring-up is running.
+	// Control API status requests stay available during this phase so the UI
+	// can show a precise startup state instead of timing out.
+	starting bool
+	// endpointPubRunning single-flights asynchronous local-endpoint reports.
+	endpointPubMu      sync.Mutex
+	endpointPubRunning map[string]bool
 
 	// Last aggregate counters used to derive real-time speeds for /ctl/status.
 	lastStatusAt time.Time
@@ -456,34 +463,35 @@ func NewDaemonAt(cfg *Config, configPath string) *Daemon {
 		}
 	}
 	return &Daemon{
-		cfg:              cfg,
-		configPath:       configPath,
-		apiManager:       NewAPIManager(ctx),
-		nets:             make(map[string]*netRuntime),
-		pendingRuns:      make(map[string]chan struct{}),
-		netErrs:          make(map[string]string),
-		lanNATErrs:       make(map[string]string),
-		lanNATRoutes:     make(map[string][]string),
-		relayServed:      make(map[string]string),
-		retryPending:     make(map[string]struct{}),
-		retryAttempts:    make(map[string]int),
-		routeWake:        make(chan struct{}, 1),
-		relayEP:          make(map[string]string),
-		relayCands:       make(map[string][]string),
-		relayRTT:         make(map[string]int64),
-		relaySelAt:       make(map[string]int64),
-		obsList:          make(map[string][]string),
-		obsAt:            make(map[string]int64),
-		peerSeenAt:       make(map[string]int64),
-		selfPub:          sp,
-		endV6:            make(map[string]string),
-		directPub:        make(map[string]string),
-		directPubPending: make(map[string]string),
-		directPubAt:      make(map[string]time.Time),
-		nat:              newNatManager(cfg, ctx),
-		deviceIDFile:     DefaultDeviceIDFile,
-		ctx:              ctx,
-		cancel:           cancel,
+		cfg:                cfg,
+		configPath:         configPath,
+		apiManager:         NewAPIManager(ctx),
+		nets:               make(map[string]*netRuntime),
+		pendingRuns:        make(map[string]chan struct{}),
+		netErrs:            make(map[string]string),
+		lanNATErrs:         make(map[string]string),
+		lanNATRoutes:       make(map[string][]string),
+		relayServed:        make(map[string]string),
+		retryPending:       make(map[string]struct{}),
+		retryAttempts:      make(map[string]int),
+		routeWake:          make(chan struct{}, 1),
+		relayEP:            make(map[string]string),
+		relayCands:         make(map[string][]string),
+		relayRTT:           make(map[string]int64),
+		relaySelAt:         make(map[string]int64),
+		obsList:            make(map[string][]string),
+		obsAt:              make(map[string]int64),
+		peerSeenAt:         make(map[string]int64),
+		selfPub:            sp,
+		endV6:              make(map[string]string),
+		directPub:          make(map[string]string),
+		directPubPending:   make(map[string]string),
+		directPubAt:        make(map[string]time.Time),
+		nat:                newNatManager(cfg, ctx),
+		endpointPubRunning: make(map[string]bool),
+		deviceIDFile:       DefaultDeviceIDFile,
+		ctx:                ctx,
+		cancel:             cancel,
 	}
 }
 
@@ -1638,33 +1646,36 @@ func (d *Daemon) ensureDeviceIDUniqueLocked(api *apiClient) error {
 // network, then reconciles device ownership for legacy networks.
 func (d *Daemon) Start() error {
 	d.mu.Lock()
-	defer d.mu.Unlock()
-
 	if d.started {
 		// Android reuses the daemon across VPN restarts. Restore tunnels for
 		// the new TUN fd (if any) without launching duplicate background loops.
 		d.bringUpAllLocked()
+		d.mu.Unlock()
 		return nil
 	}
 
-	// Reconcile identity and keys before any network activity. The identity
-	// file wins over a stale or missing config so a reinstall that preserved
-	// ProgramData keeps the same device ID.
+	// Local-only initialization: identity, keys, config, dial pinning. All
+	// server I/O and tunnel bring-up happen after Start returns, so the ctl
+	// API can listen immediately even when the coordination server is slow.
 	if err := d.ensureDeviceIdentityLocked(); err != nil {
+		d.mu.Unlock()
 		return err
 	}
 	if d.cfg.PrivateKey == "" {
 		priv, _, err := GenerateKeyPair()
 		if err != nil {
+			d.mu.Unlock()
 			return err
 		}
 		d.cfg.PrivateKey = b64ToHex(priv)
 		if d.deviceIDFile != "" {
 			if err := SaveDeviceKeypair(d.deviceIDFile, d.cfg.DeviceID, d.cfg.PrivateKey, d.cfg.RecoveryToken); err != nil {
+				d.mu.Unlock()
 				return err
 			}
 		}
 		if err := d.save(); err != nil {
+			d.mu.Unlock()
 			return err
 		}
 	}
@@ -1680,59 +1691,174 @@ func (d *Daemon) Start() error {
 			setServerDialIP(serverForConfig(nc), nc.SnetServIP)
 		}
 	}
-	// Relay gateway mode: when the user allowed this device to act as a
-	// gateway, the local forwarding and NAT rules must be in place before
-	// any delegated route can be honoured. A failure is reported to the
-	// coordination server so the routes stay pending with a visible reason.
+	d.started = true
+	d.starting = true
+	d.mu.Unlock()
+
+	go d.startNetworks()
+	return nil
+}
+
+// startNetworks performs the local tunnel/routing startup off the ctl request
+// path. Every coordination-server call is scheduled asynchronously and never
+// runs while d.mu is held.
+func (d *Daemon) startNetworks() {
+	startedAt := time.Now()
+	d.mu.Lock()
 	d.applyRelayGatewayLocked()
 	d.applyLANNATLocked()
-	// Report the gateway capability again after a restart: the server's view
-	// of this node must match the current state, otherwise a route delegated
-	// to this node would stay pending until the next manual change.
-	d.publishRelayCapabilityAsync()
-	for nid := range d.cfg.Networks {
-		nc := d.cfg.Networks[nid]
-		if !nc.Active {
+	active := make([]string, 0, len(d.cfg.Networks))
+	inactive := make([]string, 0, len(d.cfg.Networks))
+	for nid, nc := range d.cfg.Networks {
+		if nc == nil {
 			continue
 		}
-		if err := d.bringUp(nid); err != nil {
-			log.Printf("start network %s: %v", nid, err)
+		if nc.Active {
+			active = append(active, nid)
+		} else {
+			inactive = append(inactive, nid)
 		}
-		d.reconcileOwnership(nid)
 	}
-	for pendingID := range d.cfg.PendingJoins {
-		d.startPendingLoopLocked(pendingID)
+	sort.Strings(active)
+	sort.Strings(inactive)
+	pending := make([]string, 0, len(d.cfg.PendingJoins))
+	for pid := range d.cfg.PendingJoins {
+		pending = append(pending, pid)
 	}
-	// Make sure every network (even a currently disconnected one) can hand
-	// us a recovery token, so a later config loss can still be recovered.
-	for nid := range d.cfg.Networks {
-		d.ensureRecoveryTokenLocked(d.cfg.Networks[nid])
+	sort.Strings(pending)
+	d.mu.Unlock()
+
+	for _, nid := range active {
+		d.mu.Lock()
+		nc := d.cfg.Networks[nid]
+		if nc == nil || !nc.Active {
+			d.mu.Unlock()
+			continue
+		}
+		if d.nets[nid] == nil {
+			if err := d.bringUp(nid); err != nil {
+				log.Printf("start network %s: %v", nid, err)
+			}
+		}
+		d.mu.Unlock()
+		go d.reconcileOwnershipAsync(nid)
 	}
-	// Periodic WireGuard key rotation (KeyRotationDays > 0) for forward secrecy.
+	for _, nid := range inactive {
+		go d.ensureRecoveryTokenAsync(nid)
+	}
+	for _, pid := range pending {
+		d.mu.Lock()
+		d.startPendingLoopLocked(pid)
+		d.mu.Unlock()
+	}
+
+	d.mu.Lock()
 	if d.cfg.KeyRotationDays > 0 {
 		d.startKeyRotationLocked()
 	}
-	// Automatic inbound port mapping: gives the device a stable direct
-	// endpoint (zero-config) when its gateway supports UPnP/NAT-PMP/PCP. Runs
-	// independently of the network loops; claims arrive from bringUp.
 	d.nat.start()
-	// One-shot startup probe of every joined network so the UI can render a
-	// "已删除" badge for networks that the owner has removed from the server.
-	// Run asynchronously so daemon startup is not blocked on the server.
+	d.starting = false
+	d.mu.Unlock()
+
 	go d.pingAllServerStates()
 	go d.relayCapabilityHeartbeat()
-	// Reconcile memberships with the server after startup. This restores the
-	// config when device.id survived but config.json did not, and refreshes
-	// node tokens for networks that still exist locally.
+	// Refresh tokens/recovery state before reporting capabilities so startup
+	// does not race an old node token and log spurious 401 responses.
 	go func() {
 		if err := d.SyncNetworks(); err != nil {
 			log.Printf("startup sync networks: %v", err)
 		}
 		d.publishDeviceNameAsync()
+		d.publishRelayCapabilityAsync()
 	}()
+	log.Printf("snetd startup: local networks ready in %s (%d active)", time.Since(startedAt).Round(time.Millisecond), len(active))
+}
 
-	d.started = true
-	return nil
+// reconcileOwnershipAsync is the off-lock startup version of reconcileOwnership.
+func (d *Daemon) reconcileOwnershipAsync(nid string) {
+	d.mu.Lock()
+	nc := d.cfg.Networks[nid]
+	if nc == nil {
+		d.mu.Unlock()
+		return
+	}
+	api, _, err := d.apiForNetworkLocked(nid)
+	deviceID := d.cfg.DeviceID
+	pub := d.publicKeyLocked()
+	hostname := d.hostnameLocked()
+	nodeID, token := nc.NodeID, nc.Token
+	d.mu.Unlock()
+	if err != nil {
+		log.Printf("reconcile ownership %s: %v", nid, err)
+		return
+	}
+	if err := api.RegisterDevice(deviceID, pub, hostname); err != nil {
+		log.Printf("register device: %v", err)
+	}
+	if err := api.SetNodeDevice(nid, nodeID, token, deviceID); err != nil {
+		log.Printf("bind node device: %v", err)
+	}
+	if err := api.ClaimNetwork(nid, token, deviceID); err == nil {
+		d.mu.Lock()
+		if cur := d.cfg.Networks[nid]; cur != nil && cur.Token == token && !cur.Owner {
+			cur.Owner = true
+			if saveErr := d.save(); saveErr != nil {
+				log.Printf("save owner flag: %v", saveErr)
+			}
+		}
+		d.mu.Unlock()
+	}
+	d.ensureRecoveryTokenAsync(nid)
+}
+
+// ensureRecoveryTokenAsync obtains a recovery token without holding d.mu
+// across the network request.
+func (d *Daemon) ensureRecoveryTokenAsync(nid string) {
+	d.mu.Lock()
+	nc := d.cfg.Networks[nid]
+	if nc == nil || nc.Token == "" || d.cfg.DeviceID == "" {
+		d.mu.Unlock()
+		return
+	}
+	server := d.serverForConfigLocked(nc)
+	if d.cfg.RecoveryTokens != nil && d.cfg.RecoveryTokens[server] != "" {
+		d.mu.Unlock()
+		return
+	}
+	api, err := d.apiForServerLocked(server)
+	deviceID, token := d.cfg.DeviceID, nc.Token
+	d.mu.Unlock()
+	if err != nil {
+		log.Printf("ensure recovery token: %v", err)
+		return
+	}
+	recovery, err := api.EnsureRecoveryToken(deviceID, token)
+	if err != nil {
+		log.Printf("ensure recovery token: %v", err)
+		return
+	}
+	if recovery == "" {
+		return
+	}
+	d.mu.Lock()
+	if d.cfg.RecoveryTokens == nil {
+		d.cfg.RecoveryTokens = make(map[string]string)
+	}
+	d.cfg.RecoveryTokens[server] = recovery
+	first := d.cfg.RecoveryToken == ""
+	if first {
+		d.cfg.RecoveryToken = recovery
+	}
+	deviceKey := d.cfg.PrivateKey
+	if first && d.deviceIDFile != "" {
+		if err := SaveDeviceKeypair(d.deviceIDFile, deviceID, deviceKey, recovery); err != nil {
+			log.Printf("ensure recovery token: persist: %v", err)
+		}
+	}
+	if err := d.save(); err != nil {
+		log.Printf("ensure recovery token: save config: %v", err)
+	}
+	d.mu.Unlock()
 }
 
 // SyncNetworks fetches this device's historical memberships from the server
@@ -1822,13 +1948,12 @@ func (d *Daemon) SyncNetworks() error {
 	var removeCandidates []struct {
 		nid, server, token, nodeID string
 	}
+	type syncOp struct {
+		kind, server, nid, nodeID, token string
+	}
+	var postOps []syncOp
 
 	for _, result := range results {
-		api, err := d.apiForServerLocked(result.server)
-		if err != nil {
-			log.Printf("sync networks: %v", err)
-			continue
-		}
 		for _, detail := range result.details {
 			nid := detail.Network.ID
 			if nid == "" {
@@ -1870,17 +1995,13 @@ func (d *Daemon) SyncNetworks() error {
 					}
 				}
 				if detail.PublicKey != "" && detail.PublicKey != pub {
-					if err := api.UpdateNodePublicKeyByToken(nid, detail.NodeID, detail.Token, pub); err != nil {
-						log.Printf("sync networks: update public key %s on %s: %v", nid, result.server, err)
-					}
+					postOps = append(postOps, syncOp{kind: "pubkey", server: result.server, nid: nid, nodeID: detail.NodeID, token: detail.Token})
 				}
 				continue
 			}
 
 			if detail.PublicKey != "" && detail.PublicKey != pub && detail.Token != "" {
-				if err := api.UpdateNodePublicKeyByToken(nid, detail.NodeID, detail.Token, pub); err != nil {
-					log.Printf("sync networks: update public key %s on %s: %v", nid, result.server, err)
-				}
+				postOps = append(postOps, syncOp{kind: "pubkey", server: result.server, nid: nid, nodeID: detail.NodeID, token: detail.Token})
 			}
 			active := true
 			for other, oc := range d.cfg.Networks {
@@ -1907,13 +2028,9 @@ func (d *Daemon) SyncNetworks() error {
 				PlanExpiresAt: detail.PlanExpiresAt,
 			}
 			d.cfg.Networks[nid] = nc
-			if err := api.SetNodeDevice(nid, detail.NodeID, detail.Token, deviceID); err != nil {
-				log.Printf("sync networks: bind node device %s on %s: %v", nid, result.server, err)
-			}
+			postOps = append(postOps, syncOp{kind: "setnode", server: result.server, nid: nid, nodeID: detail.NodeID, token: detail.Token})
 			if detail.Owner {
-				if err := api.ClaimNetwork(nid, detail.Token, deviceID); err != nil {
-					log.Printf("sync networks: claim %s on %s: %v", nid, result.server, err)
-				}
+				postOps = append(postOps, syncOp{kind: "claim", server: result.server, nid: nid, nodeID: detail.NodeID, token: detail.Token})
 			}
 			synced++
 		}
@@ -1935,9 +2052,30 @@ func (d *Daemon) SyncNetworks() error {
 		}{nid: nid, server: server, token: nc.Token, nodeID: nc.NodeID})
 	}
 
-	// NetworkExists probes must run without d.mu; only remove after a confirmed
-	// 404 for the same server/token that was checked.
+	// Network mutations and probes must run without d.mu so a slow server
+	// cannot stall /ctl/status while startup sync is in flight.
 	d.mu.Unlock()
+	for _, op := range postOps {
+		api, err := d.apiForServerLocked(op.server)
+		if err != nil {
+			log.Printf("sync networks: %v", err)
+			continue
+		}
+		switch op.kind {
+		case "pubkey":
+			if err := api.UpdateNodePublicKeyByToken(op.nid, op.nodeID, op.token, pub); err != nil {
+				log.Printf("sync networks: update public key %s on %s: %v", op.nid, op.server, err)
+			}
+		case "setnode":
+			if err := api.SetNodeDevice(op.nid, op.nodeID, op.token, deviceID); err != nil {
+				log.Printf("sync networks: bind node device %s on %s: %v", op.nid, op.server, err)
+			}
+		case "claim":
+			if err := api.ClaimNetwork(op.nid, op.token, deviceID); err != nil {
+				log.Printf("sync networks: claim %s on %s: %v", op.nid, op.server, err)
+			}
+		}
+	}
 	removed := 0
 	for _, candidate := range removeCandidates {
 		api, err := d.apiForServerLocked(candidate.server)
@@ -2102,20 +2240,9 @@ func (d *Daemon) bringUp(nid string) error {
 	rt.probe = startProbeResponder(nc.IP)
 	d.nets[nid] = rt
 
-	endpoint, err := d.localEndpointForNetworkLocked(nid, nc.Port)
-	if err != nil {
-		log.Printf("endpoint detect failed: %v", err)
-	} else {
-		// Advertise the LAN/NAT-internal endpoint as the direct candidate so
-		// same-subnet peers can reach this device without the relay. A
-		// gateway mapping, when established, is advertised by probeLoop.
-		api, _, apiErr := d.apiForNetworkLocked(nid)
-		if apiErr == nil {
-			if err := api.SetEndpointFor(nid, nc.NodeID, nc.Token, endpoint, endpoint, false); err != nil {
-				log.Printf("set endpoint: %v", err)
-			}
-		}
-	}
+	// Advertise the LAN/NAT-internal endpoint in the background; a slow
+	// coordination server must never block tunnel creation or /ctl/status.
+	d.publishLocalEndpointAsync(nid)
 	go d.pollLoop(nid)
 	go d.probeLoop(nid)
 	go d.qualityLoop(nid)
@@ -2124,6 +2251,52 @@ func (d *Daemon) bringUp(nid string) error {
 	}
 	d.nat.claimDirect(nc.Port)
 	return nil
+}
+
+// publishLocalEndpointAsync advertises the local LAN endpoint for a network
+// without holding d.mu across the HTTP call. Only one publish per network is
+// in flight; the periodic probe loop still republishes after public NAT state
+// changes.
+func (d *Daemon) publishLocalEndpointAsync(nid string) {
+	d.endpointPubMu.Lock()
+	if d.endpointPubRunning == nil {
+		d.endpointPubRunning = make(map[string]bool)
+	}
+	if d.endpointPubRunning[nid] {
+		d.endpointPubMu.Unlock()
+		return
+	}
+	d.endpointPubRunning[nid] = true
+	d.endpointPubMu.Unlock()
+	go func() {
+		defer func() {
+			d.endpointPubMu.Lock()
+			delete(d.endpointPubRunning, nid)
+			d.endpointPubMu.Unlock()
+		}()
+		d.mu.Lock()
+		nc := d.cfg.Networks[nid]
+		if nc == nil {
+			d.mu.Unlock()
+			return
+		}
+		port := nc.Port
+		nodeID, token := nc.NodeID, nc.Token
+		endpoint, err := d.localEndpointForNetworkLocked(nid, port)
+		api, _, apiErr := d.apiForNetworkLocked(nid)
+		d.mu.Unlock()
+		if err != nil {
+			log.Printf("endpoint detect failed: %v", err)
+			return
+		}
+		if apiErr != nil {
+			log.Printf("set endpoint: %v", apiErr)
+			return
+		}
+		if err := api.SetEndpointFor(nid, nodeID, token, endpoint, endpoint, false); err != nil {
+			log.Printf("set endpoint: %v", err)
+		}
+	}()
 }
 
 // noteApplyErrLocked records the result of applying peers/routes for a network.
@@ -2782,11 +2955,17 @@ func (d *Daemon) pollLoop(nid string) {
 	}
 	ticker := time.NewTicker(pollIntervalFor(n))
 	defer ticker.Stop()
+	first := true
 	for {
-		select {
-		case <-ticker.C:
-		case <-d.routeWake:
+		if !first {
+			select {
+			case <-ticker.C:
+			case <-d.routeWake:
+			case <-d.ctx.Done():
+				return
+			}
 		}
+		first = false
 		d.mu.Lock()
 		rt := d.nets[nid]
 		if rt == nil || rt.tun == nil {
@@ -4183,7 +4362,11 @@ func (d *Daemon) applyLANNATLocked() {
 			go d.runLANNATAsync(seq, nil, nil, "")
 			return
 		}
-		_ = teardownLANNAT()
+		if err := teardownLANNAT(); err != nil {
+			log.Printf("LAN NAT teardown failed: %v", err)
+		} else {
+			log.Printf("LAN NAT disabled: local rules cleared")
+		}
 		d.lanNATKey = ""
 		d.lanNATClean = true
 		return
@@ -4218,6 +4401,15 @@ func (d *Daemon) applyLANNATLocked() {
 	for _, spec := range specs {
 		delete(d.lanNATErrs, spec.NetworkID)
 	}
+	log.Printf("LAN NAT active: %s interfaces=%v", lanNATSpecSummary(specs), ifaces)
+}
+
+func lanNATSpecSummary(specs []lanNATSpec) string {
+	parts := make([]string, 0, len(specs))
+	for _, spec := range specs {
+		parts = append(parts, fmt.Sprintf("%s via %s routes=%v", spec.NetworkID, spec.TUN, spec.Routes))
+	}
+	return strings.Join(parts, "; ")
 }
 
 // runLANNATAsync serializes PF changes and publishes only the newest result.
@@ -4262,6 +4454,7 @@ func (d *Daemon) runLANNATAsync(seq uint64, specs []lanNATSpec, ifaces []string,
 	if len(specs) == 0 {
 		d.lanNATKey = ""
 		d.lanNATClean = true
+		log.Printf("LAN NAT disabled: local rules cleared")
 		return
 	}
 	d.lanNATKey = key
@@ -4269,6 +4462,7 @@ func (d *Daemon) runLANNATAsync(seq uint64, specs []lanNATSpec, ifaces []string,
 	for _, spec := range specs {
 		delete(d.lanNATErrs, spec.NetworkID)
 	}
+	log.Printf("LAN NAT active: %s interfaces=%v", lanNATSpecSummary(specs), ifaces)
 }
 
 func (d *Daemon) applyRelayGatewayLocked() {
@@ -4364,25 +4558,9 @@ func (d *Daemon) runRelayGatewayAsync(seq uint64, subnets []string, key string, 
 // The report is sent for all networks because the switch is device-wide: a
 // gateway that forwards for one network can forward for all of them.
 func (d *Daemon) publishRelayCapabilityLocked() {
-	allow := relayGatewaySupported() && d.cfg.RelayAllowed() && d.relayErr == ""
-	relayErr := d.relayErr
-	if !relayGatewaySupported() {
-		relayErr = "当前系统不支持中继网络模式"
-	}
-	for nid, nc := range d.cfg.Networks {
-		if nc == nil {
-			continue
-		}
-		token := nc.Token
-		api, _, err := d.apiForNetworkLocked(nid)
-		if err != nil {
-			log.Printf("report relay capability %s: %v", nid, err)
-			continue
-		}
-		if err := api.SetRelayCapability(nid, token, allow, relayErr); err != nil {
-			log.Printf("report relay capability %s: %v", nid, err)
-		}
-	}
+	// Callers hold d.mu; schedule the HTTP work asynchronously so a slow
+	// coordination server never blocks Join/Create/status.
+	d.publishRelayCapabilityAsync()
 }
 
 // publishRelayCapabilityAsync reports the gateway capability without blocking
@@ -4416,7 +4594,12 @@ func (d *Daemon) publishRelayCapabilityAsync() {
 				continue
 			}
 			if err := api.SetRelayCapability(t.nid, t.token, allow, relayErr); err != nil {
-				log.Printf("report relay capability %s: %v", t.nid, err)
+				var se *httpStatusErr
+				// Startup may briefly race a token refresh; 401 is retried by
+				// the heartbeat after SyncNetworks and should not spam the log.
+				if !errors.As(err, &se) || se.code != http.StatusUnauthorized {
+					log.Printf("report relay capability %s: %v", t.nid, err)
+				}
 			}
 		}
 	}()
@@ -4438,21 +4621,50 @@ func (d *Daemon) SetLANNAT(nid string, enabled bool) error {
 		return errors.New("当前系统不支持 LAN NAT")
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
 	nc := d.cfg.Networks[nid]
 	if nc == nil {
+		d.mu.Unlock()
 		return fmt.Errorf("网络 %s 未找到", nid)
 	}
 	if enabled && len(d.lanNATRoutes[nid]) == 0 {
+		d.mu.Unlock()
 		return errors.New("当前网络没有已生效的委派路由，暂时无法开启 LAN NAT")
 	}
 	nc.LANNAT = enabled
 	if err := d.save(); err != nil {
+		d.mu.Unlock()
 		return err
 	}
 	d.applyLANNATLocked()
-	if err := d.lanNATErrs[nid]; err != "" {
-		return errors.New(err)
+	async := lanNATAsync()
+	d.mu.Unlock()
+	// macOS applies PF rules on a serialized worker. Wait briefly for that
+	// worker so the UI can report an actual failure instead of closing the
+	// dialog before pfctl has run.
+	if async {
+		deadline := time.Now().Add(8 * time.Second)
+		for {
+			d.mu.Lock()
+			pending := d.lanNATPendingKey != ""
+			errMsg := d.lanNATErrs[nid]
+			d.mu.Unlock()
+			if !pending {
+				if errMsg != "" {
+					return errors.New(errMsg)
+				}
+				return nil
+			}
+			if time.Now().After(deadline) {
+				return errors.New("LAN NAT 规则正在应用，请稍后查看状态")
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	d.mu.Lock()
+	errMsg := d.lanNATErrs[nid]
+	d.mu.Unlock()
+	if errMsg != "" {
+		return errors.New(errMsg)
 	}
 	return nil
 }
@@ -5638,6 +5850,7 @@ func (d *Daemon) Status() (map[string]any, error) {
 		upgradeSupported = FirmwareUpdateSupported()
 	}
 	return map[string]any{
+		"starting":              d.starting,
 		"version":               buildinfo.Version,
 		"commit":                buildinfo.Commit,
 		"buildDate":             buildinfo.BuildDate,
@@ -5646,6 +5859,7 @@ func (d *Daemon) Status() (map[string]any, error) {
 		"updateKind":            UpdateKind(),
 		"upgradeSupported":      upgradeSupported,
 		"lanNatSupported":       lanNATSupported(),
+		"lanNatPending":         d.lanNATPendingKey != "",
 		"deviceId":              d.cfg.DeviceID,
 		"deviceName":            d.hostnameLocked(),
 		"defaultServer":         d.cfg.DefaultServerURL,

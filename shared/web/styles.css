@@ -2488,3 +2488,12 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
   background: rgba(255,255,255,.02);
   box-shadow: none;
 }
+
+/* Initial boot keeps the interface hidden and non-interactive until the first
+   complete snapshot is ready; background refreshes never show this overlay. */
+body.app-booting #app-main,
+body.app-booting #network-tabs,
+body.app-booting #empty-state,
+body.app-booting #update-banner { visibility: hidden !important; pointer-events: none !important; }
+body.app-booting #header-actions,
+body.app-booting #header-more { visibility: hidden !important; pointer-events: none !important; }

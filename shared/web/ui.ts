@@ -744,6 +744,25 @@ let refreshing = false;
 let refreshAgain = false;
 let optionalRefreshing = false;
 let lastAndroidNetSig = "";
+// Initial boot is intentionally blocking: the shell stays hidden behind the
+// explicit startup overlay until local status and the first network snapshot
+// are both available. Background enrichment starts only after appReady.
+let appReady = false;
+let bootPromise: Promise<void> | null = null;
+let startupTitle = "正在启动 Snet";
+let startupText = "正在连接后台服务，请稍候…";
+function sleep(ms: number) { return new Promise<void>((resolve) => window.setTimeout(resolve, ms)); }
+function showStartupState(title: string, text: string) {
+  startupTitle = title;
+  startupText = text;
+  const t = $("#startup-title");
+  const x = $("#startup-text");
+  if (t) t.textContent = title;
+  if (x) x.textContent = text;
+  const box = $("#startup-state");
+  if (box) box.hidden = false;
+  document.body.classList.add("app-booting");
+}
 
 // Android needs a new VpnService.Builder when the set of joined networks (or
 // their assigned IP/subnet) changes. The native shell exposes this callback;
@@ -810,7 +829,105 @@ async function refreshAfterDeviceChange() {
   await refresh();
 }
 
-async function refresh() {
+function applyStatusMeta(): void {
+  try {
+    const target = localStorage.getItem("snet_upgrade_target");
+    if (target && status?.version && compareClientVersions(status.version, target) >= 0) {
+      localStorage.removeItem("snet_upgrade_target");
+      toast(`已升级到 v${status.version}`);
+    }
+  } catch {
+    // localStorage is unavailable in some embedded views.
+  }
+  const notice = status?.notice;
+  if (notice?.text) {
+    let seen = "";
+    try {
+      seen = localStorage.getItem("snet-notice") || "";
+    } catch {
+      // localStorage is unavailable in some embedded views.
+    }
+    if (seen !== notice.text) {
+      try {
+        localStorage.setItem("snet-notice", notice.text);
+      } catch {
+        // Ignore; the toast still shows on this refresh.
+      }
+      toast(notice.text);
+    }
+  }
+}
+
+async function fetchStatus(): Promise<DaemonStatus | null> {
+  try {
+    status = await withTimeout(backend.status(), 2500, "状态加载超时");
+  } catch {
+    status = null;
+  }
+  applyStatusMeta();
+  return status;
+}
+
+function renderAll(): void {
+  renderHeader();
+  renderNetworks();
+  renderNetworkDetail();
+  renderStatus();
+  maybeShowOnboarding();
+  notifyAndroidNetworkConfig();
+  syncAndroidVpnState();
+}
+
+async function loadInitialNetworkData(): Promise<void> {
+  if (!status) return;
+  await Promise.all([
+    refreshOwnerInfo(true),
+    refreshPeerSubnets(true),
+    refreshWireGuardExports(true),
+    refreshIngressInfo(true),
+  ]);
+}
+
+async function bootApp(): Promise<void> {
+  if (appReady) return;
+  if (bootPromise) return bootPromise;
+  bootPromise = (async () => {
+    showStartupState("正在启动 Snet", "正在连接后台服务，请稍候…");
+    const startedAt = Date.now();
+    while (true) {
+      await fetchStatus();
+      if (status) {
+        renderHeader();
+        if (status.starting) {
+          showStartupState("正在启动 Snet", "后台服务正在恢复网络连接，请稍候…");
+          await sleep(250);
+          continue;
+        }
+        break;
+      }
+      showStartupState(
+        desktopDaemon.error ? "后台服务启动失败" : "正在启动 Snet",
+        desktopDaemon.error
+          ? "请点击右上角“重试”，或打开设置导出诊断日志。"
+          : "正在连接后台服务，请稍候…",
+      );
+      // Keep polling, but back off slightly if the local daemon never comes up
+      // so the page does not hammer the loopback socket.
+      await sleep(Date.now() - startedAt > 5000 ? 800 : 250);
+    }
+    showStartupState("正在加载网络", "正在加载网络、成员和路由信息，请稍候…");
+    await loadInitialNetworkData();
+    appReady = true;
+    document.body.classList.remove("app-booting");
+    renderAll();
+    void checkForUpdatesOnce();
+  })().finally(() => {
+    bootPromise = null;
+  });
+  return bootPromise;
+}
+
+async function refreshReady(): Promise<void> {
   if (refreshing) {
     refreshAgain = true;
     return;
@@ -818,63 +935,30 @@ async function refresh() {
   refreshing = true;
   do {
     refreshAgain = false;
-    try {
-      status = await backend.status();
-    } catch {
-      status = null;
-    }
-    try {
-      const target = localStorage.getItem("snet_upgrade_target");
-      if (target && status?.version && compareClientVersions(status.version, target) >= 0) {
-        localStorage.removeItem("snet_upgrade_target");
-        toast(`已升级到 v${status.version}`);
-      }
-    } catch {
-      // localStorage is unavailable in some embedded views.
-    }
-    const notice = status?.notice;
-    if (notice?.text) {
-      let seen = "";
-      try {
-        seen = localStorage.getItem("snet-notice") || "";
-      } catch {
-        // localStorage is unavailable in some embedded views.
-      }
-      if (seen !== notice.text) {
-        try {
-          localStorage.setItem("snet-notice", notice.text);
-        } catch {
-          // Ignore; the toast still shows on this refresh.
-        }
-        toast(notice.text);
-      }
-    }
-    // Render the shell and tabs from the local status immediately. Owner/peer
-    // requests go to the coordination server and can take seconds (or time
-    // out on a flaky uplink); waiting for them before the first paint left the
-    // whole page blank.
+    await fetchStatus();
     renderHeader();
     renderNetworks();
-    void checkForUpdatesOnce();
-    // Render everything the daemon already knows before waiting on the
-    // coordination server. Peer/owner/ingress detail is enrichment and must
-    // never hold the first useful paint or a network toggle response.
     renderNetworkDetail();
     renderStatus();
     maybeShowOnboarding();
     notifyAndroidNetworkConfig();
-    startBackgroundRefresh();
-    // Drive the Android VpnService from the authoritative daemon status, not
-    // from individual UI actions. This is what starts the TUN after a pending
-    // join is approved in the background, and stops it when the last network
-    // is switched off.
     syncAndroidVpnState();
+    void checkForUpdatesOnce();
+    if (status) startBackgroundRefresh();
   } while (refreshAgain);
   refreshing = false;
 }
 
+async function refresh(): Promise<void> {
+  if (!appReady) {
+    await bootApp();
+    return;
+  }
+  await refreshReady();
+}
+
 function startBackgroundRefresh(): void {
-  if (optionalRefreshing) return;
+  if (optionalRefreshing || !appReady) return;
   optionalRefreshing = true;
   void Promise.all([
     refreshOwnerInfo(),
@@ -882,7 +966,7 @@ function startBackgroundRefresh(): void {
     refreshWireGuardExports(),
     refreshIngressInfo(),
   ]).then(() => {
-    if (!status) return;
+    if (!appReady || !status) return;
     renderHeader();
     renderNetworks();
     renderNetworkDetail();
@@ -917,7 +1001,8 @@ async function refreshOwnerInfo(force = false) {
       try {
         ownerInfo[n.networkId] = await withTimeout(backend.netinfo(n.networkId), 3000, "网络详情加载超时");
       } catch {
-        delete ownerInfo[n.networkId];
+        // Keep the last successful snapshot on a transient timeout; a cold
+        // boot simply renders without owner enrichment until the next retry.
       }
     }),
   );
@@ -998,8 +1083,8 @@ function renderHeader() {
     const btn = $("#header-svc-btn") as HTMLButtonElement;
     if (isWailsWindows()) {
       const err = desktopDaemon.error;
-      dot.className = status ? "live-dot ok" : err ? "live-dot err" : "live-dot";
-      dot.textContent = status ? "运行中" : err ? "服务启动失败" : "正在连接服务…";
+      dot.className = status ? (status.starting ? "live-dot" : "live-dot ok") : err ? "live-dot err" : "live-dot";
+      dot.textContent = status ? (status.starting ? "启动中…" : "运行中") : err ? "服务启动失败" : "正在连接服务…";
       if (btn) {
         btn.hidden = !err;
         btn.disabled = false;
@@ -1012,8 +1097,8 @@ function renderHeader() {
       return;
     }
     if (status) {
-      dot.className = "live-dot ok";
-      dot.textContent = "运行中";
+      dot.className = status.starting ? "live-dot" : "live-dot ok";
+      dot.textContent = status.starting ? "启动中…" : "运行中";
     } else {
       dot.className = "live-dot err";
       dot.textContent = "未运行";
@@ -1254,26 +1339,27 @@ function renderNetworks() {
   const nets = sortedNetworks().filter((n) => n.serverState !== "gone");
   const pending = status?.pendingJoins ?? [];
   const hasContent = !!status && (nets.length > 0 || pending.length > 0);
-  const booting = !status;
+  const booting = !appReady || !status;
   const empty = $("#empty-state");
   const startup = $("#startup-state");
   const main = $("#app-main");
-  if (empty) empty.hidden = hasContent || booting;
+  if (empty) empty.hidden = booting || hasContent;
   if (startup) startup.hidden = !booting;
-  if (main) main.hidden = !hasContent;
-  document.body.classList.toggle("empty-mode", !hasContent);
+  if (main) main.hidden = booting || !hasContent;
+  document.body.classList.toggle("empty-mode", booting || !hasContent);
+  document.body.classList.toggle("app-booting", booting);
   const networkTabs = $("#network-tabs");
-  if (networkTabs) networkTabs.hidden = !hasContent;
+  if (networkTabs) networkTabs.hidden = booting || !hasContent;
   if (booting) {
     const title = $("#startup-title");
     const text = $("#startup-text");
     if (title && text) {
-      if (desktopDaemon.error) {
+      if (desktopDaemon.error && !status) {
         title.textContent = "后台服务启动失败";
         text.textContent = "请点击右上角“重试”，或打开设置导出诊断日志。";
       } else {
-        title.textContent = "正在启动 Snet";
-        text.textContent = "正在连接后台服务并加载网络，请稍候…";
+        title.textContent = startupTitle;
+        text.textContent = startupText;
       }
     }
   }
@@ -1437,6 +1523,7 @@ async function confirmSubnetSwitch(nid: string, label: string): Promise<boolean>
 }
 
 async function onToggle(card: HTMLElement, checked: boolean) {
+  if (!appReady) return;
   const nid = card.dataset.nid!;
   const input = card.querySelector<HTMLInputElement>('input[data-act="toggle"]')!;
   if (card.dataset.gone === "1") {
@@ -1483,7 +1570,7 @@ async function onToggle(card: HTMLElement, checked: boolean) {
 
 let actionBusy = false;
 async function onAction(act: string, nid: string, btn: HTMLButtonElement) {
-  if (actionBusy) return;
+  if (!appReady || actionBusy) return;
   actionBusy = true;
   const origText = btn.textContent;
   btn.disabled = true;
@@ -2360,7 +2447,7 @@ async function openNetworkFeatureModal(nid: string, kind: string) {
           icon: ICON_LAN,
           desc: "把本机作为本地局域网的 NAT 出口，让未安装 Snet 的设备通过本机访问当前网络的委派路由。",
           switchTitle: "启用 LAN NAT",
-          switchDesc: "按 LAN 入接口转发并 NAT；需要在本机 LAN 接口上启用 IP 转发和 iptables 权限。",
+          switchDesc: "按 LAN 接口转发并 NAT；macOS 使用 PF，Linux/OpenWrt 使用 iptables/fw4，需要本机管理员权限。",
         };
   const dnsLabel = String(detail?.dnsLabel || "");
   openModal({
@@ -2384,6 +2471,10 @@ async function openNetworkFeatureModal(nid: string, kind: string) {
           <span>.snet</span>
         </div>
         <p class="hint">成员域名格式：<code>&lt;设备名&gt;.&lt;子域&gt;.snet</code>；留空时由服务端自动生成。</p>
+      </div>` : ""}
+      ${kind === "lan-nat" ? `<div class="feature-field">
+        <p class="hint">仅转发当前网络已生效的委派路由：<code>${esc((net.lanNatRoutes ?? []).join(", ") || "正在等待委派路由")}</code></p>
+        <p class="hint">开启后，局域网设备可将网关指向本机 LAN IP，仅用于访问上述委派子网；不会提供互联网全局出口。请只在可信局域网中开启。</p>
       </div>` : ""}
       <p class="msg feature-status ${current ? "ok" : ""}" id="feature-status">${current ? "当前已开启" : "当前未开启"}</p>
       <p class="msg" id="feature-result"></p>
@@ -5460,6 +5551,10 @@ export function showFirstRunGate(
 function maybeShowOnboarding(): void {
   const ov = $("#onboarding") as HTMLElement | null;
   if (!ov) return;
+  if (!appReady) {
+    ov.hidden = true;
+    return;
+  }
   bindOnboarding();
   if (!hasAnyCurrentLegal()) {
     // A transient daemon restart must not look like a fresh install and
@@ -5558,19 +5653,10 @@ export async function init(b: Backend) {
     document.querySelectorAll<HTMLElement>("[data-action=\"logout\"]").forEach((el) => { el.style.display = "none"; });
   }
   startDesktopDaemonWatch();
+  showStartupState("正在启动 Snet", "正在连接后台服务，请稍候…");
+  renderNetworks();
   void refresh();
-  // Android starts the WebView before the Go daemon is ready. Probe briefly at
-  // a faster cadence instead of leaving the shell empty for a full poll cycle.
-  let bootPolls = 0;
-  const bootPoll = window.setInterval(() => {
-    if (document.hidden) return;
-    if (status || ++bootPolls >= 6) {
-      window.clearInterval(bootPoll);
-      return;
-    }
-    void refresh();
-  }, 1200);
   setInterval(() => {
-    if (!document.hidden && !refreshing) refresh();
+    if (!document.hidden && !refreshing) void refresh();
   }, 5000);
 }

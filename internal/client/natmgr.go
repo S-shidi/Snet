@@ -54,7 +54,7 @@ const (
 	// natErrorLogInterval is the minimum gap between repeated identical
 	// mapping failures for one port. Routers without a mapping protocol are
 	// retried every renewal tick; logging each attempt would drown the log.
-	natErrorLogInterval = 10 * time.Minute
+	natErrorLogInterval = 6 * time.Hour
 )
 
 // natResult describes an established inbound port mapping on a gateway.

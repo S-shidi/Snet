@@ -126,6 +126,7 @@ type relayLink struct {
 	lastHello    time.Time
 	lastRecv     atomic.Int64
 	lastErrLog   time.Time
+	lastErrMsg   string
 }
 
 type directCandidate struct {
@@ -1821,14 +1822,19 @@ func (pm *PathManager) relayReadLoop(l *relayLink, conn *net.UDPConn) {
 		}
 		switch f.Type {
 		case protocol.RelayTypeHelloAck:
+			l.lastErrMsg = ""
 			pm.handleHelloAck(l, conn, f.SessionID)
 		case protocol.RelayTypePong:
 			// Any valid PONG proves the relay still has our mapping.
 		case protocol.RelayTypeError:
 			now := time.Now()
-			if now.Sub(l.lastErrLog) >= 30*time.Second {
+			msg := string(f.Payload)
+			// "recipient offline" is a normal idle relay state and repeats
+			// every few seconds; only log a new error or a state transition.
+			if msg != l.lastErrMsg && now.Sub(l.lastErrLog) >= 5*time.Second {
+				l.lastErrMsg = msg
 				l.lastErrLog = now
-				log.Printf("path %s: relay error from %s: %s", pm.nid, l.endpoint, string(f.Payload))
+				log.Printf("path %s: relay error from %s: %s", pm.nid, l.endpoint, msg)
 			}
 		case protocol.RelayTypeDirectPeer:
 			pm.handleDirectPeer(f)
