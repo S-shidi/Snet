@@ -97,6 +97,14 @@ Linux / Docker / NAS / macOS 客户端可在网络详情「更多 → LAN NAT」
 - WankeCloud / OpenWrt 固件使用 `iptables-nft`，LAN 接口通常为 `br-lan`；启用时会写入 `/etc/nftables.d/90-snet-lan-nat.nft` 并注册 fw4 include，随后 reload fw4。
 - macOS 使用独立 PF anchor `com.apple/snet-lan`，不覆盖 relay gateway 的 `com.apple/snet` anchor；仅处理 IPv4 私有/CGNAT 网段，teardown 只清理自己的规则，不关闭系统 PF。局域网设备可将网关指向 Mac 的 LAN IP，路由流量仅限该网络已生效的委派路由，不提供互联网全局出口。
 
+
+### 成员同步与恢复
+
+- 客户端启动会把所有保存了恢复令牌的协调服务器纳入同步，不会因为本机还有另一个服务器的网络就跳过。
+- 服务端只对客户端本地缺失的网络签发新的节点 token；本地已有的网络保持原 token，避免网络抖动时误伤在线节点。
+- 设备网络列表请求失败时不会删除本地网络；只有成功取得该设备的权威网络列表且其中确实没有该网络时才会清理本地记录。
+- 轮询遇到 401/404 不再直接删除网络，而是触发成员同步后再判断。
+
 ## 中继HUB 开关
 
 网络创建者可在「网络详情 → 更多 → 中继HUB」启用或关闭官方中继。Hub 是协调服务端创建的官方节点，不出现在成员列表中；公网访问和 WireGuard 出口依赖它。

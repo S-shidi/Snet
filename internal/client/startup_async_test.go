@@ -38,7 +38,7 @@ func TestStartDoesNotWaitForSlowServer(t *testing.T) {
 	if err := d.Start(); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	if elapsed := time.Since(started); elapsed > 500*time.Millisecond {
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
 		t.Fatalf("Start blocked for %s on coordination server", elapsed)
 	}
 

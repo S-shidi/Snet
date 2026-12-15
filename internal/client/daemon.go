@@ -361,6 +361,9 @@ type Daemon struct {
 	// syncMu serializes membership recovery so startup and an explicit
 	// refresh cannot rotate node tokens concurrently.
 	syncMu sync.Mutex
+	// syncKick throttles background membership resyncs triggered by auth/token
+	// errors from poll loops.
+	syncKick map[string]time.Time
 	// netErrs records the last tunnel bring-up failure per network so the
 	// status API can explain why an active-looking network has no tunnel.
 	netErrs map[string]string
@@ -488,6 +491,7 @@ func NewDaemonAt(cfg *Config, configPath string) *Daemon {
 		directPubPending:   make(map[string]string),
 		directPubAt:        make(map[string]time.Time),
 		nat:                newNatManager(cfg, ctx),
+		syncKick:           make(map[string]time.Time),
 		endpointPubRunning: make(map[string]bool),
 		deviceIDFile:       DefaultDeviceIDFile,
 		ctx:                ctx,
@@ -1741,10 +1745,6 @@ func (d *Daemon) startNetworks() {
 			}
 		}
 		d.mu.Unlock()
-		go d.reconcileOwnershipAsync(nid)
-	}
-	for _, nid := range inactive {
-		go d.ensureRecoveryTokenAsync(nid)
 	}
 	for _, pid := range pending {
 		d.mu.Lock()
@@ -1760,14 +1760,22 @@ func (d *Daemon) startNetworks() {
 	d.starting = false
 	d.mu.Unlock()
 
-	go d.pingAllServerStates()
 	go d.relayCapabilityHeartbeat()
-	// Refresh tokens/recovery state before reporting capabilities so startup
-	// does not race an old node token and log spurious 401 responses.
+	// Reconcile membership/token state first, then run token-dependent server
+	// work. Running ping/ownership probes concurrently with token sync caused
+	// live networks to look deleted when an old token raced a rotation.
 	go func() {
 		if err := d.SyncNetworks(); err != nil {
 			log.Printf("startup sync networks: %v", err)
 		}
+		for _, nid := range active {
+			d.reconcileOwnershipAsync(nid)
+			d.publishLocalEndpointAsync(nid)
+		}
+		for _, nid := range inactive {
+			d.ensureRecoveryTokenAsync(nid)
+		}
+		d.pingAllServerStates()
 		d.publishDeviceNameAsync()
 		d.publishRelayCapabilityAsync()
 	}()
@@ -1891,10 +1899,11 @@ func (d *Daemon) SyncNetworks() error {
 		localServers[nid] = server
 		groups[server] = append(groups[server], nid)
 	}
-	// Even with no local networks, every server with a recovery token can
-	// still restore memberships after a config loss.
-	if len(groups) == 0 {
-		for server := range tokens {
+	// Every server with a recovery token must be synced, even when other
+	// local networks still exist. Otherwise losing one network on server A
+	// is permanent as long as a network on server B remains in config.
+	for server := range tokens {
+		if _, ok := groups[server]; !ok {
 			groups[server] = nil
 		}
 	}
@@ -1908,7 +1917,8 @@ func (d *Daemon) SyncNetworks() error {
 		details []protocol.DeviceNetworkDetail
 	}
 	results := make([]syncResult, 0, len(groups))
-	for server := range groups {
+	syncOK := make(map[string]bool, len(groups))
+	for server, known := range groups {
 		recoveryToken := tokens[server]
 		if recoveryToken == "" {
 			continue
@@ -1918,14 +1928,16 @@ func (d *Daemon) SyncNetworks() error {
 			log.Printf("sync networks: %v", err)
 			continue
 		}
-		details, err := api.DeviceNetworks(deviceID, recoveryToken)
+		knownCopy := append([]string(nil), known...)
+		details, err := api.DeviceNetworks(deviceID, recoveryToken, knownCopy)
 		if err != nil {
 			// One stale recovery token must not prevent other servers from
-			// restoring their memberships. Local networks are only removed
-			// after an explicit 404 check below.
+			// restoring their memberships. A failed fetch is NOT proof that
+			// local networks on this server are gone; keep them untouched.
 			log.Printf("sync networks: fetch device networks from %s: %v", server, err)
 			continue
 		}
+		syncOK[server] = true
 		d.mu.Lock()
 		pub := d.publicKeyLocked()
 		hostname := d.hostnameLocked()
@@ -1994,8 +2006,12 @@ func (d *Daemon) SyncNetworks() error {
 						delete(d.serverState, nid)
 					}
 				}
-				if detail.PublicKey != "" && detail.PublicKey != pub {
-					postOps = append(postOps, syncOp{kind: "pubkey", server: result.server, nid: nid, nodeID: detail.NodeID, token: detail.Token})
+				tok := detail.Token
+				if tok == "" {
+					tok = existing.Token
+				}
+				if detail.PublicKey != "" && detail.PublicKey != pub && tok != "" {
+					postOps = append(postOps, syncOp{kind: "pubkey", server: result.server, nid: nid, nodeID: detail.NodeID, token: tok})
 				}
 				continue
 			}
@@ -2047,6 +2063,11 @@ func (d *Daemon) SyncNetworks() error {
 		if server == "" {
 			server = constants.DefaultServer
 		}
+		if !syncOK[server] {
+			// Fetch failed or no recovery token for this server: keep local
+			// state. Only an authoritative DeviceNetworks answer may remove it.
+			continue
+		}
 		removeCandidates = append(removeCandidates, struct {
 			nid, server, token, nodeID string
 		}{nid: nid, server: server, token: nc.Token, nodeID: nc.NodeID})
@@ -2078,22 +2099,6 @@ func (d *Daemon) SyncNetworks() error {
 	}
 	removed := 0
 	for _, candidate := range removeCandidates {
-		api, err := d.apiForServerLocked(candidate.server)
-		if err != nil {
-			log.Printf("sync networks: %v", err)
-			continue
-		}
-		_, checkErr := api.NetworkExists(candidate.nid, candidate.token)
-		if checkErr == nil && candidate.nodeID != "" && candidate.token != "" {
-			_ = api.SetNodeDevice(candidate.nid, candidate.nodeID, candidate.token, deviceID)
-		}
-		var se *httpStatusErr
-		if !errors.As(checkErr, &se) || se.code != http.StatusNotFound {
-			if checkErr != nil {
-				log.Printf("sync networks: keep local network %s (verify exists on %s: %v)", candidate.nid, candidate.server, checkErr)
-			}
-			continue
-		}
 		d.mu.Lock()
 		cur := d.cfg.Networks[candidate.nid]
 		if cur == nil || cur.Token != candidate.token {
@@ -2104,7 +2109,7 @@ func (d *Daemon) SyncNetworks() error {
 			d.mu.Unlock()
 			continue
 		}
-		log.Printf("sync networks: removing deleted local network %s (confirmed 404 on %s)", candidate.nid, candidate.server)
+		log.Printf("sync networks: removing local network %s absent from device sync on %s", candidate.nid, candidate.server)
 		d.leaveLocked(candidate.nid)
 		delete(d.cfg.Networks, candidate.nid)
 		if d.serverState != nil {
@@ -2991,9 +2996,9 @@ func (d *Daemon) pollLoop(nid string) {
 		if err != nil {
 			var se *httpStatusErr
 			if errors.As(err, &se) && (se.code == 404 || se.code == 401) {
-				// Wait for any in-flight SyncNetworks call that may have just
-				// rotated the node token on the server before checking whether
-				// our token changed or the network is truly 404.
+				// Never delete the network from a poll error: the server may
+				// have rotated our token and an old server maps an invalid
+				// token to 404. Let the authoritative device sync decide.
 				d.syncMu.Lock()
 				d.syncMu.Unlock()
 				d.mu.Lock()
@@ -3006,34 +3011,18 @@ func (d *Daemon) pollLoop(nid string) {
 					d.mu.Unlock()
 					continue
 				}
-				d.mu.Unlock()
-				if se.code == 401 {
-					_, exErr := api.NetworkExists(nid, token)
-					var exSE *httpStatusErr
-					if !errors.As(exErr, &exSE) || exSE.code != http.StatusNotFound {
-						log.Printf("poll peers %s: transient 401 (verify exists: %v); keeping local config", nid, exErr)
-						continue
-					}
-				}
-				log.Printf("poll peers %s: network gone; removing local config", nid)
-				d.mu.Lock()
-				if cur := d.cfg.Networks[nid]; cur == nil || cur.Token != token {
-					d.mu.Unlock()
-					continue
-				}
-				name := nid
-				if nc := d.cfg.Networks[nid]; nc != nil && nc.Name != "" {
-					name = nc.Name
-				}
-				d.setNetworkGoneNoticeLocked(name)
-				d.leaveLocked(nid)
-				delete(d.cfg.Networks, nid)
-				delete(d.serverState, nid)
-				if saveErr := d.save(); saveErr != nil {
-					log.Printf("remove gone network %s: save: %v", nid, saveErr)
+				now := time.Now()
+				if last := d.syncKick[nid]; now.Sub(last) >= 30*time.Second {
+					d.syncKick[nid] = now
+					go func(networkID string) {
+						if syncErr := d.SyncNetworks(); syncErr != nil {
+							log.Printf("poll peers %s: resync failed: %v", networkID, syncErr)
+						}
+					}(nid)
 				}
 				d.mu.Unlock()
-				return
+				log.Printf("poll peers %s: membership/token changed (%v); keeping local config and resyncing", nid, err)
+				continue
 			}
 			log.Printf("poll peers %s: %v", nid, err)
 			continue
@@ -5536,71 +5525,36 @@ var (
 // transient network errors) leaves the previous state unchanged so we don't
 // flap between ok/gone.
 func (d *Daemon) pingServerState(nid string) {
-	// The server rotates node tokens during device sync. If a probe raced
-	// with that rotation, its 404 is stale: retry once with the token now in
-	// the config instead of removing a live network.
-	for attempt := 0; attempt < 2; attempt++ {
-		d.mu.Lock()
-		nc := d.cfg.Networks[nid]
-		if nc == nil {
-			d.mu.Unlock()
-			return
-		}
-		api, _, err := d.apiForNetworkLocked(nid)
-		if err != nil {
-			d.mu.Unlock()
-			return
-		}
-		token := nc.Token
+	d.mu.Lock()
+	nc := d.cfg.Networks[nid]
+	if nc == nil {
 		d.mu.Unlock()
-
-		_, err = api.NetworkExists(nid, token)
+		return
+	}
+	api, _, err := d.apiForNetworkLocked(nid)
+	token := nc.Token
+	d.mu.Unlock()
+	if err != nil {
+		return
+	}
+	_, err = api.NetworkExists(nid, token)
+	if err != nil {
+		// A rotated or stale token must never delete the local network. The
+		// authoritative membership list comes from SyncNetworks.
 		var se *httpStatusErr
-		// 404 means the network was deleted. 401 means this node's token is no
-		// longer valid (the network was deleted or the node was kicked); either
-		// way the local record is stale and must not keep occupying a tab or
-		// blocking the per-device owner limit.
-		gone := errors.As(err, &se) && (se.code == 404 || se.code == 401)
-		if !gone && err != nil {
+		if errors.As(err, &se) && (se.code == http.StatusNotFound || se.code == http.StatusUnauthorized) {
 			return
 		}
-
-		d.mu.Lock()
-		current := d.cfg.Networks[nid]
-		if current == nil {
-			d.mu.Unlock()
-			return
-		}
-		if gone && current.Token != token {
-			if d.serverState != nil {
-				delete(d.serverState, nid)
-			}
-			d.mu.Unlock()
-			continue
-		}
-		if gone {
-			log.Printf("network %s: server record gone; removing local config", nid)
-			name := nid
-			if current.Name != "" {
-				name = current.Name
-			}
-			d.setNetworkGoneNoticeLocked(name)
-			d.leaveLocked(nid)
-			delete(d.cfg.Networks, nid)
-			delete(d.serverState, nid)
-			if saveErr := d.save(); saveErr != nil {
-				log.Printf("remove gone network %s: save: %v", nid, saveErr)
-			}
-			d.mu.Unlock()
-			return
-		}
+		return
+	}
+	d.mu.Lock()
+	if current := d.cfg.Networks[nid]; current != nil && current.Token == token {
 		if d.serverState == nil {
 			d.serverState = make(map[string]*string)
 		}
 		d.serverState[nid] = &stateOK
-		d.mu.Unlock()
-		return
 	}
+	d.mu.Unlock()
 }
 
 // pingAllServerStates probes every joined network once. Intended to run at

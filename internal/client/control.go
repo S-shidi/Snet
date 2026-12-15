@@ -316,9 +316,15 @@ func (c *apiClient) EnsureRecoveryToken(deviceID, nodeToken string) (string, err
 
 // DeviceNetworks fetches every membership of this device, including the node
 // credentials needed to rebuild the local config after it was lost.
-func (c *apiClient) DeviceNetworks(deviceID, recoveryToken string) ([]protocol.DeviceNetworkDetail, error) {
+func (c *apiClient) DeviceNetworks(deviceID, recoveryToken string, known []string) ([]protocol.DeviceNetworkDetail, error) {
 	var out protocol.DeviceNetworksResp
-	req, err := http.NewRequest(http.MethodGet, c.server+"/api/v1/devices/"+deviceID+"/networks", nil)
+	endpoint := c.server + "/api/v1/devices/" + deviceID + "/networks"
+	if len(known) > 0 {
+		q := url.Values{}
+		q.Set("known", strings.Join(known, ","))
+		endpoint += "?" + q.Encode()
+	}
+	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
 	}
