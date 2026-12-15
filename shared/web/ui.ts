@@ -860,9 +860,12 @@ function applyStatusMeta(): void {
 
 async function fetchStatus(): Promise<DaemonStatus | null> {
   try {
-    status = await withTimeout(backend.status(), 2500, "状态加载超时");
+    const next = await withTimeout(backend.status(), 5000, "状态加载超时");
+    // backend.status() returns null on transport errors; keep the last known
+    // snapshot instead of re-showing the initial boot screen.
+    if (next) status = next;
   } catch {
-    status = null;
+    // Keep the last known snapshot on a transient poll timeout.
   }
   applyStatusMeta();
   return status;
@@ -1410,7 +1413,9 @@ function renderNetworks() {
   const nets = sortedNetworks().filter((n) => n.serverState !== "gone");
   const pending = status?.pendingJoins ?? [];
   const hasContent = !!status && (nets.length > 0 || pending.length > 0);
-  const booting = !appReady || !status;
+  // The boot overlay belongs to initial startup only; background status
+  // refreshes must never flash "正在加载网络" while the app is running.
+  const booting = !appReady;
   const empty = $("#empty-state");
   const startup = $("#startup-state");
   const main = $("#app-main");
@@ -4600,7 +4605,7 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
   const invite = canManage
     ? `<button type="button" class="btn ghost sm detail-action-label" data-detail-act="invite" title="邀请成员" aria-label="邀请成员">${ICON_INVITE}<span>邀请</span></button>`
     : "";
-  if (!r) return detailCardHTML({ card: "members", title: "成员", hint: "加载中…", actions: `<div class="detail-head-actions">${invite}</div>`, body: `<p class="hint member-empty">${peerErrors[n.networkId] ? "该网络已失效或加载失败" : "正在获取成员信息…"}</p>` });
+  if (!r) return detailCardHTML({ card: "members", title: "成员", hint: "加载中…", actions: `<div class="detail-head-actions">${invite}</div>`, body: `<p class="hint member-empty">${peerErrors[n.networkId] ? "该网络已失效或加载失败" : "正在获取成员信息…"}</p>`, className: "member-section" });
   const self = r.self;
 
   // A stopped network has no live tunnel, so peer snapshots from before the
@@ -4608,7 +4613,7 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
   const connected = n.active === true && n.serverState !== "gone";
   const list = sortMemberList(self ? [self, ...(r.peers ?? [])] : (r.peers ?? []), self, connected)
     .filter((nd) => !nd.isHub);
-  if (!list.length) return detailCardHTML({ card: "members", title: "成员", hint: "0 位", actions: `<div class="detail-head-actions">${invite}</div>`, body: `<p class="hint member-empty">暂无成员信息</p>` });
+  if (!list.length) return detailCardHTML({ card: "members", title: "成员", hint: "0 位", actions: `<div class="detail-head-actions">${invite}</div>`, body: `<p class="hint member-empty">暂无成员信息</p>`, className: "member-section" });
   const directMap: Record<string, PeerDirect> = n.relayPath?.peerDirect ?? {};
   const relayReady = (n.relayPath?.relayReady ?? 0) > 0;
   const cardArrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg>';
@@ -4738,7 +4743,7 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
       ${foot}
     </article>`;
   }).join("");
-  return detailCardHTML({ card: "members", title: "成员", hint: `${list.length} 位`, actions: `<div class="detail-head-actions">${invite}</div>`, body: `<div class="member-grid">${cards}</div>` });
+  return detailCardHTML({ card: "members", title: "成员", hint: `${list.length} 位`, actions: `<div class="detail-head-actions">${invite}</div>`, body: `<div class="member-grid">${cards}</div>`, className: "member-section" });
 }
 
 function openRenameDeviceModal(current: string, target?: { nid: string; nodeId: string }) {
