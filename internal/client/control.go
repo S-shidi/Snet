@@ -451,6 +451,21 @@ func (c *apiClient) SetRoutes(nid, token string, routes []protocol.Route) error 
 		protocol.SetRoutesReq{Routes: routes}, nil)
 }
 
+// Services returns the network's quick-access services (any member may read).
+func (c *apiClient) Services(nid, token string) ([]NetworkService, error) {
+	var out []NetworkService
+	err := c.do(http.MethodGet, "/api/v1/networks/"+nid+"/services", token, nil, &out)
+	return out, err
+}
+
+// SetServices replaces the network's quick-access services (owner only).
+func (c *apiClient) SetServices(nid, token string, services []NetworkService) ([]NetworkService, error) {
+	var out []NetworkService
+	err := c.do(http.MethodPut, "/api/v1/networks/"+nid+"/services", token,
+		setServicesReq{Services: services}, &out)
+	return out, err
+}
+
 // SetRelayCapability reports whether this node is able to act as a relay
 // gateway for the network. relayErr carries the reason when the local
 // gateway setup failed.

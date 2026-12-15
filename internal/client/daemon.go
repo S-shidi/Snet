@@ -4910,6 +4910,42 @@ func (d *Daemon) routeHitsKnownControlPlaneLocked(nid, cidr string, nc *NetworkC
 // SetRoutes replaces the network's delegated relay routes. Only the network
 // owner may delegate routes; the server keeps them pending until the target
 // node confirms it can act as the gateway.
+// Services returns the network's quick-access services.
+func (d *Daemon) Services(nid string) ([]NetworkService, error) {
+	d.mu.Lock()
+	nc := d.cfg.Networks[nid]
+	if nc == nil {
+		d.mu.Unlock()
+		return nil, fmt.Errorf("网络 %s 未找到", nid)
+	}
+	api, _, err := d.apiForNetworkLocked(nid)
+	if err != nil {
+		d.mu.Unlock()
+		return nil, err
+	}
+	token := nc.Token
+	d.mu.Unlock()
+	return api.Services(nid, token)
+}
+
+// SetServices replaces the network's quick-access services (owner only).
+func (d *Daemon) SetServices(nid string, services []NetworkService) ([]NetworkService, error) {
+	d.mu.Lock()
+	nc := d.cfg.Networks[nid]
+	if nc == nil {
+		d.mu.Unlock()
+		return nil, fmt.Errorf("网络 %s 未找到", nid)
+	}
+	api, _, err := d.apiForNetworkLocked(nid)
+	if err != nil {
+		d.mu.Unlock()
+		return nil, err
+	}
+	token := nc.Token
+	d.mu.Unlock()
+	return api.SetServices(nid, token, services)
+}
+
 func (d *Daemon) SetRoutes(nid string, routes []protocol.Route) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()

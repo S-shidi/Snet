@@ -199,6 +199,7 @@ export type IngressRoute = {
   updatedAt?: number;
 };
 export type CreateIngressReq = { targetNodeId: string; domain: string; scheme?: string; port: number };
+export type NetworkService = { name: string; label: string; targetIp: string; port?: number; scheme?: "http" | "https" };
 export type IngressEdgeRoute = { id: string; domain: string; upstream: string; scheme: string; port: number };
 
 export type NetNode = { id: string; ip: string; publicKey?: string; deviceId?: string; deviceName?: string; dnsName?: string; online?: boolean; role?: string; natType?: string; allowRelay?: boolean; relayError?: string; endpoint?: string; endpointV6?: string; publicIPv4?: string; publicIPv6?: string; isHub?: boolean; allowIngress?: boolean };
@@ -270,6 +271,12 @@ export interface Backend {
   deleteIngress?(params: { nid: string; routeId: string }): Promise<void>;
   /** Permit/deny public ingress for this device (device only) */
   setIngressAllowed?(params: { nid: string; nodeId: string; allow: boolean }): Promise<void>;
+  /** Quick-access services for a network (all members) */
+  services?(nid: string): Promise<NetworkService[]>;
+  /** Replace quick-access services (owner only) */
+  setServices?(params: { nid: string; services: NetworkService[] }): Promise<NetworkService[]>;
+  /** Open a URL in the system browser; resolves false when unsupported/blocked */
+  openExternal?(url: string): Promise<boolean>;
 
   /** Create a network */
   create(params: { server: string; port: number; name: string; subnet: string; approvalRequired: boolean; createCode?: string; description?: string; tags?: string[]; visibility?: string; dnsLabel?: string; dnsEnabled?: boolean }): Promise<CreateResp>;

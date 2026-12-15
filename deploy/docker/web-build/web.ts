@@ -1,7 +1,7 @@
 /* ── Web adapter: fetch HTTP → shared UI ────────────────────────
  * Thin adapter: provides Backend + auth flow, delegates UI to shared/ui.ts.
  */
-import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq, NetworkCreationPolicy } from "../../../shared/web/types.js";
+import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq, NetworkCreationPolicy, NetworkService } from "../../../shared/web/types.js";
 import { init, showFirstRunGate } from "../../../shared/web/ui.js";
 import { LEGAL_VERSION, writeLocalLegalAcceptance, clearLocalLegalAcceptance } from "../../../shared/web/legal.js";
 import { initI18n } from "../../../shared/web/i18n.js";
@@ -246,6 +246,46 @@ const backend: Backend = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ nid: params.nid, allow: params.allow }),
     });
+  },
+
+  async services(nid: string): Promise<NetworkService[]> {
+    return api("/services?nid=" + encodeURIComponent(nid));
+  },
+
+  async setServices(params: { nid: string; services: NetworkService[] }): Promise<NetworkService[]> {
+    return api("/services", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(params),
+    });
+  },
+
+  async openExternal(url: string): Promise<boolean> {
+    const u = String(url || "").trim();
+    if (!/^https?:\/\//i.test(u)) return false;
+    if (isAndroidWebView()) {
+      const bridge = (globalThis as any).SnetAndroid;
+      if (!bridge || typeof bridge.openExternal !== "function") return false;
+      try { return !!bridge.openExternal(u); } catch { return false; }
+    }
+    if (isWailsDesktop()) {
+      try {
+        const res = await fetch("/desktop/open-url", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: u }),
+        });
+        return res.ok;
+      } catch {
+        return false;
+      }
+    }
+    try {
+      const w = window.open(u, "_blank", "noopener,noreferrer");
+      return w !== null;
+    } catch {
+      return false;
+    }
   },
 
   async setRouteEnabled(params: { nid: string; cidr: string; enabled: boolean }): Promise<void> {

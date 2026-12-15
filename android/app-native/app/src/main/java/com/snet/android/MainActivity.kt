@@ -491,6 +491,26 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun openExternal(url: String): Boolean {
+            val trimmed = url.trim()
+            if (!trimmed.startsWith("http://", ignoreCase = true) && !trimmed.startsWith("https://", ignoreCase = true)) {
+                return false
+            }
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(trimmed))
+            if (intent.resolveActivity(packageManager) == null) {
+                return false
+            }
+            runOnUiThread {
+                try {
+                    startActivity(intent)
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "无法打开浏览器", Toast.LENGTH_SHORT).show()
+                }
+            }
+            return true
+        }
+
+        @JavascriptInterface
         fun startScan() {
             runOnUiThread {
                 val options = ScanOptions()

@@ -2497,3 +2497,48 @@ body.app-booting #empty-state,
 body.app-booting #update-banner { visibility: hidden !important; pointer-events: none !important; }
 body.app-booting #header-actions,
 body.app-booting #header-more { visibility: hidden !important; pointer-events: none !important; }
+
+/* ── Detail card collapse + quick services ─────────────────── */
+.subnet-route-summary-head, .member-summary-head { cursor: pointer; user-select: none; }
+.card-collapse-btn {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; padding: 0; margin-left: 2px;
+  border: 0; border-radius: 50%; background: transparent; color: var(--dim);
+  cursor: pointer; transition: color .15s, background .15s;
+}
+.card-collapse-btn:hover, .card-collapse-btn:focus-visible { color: var(--text); background: rgba(255,255,255,.08); }
+.card-collapse-btn svg { display: block; transition: transform .18s ease; }
+[data-collapsed="1"] .card-collapse-btn svg { transform: rotate(-90deg); }
+[data-collapsed="1"] .card-body { display: none; }
+[data-collapsed="1"] .subnet-route-summary-head,
+[data-collapsed="1"] .member-summary-head { margin-bottom: 0; }
+.service-row { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.4fr) 28px; }
+.service-name { text-align: left; }
+.service-state {
+  display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+  font-size: 11px; color: var(--dim);
+}
+.service-state.ok { color: var(--ok); }
+.service-state.warn { color: var(--warn); }
+.service-state .status-dot { flex: none; }
+.service-url {
+  padding-right: 0; text-align: right; cursor: pointer;
+  border: 0; background: none; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.service-url:hover { color: var(--accent2); text-decoration: underline; }
+.service-copy {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px;
+  background: transparent; color: var(--dim); cursor: pointer;
+}
+.service-copy:hover { color: var(--text); background: rgba(255,255,255,.08); }
+.services-form-grid {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px 12px;
+}
+@media (max-width: 560px) {
+  .services-form-grid { grid-template-columns: minmax(0, 1fr); }
+  .service-row { grid-template-columns: minmax(0, 0.9fr) auto minmax(0, 1.2fr) 24px; gap: 6px; }
+  .service-state { font-size: 10px; }
+  .service-url { font-size: 11px; }
+}

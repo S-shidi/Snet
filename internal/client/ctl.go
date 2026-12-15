@@ -1073,6 +1073,34 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		w.WriteHeader(204)
 	})
 
+	// Quick-access services: <label>.<dnsDomain> -> targetIp[:port].
+	mux.HandleFunc("GET /ctl/services", func(w http.ResponseWriter, r *http.Request) {
+		nid := r.URL.Query().Get("nid")
+		services, err := d.Services(nid)
+		if err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		writeCtlJSON(w, 200, services)
+	})
+
+	mux.HandleFunc("PUT /ctl/services", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Nid      string           `json:"nid"`
+			Services []NetworkService `json:"services"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		services, err := d.SetServices(req.Nid, req.Services)
+		if err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		writeCtlJSON(w, 200, services)
+	})
+
 	mux.HandleFunc("GET /ctl/gateways", func(w http.ResponseWriter, r *http.Request) {
 		nid := r.URL.Query().Get("nid")
 		gateways, err := d.Gateways(nid)
