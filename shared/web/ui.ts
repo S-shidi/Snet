@@ -1932,7 +1932,7 @@ async function openSubnetRouteModal(nid: string) {
       const setEditing = (rt: RelayRoute) => {
         editingKey = `${rt.targetNodeId}|${rt.cidr}`;
         if (targetEl) {
-          if (![...targetEl.options].some((o) => o.value === rt.targetNodeId)) {
+          if (!Array.from(targetEl.options).some((o) => o.value === rt.targetNodeId)) {
             const nd = nodes.find((n) => n.id === rt.targetNodeId);
             const opt = document.createElement("option");
             opt.value = rt.targetNodeId;
@@ -2801,7 +2801,7 @@ async function openIngressModal(nid: string) {
           domain.value = route.domain;
           scheme.value = route.scheme === "https" ? "https" : "http";
           port.value = String(route.port);
-          if (![...target.options].some((o) => o.value === route.targetNodeId)) {
+          if (!Array.from(target.options).some((o) => o.value === route.targetNodeId)) {
             const nd = nodeByID.get(route.targetNodeId);
             const opt = document.createElement("option");
             opt.value = route.targetNodeId;
