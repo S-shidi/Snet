@@ -511,7 +511,12 @@ body.empty-mode { overflow: hidden; }
 .detail-title-row > .pill { flex: none; }
 .detail-title-row > .detail-badges { flex: 0 1 auto; min-width: 0; }
 .detail-title-row > .detail-head-actions { margin-left: auto; }
-.detail-badges { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+.detail-badges { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: nowrap; }
+.detail-badges .pill { min-width: 0; }
+.detail-badges .custom-snet-serv:not(.custom-plan):not(.custom-dns) {
+  display: block; flex: 0 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .detail-sub { margin-top: 3px; color: var(--dim); font-size: 11.5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .detail-meta-line {
   display: flex; align-items: center; flex-wrap: wrap; gap: 3px 0;
@@ -1766,38 +1771,6 @@ pre.code { user-select: all; }
   }
 }
 
-/* Phone / Android WebView: name + actions stay on the first row without
-   wrapping; the coordination-server URL moves to its own second row. */
-@media (max-width: 560px) {
-  .detail-title-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "title actions" "server server";
-    align-items: center;
-    gap: 6px 8px;
-  }
-  .detail-title-row > .detail-title {
-    grid-area: title;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .detail-title-row > .detail-head-actions {
-    grid-area: actions;
-    justify-self: end;
-    margin-left: 0;
-    flex-wrap: nowrap;
-    white-space: nowrap;
-  }
-  .detail-title-row > .detail-badges {
-    grid-area: server;
-    justify-self: start;
-    min-width: 0;
-    max-width: 100%;
-    flex-wrap: wrap;
-  }
-}
 /* ── Subnet route summary ────────────────────────────────────── */
 .subnet-route-summary {
   margin: 0 0 14px;
@@ -2616,6 +2589,41 @@ body.app-booting #header-more { visibility: hidden !important; pointer-events: n
   min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .detail-title-row > .detail-head-actions { margin-left: 0; flex: none; align-self: flex-start; }
+
+@media (max-width: 560px) {
+  .detail-title-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "title actions" "badges badges";
+    align-items: center;
+    gap: 6px 8px;
+  }
+  .detail-title-main { display: contents; }
+  .detail-title-main .detail-title {
+    grid-area: title;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .detail-title-row > .detail-head-actions {
+    grid-area: actions;
+    justify-self: end;
+    margin-left: 0;
+    align-self: center;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+  .detail-title-main .detail-badges {
+    grid-area: badges;
+    justify-self: start;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: nowrap;
+  }
+}
 
 /* ── Spacing between detail cards ───────────────────────────── */
 .detail-card + .detail-card { margin-top: 8px; }
