@@ -2639,7 +2639,7 @@ async function openNetworkFeatureModal(nid: string, kind: string) {
           }
           closeModal();
           toast(`${meta.title}${want ? "已开启" : "已关闭"}`, want ? "ok" : undefined);
-          await refresh();
+          await refreshAfterDeviceChange();
         } catch (e) {
           result.className = "msg err";
           result.textContent = `保存失败: ${String(e).replace(/^Error:\s*/, "")}`;
@@ -2686,19 +2686,27 @@ async function openIngressModal(nid: string) {
     toast("当前平台不支持公网访问", "err");
     return;
   }
-  await promptEnableHub(nid, "公网访问");
   let routes: IngressRoute[] = [];
   let peers: PeersResp | undefined;
   try {
-    [routes, peers] = await Promise.all([
+    const [loadedRoutes, loadedPeers, detail] = await Promise.all([
       withTimeout(backend.ingressRoutes(nid), 3000, "公网访问加载超时"),
       withTimeout(backend.peers(nid), 3000, "成员信息加载超时").catch(() => undefined),
+      backend.netinfo ? withTimeout(backend.netinfo(nid), 3000, "网络详情加载超时").catch(() => undefined) : Promise.resolve(undefined),
     ]);
+    routes = loadedRoutes;
+    peers = loadedPeers;
+    if (detail) ownerInfo[nid] = detail;
   } catch (err) {
     toast(String(err), "err");
     return;
   }
   ingressInfo[nid] = routes;
+  const hubOn = !!(ownerInfo[nid]?.useHubNode ?? mine.useHubNode);
+  const warning = hubOn ? "" : `<div class="service-warning" role="note">
+      <div><b>公网访问暂不可用</b><br />当前中继 HUB 未开启。你可以先配置公网访问映射，开启中继 HUB 后会自动生效。</div>
+      <button type="button" class="btn ghost sm" id="ingress-enable-hub">开启</button>
+    </div>`;
   const nodes: NetNode[] = peers?.self ? [peers.self, ...(peers.peers ?? [])] : (peers?.peers ?? []);
   const nodeByID = new Map(nodes.map((n) => [n.id, n]));
   const targets = nodes.filter((n) => !n.isHub);
@@ -2722,7 +2730,7 @@ async function openIngressModal(nid: string) {
   let publicHost = "";
   try { publicHost = new URL(mine.snetServUrl || "").hostname; } catch { publicHost = ""; }
   const dnsTarget = publicHost || "协调服务器公网 IP";
-  const body = `<div class="settings-card">
+  const body = `${warning}<div class="settings-card">
       <div class="settings-editor">
         <div class="ingress-form-row">
           <div class="form-field" style="flex:1">
@@ -2762,6 +2770,19 @@ async function openIngressModal(nid: string) {
     body,
     footer: `<button data-close class="btn ghost">关闭</button>`,
     onBody: (root) => {
+      root.querySelector<HTMLButtonElement>("#ingress-enable-hub")?.addEventListener("click", async (e) => {
+        const btn = e.currentTarget as HTMLButtonElement;
+        btn.disabled = true;
+        try {
+          await backend.enableHub?.(nid);
+          await refreshAfterDeviceChange();
+          closeModal();
+          await openIngressModal(nid);
+        } catch (err) {
+          toast(`开启中继HUB失败: ${String(err).replace(/^Error:\s*/, "")}`, "err");
+          btn.disabled = false;
+        }
+      });
       root.querySelectorAll<HTMLButtonElement>("[data-ingress-delete]").forEach((btn) => {
         btn.addEventListener("click", async () => {
           const id = btn.dataset.ingressDelete || "";
@@ -2869,11 +2890,10 @@ async function ensureSnetForServices(nid: string): Promise<boolean> {
       await refresh();
       await refreshOwnerInfo(true).catch(() => {});
       const updated = (status?.networks ?? []).find((n) => n.networkId === nid);
-      if (networkDnsDomain(updated, peerDetails[nid])) return true;
       try {
         const p = await backend.peers(nid);
         peerDetails[nid] = p;
-        if (networkDnsDomain(updated, p)) return true;
+        if (updated && isDnsReadyForServices(updated, p)) return true;
       } catch {
         // Keep polling; the daemon may still be applying the new settings.
       }
@@ -2902,8 +2922,8 @@ function openServicesModal(nid: string) {
   const domain = networkDnsDomain(net, peerDetails[nid]) || (ownerInfo[nid]?.dnsLabel ? `${ownerInfo[nid]!.dnsLabel}.snet` : "");
   const suffix = domain || "snet";
   const warning = dnsReady ? "" : `<div class="service-warning" role="note">
-      <div><b>快捷服务暂不可用</b><br />当前中继 HUB 与 .snet 域名未开启。你可以先保存配置，开启后会自动生效。</div>
-      <button type="button" class="btn ghost sm" id="svc-enable-snet">开启 .snet 域名</button>
+      <div><b>快捷服务暂不可用</b><br />当前中继 HUB 或 .snet 域名未开启。你可以先保存配置，开启后会自动生效。</div>
+      <button type="button" class="btn ghost sm" id="svc-enable-snet">开启</button>
     </div>`;
   let draft: NetworkService[] = (servicesInfo[nid] ?? []).map((s) => ({ ...s }));
   let editingLabel = "";
@@ -4522,13 +4542,19 @@ function networkDnsDomain(n: NetInfo | undefined, r?: PeersResp | undefined): st
 }
 
 function isDnsReadyForServices(n: NetInfo, r?: PeersResp | undefined): boolean {
-  const domain = networkDnsDomain(n, r);
-  if (!domain) return false;
-  if (n.dnsIp || r?.dnsIp) return true;
+  // The peer snapshot is authoritative while present: the server only returns
+  // dnsDomain when .snet is enabled and dnsIp when both .snet and the Hub are
+  // active. Local status and cached owner detail can lag behind a toggle.
+  if (r) {
+    return !!String(r.dnsDomain || "").trim() && !!String(r.dnsIp || "").trim();
+  }
   const detail = ownerInfo[n.networkId];
-  if (detail?.dnsIp) return true;
-  if (detail) return !!detail.dnsEnabled && detail.useHubNode !== false;
-  return false;
+  if (detail) {
+    if (detail.useHubNode === false || !detail.dnsEnabled) return false;
+    const domain = String(detail.dnsDomain || (detail.dnsLabel ? `${detail.dnsLabel}.snet` : "")).trim();
+    return !!domain && !!String(detail.dnsIp || "").trim();
+  }
+  return !!networkDnsDomain(n) && !!String(n.dnsIp || "").trim();
 }
 
 function serviceDomain(n: NetInfo, svc: NetworkService, r?: PeersResp | undefined): string {
@@ -4567,14 +4593,19 @@ function serviceSummaryHTML(n: NetInfo, services: NetworkService[] | undefined, 
   const arrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg>';
   const cross = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
   const unavailable = list.length > 0 && !dnsReady;
-  const rows = list.map((svc) => {
+  const rowStates = list.map((svc) => ({ svc, st: serviceStatus(n, r, routes, svc) }));
+  const hasUnreachable = rowStates.some(({ st }) => !st.ok);
+  const rows = rowStates.map(({ svc, st }) => {
     const url = serviceUrl(n, svc, r);
-    const st = serviceStatus(n, r, routes, svc);
     const host = serviceDomain(n, svc, r) || svc.label;
     const display = url || host;
     const state = st.ok ? "direct" : "no-relay";
     const label = st.ok ? "可用" : "不可用";
-    const stateTitle = st.ok ? "服务目标可达" : "不可用：中继 HUB 或 .snet 域名已关闭";
+    const stateTitle = st.ok
+      ? "服务目标可达"
+      : st.label === "未生效"
+        ? "不可用：目标子网路由未生效或目标设备离线"
+        : "不可用：中继 HUB 或 .snet 域名未开启";
     return `<div class="subnet-route-row service-row">
       <span class="subnet-route-node service-name" title="${esc(svc.name)}">${esc(svc.name)}</span>
       <span class="subnet-route-state ${state}" role="img" aria-label="${label}" title="${stateTitle}">${st.ok ? arrow : cross}</span>
@@ -4587,10 +4618,10 @@ function serviceSummaryHTML(n: NetInfo, services: NetworkService[] | undefined, 
     : "";
   let empty = "";
   if (services === undefined) empty = "加载中…";
-  else if (canManage) empty = dnsReady ? "暂未配置快捷服务，点击右上角配置" : "暂未配置快捷服务，点击右上角配置（开启 .snet 域名后生效）";
+  else if (canManage) empty = dnsReady ? "暂未配置快捷服务，点击右上角配置" : "暂未配置快捷服务，点击右上角配置（开启中继 HUB 与 .snet 域名后生效）";
 
   const notice = unavailable
-    ? `<div class="service-unavailable-note" role="note">快捷服务暂不可用：所依赖的中继 HUB 与 .snet 域名已关闭。开启后将自动恢复。</div>`
+    ? `<div class="service-unavailable-note" role="note"><span class="ingress-exposure-mark">!</span><span>快捷服务暂不可用：所依赖的中继 HUB 或 .snet 域名未开启。开启后将自动恢复。</span></div>`
     : "";
   return detailCardHTML({
     card: "services",
@@ -4598,6 +4629,7 @@ function serviceSummaryHTML(n: NetInfo, services: NetworkService[] | undefined, 
     hint: `${list.length} 个`,
     actions: `<div class="detail-head-actions">${config}</div>`,
     body: `${notice}<div class="subnet-route-list">${rows || `<div class="subnet-route-empty">${empty}</div>`}</div>`,
+    className: hasUnreachable ? "services-unavailable" : "",
   });
 }
 
