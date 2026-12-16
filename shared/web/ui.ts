@@ -2622,9 +2622,6 @@ async function openNetworkFeatureModal(nid: string, kind: string) {
       save.addEventListener("click", async () => {
         const want = input.checked;
         const label = (body.querySelector<HTMLInputElement>("#feature-dns-label")?.value || "").trim();
-        if (!want && kind === "hub" && (net.dnsDomain || detail?.dnsEnabled)) {
-          if (!(await confirmDialog("关闭中继HUB", "关闭中继HUB会影响 .snet 域名解析和依赖 Hub 的公网访问。确定继续？", true))) return;
-        }
         save.disabled = true;
         result.className = "msg";
         result.textContent = "保存中…";
@@ -2976,12 +2973,6 @@ function openServicesModal(nid: string) {
               <span>.${esc(suffix)}</span>
             </div>
           </div>
-        </div>
-        <div class="services-form-row">
-          <div class="form-field">
-            <label for="svc-scheme">协议</label>
-            <select id="svc-scheme" class="form-control"><option value="http">HTTP</option><option value="https">HTTPS</option></select>
-          </div>
           <div class="form-field svc-target-field">
             <label for="svc-target">目标设备或IP</label>
             <select id="svc-target" class="form-control">
@@ -2989,6 +2980,10 @@ function openServicesModal(nid: string) {
               ${targetOpts}
             </select>
             <input id="svc-ip" class="form-control" type="text" placeholder="例如 10.7.8.111" autocomplete="off" spellcheck="false" />
+          </div>
+          <div class="form-field">
+            <label for="svc-scheme">协议</label>
+            <select id="svc-scheme" class="form-control"><option value="http">HTTP</option><option value="https">HTTPS</option></select>
           </div>
           <div class="form-field">
             <label for="svc-port">端口</label>

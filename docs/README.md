@@ -33,6 +33,7 @@
 
 | 文档 | 用途 |
 |---|---|
+| [`release-notes-v1.5.2-test5.md`](release-notes-v1.5.2-test5.md) | v1.5.2-test5 发布说明（测试版） |
 | [`release-notes-v1.5.2-test4.md`](release-notes-v1.5.2-test4.md) | v1.5.2-test4 发布说明（测试版） |
 | [`release-notes-v1.5.2-test3.md`](release-notes-v1.5.2-test3.md) | v1.5.2-test3 发布说明（测试版） |
 | [`release-notes-v1.5.2-test2.md`](release-notes-v1.5.2-test2.md) | v1.5.2-test2 发布说明（测试版） |
