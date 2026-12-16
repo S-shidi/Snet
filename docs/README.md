@@ -1,6 +1,6 @@
 # Snet Client 文档
 
-> 文档基线：客户端 `v1.5.1`。服务端、管理台和 relay 文档在独立的私有仓库，不在本仓库。
+> 文档基线：客户端 `v1.5.2`。服务端、管理台和 relay 文档在独立的私有仓库，不在本仓库。
 
 ## 客户端
 
@@ -33,6 +33,7 @@
 
 | 文档 | 用途 |
 |---|---|
+| [`release-notes-v1.5.2.md`](release-notes-v1.5.2.md) | v1.5.2 正式版发布说明 |
 | [`release-notes-v1.5.2-test5.md`](release-notes-v1.5.2-test5.md) | v1.5.2-test5 发布说明（测试版） |
 | [`release-notes-v1.5.2-test4.md`](release-notes-v1.5.2-test4.md) | v1.5.2-test4 发布说明（测试版） |
 | [`release-notes-v1.5.2-test3.md`](release-notes-v1.5.2-test3.md) | v1.5.2-test3 发布说明（测试版） |
