@@ -1855,9 +1855,15 @@ async function openSubnetRouteModal(nid: string) {
           : local
             ? `<div class="route-row-note">${esc(rt.localReason ?? "")}</div>`
             : "";
+        const rc = routeCheck(rt.cidr);
+        const publicScope = rc.ok && rc.scope === "public"
+          ? rt.cidr.endsWith("/32")
+            ? `<span class="pill warn route-scope" title="公网出口 IP：流量从目标节点公网 IP 发出">公网出口</span>`
+            : `<span class="pill warn route-scope" title="目标设备局域网使用的公网网段">公网网段</span>`
+          : "";
         return `<tr>
           <td class="route-target">${target}</td>
-          <td><code class="route-cidr">${esc(rt.cidr)}</code>${(() => { const c = routeCheck(rt.cidr); return c.ok && c.scope === "public" ? `<span class="pill warn route-scope">公网出口</span>` : ""; })()}${why}</td>
+          <td><code class="route-cidr">${esc(rt.cidr)}</code>${publicScope}${why}</td>
           <td><span class="route-badge ${badgeClass}">${badgeText}</span></td>
           <td class="route-actions">
             <button type="button" class="btn ghost sm icon-btn" data-edit-route="${esc(rt.targetNodeId)}|${esc(rt.cidr)}" title="编辑该路由" aria-label="编辑该路由">${ICON_EDIT}</button>
@@ -1870,7 +1876,7 @@ async function openSubnetRouteModal(nid: string) {
 
   const ownerSection = canManage
     ? `<div class="route-config">
-        <p class="hint">私有网段/单 IP 经目标节点访问局域网；公网单 IP（/32）将作为目标节点的互联网出口。与本地局域网冲突的网段会自动跳过。</p>
+        <p class="hint">私有网段/单 IP 经目标节点访问局域网；公网单 IP（/32）作为互联网出口；公网网段（如目标设备实际使用的公网 LAN）也可委派，但请确认不会影响成员其他公网访问。与本地局域网冲突的网段会自动跳过。</p>
         ${allowHub ? "" : '<p class="hint">当前套餐不允许新增中继HUB路由；已有路由保留，删除后不可重新添加。</p>'}
         <div class="route-form">
           <div class="route-field route-field-node">
@@ -2003,6 +2009,15 @@ async function openSubnetRouteModal(nid: string) {
           if (draft.some((r, i) => i !== editIndex && r.cidr === cidr)) {
             if (routeResult) { routeResult.className = "msg"; routeResult.textContent = "该网段已被其他节点委派，不可重复添加"; }
             return;
+          }
+          const existingSame = editIndex >= 0 && draft[editIndex].cidr === cidr;
+          if (!existingSame && chk.scope === "public" && !cidr.endsWith("/32")) {
+            const ok = await confirmDialog(
+              "委派公网网段",
+              `目标网段 ${cidr} 属于公网地址段。仅当目标设备所在局域网实际使用该网段时才能保证访问正确，否则可能影响成员访问其他公网地址。确定继续？`,
+              true,
+            );
+            if (!ok) return;
           }
           let next: RelayRoute[];
           if (editIndex >= 0) {
@@ -4222,10 +4237,27 @@ function isPrivateIPv4(ip: string): boolean {
   return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(s);
 }
 
+function isLocalSubnetAddress(ip: string): boolean {
+  const host = ip.trim().replace(/^::ffff:/i, "").split(":")[0];
+  const probe = ipv4ToInt(host);
+  if (probe === null) return false;
+  for (const n of status?.networks ?? []) {
+    for (const cidr of n.relayPath?.localSubnets ?? []) {
+      const [base, bitsRaw] = String(cidr).trim().split("/");
+      const baseInt = ipv4ToInt(base);
+      const bits = bitsRaw === undefined ? 32 : Number(bitsRaw);
+      if (baseInt === null || !Number.isInteger(bits) || bits < 0 || bits > 32) continue;
+      const mask = bits === 0 ? 0 : (bits === 32 ? 0xffffffff : ((0xffffffff << (32 - bits)) >>> 0));
+      if (((probe & mask) >>> 0) === ((baseInt & mask) >>> 0)) return true;
+    }
+  }
+  return false;
+}
+
 function isPublicEndpoint4(ep?: string): boolean {
   const s = String(ep || "").trim();
   if (!s) return false;
-  return !isPrivateIPv4(s) && !/^(127\.|169\.254\.|0\.)/.test(s);
+  return !isPrivateIPv4(s) && !isLocalSubnetAddress(s) && !/^(127\.|169\.254\.|0\.)/.test(s);
 }
 
 function hasCGNAT(): boolean {

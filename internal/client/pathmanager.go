@@ -247,7 +247,7 @@ func (pm *PathManager) UpdatePeersWithContext(peers []protocol.Node, localSubnet
 		} else if dp.pathSince.IsZero() {
 			dp.pathSince = time.Now()
 		}
-		dp.directAddr = peerPrivateAddr(p.DirectEndpoint)
+		dp.directAddr = peerDirectAddr(p.DirectEndpoint)
 		dp.lanAddr = peerLANAddr(p.DirectEndpoint, nets)
 		if dp.lanAddr == nil && dp.directAddr != nil && dp.relayAddr != nil &&
 			selfIP != nil && dp.relayAddr.IP.Equal(selfIP) {
@@ -309,12 +309,16 @@ func parseLocalNets(cidrs []string) []*net.IPNet {
 	return out
 }
 
-func peerPrivateAddr(raw string) *net.UDPAddr {
+func peerDirectAddr(raw string) *net.UDPAddr {
 	if raw == "" {
 		return nil
 	}
 	addr, err := net.ResolveUDPAddr("udp", raw)
-	if err != nil || addr.Port == 0 || addr.IP == nil || addr.IP.To4() == nil || !privateIPv4(addr.IP.To4()) {
+	if err != nil || addr.Port == 0 || addr.IP == nil {
+		return nil
+	}
+	ip := addr.IP.To4()
+	if ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() || ip.IsMulticast() {
 		return nil
 	}
 	return addr

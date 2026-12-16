@@ -151,13 +151,15 @@ export function routeCheck(raw: string): RouteCheck {
   if (privateStart) {
     if (prefix < 8) return { ok: false, error: "私有网段前缀需在 /8–/32" };
   } else {
-    if (prefix !== 32) return { ok: false, error: "公网仅支持单个 IP（/32）" };
-    if (isReservedPublic(base)) return { ok: false, error: "该地址不能作为公网出口 IP" };
+    if (prefix < 8) return { ok: false, error: "公网网段前缀需在 /8–/32" };
+    if (isReservedPublic(base)) return { ok: false, error: "该地址不能作为公网网段" };
   }
   const value = `${u32ToIp(base)}/${prefix}`;
   const scope: "private" | "public" = privateStart ? "private" : "public";
   const text = scope === "public"
-    ? `✓ ${value} · 公网出口 IP，流量将从目标节点公网 IP 发出`
+    ? prefix === 32
+      ? `✓ ${value} · 公网出口 IP，流量将从目标节点公网 IP 发出`
+      : `✓ ${value} · 公网网段（仅用于目标设备实际使用的局域网，请确认）`
     : prefix === 32
       ? `✓ ${value} · 私有/CGNAT 单 IP`
       : `✓ ${value} · 私有/CGNAT 网段`;

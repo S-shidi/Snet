@@ -1534,6 +1534,9 @@ func (d *Daemon) attachWithIdentity(nid, name, nodeID, ip, token, pairingCode, s
 	if err := d.save(); err != nil {
 		return err
 	}
+	if d.cfg.RelayAllowed() {
+		d.applyRelayGatewayLocked()
+	}
 	if err := d.bringUp(nid); err != nil {
 		log.Printf("bring up %s: %v", nid, err)
 	}
@@ -2687,7 +2690,7 @@ func (d *Daemon) resolvePeerEndpoints(nid string, rt *netRuntime, st protocol.Pe
 			// since probing started" so a relay-era handshake cannot falsely
 			// lock a direct candidate.
 			if len(st2.cands) == 0 {
-				st2.cands = buildPeerCandidates(direct, v6, peerObs, excludeHost)
+				st2.cands = buildPeerCandidates(direct, v6, peerObs, excludeHost, localSubs)
 				st2.candIdx = 0
 				st2.parallelIdx = 0
 				st2.candStart = now
@@ -2789,7 +2792,7 @@ func relayReceiveDirect(wgEP, relayHost string) bool {
 // the global-IPv6 endpoint first (no NAT), then the v4 self-advertised
 // endpoint, then the live NAT mappings observed by the relay (the exact
 // addresses a direct punch should hit), then the nearby-port window.
-func buildPeerCandidates(direct, epV6 string, observed []string, excludeHost string) []string {
+func buildPeerCandidates(direct, epV6 string, observed []string, excludeHost string, localSubs []string) []string {
 	seen := make(map[string]struct{}, 4+len(observed))
 	out := make([]string, 0, 4+len(observed))
 	add := func(ep string) {
@@ -2824,14 +2827,14 @@ func buildPeerCandidates(direct, epV6 string, observed []string, excludeHost str
 	// freshest observation, while the advertised endpoint may be a stale
 	// pinhole.
 	if direct != "" {
-		for _, c := range buildCandidates(direct) {
+		for _, c := range buildCandidates(direct, localSubs) {
 			add(c)
 		}
 	}
 	// Last, the windows around each relay-observed mapping: these are the
 	// freshest live endpoints and their offsets are the most likely to hit.
 	for _, ep := range filtered {
-		for _, c := range buildCandidates(ep) {
+		for _, c := range buildCandidates(ep, localSubs) {
 			add(c)
 		}
 	}
@@ -2845,7 +2848,7 @@ func buildPeerCandidates(direct, epV6 string, observed []string, excludeHost str
 // nearby ports (NATs tend to allocate consecutive ports per destination), so
 // a symmetric-NAT peer whose real port is offset from the probe-observed one
 // is still reached directly.
-func buildCandidates(direct string) []string {
+func buildCandidates(direct string, localSubs []string) []string {
 	host, port, err := net.SplitHostPort(direct)
 	if err != nil {
 		return []string{direct}
@@ -2862,10 +2865,19 @@ func buildCandidates(direct string) []string {
 		hostNoZone = hostNoZone[:i]
 	}
 	ip := net.ParseIP(hostNoZone)
-	if ip != nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.To4() == nil) {
-		// Single candidate: private/LAN addresses have no NAT, and IPv6
-		// (global and link-local) has no port-mapping window to probe.
-		return []string{direct}
+	if ip != nil {
+		inLocal := false
+		for _, sub := range localSubs {
+			if _, n, err := net.ParseCIDR(sub); err == nil && n.Contains(ip) {
+				inLocal = true
+				break
+			}
+		}
+		if inLocal || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.To4() == nil {
+			// Single candidate: LAN addresses have no NAT to punch through,
+			// and IPv6 (global and link-local) has no port-mapping window.
+			return []string{direct}
+		}
 	}
 	out := make([]string, 0, 1+2*maxPortDelta)
 	out = append(out, direct)
@@ -3919,6 +3931,7 @@ func (d *Daemon) leaveLocked(nid string) {
 	delete(d.retryPending, nid)
 	delete(d.retryAttempts, nid)
 	d.applyLANNATLocked()
+	d.applyRelayGatewayLocked()
 }
 
 // Poke sends a few UDP datagrams to a peer's virtual IP. The packets are
@@ -4028,6 +4041,9 @@ func (d *Daemon) Rejoin(nid string) error {
 	}
 	if err := d.save(); err != nil {
 		return err
+	}
+	if d.cfg.RelayAllowed() {
+		d.applyRelayGatewayLocked()
 	}
 	if err := d.bringUp(nid); err != nil {
 		log.Printf("bring up %s: %v", nid, err)
@@ -4465,9 +4481,16 @@ func (d *Daemon) runLANNATAsync(seq uint64, specs []lanNATSpec, ifaces []string,
 }
 
 func (d *Daemon) applyRelayGatewayLocked() {
-	if !d.cfg.RelayAllowed() {
+	subnets := relayGatewaySubnets(d.cfg.Networks)
+	sort.Strings(subnets)
+	if !d.cfg.RelayAllowed() || len(subnets) == 0 {
 		d.relayErr = ""
 		if d.relayGatewayClean {
+			return
+		}
+		if d.relayGatewayKey == "" && d.relayGatewayPendingKey == "" {
+			d.relayGatewaySubnets = nil
+			d.relayGatewayClean = true
 			return
 		}
 		old := append([]string(nil), d.relayGatewaySubnets...)
@@ -4483,10 +4506,9 @@ func (d *Daemon) applyRelayGatewayLocked() {
 		d.relayGatewayKey = ""
 		d.relayGatewaySubnets = nil
 		d.relayGatewayClean = true
+		go d.publishRelayCapabilityAsync()
 		return
 	}
-	subnets := relayGatewaySubnets(d.cfg.Networks)
-	sort.Strings(subnets)
 	key := strings.Join(subnets, ",")
 	if key == d.relayGatewayKey || key == d.relayGatewayPendingKey {
 		return
@@ -4501,13 +4523,17 @@ func (d *Daemon) applyRelayGatewayLocked() {
 	}
 	if err := setupRelayGateway(subnets); err != nil {
 		d.relayErr = describeRelayGatewayError(err)
+		d.relayGatewayKey = ""
+		d.relayGatewaySubnets = nil
 		log.Printf("relay gateway setup failed: %v", err)
+		go d.publishRelayCapabilityAsync()
 		return
 	}
 	d.relayErr = ""
 	d.relayGatewayKey = key
 	d.relayGatewaySubnets = append([]string(nil), subnets...)
 	d.relayGatewayClean = false
+	go d.publishRelayCapabilityAsync()
 }
 
 // runRelayGatewayAsync applies a relay-gateway PF/IP-forwarding plan outside
@@ -4537,6 +4563,7 @@ func (d *Daemon) runRelayGatewayAsync(seq uint64, subnets []string, key string, 
 		d.relayErr = describeRelayGatewayError(err)
 		d.relayGatewayClean = false
 		log.Printf("relay gateway apply failed: %v", err)
+		go d.publishRelayCapabilityAsync()
 		return
 	}
 	d.relayErr = ""
@@ -4544,11 +4571,13 @@ func (d *Daemon) runRelayGatewayAsync(seq uint64, subnets []string, key string, 
 		d.relayGatewayKey = ""
 		d.relayGatewaySubnets = nil
 		d.relayGatewayClean = true
+		go d.publishRelayCapabilityAsync()
 		return
 	}
 	d.relayGatewayKey = key
 	d.relayGatewaySubnets = append([]string(nil), subnets...)
 	d.relayGatewayClean = false
+	go d.publishRelayCapabilityAsync()
 }
 
 // publishRelayCapabilityLocked reports this node's gateway capability to the
@@ -4568,7 +4597,12 @@ func (d *Daemon) publishRelayCapabilityLocked() {
 func (d *Daemon) publishRelayCapabilityAsync() {
 	go func() {
 		d.mu.Lock()
-		allow := relayGatewaySupported() && d.cfg.RelayAllowed() && d.relayErr == ""
+		subnets := relayGatewaySubnets(d.cfg.Networks)
+		sort.Strings(subnets)
+		key := strings.Join(subnets, ",")
+		applied := relayGatewaySupported() && d.cfg.RelayAllowed() && d.relayErr == "" &&
+			len(subnets) > 0 && d.relayGatewayPendingKey == "" && d.relayGatewayKey == key && !d.relayGatewayClean
+		allow := applied
 		relayErr := d.relayErr
 		if !relayGatewaySupported() {
 			relayErr = "当前系统不支持中继网络模式"
@@ -4693,6 +4727,9 @@ func (d *Daemon) relayCapabilityHeartbeat() {
 		case <-d.ctx.Done():
 			return
 		case <-ticker.C:
+			d.mu.Lock()
+			d.applyRelayGatewayLocked()
+			d.mu.Unlock()
 			d.publishRelayCapabilityAsync()
 		}
 	}
@@ -5201,12 +5238,13 @@ func (d *Daemon) DetectLocalSubnetsForServer(serverAddr string) []string {
 				continue
 			}
 			ip := ipNet.IP.To4()
-			if ip[0] == 127 {
+			if ip[0] == 127 || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
 				continue
 			}
-			if !privateIPv4(ip) {
-				continue
-			}
+			// LAN detection must not depend on RFC1918: organizations sometimes
+			// use globally-scoped-looking ranges (e.g. 172.168.x.x) on a private
+			// LAN. Containment in an actual local interface subnet is what makes
+			// a peer local; the daemon excludes virtual/tunnel interfaces above.
 			cidr := ipNetCIDR(ipNet)
 			if cidr == "" {
 				continue
@@ -5225,7 +5263,7 @@ func (d *Daemon) DetectLocalSubnetsForServer(serverAddr string) []string {
 	if d.singleActiveNetwork {
 		if ip, err := LocalIPForServer(serverAddr); err == nil {
 			if parsed := net.ParseIP(ip); parsed != nil {
-				if v4 := parsed.To4(); v4 != nil && privateIPv4(v4) {
+				if v4 := parsed.To4(); v4 != nil && v4[0] != 127 && !v4.IsLinkLocalUnicast() && !v4.IsUnspecified() && !v4.IsMulticast() {
 					covered := false
 					for _, cidr := range result {
 						if _, n, err := net.ParseCIDR(cidr); err == nil && n.Contains(v4) {
@@ -5254,24 +5292,6 @@ func isVirtualIface(name string) bool {
 		}
 	}
 	return n == "docker0" || n == "lo0" || n == "lo"
-}
-
-// privateIPv4 reports whether ip is in a private IPv4 range (10/8, 172.16/12,
-// 192.168/16).
-func privateIPv4(ip net.IP) bool {
-	if len(ip) != 4 {
-		return false
-	}
-	if ip[0] == 10 {
-		return true
-	}
-	if ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31 {
-		return true
-	}
-	if ip[0] == 192 && ip[1] == 168 {
-		return true
-	}
-	return false
 }
 
 // ipNetCIDR returns the CIDR string for an IPNet, computing the network base
