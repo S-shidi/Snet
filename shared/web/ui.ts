@@ -2770,14 +2770,15 @@ async function openIngressModal(nid: string) {
     body,
     footer: `<button data-close class="btn ghost">关闭</button>`,
     onBody: (root) => {
+      const warningEl = root.querySelector<HTMLElement>(".service-warning");
       root.querySelector<HTMLButtonElement>("#ingress-enable-hub")?.addEventListener("click", async (e) => {
         const btn = e.currentTarget as HTMLButtonElement;
         btn.disabled = true;
         try {
           await backend.enableHub?.(nid);
           await refreshAfterDeviceChange();
-          closeModal();
-          await openIngressModal(nid);
+          warningEl?.remove();
+          toast("中继HUB已开启", "ok");
         } catch (err) {
           toast(`开启中继HUB失败: ${String(err).replace(/^Error:\s*/, "")}`, "err");
           btn.disabled = false;
@@ -2907,6 +2908,34 @@ async function ensureSnetForServices(nid: string): Promise<boolean> {
   }
 }
 
+function serviceTargetNodes(nid: string): NetNode[] {
+  const r = peerDetails[nid];
+  const hubId = String(ownerInfo[nid]?.hubNodeId || "");
+  const seen = new Set<string>();
+  const out: NetNode[] = [];
+  const add = (nd: Partial<NetNode> | undefined, isSelf = false) => {
+    const id = String(nd?.id || "").trim();
+    const ip = String(nd?.ip || "").trim();
+    if (!id || !ip || nd?.isHub || (hubId && id === hubId) || seen.has(id)) return;
+    seen.add(id);
+    const copy = { ...(nd as NetNode) };
+    if (isSelf) copy.deviceName = selfAwareDeviceName(copy, true) || copy.deviceName;
+    out.push(copy);
+  };
+  if (r?.self) add(r.self, true);
+  for (const nd of r?.peers ?? []) add(nd);
+  for (const nd of ownerInfo[nid]?.nodes ?? []) add(nd as NetNode);
+  return out;
+}
+
+function serviceTargetDisplay(nid: string, svc: NetworkService, nodes: NetNode[], selfId: string): string {
+  if (!svc.targetNodeId) return svc.targetIp || "-";
+  const node = nodes.find((nd) => nd.id === svc.targetNodeId);
+  if (!node) return `设备已移除${svc.targetIp ? ` · ${svc.targetIp}` : ""}`;
+  const name = selfAwareDeviceName(node, !!selfId && node.id === selfId) || node.deviceId || node.id;
+  return `${name} · ${svc.targetIp || node.ip}`;
+}
+
 function openServicesFlow(nid: string) {
   if (!backend.services || !backend.setServices) {
     toast("当前版本不支持快捷服务，请更新客户端", "err");
@@ -2919,8 +2948,14 @@ function openServicesModal(nid: string) {
   const net = (status?.networks ?? []).find((n) => n.networkId === nid);
   if (!net) return;
   const dnsReady = isDnsReadyForServices(net, peerDetails[nid]);
-  const domain = networkDnsDomain(net, peerDetails[nid]) || (ownerInfo[nid]?.dnsLabel ? `${ownerInfo[nid]!.dnsLabel}.snet` : "");
-  const suffix = domain || "snet";
+  const peerSelfId = String(peerDetails[nid]?.self?.id || "");
+  const targetNodes = serviceTargetNodes(nid);
+  const targetOpts = targetNodes.map((nd) => {
+    const name = selfAwareDeviceName(nd, !!peerSelfId && nd.id === peerSelfId) || nd.deviceId || nd.id;
+    return `<option value="${esc(nd.id)}">${esc(name)} · ${esc(nd.ip)}</option>`;
+  }).join("");
+  let domain = networkDnsDomain(net, peerDetails[nid]) || (ownerInfo[nid]?.dnsLabel ? `${ownerInfo[nid]!.dnsLabel}.snet` : "");
+  let suffix = domain || "snet";
   const warning = dnsReady ? "" : `<div class="service-warning" role="note">
       <div><b>快捷服务暂不可用</b><br />当前中继 HUB 或 .snet 域名未开启。你可以先保存配置，开启后会自动生效。</div>
       <button type="button" class="btn ghost sm" id="svc-enable-snet">开启</button>
@@ -2947,8 +2982,12 @@ function openServicesModal(nid: string) {
             <label for="svc-scheme">协议</label>
             <select id="svc-scheme" class="form-control"><option value="http">HTTP</option><option value="https">HTTPS</option></select>
           </div>
-          <div class="form-field">
-            <label for="svc-ip">目标虚拟 IP</label>
+          <div class="form-field svc-target-field">
+            <label for="svc-target">目标设备或IP</label>
+            <select id="svc-target" class="form-control">
+              <option value="">手动输入 IP</option>
+              ${targetOpts}
+            </select>
             <input id="svc-ip" class="form-control" type="text" placeholder="例如 10.7.8.111" autocomplete="off" spellcheck="false" />
           </div>
           <div class="form-field">
@@ -2956,7 +2995,7 @@ function openServicesModal(nid: string) {
             <input id="svc-port" class="form-control" type="number" min="1" max="65535" placeholder="留空默认 80/443" />
           </div>
         </div>
-        <p class="hint">目标 IP 必须在本网络虚拟网段或已配置的子网路由内；路由未生效时服务会标记为“不可用”。</p>
+        <p class="hint">目标设备或 IP 必须在本网络虚拟网段或已配置的子网路由内；选择设备时会跟随设备当前虚拟 IP；路由未生效时服务会标记为“不可用”。</p>
         <p class="hint" id="svc-preview">填写子域名后显示访问地址</p>
         <div class="settings-actions"><button type="button" class="btn sm" id="svc-add">添加到列表</button><span class="msg" id="svc-msg" style="margin:0"></span></div>
       </div>
@@ -2973,6 +3012,7 @@ function openServicesModal(nid: string) {
     onBody: (root) => {
       const nameEl = root.querySelector<HTMLInputElement>("#svc-name")!;
       const labelEl = root.querySelector<HTMLInputElement>("#svc-label")!;
+      const targetSelect = root.querySelector<HTMLSelectElement>("#svc-target")!;
       const ipEl = root.querySelector<HTMLInputElement>("#svc-ip")!;
       const portEl = root.querySelector<HTMLInputElement>("#svc-port")!;
       const schemeEl = root.querySelector<HTMLSelectElement>("#svc-scheme")!;
@@ -2982,16 +3022,12 @@ function openServicesModal(nid: string) {
       const listEl = root.querySelector<HTMLElement>("#svc-list")!;
       const addBtn = root.querySelector<HTMLButtonElement>("#svc-add")!;
       const saveBtn = root.querySelector<HTMLButtonElement>("#svc-save")!;
-      root.querySelector<HTMLButtonElement>("#svc-enable-snet")?.addEventListener("click", async (e) => {
-        const btn = e.currentTarget as HTMLButtonElement;
-        btn.disabled = true;
-        if (await ensureSnetForServices(nid)) {
-          closeModal();
-          openServicesModal(nid);
-        } else {
-          btn.disabled = false;
-        }
-      });
+      const currentNet = () => (status?.networks ?? []).find((n) => n.networkId === nid) || net;
+      const syncTargetInput = () => {
+        const manual = !targetSelect.value;
+        ipEl.hidden = !manual;
+        ipEl.style.display = manual ? "" : "none";
+      };
       let labelTouched = false;
 
       const updatePreview = () => {
@@ -3009,12 +3045,13 @@ function openServicesModal(nid: string) {
       const renderList = () => {
         countEl.textContent = `${draft.length} 个`;
         listEl.innerHTML = draft.length ? draft.map((svc) => {
-          const url = serviceUrl(net, svc, peerDetails[nid]) || `${svc.label}.${domain}`;
+          const url = serviceUrl(currentNet(), svc, peerDetails[nid]) || `${svc.label}.${domain}`;
           const port = svc.port ? `:${svc.port}` : "";
+          const targetLabel = serviceTargetDisplay(nid, svc, targetNodes, peerSelfId);
           return `<div class="settings-row">
             <div class="settings-row-main">
               <div class="settings-row-title">${esc(svc.name)} <span class="hint">${esc(svc.label)}.${esc(domain)}</span></div>
-              <div class="settings-row-desc">${esc(svc.targetIp)}${esc(port)} · ${svc.scheme === "https" ? "HTTPS" : "HTTP"} · ${esc(url)}</div>
+              <div class="settings-row-desc">${esc(targetLabel)}${esc(port)} · ${svc.scheme === "https" ? "HTTPS" : "HTTP"} · ${esc(url)}</div>
             </div>
             <div class="settings-row-actions">
               <button type="button" class="btn ghost sm icon-btn" data-svc-edit="${esc(svc.label)}" title="编辑" aria-label="编辑">${ICON_EDIT}</button>
@@ -3033,6 +3070,10 @@ function openServicesModal(nid: string) {
       labelEl.addEventListener("input", () => { labelTouched = true; updatePreview(); });
       portEl.addEventListener("input", updatePreview);
       schemeEl.addEventListener("change", updatePreview);
+      targetSelect.addEventListener("change", () => {
+        syncTargetInput();
+        if (!targetSelect.value) ipEl.focus();
+      });
 
       listEl.addEventListener("click", (e) => {
         const t = e.target as HTMLElement;
@@ -3042,7 +3083,15 @@ function openServicesModal(nid: string) {
           if (!svc) return;
           nameEl.value = svc.name;
           labelEl.value = svc.label;
+          if (svc.targetNodeId && !targetNodes.some((nd) => nd.id === svc.targetNodeId) && !targetSelect.querySelector(`option[value="${CSS.escape(svc.targetNodeId)}"]`)) {
+            const opt = document.createElement("option");
+            opt.value = svc.targetNodeId;
+            opt.textContent = `已移除设备 · ${svc.targetIp || svc.targetNodeId}`;
+            targetSelect.appendChild(opt);
+          }
+          targetSelect.value = svc.targetNodeId || "";
           ipEl.value = svc.targetIp;
+          syncTargetInput();
           portEl.value = svc.port ? String(svc.port) : "";
           schemeEl.value = svc.scheme === "https" ? "https" : "http";
           editingLabel = svc.label;
@@ -3064,22 +3113,32 @@ function openServicesModal(nid: string) {
       addBtn.addEventListener("click", () => {
         const name = nameEl.value.trim();
         const label = sanitizeServiceLabel(labelEl.value);
-        const targetIp = ipEl.value.trim();
+        const targetNodeId = targetSelect.value;
+        const selectedNode = targetNodeId ? targetNodes.find((nd) => nd.id === targetNodeId) : undefined;
+        const targetIp = targetNodeId ? String(selectedNode?.ip || "").trim() : ipEl.value.trim();
         const portRaw = portEl.value.trim();
         const port = portRaw ? Number(portRaw) : 0;
         const scheme = schemeEl.value === "https" ? "https" : "http";
         msgEl.className = "msg";
         if (!name) { msgEl.textContent = "请输入服务名称"; return; }
         if (!label) { msgEl.textContent = "请输入子域名"; return; }
-        if (ipv4ToInt(targetIp) === null) { msgEl.textContent = "请输入有效的 IPv4 地址"; return; }
+        if (targetNodeId) {
+          if (!selectedNode || ipv4ToInt(targetIp) === null) { msgEl.textContent = "请选择目标设备"; return; }
+        } else if (ipv4ToInt(targetIp) === null) {
+          msgEl.textContent = "请输入有效的 IPv4 地址";
+          return;
+        }
         if (portRaw && (!Number.isInteger(port) || port < 1 || port > 65535)) { msgEl.textContent = "端口必须在 1-65535 之间，或留空"; return; }
         if (["hub","localhost","www","api","dns","gateway","mail","snet"].includes(label)) { msgEl.textContent = `子域名 ${label} 为保留名称`; return; }
         const idx = editingLabel ? draft.findIndex((s) => s.label === editingLabel) : -1;
         if (draft.some((s, i) => i !== idx && s.label === label)) { msgEl.textContent = `子域名 ${label} 已存在`; return; }
         const svc: NetworkService = { name, label, targetIp, port: port || 0, scheme };
+        if (targetNodeId) svc.targetNodeId = targetNodeId;
         if (idx >= 0) draft[idx] = svc; else draft.push(svc);
         editingLabel = "";
         nameEl.value = ""; labelEl.value = ""; ipEl.value = ""; portEl.value = "";
+        targetSelect.value = "";
+        syncTargetInput();
         labelTouched = false;
         msgEl.textContent = "";
         renderList();
@@ -3088,7 +3147,7 @@ function openServicesModal(nid: string) {
 
       saveBtn.addEventListener("click", async () => {
         msgEl.className = "msg";
-        if (nameEl.value.trim() || ipEl.value.trim()) {
+        if (nameEl.value.trim() || ipEl.value.trim() || targetSelect.value) {
           msgEl.textContent = "表单中还有未添加的内容，请先点击“添加到列表”";
           return;
         }
@@ -3108,6 +3167,26 @@ function openServicesModal(nid: string) {
         }
       });
 
+      const warningEl = root.querySelector<HTMLElement>(".service-warning");
+      root.querySelector<HTMLButtonElement>("#svc-enable-snet")?.addEventListener("click", async (e) => {
+        const btn = e.currentTarget as HTMLButtonElement;
+        btn.disabled = true;
+        if (await ensureSnetForServices(nid)) {
+          const updated = currentNet();
+          domain = networkDnsDomain(updated, peerDetails[nid]) || (ownerInfo[nid]?.dnsLabel ? `${ownerInfo[nid]!.dnsLabel}.snet` : "");
+          suffix = domain || "snet";
+          const suffixEl = root.querySelector<HTMLElement>(".snet-domain-input > span");
+          if (suffixEl) suffixEl.textContent = `.${suffix}`;
+          warningEl?.remove();
+          toast("中继HUB与 .snet 域名已开启", "ok");
+          renderList();
+          updatePreview();
+        } else {
+          btn.disabled = false;
+        }
+      });
+
+      syncTargetInput();
       renderList();
       updatePreview();
     },
@@ -3288,12 +3367,6 @@ function openCreateModal() {
       nameInput.focus();
       if (defaultServer) void refreshPolicy();
       else setPolicyNote("请填写协调服务器地址");
-      nameInput.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" && !submit.disabled) {
-          e.preventDefault();
-          submit.click();
-        }
-      });
       submit.addEventListener("click", async () => {
         submit.disabled = true;
         submit.innerHTML = `${SPIN} 创建中…`;
@@ -4365,7 +4438,7 @@ function subnetRouteSummaryHTML(n: NetInfo, r: PeersResp | undefined, routes: Re
   return detailCardHTML({
     card: "subnet",
     title: "子网路由",
-    hint: "网络已下发",
+    hint: `${active.length} 条`,
     actions: `<div class="detail-head-actions">${config}</div>`,
     body: `<div class="subnet-route-list">${rows || `<div class="subnet-route-empty">${emptyText}</div>`}</div>`,
   });
