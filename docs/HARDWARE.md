@@ -83,3 +83,11 @@ http://snet.lan
 首次从不支持自升级的旧固件升级，仍需手动应用 overlay 或重新刷机；从该版本起才能后续一键升级。
 
 完整构建参数、设备矩阵与打包细节见 [`scripts/hardware/README.md`](../scripts/hardware/README.md)。
+
+### 玩客云 v1.5.3-test3 在线升级
+
+- 升级包：`Snet-v1.5.3-test3-wankecloud-overlay.tar.gz`（SHA-256 `d1e2092ebf4617f4a6ebf6eb2e9c1bbfe61a3bc2b10b16125d9f7c4f55698270`）。
+- 校验文件：`SHA256SUMS-firmware-v1.5.3-test3.txt`。
+- Release：`https://github.com/S-shidi/Snet/releases/tag/v1.5.3-test3`。
+- 阿里云 OSS：`https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/test/Snet-v1.5.3-test3-wankecloud-overlay.tar.gz`；校验：`https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/test/SHA256SUMS-firmware-v1.5.3-test3.txt`。
+- 本版仅替换 `snetd`/`snetctl`/Web 静态资源，保留 `/etc/snet` 设备身份和网络配置；修复 Relay 票过期/墙钟偏差后的自动续票与中继自愈。
