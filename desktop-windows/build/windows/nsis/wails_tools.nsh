@@ -14,7 +14,7 @@
     !define INFO_PRODUCTNAME "Snet"
 !endif
 !ifndef INFO_PRODUCTVERSION
-    !define INFO_PRODUCTVERSION "1.5.3"
+    !define INFO_PRODUCTVERSION "1.5.4-test2"
 !endif
 !ifndef INFO_COPYRIGHT
     !define INFO_COPYRIGHT "© 2026, My Company"

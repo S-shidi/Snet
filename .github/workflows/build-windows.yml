@@ -114,6 +114,24 @@ jobs:
           "VERSION=$version" >> $env:GITHUB_OUTPUT
           "SHORT_SHA=$sha" >> $env:GITHUB_OUTPUT
 
+      - name: Sync Windows package metadata version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $v = "${{ steps.vars.outputs.VERSION }}"
+          $cfgPath = "desktop-windows/build/config.yml"
+          $cfg = Get-Content $cfgPath -Raw
+          $cfg = [regex]::Replace($cfg, '(?m)^  version: "[^"]+"', "  version: `"$v`"")
+          Set-Content -Path $cfgPath -Value $cfg -NoNewline
+          $infoPath = "desktop-windows/build/windows/info.json"
+          $info = Get-Content $infoPath -Raw
+          $info = [regex]::Replace($info, '"(file_version|product_version|FileVersion|ProductVersion)": "[^"]+"', { param($m) '"' + $m.Groups[1].Value + '": "' + $v + '"' })
+          Set-Content -Path $infoPath -Value $info -NoNewline
+          $toolsPath = "desktop-windows/build/windows/nsis/wails_tools.nsh"
+          $tools = Get-Content $toolsPath -Raw
+          $tools = [regex]::Replace($tools, '(!define INFO_PRODUCTVERSION ")[^"]+(")', { param($m) $m.Groups[1].Value + $v + $m.Groups[2].Value })
+          Set-Content -Path $toolsPath -Value $tools -NoNewline
+
       - name: Build snetd and snetctl
         shell: pwsh
         env:
