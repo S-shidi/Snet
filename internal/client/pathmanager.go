@@ -38,6 +38,14 @@ const (
 	// relaySessionSwitchTimeout bounds how long a refreshed relay session may
 	// wait for HELLO acks before the client activates it anyway.
 	relaySessionSwitchTimeout = 10 * time.Second
+	// relayTicketRefreshInterval caps scheduled ticket renewal independent of
+	// the local wall clock. Tickets have a one-hour TTL; refreshing every
+	// 30 minutes means a skewed device clock cannot postpone renewal past
+	// expiry. A HelloAck failure also forces an immediate refresh.
+	relayTicketRefreshInterval = 30 * time.Minute
+	// relayTicketRefreshThrottle avoids flooding the coordination server if
+	// a relay keeps rejecting fresh tickets.
+	relayTicketRefreshThrottle = 20 * time.Second
 
 	// directPortWindow is how many ports on each side of a peer's
 	// relay-observed public port are probed in one burst. CGNAT allocates
@@ -111,6 +119,10 @@ type PathManager struct {
 	lastMapLog   string
 	dropLogged   map[string]time.Time
 
+	// lastTicketRequest throttles forced ticket refreshes after relay HELLO
+	// timeouts or silence.
+	lastTicketRequest time.Time
+
 	sendDrops  atomic.Uint64
 	recvDrops  atomic.Uint64
 	sendFrames atomic.Uint64
@@ -135,9 +147,12 @@ type relayLink struct {
 	nextDial     time.Time
 	nextRegister time.Time
 	lastHello    time.Time
-	lastRecv     atomic.Int64
-	lastErrLog   time.Time
-	lastErrMsg   string
+	// helloSent tracks the first unacknowledged HELLO in the current session
+	// attempt. Repeated rejections without a HelloAck trigger a fresh ticket.
+	helloSince time.Time
+	lastRecv   atomic.Int64
+	lastErrLog time.Time
+	lastErrMsg string
 }
 
 type directCandidate struct {
@@ -741,6 +756,7 @@ func (pm *PathManager) maintainRelays(now time.Time) {
 		pm.pendingTicket = protocol.RelayTicketResp{}
 		pm.pendingSince = time.Time{}
 		pm.pendingAcks = nil
+		pm.requestTicketRefreshLocked(now, "pending-session-timeout")
 	}
 	pending := !pm.pendingSince.IsZero()
 	for _, l := range pm.relayLinks {
@@ -759,6 +775,7 @@ func (pm *PathManager) maintainRelays(now time.Time) {
 			l.ready = false
 			delete(pm.pendingAcks, l)
 			l.nextDial = now.Add(5 * time.Second)
+			pm.requestTicketRefreshLocked(now, "relay-silent")
 			continue
 		}
 		if pending {
@@ -783,6 +800,7 @@ func (pm *PathManager) maintainRelays(now time.Time) {
 			l.conn = nil
 			l.ready = false
 			l.nextDial = now.Add(5 * time.Second)
+			pm.requestTicketRefreshLocked(now, "hello-timeout")
 			continue
 		}
 		if !l.ready && now.Sub(l.lastHello) >= 3*time.Second {
@@ -886,18 +904,30 @@ func (pm *PathManager) pickRelayLocked() *relayLink {
 
 func nextTicketRefresh(expiresAt int64) time.Time {
 	now := time.Now()
-	ttl := time.Until(time.Unix(expiresAt, 0))
-	if ttl <= 0 {
-		return now
-	}
-	refresh := ttl - 15*time.Minute
-	if refresh < ttl/2 {
-		refresh = ttl / 2
-	}
-	if refresh < 30*time.Second {
-		refresh = 30 * time.Second
+	refresh := relayTicketRefreshInterval
+	// Use the expiry only when the local clock reports a plausibly shorter
+	// remaining lifetime. A clock far behind must not defer renewal beyond
+	// the cap, while a clock ahead must not turn scheduling into a tight loop.
+	if expiresAt > 0 {
+		if ttl := time.Until(time.Unix(expiresAt, 0)); ttl > 2*time.Minute && ttl < refresh {
+			refresh = ttl / 2
+		}
 	}
 	return now.Add(refresh)
+}
+
+// requestTicketRefreshLocked clears nextFetch so the Run loop fetches a fresh
+// relay ticket on its next watchdog tick. Called when a relay connection goes
+// silent or a HELLO is not acknowledged, which is the only reliable signal
+// that the current ticket was rejected (for example because it expired while
+// the device clock was skewed). Caller must hold pm.mu.
+func (pm *PathManager) requestTicketRefreshLocked(now time.Time, reason string) {
+	if !pm.lastTicketRequest.IsZero() && now.Sub(pm.lastTicketRequest) < relayTicketRefreshThrottle {
+		return
+	}
+	pm.lastTicketRequest = now
+	pm.nextFetch = time.Time{}
+	log.Printf("path %s: RELAY_TICKET_REFRESH reason=%s", pm.nid, reason)
 }
 
 func (pm *PathManager) sendHello(l *relayLink, sid [16]byte, ticket string) {
