@@ -1,0 +1,90 @@
+name: Mirror test asset to Aliyun OSS
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag containing the test asset (e.g. v1.5.3-test2)"
+        required: true
+        type: string
+      asset:
+        description: "Exact release asset filename to mirror"
+        required: true
+        type: string
+      prefix:
+        description: "Object key prefix in the download bucket"
+        required: true
+        default: "test"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ github.event.inputs.tag }}
+      ASSET: ${{ github.event.inputs.asset }}
+      PREFIX: ${{ github.event.inputs.prefix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download release asset
+        run: |
+          set -euo pipefail
+          case "$ASSET" in
+            */*|.*|"") echo "::error::invalid asset filename: $ASSET"; exit 1 ;;
+          esac
+          mkdir -p dist
+          gh release download "$TAG" --repo "${{ github.repository }}" \
+            --pattern "$ASSET" --dir dist
+          test -s "dist/$ASSET"
+          ls -lh "dist/$ASSET"
+          sha256sum "dist/$ASSET"
+
+      - name: Install ossutil
+        env:
+          OSS_ENDPOINT: ${{ vars.OSS_ENDPOINT }}
+          ALIYUN_OSS_AK_ID: ${{ secrets.ALIYUN_OSS_AK_ID }}
+          ALIYUN_OSS_AK_SECRET: ${{ secrets.ALIYUN_OSS_AK_SECRET }}
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/ossutil.zip \
+            https://github.com/aliyun/ossutil/releases/download/v1.7.18/ossutil-v1.7.18-linux-amd64.zip
+          unzip -oq /tmp/ossutil.zip -d /tmp/ossutil
+          BIN=$(find /tmp/ossutil -type f -name 'ossutil' | head -n1)
+          sudo install -m 0755 "$BIN" /usr/local/bin/ossutil
+          OSS_ENDPOINT="${OSS_ENDPOINT#https://}"; OSS_ENDPOINT="${OSS_ENDPOINT#http://}"; OSS_ENDPOINT="${OSS_ENDPOINT%/}"
+          ALIYUN_OSS_AK_ID="$(printf '%s' "${ALIYUN_OSS_AK_ID}" | tr -d '[:space:]')"
+          ALIYUN_OSS_AK_SECRET="$(printf '%s' "${ALIYUN_OSS_AK_SECRET}" | tr -d '[:space:]')"
+          ossutil --version
+          ossutil config -e "$OSS_ENDPOINT" -i "$ALIYUN_OSS_AK_ID" -k "$ALIYUN_OSS_AK_SECRET"
+
+      - name: Upload test asset
+        env:
+          DL_BUCKET: ${{ vars.DL_BUCKET }}
+          OSS_ENDPOINT: ${{ vars.OSS_ENDPOINT }}
+        run: |
+          set -euo pipefail
+          test -n "${DL_BUCKET:-}"
+          PREFIX="${PREFIX#/}"; PREFIX="${PREFIX%/}"
+          if [ -n "$PREFIX" ]; then KEY="${PREFIX}/${ASSET}"; else KEY="${ASSET}"; fi
+          DEST="oss://${DL_BUCKET}/${KEY}"
+          ossutil cp "dist/${ASSET}" "$DEST" -f \
+            --sign-version v4 --region cn-hangzhou \
+            --meta "Content-Type:application/octet-stream#Content-Disposition:attachment; filename=${ASSET}#Cache-Control:no-cache"
+          ENDPOINT="${OSS_ENDPOINT#https://}"; ENDPOINT="${ENDPOINT#http://}"; ENDPOINT="${ENDPOINT%/}"
+          echo "URL=https://${DL_BUCKET}.${ENDPOINT}/${KEY}" >> "$GITHUB_ENV"
+          echo "Mirrored ${TAG}/${ASSET} -> ${DEST}" >> "$GITHUB_STEP_SUMMARY"
+          echo "https://${DL_BUCKET}.${ENDPOINT}/${KEY}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify uploaded URL
+        run: |
+          set -euo pipefail
+          echo "URL=$URL"
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$URL")
+          echo "HTTP $code"
+          test "$code" = "200"
