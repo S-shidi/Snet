@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -31,6 +32,7 @@ type daemonService struct {
 	configPath   string
 	ctlAddr      string
 	deviceIDFile string
+	logFilePath  string
 }
 
 func (s *daemonService) Execute(args []string, req <-chan svc.ChangeRequest, status chan<- svc.Status) (bool, uint32) {
@@ -43,6 +45,7 @@ func (s *daemonService) Execute(args []string, req <-chan svc.ChangeRequest, sta
 		defer close(done)
 		d := client.NewDaemonAt(s.cfg, s.configPath)
 		d.SetDeviceIDFile(s.deviceIDFile)
+		d.SetLogFilePath(s.logFilePath)
 		if err := d.Start(); err != nil {
 			log.Printf("start: %v", err)
 		}
@@ -99,12 +102,12 @@ func (s *daemonService) Execute(args []string, req <-chan svc.ChangeRequest, sta
 // runDaemon starts the daemon as a Windows service when launched by the
 // service control manager, and as a plain foreground process otherwise (useful
 // for debugging under an elevated console).
-func runDaemon(cfg *client.Config, configPath, ctlAddr, deviceIDFile string) {
+func runDaemon(cfg *client.Config, configPath, ctlAddr, deviceIDFile, logFilePath string) {
 	if isService, err := svc.IsWindowsService(); err == nil && isService {
 		if err := setupServiceLog(); err != nil {
 			log.Printf("service log: %v", err)
 		}
-		if err := svc.Run(windowsServiceName, &daemonService{cfg: cfg, configPath: configPath, ctlAddr: ctlAddr, deviceIDFile: deviceIDFile}); err != nil {
+		if err := svc.Run(windowsServiceName, &daemonService{cfg: cfg, configPath: configPath, ctlAddr: ctlAddr, deviceIDFile: deviceIDFile, logFilePath: serviceLogPath}); err != nil {
 			log.Fatalf("service run: %v", err)
 		}
 		return
@@ -112,6 +115,7 @@ func runDaemon(cfg *client.Config, configPath, ctlAddr, deviceIDFile string) {
 
 	d := client.NewDaemonAt(cfg, configPath)
 	d.SetDeviceIDFile(deviceIDFile)
+	d.SetLogFilePath(logFilePath)
 	if err := d.Start(); err != nil {
 		log.Printf("start: %v", err)
 	}
@@ -137,6 +141,8 @@ func setupServiceLog() error {
 	if err != nil {
 		return err
 	}
-	log.SetOutput(f)
+	// Keep the in-memory ring fed too: /ctl/logs falls back to it if the file
+	// is unavailable, and the GUI export must never receive an empty log.
+	log.SetOutput(io.MultiWriter(f, client.LogWriter()))
 	return nil
 }

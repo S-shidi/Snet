@@ -108,13 +108,46 @@ func icmpPing(ctx context.Context, target string) (float64, float64, error) {
 }
 
 func (d *Daemon) logText(n int) string {
-	if d.configPath != "" {
-		path := filepath.Join(filepath.Dir(d.configPath), "snetd.log")
-		if b, err := os.ReadFile(path); err == nil {
-			if text := tailLogLines(string(b), n); text != "" {
-				return text
+	d.mu.RLock()
+	explicit := d.logFilePath
+	configPath := d.configPath
+	d.mu.RUnlock()
+
+	var candidates []string
+	add := func(path string) {
+		if strings.TrimSpace(path) == "" {
+			return
+		}
+		for _, prev := range candidates {
+			if prev == path {
+				return
 			}
 		}
+		candidates = append(candidates, path)
+	}
+	add(explicit)
+	if configPath != "" {
+		dir := filepath.Dir(configPath)
+		add(filepath.Join(dir, "snetd.log"))
+		// Windows service mode writes here; keep it as a platform-neutral
+		// candidate so tests and cross-platform configs work unchanged.
+		add(filepath.Join(dir, "daemon.log"))
+		add(filepath.Join(dir, "Snet-startup.log"))
+	}
+	var sections []string
+	for _, path := range candidates {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		text := tailLogLines(string(b), n)
+		if text == "" {
+			continue
+		}
+		sections = append(sections, "===== "+filepath.Base(path)+" ("+path+") =====\n"+text)
+	}
+	if len(sections) > 0 {
+		return strings.Join(sections, "\n")
 	}
 	return LogTail(n)
 }

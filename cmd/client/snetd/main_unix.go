@@ -13,12 +13,13 @@ import (
 // runDaemon starts the daemon in the foreground. A supervisor (launchd on
 // macOS) keeps it alive; /ctl/shutdown exits with code 0 so the supervisor
 // does not restart the job.
-func runDaemon(cfg *client.Config, configPath, ctlAddr, deviceIDFile string) {
+func runDaemon(cfg *client.Config, configPath, ctlAddr, deviceIDFile, logFilePath string) {
 	if os.Geteuid() != 0 {
 		log.Printf("warning: not running as root, TUN device creation will fail (tunnel networks stay in retry)")
 	}
 	d := client.NewDaemonAt(cfg, configPath)
 	d.SetDeviceIDFile(deviceIDFile)
+	d.SetLogFilePath(logFilePath)
 	if err := d.Start(); err != nil {
 		log.Printf("start: %v", err)
 	}

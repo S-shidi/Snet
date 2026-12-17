@@ -9,8 +9,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/S-shidi/snet/shared/buildinfo"
 	"github.com/S-shidi/snet/internal/client"
+	"github.com/S-shidi/snet/shared/buildinfo"
 )
 
 func main() {
@@ -51,5 +51,5 @@ func main() {
 		log.Fatal(err)
 	}
 
-	runDaemon(cfg, *configPath, *ctlAddr, *deviceIDFile)
+	runDaemon(cfg, *configPath, *ctlAddr, *deviceIDFile, *logFile)
 }

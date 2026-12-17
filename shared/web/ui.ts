@@ -822,11 +822,9 @@ let lastNetHTML = "";
 let lastEmptyHTML = "";
 let lastTabsHTML = "";
 async function refreshAfterDeviceChange() {
-  // Peer/owner caches have 10s TTLs; bypass them so a rename or IP edit is
-  // visible immediately instead of waiting for the next background poll.
-  await refreshPeerSubnets(true);
-  await refreshOwnerInfo(true);
-  await refresh();
+  // Bypass peer/owner cache TTLs so a route, rename or IP change is visible
+  // immediately instead of waiting for the next background poll.
+  await refresh(true);
 }
 
 function applyStatusMeta(): void {
@@ -953,12 +951,40 @@ async function refreshReady(): Promise<void> {
   refreshing = false;
 }
 
-async function refresh(): Promise<void> {
+async function refresh(force = false): Promise<void> {
   if (!appReady) {
     await bootApp();
     return;
   }
-  await refreshReady();
+  if (!force) {
+    await refreshReady();
+    return;
+  }
+  // Explicit refresh / reconnect / post-edit path: drop the throttles, await
+  // enriched network+peer data, then redraw. A member's route card must never
+  // keep showing a stale ownerInfo snapshot after the server route changes.
+  lastOwnerFetch = 0;
+  lastPeerSubnetsFetch = 0;
+  lastIngressFetch = 0;
+  lastServicesFetch = 0;
+  await fetchStatus();
+  await Promise.all([
+    refreshOwnerInfo(true),
+    refreshPeerSubnets(true),
+    refreshWireGuardExports(true),
+    refreshIngressInfo(true),
+    refreshServicesInfo(true),
+  ]);
+  if (!appReady || !status) return;
+  lastDetailHTML = "";
+  renderHeader();
+  renderNetworks();
+  renderNetworkDetail();
+  renderStatus();
+  maybeShowOnboarding();
+  notifyAndroidNetworkConfig();
+  syncAndroidVpnState();
+  void checkForUpdatesOnce();
 }
 
 function startBackgroundRefresh(): void {
@@ -1068,9 +1094,12 @@ async function refreshOwnerInfo(force = false) {
   if (!force && now - lastOwnerFetch < 4000) return;
   lastOwnerFetch = now;
   if (!status) return;
-  const ownerNets = (status.networks ?? []).filter((n) => n.owner);
+  // Refresh network info for every live membership: members also use it for
+  // the target-route card and active/pending route state. Previously only
+  // owner networks refreshed here, leaving member detail stale until restart.
+  const nets = (status.networks ?? []).filter((n) => n.serverState !== "gone");
   await Promise.all(
-    ownerNets.map(async (n) => {
+    nets.map(async (n) => {
       try {
         ownerInfo[n.networkId] = await withTimeout(backend.netinfo(n.networkId), 3000, "网络详情加载超时");
       } catch {
@@ -1105,7 +1134,7 @@ function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> 
 
 async function refreshPeerSubnets(force = false) {
   const now = Date.now();
-  if (!force && now - lastPeerSubnetsFetch < 10000) return;
+  if (!force && now - lastPeerSubnetsFetch < 5000) return;
   lastPeerSubnetsFetch = now;
   if (!status) return;
   await Promise.all(
@@ -4091,6 +4120,9 @@ function openSettingsModal() {
         btn.disabled = true;
         try {
           const text = await backend.logs();
+          if (!text || !text.trim()) {
+            throw new Error("未读取到 daemon 日志，请确认后台服务正在运行且已产生日志");
+          }
           // Desktop shells write the file themselves so the UI can show the
           // exact path; Android WebView hands it to the share sheet, which does
           // not save <a download> blobs.
@@ -5565,7 +5597,12 @@ function networkDetailHTML(n: NetInfo): string {
   const canManage = canManageNetwork(n);
   const selfIp = n.ip || self?.ip || "-";
   const nat = n.relayPath?.natType || self?.natType || "unknown";
-  const routes = ownerInfo[n.networkId]?.routes ?? r?.routes ?? [];
+  // Members read live peer routes first: /peers is refreshed every 5s and
+  // carries active delegated/domain prefixes. Using a stale ownerInfo cache
+  // first kept the route card frozen until an app restart.
+  const routes = canManage
+    ? (ownerInfo[n.networkId]?.routes ?? r?.routes ?? [])
+    : (r?.routes ?? ownerInfo[n.networkId]?.routes ?? []);
   const iconMore = '<svg viewBox="0 0 24 24" fill="currentColor" width="15" height="15"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>';
   const snetServUrl = String(n.snetServUrl || "").trim();
   const snetServLabel = (() => {
@@ -6107,7 +6144,7 @@ function bindNetworkDetailEvents() {
         () => input.checked ? backend.rejoin(detailNid!) : backend.leave(detailNid!));
       if (r === null) return;
       toast(input.checked ? "已连接" : "已断开");
-      await refresh();
+      await refresh(true);
     } catch (err) {
       toast(String(err), "err");
       input.checked = !input.checked;
@@ -6398,7 +6435,7 @@ function bindEvents() {
   });
   $("#btn-create")?.addEventListener("click", openCreateModal);
   $("#btn-join")?.addEventListener("click", openJoinModal);
-  $("#btn-refresh")?.addEventListener("click", async () => { await refresh(); toast("已刷新"); });
+  $("#btn-refresh")?.addEventListener("click", async () => { await refresh(true); toast("已刷新"); });
   $("#btn-leave-all")?.addEventListener("click", async () => {
     try {
       await backend.leave("");
@@ -6422,7 +6459,7 @@ function bindEvents() {
       item.addEventListener("click", () => {
         dropdown.hidden = true;
         const action = item.dataset.action;
-        if (action === "refresh") void refresh();
+        if (action === "refresh") void refresh(true);
         else if (action === "info") openSettingsModal();
         else if (action === "logout") { /* logout handled in adapter */ window.dispatchEvent(new Event("snet-logout")); }
       });

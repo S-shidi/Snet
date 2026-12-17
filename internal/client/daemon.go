@@ -327,6 +327,10 @@ type Daemon struct {
 	// config dir. Explicit path keeps daemons running without $HOME
 	// (e.g. launchd) functional.
 	configPath string
+	// logFilePath is the daemon log file selected by the process (for example
+	// the Windows service daemon.log or -log-file). /ctl/logs tails this path
+	// before falling back to legacy names and the in-memory ring.
+	logFilePath string
 	// relayEP caches each network's selected relay endpoint (learned from
 	// PeersState and chosen from the candidates by measured latency), so
 	// probeLoop can reuse it for relay-whoami hole punching.
@@ -521,6 +525,13 @@ func NewDaemonAt(cfg *Config, configPath string) *Daemon {
 // SetDeviceIDFile overrides the on-disk device identity path.
 func (d *Daemon) SetDeviceIDFile(path string) {
 	d.deviceIDFile = path
+}
+
+// SetLogFilePath records the daemon log file used by /ctl/logs exports.
+func (d *Daemon) SetLogFilePath(path string) {
+	d.mu.Lock()
+	d.logFilePath = strings.TrimSpace(path)
+	d.mu.Unlock()
 }
 
 // SetAndroidTunFD stores the TUN file descriptor from VpnService so bringUp
