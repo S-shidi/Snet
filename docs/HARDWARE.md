@@ -115,4 +115,5 @@ http://snet.lan
 
 - Release：`https://github.com/S-shidi/Snet/releases/tag/v1.5.3`，包含 `Snet-v1.5.3-wankecloud-overlay.tar.gz`、`Snet-v1.5.3-wankecloud-s805.burn.img.xz` 与 `SHA256SUMS-firmware-v1.5.3.txt`。
 - 在线升级包：`Snet-v1.5.3-wankecloud-overlay.tar.gz`（6,415,426 字节，SHA-256 `0f92d5c6431d29a9e8a38d4d48958e0216ce2383553d1cb1f51a061f40091bdd`）。
+- 阿里云 OSS：`https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable/Snet-v1.5.3-wankecloud-overlay.tar.gz`；校验：`https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable/SHA256SUMS-firmware-v1.5.3.txt`。
 - 正式版包含 v1.5.3-test4 的 OpenWrt 受限入站防火墙放行与 v1.5.3-test5 的 IPv6 源门控/NAT 诊断修正；升级入口为玩客云 Web 控制台设置页一键升级，保留 `/etc/snet` 设备身份与网络配置。
