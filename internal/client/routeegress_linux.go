@@ -19,6 +19,8 @@ func nftEgressAvailable() bool {
 	return err == nil
 }
 
+func routeEgressAvailable() bool { return nftEgressAvailable() }
+
 func routeEgressTableName(nid string) string {
 	sum := sha256.Sum256([]byte(strings.TrimSpace(nid)))
 	return fmt.Sprintf("snet_egress_%x", sum[:6])

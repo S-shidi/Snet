@@ -186,6 +186,12 @@ func (d *Daemon) syncRouteEgress(nid string, api *apiClient, st protocol.PeersRe
 		d.clearRouteEgressIfApplied(nid, subnet)
 		return
 	}
+	// Static routes on hosts without nft are still handled by the legacy relay
+	// gateway (when available); do not churn logging every poll. Domain routes
+	// still report a clear unsupported error below.
+	if len(domainRoutes) == 0 && !routeEgressAvailable() {
+		return
+	}
 
 	d.mu.Lock()
 	nc2 := d.cfg.Networks[nid]
