@@ -110,3 +110,9 @@ http://snet.lan
 - Release：`https://github.com/S-shidi/Snet/releases/tag/v1.5.3-test5`。
 - 保留 v1.5.3-test4 的受限入站防火墙规则；无可用全局 IPv6 源时不再发送无效 IPv6 直连探测；NAT 类型不再将重复的 Relay 映射误判为 `cone`；`DIRECT_PROBE` 日志增加实际候选 `specs=...`。
 - 两侧均为对称/端口受限 NAT 时 IPv4 直连仍不可建立，需一侧固定 UDP 端口映射或双端可用公网 IPv6；Relay 作为稳定回退。
+
+### 玩客云 v1.5.3 正式版
+
+- Release：`https://github.com/S-shidi/Snet/releases/tag/v1.5.3`，包含 `Snet-v1.5.3-wankecloud-overlay.tar.gz`、`Snet-v1.5.3-wankecloud-s805.burn.img.xz` 与 `SHA256SUMS-firmware-v1.5.3.txt`。
+- 在线升级包：`Snet-v1.5.3-wankecloud-overlay.tar.gz`（6,415,426 字节，SHA-256 `0f92d5c6431d29a9e8a38d4d48958e0216ce2383553d1cb1f51a061f40091bdd`）。
+- 正式版包含 v1.5.3-test4 的 OpenWrt 受限入站防火墙放行与 v1.5.3-test5 的 IPv6 源门控/NAT 诊断修正；升级入口为玩客云 Web 控制台设置页一键升级，保留 `/etc/snet` 设备身份与网络配置。
