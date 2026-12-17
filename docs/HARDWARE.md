@@ -91,3 +91,10 @@ http://snet.lan
 - Release：`https://github.com/S-shidi/Snet/releases/tag/v1.5.3-test3`。
 - 阿里云 OSS：`https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/test/Snet-v1.5.3-test3-wankecloud-overlay.tar.gz`；校验：`https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/test/SHA256SUMS-firmware-v1.5.3-test3.txt`。
 - 本版仅替换 `snetd`/`snetctl`/Web 静态资源，保留 `/etc/snet` 设备身份和网络配置；修复 Relay 票过期/墙钟偏差后的自动续票与中继自愈。
+
+
+### 玩客云 v1.5.3-test4 在线升级（入站防火墙放行）
+
+- 升级包：`Snet-v1.5.3-test4-wankecloud-overlay.tar.gz`。
+- 本版启动后自动为当前 Snet 虚拟网段放行本机 `tun*` 入站：TCP 22/80/443、UDP 19433（测试探针）、ICMP echo-request；规则持久化在 `/usr/share/nftables.d/chain-pre/input/10-snet-input.nft`。
+- 升级后无需手动执行 nft 命令，可直接从 Mac 使用虚拟 IP 测试、SSH 和访问 Snet Web 控制台。

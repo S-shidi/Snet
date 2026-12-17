@@ -2162,6 +2162,7 @@ func (d *Daemon) stopAllNetworksLocked() {
 		rt.shutdown()
 		delete(d.nets, nid)
 	}
+	d.refreshOpenWRTInputRulesLocked()
 }
 
 // BringUpActive brings up tunnels for all active networks. Used on Android
@@ -2261,6 +2262,7 @@ func (d *Daemon) bringUp(nid string) error {
 	}
 	rt.probe = startProbeResponder(nc.IP)
 	d.nets[nid] = rt
+	d.refreshOpenWRTInputRulesLocked()
 
 	// Advertise the LAN/NAT-internal endpoint in the background; a slow
 	// coordination server must never block tunnel creation or /ctl/status.
@@ -3983,6 +3985,7 @@ func (d *Daemon) leaveLocked(nid string) {
 	delete(d.retryAttempts, nid)
 	d.applyLANNATLocked()
 	d.applyRelayGatewayLocked()
+	d.refreshOpenWRTInputRulesLocked()
 }
 
 // Poke sends a few UDP datagrams to a peer's virtual IP. The packets are
