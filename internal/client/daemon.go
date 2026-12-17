@@ -263,6 +263,15 @@ func (rt *netRuntime) shutdown() {
 	}
 }
 
+// peerSeenMark is the WireGuard data-plane activity last reported for one
+// peer. Comparing the whole snapshot avoids re-reporting an unchanged handshake
+// timestamp that is still inside the freshness window.
+type peerSeenMark struct {
+	lastHandshake int64
+	rxBytes       int64
+	txBytes       int64
+}
+
 // peerQuality is the per-peer data-plane liveness snapshot produced by the
 // quality watchdog loop. Active is whether traffic is flowing or the handshake
 // is fresh; HandshakeAge is seconds since the last handshake; RxRate/TxRate
@@ -338,6 +347,10 @@ type Daemon struct {
 	obsAt map[string]int64
 	// peerSeenAt throttles data-plane LastSeen reports per network.
 	peerSeenAt map[string]int64
+	// peerSeenMarks records the last reported WireGuard handshake/counter
+	// snapshot per network and peer. Only changed activity is reported so a
+	// disconnected peer's stale handshake stops refreshing its server LastSeen.
+	peerSeenMarks map[string]map[string]peerSeenMark
 	// selfPub records the last observed public IP per network, used to
 	// exclude our own mapping from the relay peer-mapping list.
 	selfPub map[string]string
@@ -485,6 +498,7 @@ func NewDaemonAt(cfg *Config, configPath string) *Daemon {
 		obsList:            make(map[string][]string),
 		obsAt:              make(map[string]int64),
 		peerSeenAt:         make(map[string]int64),
+		peerSeenMarks:      make(map[string]map[string]peerSeenMark),
 		selfPub:            sp,
 		endV6:              make(map[string]string),
 		directPub:          make(map[string]string),
@@ -2939,9 +2953,36 @@ func pollIntervalFor(n int) time.Duration {
 	return dur
 }
 
-// reportPeerSeen tells the coordination server which peers have a recent
-// WireGuard handshake. Exported WireGuard clients never call the control API,
-// so without this they remain permanently "offline" in the owner view.
+// freshPeerSeenIDs returns peers whose WireGuard activity changed since the
+// previous report and is still recent. The coordination server only uses this
+// for WireGuard-only nodes; normal Snet members rely on their own heartbeat.
+func freshPeerSeenIDs(peers []protocol.Node, stats map[string]PeerStats, marks map[string]peerSeenMark, now int64) []string {
+	ids := make([]string, 0, len(peers))
+	for _, p := range peers {
+		ps := stats[p.PublicKey]
+		if ps.LastHandshakeSec <= 0 || now-ps.LastHandshakeSec > 180 {
+			continue
+		}
+		mark := peerSeenMark{
+			lastHandshake: ps.LastHandshakeSec,
+			rxBytes:       ps.RxBytes,
+			txBytes:       ps.TxBytes,
+		}
+		if prev, ok := marks[p.ID]; ok && prev == mark {
+			continue
+		}
+		marks[p.ID] = mark
+		ids = append(ids, p.ID)
+	}
+	return ids
+}
+
+// reportPeerSeen tells the coordination server which WireGuard-only peers have
+// fresh data-plane activity. Exported WireGuard clients never call the control
+// API, so without this they remain permanently "offline" in the owner view.
+// Reports are delta-gated: once a peer disconnects its counters/handshake stop
+// changing and the server's LastSeen expires instead of being kept alive by a
+// stale handshake window.
 func (d *Daemon) reportPeerSeen(nid string, peers []protocol.Node, stats map[string]PeerStats, api *apiClient, token string) {
 	now := time.Now().Unix()
 	d.mu.Lock()
@@ -2951,16 +2992,26 @@ func (d *Daemon) reportPeerSeen(nid string, peers []protocol.Node, stats map[str
 		return
 	}
 	d.peerSeenAt[nid] = now
+	marks := d.peerSeenMarks[nid]
+	if marks == nil {
+		marks = make(map[string]peerSeenMark)
+		d.peerSeenMarks[nid] = marks
+	}
+	ids := freshPeerSeenIDs(peers, stats, marks, now)
 	d.mu.Unlock()
-
-	ids := make([]string, 0, len(peers))
-	for _, p := range peers {
-		ps := stats[p.PublicKey]
-		if ps.LastHandshakeSec > 0 && now-ps.LastHandshakeSec <= 180 {
-			ids = append(ids, p.ID)
-		}
+	if len(ids) == 0 {
+		return
 	}
 	if err := api.MarkNodesSeen(nid, token, ids); err != nil {
+		// Allow the next poll to retry the same activity after a transient
+		// server/network failure instead of waiting for counters to change.
+		d.mu.Lock()
+		if cur := d.peerSeenMarks[nid]; cur != nil {
+			for _, id := range ids {
+				delete(cur, id)
+			}
+		}
+		d.mu.Unlock()
 		log.Printf("report peer seen %s: %v", nid, err)
 	}
 }

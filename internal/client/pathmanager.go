@@ -23,7 +23,18 @@ const (
 	directUpgradeInterval  = 10 * time.Second
 	directPingInterval     = 5 * time.Second
 	directDeadAfter        = 15 * time.Second
-	relayFallbackAfter     = 30 * time.Second
+	// directConfirmTimeout bounds how long a control-plane probe reaches a
+	// peer without any direct WireGuard data arriving back. A probe ack only
+	// proves the control frame traversed the candidate mapping; it does not
+	// prove the WireGuard data path works in both directions.
+	directConfirmTimeout = 8 * time.Second
+	// directDataDeadAfter drops a confirmed direct path once no direct peer
+	// data has arrived for longer than WireGuard's idle keepalive interval.
+	directDataDeadAfter = 40 * time.Second
+	// directProbeMemoryTTL bounds how long a probed endpoint stays acceptable
+	// as the source of a later public direct frame.
+	directProbeMemoryTTL = 30 * time.Second
+	relayFallbackAfter   = 30 * time.Second
 	// relaySessionSwitchTimeout bounds how long a refreshed relay session may
 	// wait for HELLO acks before the client activates it anyway.
 	relaySessionSwitchTimeout = 10 * time.Second
@@ -135,15 +146,22 @@ type directCandidate struct {
 }
 
 type directPeer struct {
-	addr         *net.UDPAddr
-	hintIP       net.IP
-	kind         string
-	lanAddr      *net.UDPAddr
-	directAddr   *net.UDPAddr
-	v6Addr       *net.UDPAddr
-	relayAddr    *net.UDPAddr
-	online       bool
+	addr       *net.UDPAddr
+	hintIP     net.IP
+	kind       string
+	lanAddr    *net.UDPAddr
+	directAddr *net.UDPAddr
+	v6Addr     *net.UDPAddr
+	relayAddr  *net.UDPAddr
+	online     bool
+	// ready means a direct probe/away frame reached us from one of the
+	// peer's candidates (control-plane reachability). confirmed additionally
+	// requires actual direct RelayTypeData from the peer, proving the data
+	// path (not just probe frames) works.
 	ready        bool
+	confirmed    bool
+	confirmSince time.Time
+	lastData     time.Time
 	lookupMisses int
 	lastRecv     time.Time
 	lastProbe    time.Time
@@ -151,6 +169,10 @@ type directPeer struct {
 	lastPing     time.Time
 	lastProbeLog time.Time
 	probeRounds  int
+	// probedEndpoints remembers public endpoints actually probed recently so
+	// an ACK from the same NAT mapping can still be accepted after a NAT
+	// rebind without accepting an arbitrary source port on a shared IP.
+	probedEndpoints map[string]time.Time
 	// pathSince is when the peer entered its current non-direct state. It
 	// lets Status report a relay fallback once hole punching has timed out
 	// instead of showing "discovering" forever.
@@ -268,13 +290,11 @@ func (pm *PathManager) UpdatePeersWithContext(peers []protocol.Node, localSubnet
 			switch dp.kind {
 			case "lan":
 				if dp.lanAddr == nil || !sameUDPAddr(dp.addr, dp.lanAddr) {
-					dp.ready, dp.addr, dp.lastProbe = false, nil, time.Time{}
-					dp.pathSince = time.Now()
+					pm.resetDirectLocked(dp, time.Now())
 				}
 			case "ipv6":
 				if dp.v6Addr == nil || !sameUDPAddr(dp.addr, dp.v6Addr) {
-					dp.ready, dp.addr, dp.lastProbe = false, nil, time.Time{}
-					dp.pathSince = time.Now()
+					pm.resetDirectLocked(dp, time.Now())
 				}
 			}
 		}
@@ -481,9 +501,11 @@ func (pm *PathManager) Status() map[string]any {
 		}
 		path := "discovering"
 		switch {
-		case dp.ready && dp.addr != nil:
+		case dp.ready && dp.addr != nil && dp.confirmed:
 			directReady++
 			path = "direct"
+		case dp.ready && dp.addr != nil:
+			path = "probing"
 		case dp.addr != nil:
 			path = "probing"
 		}
@@ -496,6 +518,10 @@ func (pm *PathManager) Status() map[string]any {
 		state := map[string]any{"path": path}
 		if path == "direct" {
 			state["kind"] = dp.kind
+		}
+		if dp.ready {
+			state["probeReady"] = true
+			state["confirmed"] = dp.confirmed
 		}
 		if dp.addr != nil {
 			state["addr"] = dp.addr.String()
@@ -511,6 +537,9 @@ func (pm *PathManager) Status() map[string]any {
 		}
 		if !dp.lastRecv.IsZero() {
 			state["lastRecvSec"] = int(now.Sub(dp.lastRecv).Seconds())
+		}
+		if !dp.lastData.IsZero() {
+			state["lastDataSec"] = int(now.Sub(dp.lastData).Seconds())
 		}
 		peerDirect[id] = state
 	}
@@ -1046,9 +1075,7 @@ func (pm *PathManager) writeFrameTo(conn *net.UDPConn, f protocol.RelayFrame, ad
 func (pm *PathManager) markDirectFailed(key uint64) {
 	pm.mu.Lock()
 	if dp := pm.directPeers[key]; dp != nil {
-		dp.ready = false
-		dp.lastProbe = time.Time{}
-		dp.pathSince = time.Now()
+		pm.resetDirectLocked(dp, time.Now())
 	}
 	pm.mu.Unlock()
 }
@@ -1141,11 +1168,25 @@ func (pm *PathManager) maintainDirect(now time.Time) {
 			}
 		}
 		if dp.ready && dp.addr != nil {
+			if dp.confirmSince.IsZero() {
+				dp.confirmSince = now
+			}
+			if dp.confirmed && dp.lastData.IsZero() {
+				dp.lastData = now
+			}
+			if dp.confirmed && now.Sub(dp.lastData) > directDataDeadAfter {
+				log.Printf("path %s: DIRECT_DEMOTE peer=%s addr=%s reason=no-direct-data age=%s", pm.nid, peerID, dp.addr, now.Sub(dp.lastData).Round(time.Second))
+				pm.demoteDirectLocked(dp, now)
+				continue
+			}
+			if !dp.confirmed && now.Sub(dp.confirmSince) >= directConfirmTimeout {
+				log.Printf("path %s: DIRECT_DEMOTE peer=%s addr=%s reason=probe-unconfirmed wait=%s", pm.nid, peerID, dp.addr, now.Sub(dp.confirmSince).Round(time.Second))
+				pm.demoteDirectLocked(dp, now)
+				continue
+			}
 			if now.Sub(dp.lastRecv) > directDeadAfter {
-				dp.ready = false
-				dp.addr = nil
-				dp.lastProbe = time.Time{}
-				dp.pathSince = now
+				log.Printf("path %s: DIRECT_DEMOTE peer=%s addr=%s reason=probe-silent age=%s", pm.nid, peerID, dp.addr, now.Sub(dp.lastRecv).Round(time.Second))
+				pm.demoteDirectLocked(dp, now)
 				continue
 			}
 			if dp.lastPing.IsZero() || now.Sub(dp.lastPing) >= directPingInterval {
@@ -1187,6 +1228,13 @@ func (pm *PathManager) maintainDirect(now time.Time) {
 			}
 			dp.probeRounds++
 			packets := 0
+			if len(dp.probedEndpoints) > 0 {
+				for ep, at := range dp.probedEndpoints {
+					if now.Sub(at) > directProbeMemoryTTL {
+						delete(dp.probedEndpoints, ep)
+					}
+				}
+			}
 			for _, c := range cands {
 				// IPv4 public candidates get a port window: the mapping toward
 				// us differs from the mapping toward the relay on CGNAT and
@@ -1194,6 +1242,10 @@ func (pm *PathManager) maintainDirect(now time.Time) {
 				if c.kind == "public" && c.addr.IP.To4() != nil {
 					for _, a := range expandPortWindow(c.addr, window) {
 						probes = append(probes, target{key: key, id: peerID, addr: a, kind: c.kind})
+						if dp.probedEndpoints == nil {
+							dp.probedEndpoints = make(map[string]time.Time)
+						}
+						dp.probedEndpoints[a.String()] = now
 						packets++
 					}
 					continue
@@ -1424,6 +1476,7 @@ func (pm *PathManager) handleDirectFrame(conn *net.UDPConn, f protocol.RelayFram
 			pm.recvDrops.Add(1)
 			return
 		}
+		pm.confirmDirectData(f.SenderID, addr, now)
 		shim.inject(f.Payload)
 	case protocol.RelayTypeDirectProbe:
 		if !pm.noteDirectPeer(f.SenderID, addr, now, true) {
@@ -1466,8 +1519,8 @@ func (pm *PathManager) handleDirectFrame(conn *net.UDPConn, f protocol.RelayFram
 }
 
 // noteDirectPeer validates that a direct frame came from one of the peer's
-// expected candidates. LAN/IPv6 candidates must match exactly; a public
-// mapping may change source port after NAT rebinding, so only the IP is pinned.
+// expected candidates. LAN/IPv6 candidates must match exactly; public
+// candidates tolerate bounded NAT port changes and recently probed mappings.
 // markReady is false for replies that must not establish a path on their own.
 func (pm *PathManager) noteDirectPeer(key uint64, addr *net.UDPAddr, now time.Time, markReady bool) bool {
 	pm.mu.Lock()
@@ -1490,6 +1543,9 @@ func (pm *PathManager) noteDirectPeer(key uint64, addr *net.UDPAddr, now time.Ti
 		dp.lastRecv = now
 		if markReady && !dp.ready {
 			dp.ready = true
+			dp.confirmed = false
+			dp.confirmSince = now
+			dp.lastData = time.Time{}
 			dp.lastPing = now
 			dp.pathSince = now
 			log.Printf("path %s: DIRECT_PROBE established peer=%s addr=%s kind=%s", pm.nid, pm.peerKeys[key], addr, kind)
@@ -1511,6 +1567,9 @@ func (pm *PathManager) noteDirectPeer(key uint64, addr *net.UDPAddr, now time.Ti
 	dp.hintIP = append(net.IP(nil), addr.IP...)
 	dp.kind = kind
 	dp.ready = true
+	dp.confirmed = false
+	dp.confirmSince = now
+	dp.lastData = time.Time{}
 	dp.lastRecv = now
 	dp.lastPing = now
 	dp.pathSince = now
@@ -1519,6 +1578,47 @@ func (pm *PathManager) noteDirectPeer(key uint64, addr *net.UDPAddr, now time.Ti
 	}
 	log.Printf("path %s: DIRECT_PROBE established peer=%s addr=%s kind=%s", pm.nid, pm.peerKeys[key], addr, kind)
 	return true
+}
+
+// confirmDirectData records actual WireGuard data received over the direct
+// socket. Only this (not probe/ack control frames) promotes a peer to direct.
+func (pm *PathManager) confirmDirectData(key uint64, addr *net.UDPAddr, now time.Time) {
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	dp := pm.directPeers[key]
+	if dp == nil || !dp.ready || dp.addr == nil {
+		return
+	}
+	if !dp.confirmed {
+		dp.confirmed = true
+		dp.confirmSince = now
+		log.Printf("path %s: DIRECT_CONFIRM peer=%s addr=%s kind=%s", pm.nid, pm.peerKeys[key], dp.addr, dp.kind)
+	}
+	dp.lastData = now
+	dp.lastRecv = now
+}
+
+// demoteDirectLocked clears direct-path state after an unconfirmed probe or a
+// silent data path, returning traffic to the relay until the next probe.
+func (pm *PathManager) demoteDirectLocked(dp *directPeer, now time.Time) {
+	pm.resetDirectLocked(dp, now)
+	dp.lastData = time.Time{}
+	dp.lastProbe = time.Time{}
+}
+
+// resetDirectLocked clears probe/data readiness while retaining candidate
+// addresses so later probes can rebuild the path.
+func (pm *PathManager) resetDirectLocked(dp *directPeer, now time.Time) {
+	dp.ready = false
+	dp.confirmed = false
+	dp.confirmSince = time.Time{}
+	dp.addr = nil
+	dp.hintIP = nil
+	dp.kind = ""
+	dp.lastProbe = time.Time{}
+	dp.lastData = time.Time{}
+	dp.probedEndpoints = nil
+	dp.pathSince = now
 }
 
 func pathRank(kind string) int {
@@ -1550,6 +1650,7 @@ func (pm *PathManager) matchCandidateLocked(dp *directPeer, addr *net.UDPAddr) s
 	if addr == nil || addr.IP == nil || addr.IP.IsUnspecified() {
 		return ""
 	}
+	now := time.Now()
 	for _, c := range pm.candidatesLocked(dp) {
 		if !c.addr.IP.Equal(addr.IP) {
 			// When a local gateway router performs inbound DNAT + LAN
@@ -1562,8 +1663,19 @@ func (pm *PathManager) matchCandidateLocked(dp *directPeer, addr *net.UDPAddr) s
 			}
 			continue
 		}
-		if c.kind == "lan" && c.addr.Port != addr.Port {
-			continue
+		switch c.kind {
+		case "lan", "ipv6":
+			if c.addr.Port != addr.Port {
+				continue
+			}
+		case "public":
+			// CGNAT binds a different external port per destination. Accept
+			// the candidate port, an endpoint we actually probed recently, or
+			// the bounded wide window we probe; never an arbitrary port on a
+			// shared public IP.
+			if !publicPortMatches(dp, c.addr, addr, now) {
+				continue
+			}
 		}
 		return c.kind
 	}
@@ -1574,6 +1686,41 @@ func (pm *PathManager) matchCandidateLocked(dp *directPeer, addr *net.UDPAddr) s
 		return "public"
 	}
 	return ""
+}
+
+// publicPortMatches reports whether source is an acceptable source mapping for
+// a public candidate. A public IP can be shared by several nodes/peers, so the
+// port is still constrained to the observed candidate, a recently probed port,
+// or the bounded wide probe window.
+func publicPortMatches(dp *directPeer, candidate, source *net.UDPAddr, now time.Time) bool {
+	if candidate == nil || source == nil || source.Port <= 0 {
+		return false
+	}
+	if dp != nil && dp.ready && dp.addr != nil && sameUDPAddr(dp.addr, source) {
+		return true
+	}
+	if source.Port == candidate.Port {
+		return true
+	}
+	if dp != nil {
+		if dp.probedEndpoints != nil {
+			if at, ok := dp.probedEndpoints[source.String()]; ok && now.Sub(at) <= directProbeMemoryTTL {
+				return true
+			}
+		}
+		// A peer's NAT can allocate a source port far from its relay-observed
+		// mapping. If we just probed this candidate IP, accept the reply's
+		// source port and pin it to dp.addr; data confirmation still decides
+		// whether the path is usable.
+		if !dp.lastProbe.IsZero() && now.Sub(dp.lastProbe) <= directProbeMemoryTTL {
+			return true
+		}
+	}
+	delta := source.Port - candidate.Port
+	if delta < 0 {
+		delta = -delta
+	}
+	return delta <= directPortWindowWide
 }
 
 // MappedPublicIP returns the most recent relay-observed public IPv4 address of
@@ -1686,12 +1833,8 @@ func (pm *PathManager) handleDirectPeer(f protocol.RelayFrame) {
 		return
 	}
 	if dp.ready && dp.kind == "public" {
-		dp.ready = false
-		dp.addr = nil
-		dp.hintIP = nil
-		dp.lastProbe = time.Time{}
+		pm.resetDirectLocked(dp, time.Now())
 		dp.lastRecv = time.Time{}
-		dp.pathSince = time.Now()
 	}
 }
 
@@ -1789,7 +1932,7 @@ func (pm *PathManager) directReady(nodeID string) bool {
 	pm.mu.RLock()
 	defer pm.mu.RUnlock()
 	dp := pm.directPeers[protocol.RelayNodeKey(nodeID)]
-	return dp != nil && dp.ready
+	return dp != nil && dp.ready && dp.confirmed
 }
 
 func sameUDPAddr(a, b *net.UDPAddr) bool {

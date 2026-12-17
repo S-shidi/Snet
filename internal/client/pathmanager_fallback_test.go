@@ -94,12 +94,16 @@ func TestPathManagerStatusDirectIsNotOverriddenByTimeout(t *testing.T) {
 	pm.mu.Lock()
 	pm.peerKeys[key] = "node-b"
 	pm.relayLinks = []*relayLink{{endpoint: "relay.example:8092", ready: true}}
+	now := time.Now()
 	pm.directPeers[key] = &directPeer{
-		addr:      addr,
-		lanAddr:   addr,
-		kind:      "lan",
-		ready:     true,
-		pathSince: time.Now().Add(-time.Minute),
+		addr:         addr,
+		lanAddr:      addr,
+		kind:         "lan",
+		ready:        true,
+		confirmed:    true,
+		confirmSince: now,
+		lastData:     now,
+		pathSince:    now.Add(-time.Minute),
 	}
 	pm.mu.Unlock()
 

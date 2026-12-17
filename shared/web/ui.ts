@@ -4202,7 +4202,7 @@ function pathBadge(pd: PeerDirect | undefined, relayReady: boolean): string {
     const kind = directKindLabel(pd);
     return `<span class="path-badge direct">直连${kind ? ` · ${esc(kind)}` : ""}</span>`;
   }
-  if (path === "probing") return `<span class="path-badge probing">打洞中</span>`;
+  if (path === "probing") return `<span class="path-badge probing">${pd?.probeReady ? "验证直连中" : "打洞中"}</span>`;
   if (path === "discovering") return `<span class="path-badge discovering">发现中</span>`;
   if (path === "relay") return `<span class="path-badge relay">中继</span>`;
   return `<span class="path-badge unknown">未知</span>`;
@@ -4436,7 +4436,7 @@ function subnetRouteSummaryHTML(n: NetInfo, r: PeersResp | undefined, routes: Re
         label = "与节点中继路由";
       } else {
         state = "relay";
-        label = "正在尝试直连，当前使用中继";
+        label = directMap[rt.targetNodeId]?.probeReady ? "正在验证直连，当前使用中继" : "正在尝试直连，当前使用中继";
       }
     }
 
@@ -4534,7 +4534,7 @@ function memberSummaryHTML(n: NetInfo, r: PeersResp | undefined, selfRole: strin
         label = "在线 · 与节点中继";
       } else {
         state = "relay";
-        label = "在线 · 正在尝试直连，当前使用中继";
+        label = pd?.probeReady ? "在线 · 正在验证直连，当前使用中继" : "在线 · 正在尝试直连，当前使用中继";
       }
     }
 
@@ -4767,7 +4767,7 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
       const p = effectivePath(pd, relayReady);
       if (p === "direct") { state = "direct"; const kind = directKindLabel(pd); label = `在线 · 与节点直连${kind ? `（${kind}）` : ""}`; }
       else if (p === "relay") { state = "relay"; label = "在线 · 与节点中继"; }
-      else { state = "relay"; label = "在线 · 正在尝试直连，当前使用中继"; }
+      else { state = "relay"; label = pd?.probeReady ? "在线 · 正在验证直连，当前使用中继" : "在线 · 正在尝试直连，当前使用中继"; }
     }
     const path = isSelf
       ? '<span class="member-summary-self" role="status" title="当前设备">本设备</span>'
@@ -5051,6 +5051,12 @@ function showTestResultModal(text: string, cls: string) {
   });
 }
 
+async function refreshAfterPeerTest(): Promise<void> {
+  await refreshPeerSubnets(true);
+  renderNetworks();
+  renderNetworkDetail();
+}
+
 async function runPeerTest(btn: HTMLButtonElement) {
   const target = btn.dataset.pingTarget || "";
   const nid = btn.dataset.pingNid || detailNid || "";
@@ -5061,6 +5067,12 @@ async function runPeerTest(btn: HTMLButtonElement) {
   if (!nid) {
     showTestResultModal("测试失败：未找到网络", "err");
     return;
+  }
+  // A connection test is also an explicit cache refresh: the coordination
+  // server or daemon may have just marked the peer offline or demoted a
+  // stale direct path.
+  if (isAndroidClient()) {
+    await refreshAfterPeerTest();
   }
   if (isAndroidClient()) {
     // Android's VpnService disallows the daemon app from using the VPN, so
@@ -5105,6 +5117,7 @@ async function runPeerTest(btn: HTMLButtonElement) {
   } finally {
     btn.disabled = false;
     btn.innerHTML = original;
+    await refreshAfterPeerTest().catch(() => {});
   }
 }
 

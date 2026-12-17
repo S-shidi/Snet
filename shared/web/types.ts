@@ -9,6 +9,9 @@ export type PeerDirect = {
   ipv6?: string;
   public?: string;
   lastRecvSec?: number;
+  probeReady?: boolean;
+  confirmed?: boolean;
+  lastDataSec?: number;
 };
 export type RelayPath = {
   mode?: string;
