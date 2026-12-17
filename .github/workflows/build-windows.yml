@@ -131,6 +131,18 @@ jobs:
           $tools = Get-Content $toolsPath -Raw
           $tools = [regex]::Replace($tools, '(!define INFO_PRODUCTVERSION ")[^"]+(")', { param($m) $m.Groups[1].Value + $v + $m.Groups[2].Value })
           Set-Content -Path $toolsPath -Value $tools -NoNewline
+          # NSIS VIProductVersion requires X.X.X.X; prerelease names such as
+          # 1.5.4-test2 use 1.5.4.2 for the binary version while the display
+          # and installer filename keep the full VERSION string.
+          $base = ($v -split '-')[0]
+          $suffix = 0
+          if ($v -match '-test(\d+)$') { $suffix = [int]$Matches[1] }
+          $numericVersion = "$base.$suffix"
+          $nsiPath = "desktop-windows/build/windows/nsis/project.nsi"
+          $nsi = Get-Content $nsiPath -Raw
+          $nsi = [regex]::Replace($nsi, 'VIProductVersion "\$\{INFO_PRODUCTVERSION\}\.0"', "VIProductVersion `"$numericVersion`"")
+          $nsi = [regex]::Replace($nsi, 'VIFileVersion\s+"\$\{INFO_PRODUCTVERSION\}\.0"', "VIFileVersion    `"$numericVersion`"")
+          Set-Content -Path $nsiPath -Value $nsi -NoNewline
 
       - name: Build snetd and snetctl
         shell: pwsh
