@@ -101,3 +101,12 @@ http://snet.lan
 - 本版启动后自动为当前 Snet 虚拟网段放行本机 `tun*` 入站：TCP 22/80/443、UDP 19433（测试探针）、ICMP echo-request；规则持久化在 `/usr/share/nftables.d/chain-pre/input/10-snet-input.nft`。
 - 升级后无需手动执行 nft 命令，可直接从 Mac 使用虚拟 IP 测试、SSH 和访问 Snet Web 控制台。
 - 注意：玩客云日志显示系统时间落后（2026-12-05），v1.5.3-test3 的票刷新自愈可维持中继；建议升级后通过 NTP 校正时间。
+
+
+### 玩客云 v1.5.3-test5（IPv6 门控与 NAT 诊断修正）
+
+- 升级包：`Snet-v1.5.3-test5-wankecloud-overlay.tar.gz`（6,399,231 字节，SHA-256 `47d2b3ba4a007e18bb4200d5b65b6ab6c77565bc5c410208725bb6a9399d2718`）。
+- 阿里云 OSS：`https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/test/Snet-v1.5.3-test5-wankecloud-overlay.tar.gz`；校验：`https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/test/SHA256SUMS-firmware-v1.5.3-test5.txt`。
+- Release：`https://github.com/S-shidi/Snet/releases/tag/v1.5.3-test5`。
+- 保留 v1.5.3-test4 的受限入站防火墙规则；无可用全局 IPv6 源时不再发送无效 IPv6 直连探测；NAT 类型不再将重复的 Relay 映射误判为 `cone`；`DIRECT_PROBE` 日志增加实际候选 `specs=...`。
+- 两侧均为对称/端口受限 NAT 时 IPv4 直连仍不可建立，需一侧固定 UDP 端口映射或双端可用公网 IPv6；Relay 作为稳定回退。
