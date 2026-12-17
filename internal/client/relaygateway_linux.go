@@ -212,6 +212,12 @@ func ensureIPForwarding() error {
 //
 // The rules are idempotent: they are checked before they are added.
 func setupRelayGateway(subnets []string) error {
+	// On OpenWrt, fw4/nftables is the firewall backend. The scoped route-egress
+	// table (routeegress_linux.go) installs forwarding/NAT for the routes
+	// delegated to this node, so do not require legacy iptables here.
+	if isOpenWRTFirmware() || nftEgressAvailable() {
+		return nil
+	}
 	if err := ensureIPForwarding(); err != nil {
 		return fmt.Errorf("开启 IP 转发失败: %w", err)
 	}
@@ -237,6 +243,9 @@ func setupRelayGateway(subnets []string) error {
 }
 
 func teardownRelayGateway(subnets []string) error {
+	if isOpenWRTFirmware() || nftEgressAvailable() {
+		return nil
+	}
 	bin := iptablesBin()
 	if bin == "" {
 		return nil

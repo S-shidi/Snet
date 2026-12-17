@@ -35,6 +35,7 @@ type Tunnel struct {
 	tun   tun.Device
 	iface string
 	ip    string
+	ipv6  string
 
 	mu         sync.Mutex
 	peers      map[string]protocol.Node // nodeID -> node
@@ -74,6 +75,30 @@ func NewTunnel(privKeyHex, ip string, port int, mtu int, networkID string) (*Tun
 	}
 
 	return &Tunnel{dev: dev, tun: t, iface: name, ip: ip, peers: make(map[string]protocol.Node)}, nil
+}
+
+// EnsureIPv6 configures the interface's Snet virtual IPv6 /128 when it is
+// known. Android's VpnService handles addresses in its own builder, so the
+// platform function is a no-op there.
+func (t *Tunnel) EnsureIPv6(ipv6 string) error {
+	ipv6 = strings.TrimSpace(ipv6)
+	if ipv6 == "" {
+		return nil
+	}
+	ip := net.ParseIP(ipv6)
+	if ip == nil || ip.To4() != nil {
+		return fmt.Errorf("无效的虚拟 IPv6 地址: %q", ipv6)
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.ipv6 == ipv6 {
+		return nil
+	}
+	if err := configureInterfaceIPv6(t.iface, ipv6); err != nil {
+		return err
+	}
+	t.ipv6 = ipv6
+	return nil
 }
 
 // ApplyPeers rebuilds the full WireGuard peer set and OS routes, diffing
@@ -165,6 +190,9 @@ func (t *Tunnel) ApplyPeers(peers []protocol.Node, subnet, relayEP string) error
 		sb.WriteString("public_key=" + pub + "\n")
 		// Always accept packets from the peer's tunnel IP (needed for replies).
 		sb.WriteString("allowed_ip=" + p.IP + "/32\n")
+		if p.IPv6 != "" {
+			sb.WriteString("allowed_ip=" + p.IPv6 + "/128\n")
+		}
 		// Also accept packets from any advertised subnets.
 		for _, sub := range p.AllowedIPs {
 			sb.WriteString("allowed_ip=" + sub + "\n")
@@ -296,28 +324,36 @@ func (t *Tunnel) RemoveAllPeers() {
 	t.peers = make(map[string]protocol.Node)
 }
 
-// addPeerRoutes installs OS routes for a peer's IP and any advertised subnets.
+// addPeerRoutes installs OS routes for a peer's tunnel IPs and any advertised
+// subnets. IPv4 and IPv6 prefixes both flow through the platform installer.
 func addPeerRoutes(iface string, p protocol.Node) error {
-	if len(p.AllowedIPs) > 0 {
-		for _, sub := range p.AllowedIPs {
-			if err := addSubnetRouteFn(iface, sub); err != nil {
-				return err
-			}
+	for _, host := range []string{p.IP, p.IPv6} {
+		if host == "" {
+			continue
 		}
-		return nil
+		if err := addHostRoute(iface, host); err != nil {
+			return err
+		}
 	}
-	return addHostRoute(iface, p.IP)
+	for _, sub := range p.AllowedIPs {
+		if err := addSubnetRouteFn(iface, sub); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// removePeerRoutes removes OS routes for a peer's IP and any advertised subnets.
+// removePeerRoutes removes OS routes for a peer's tunnel IPs and any advertised
+// subnets.
 func removePeerRoutes(iface string, p protocol.Node) {
-	if len(p.AllowedIPs) > 0 {
-		for _, sub := range p.AllowedIPs {
-			removeSubnetRoute(iface, sub)
+	for _, sub := range p.AllowedIPs {
+		removeSubnetRoute(iface, sub)
+	}
+	for _, host := range []string{p.IP, p.IPv6} {
+		if host != "" {
+			removeHostRoute(iface, host)
 		}
 	}
-	// Always remove the host route (might exist from before subnets were added).
-	removeHostRoute(iface, p.IP)
 }
 
 // subnetsChanged reports whether two subnet slices differ.

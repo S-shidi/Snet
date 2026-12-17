@@ -43,26 +43,49 @@ func configureInterface(iface, ip string, mtu int) error {
 	return nil
 }
 
-// addHostRoute installs a /32 on-link route to a peer through the wintun
+// configureInterfaceIPv6 assigns the virtual IPv6 /128 to the wintun adapter.
+func configureInterfaceIPv6(iface, ipv6 string) error {
+	_ = runCmd("netsh", "interface", "ipv6", "delete", "address", "name="+iface, "address="+ipv6)
+	if err := runCmd("netsh", "interface", "ipv6", "add", "address", "name="+iface, "address="+ipv6+"/128"); err != nil {
+		return fmt.Errorf("netsh set ipv6 address: %w", err)
+	}
+	return nil
+}
+
+func ipv6Target(s string) bool { return strings.Contains(s, ":") }
+
+// addHostRoute installs an on-link host route to a peer through the wintun
 // adapter. Delete-then-add keeps it idempotent when the adapter already
 // carries routes from a previous daemon run.
 func addHostRoute(iface, ip string) error {
-	_ = runCmd("netsh", "interface", "ipv4", "delete", "route", ip+"/32", "interface="+iface)
-	if err := runCmd("netsh", "interface", "ipv4", "add", "route", ip+"/32", "interface="+iface); err != nil {
+	family, prefix := "ipv4", ip+"/32"
+	if ipv6Target(ip) {
+		family, prefix = "ipv6", ip+"/128"
+	}
+	_ = runCmd("netsh", "interface", family, "delete", "route", prefix, "interface="+iface)
+	if err := runCmd("netsh", "interface", family, "add", "route", prefix, "interface="+iface); err != nil {
 		return fmt.Errorf("netsh add route: %w", err)
 	}
 	return nil
 }
 
-// removeHostRoute removes a /32 host route.
+// removeHostRoute removes a host route.
 func removeHostRoute(iface, ip string) error {
-	return runCmd("netsh", "interface", "ipv4", "delete", "route", ip+"/32", "interface="+iface)
+	family, prefix := "ipv4", ip+"/32"
+	if ipv6Target(ip) {
+		family, prefix = "ipv6", ip+"/128"
+	}
+	return runCmd("netsh", "interface", family, "delete", "route", prefix, "interface="+iface)
 }
 
 // addSubnetRoute installs a subnet route through the wintun adapter.
 func addSubnetRoute(iface, cidr string) error {
-	_ = runCmd("netsh", "interface", "ipv4", "delete", "route", cidr, "interface="+iface)
-	if err := runCmd("netsh", "interface", "ipv4", "add", "route", cidr, "interface="+iface); err != nil {
+	family := "ipv4"
+	if ipv6Target(cidr) {
+		family = "ipv6"
+	}
+	_ = runCmd("netsh", "interface", family, "delete", "route", cidr, "interface="+iface)
+	if err := runCmd("netsh", "interface", family, "add", "route", cidr, "interface="+iface); err != nil {
 		return fmt.Errorf("netsh add route: %w", err)
 	}
 	return nil
@@ -70,7 +93,11 @@ func addSubnetRoute(iface, cidr string) error {
 
 // removeSubnetRoute removes a subnet route.
 func removeSubnetRoute(iface, cidr string) error {
-	return runCmd("netsh", "interface", "ipv4", "delete", "route", cidr, "interface="+iface)
+	family := "ipv4"
+	if ipv6Target(cidr) {
+		family = "ipv6"
+	}
+	return runCmd("netsh", "interface", family, "delete", "route", cidr, "interface="+iface)
 }
 
 // enableIPForwarding enables IP forwarding on Windows (requires admin).

@@ -19,6 +19,10 @@ func tunDeviceName(_ string) string { return "" }
 // configureInterface is a no-op on Android; VpnService.Builder handles it.
 func configureInterface(_, _ string, _ int) error { return nil }
 
+// configureInterfaceIPv6 is a no-op: Android VpnService.Builder assigns both
+// virtual IPv4 and IPv6 addresses when it rebuilds the TUN.
+func configureInterfaceIPv6(_, _ string) error { return nil }
+
 // addHostRoute / removeHostRoute / addSubnetRoute / removeSubnetRoute are
 // no-ops on Android; VpnService.Builder.addRoute() handles routing.
 func addHostRoute(_, _ string) error      { return nil }

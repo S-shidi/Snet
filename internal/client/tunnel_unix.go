@@ -27,13 +27,22 @@ func configureInterface(iface, ip string, mtu int) error {
 	return nil
 }
 
-// addHostRoute installs a /32 host route to a peer through the TUN interface.
+// configureInterfaceIPv6 assigns the virtual IPv6 /128 to the TUN interface.
+func configureInterfaceIPv6(iface, ipv6 string) error {
+	_ = runCmd("ifconfig", iface, "inet6", ipv6+"/128")
+	return nil
+}
+
+// addHostRoute installs a host route to a peer through the TUN interface.
 func addHostRoute(iface, ip string) error {
 	return ensureDarwinRoute(iface, ip, true)
 }
 
-// removeHostRoute removes a /32 host route.
+// removeHostRoute removes a host route.
 func removeHostRoute(iface, ip string) error {
+	if strings.Contains(ip, ":") {
+		return runCmd("route", "delete", "-inet6", "-host", ip, "-interface", iface)
+	}
 	return runCmd("route", "delete", "-host", ip, "-interface", iface)
 }
 
@@ -51,9 +60,25 @@ func hostCIDR(cidr string) (string, bool) {
 	return ipnet.IP.String(), true
 }
 
+// hostCIDR6 returns the address when cidr is a single-host IPv6 prefix.
+func hostCIDR6(cidr string) (string, bool) {
+	ip, ipnet, err := net.ParseCIDR(cidr)
+	if err != nil || ip.To4() != nil {
+		return "", false
+	}
+	ones, bits := ipnet.Mask.Size()
+	if bits != 128 || ones != 128 {
+		return "", false
+	}
+	return ipnet.IP.String(), true
+}
+
 // addSubnetRoute installs a subnet route through the TUN interface.
 func addSubnetRoute(iface, cidr string) error {
 	if ip, ok := hostCIDR(cidr); ok {
+		return addHostRoute(iface, ip)
+	}
+	if ip, ok := hostCIDR6(cidr); ok {
 		return addHostRoute(iface, ip)
 	}
 	return ensureDarwinRoute(iface, cidr, false)
@@ -69,23 +94,37 @@ func ensureDarwinRoute(iface, target string, host bool) error {
 		}
 		return fmt.Errorf("route %s already exists on %s", target, dev)
 	}
-	if host {
-		return runCmd("route", "add", "-host", target, "-interface", iface)
+	args := []string{"add"}
+	if strings.Contains(target, ":") {
+		args = append(args, "-inet6")
 	}
-	return runCmd("route", "add", "-net", target, "-interface", iface)
+	if host {
+		args = append(args, "-host", target, "-interface", iface)
+	} else {
+		args = append(args, "-net", target, "-interface", iface)
+	}
+	return runCmd("route", args...)
 }
 
 // darwinRouteDevice looks up the interface for an exact route in netstat.
 func darwinRouteDevice(target string, host bool) (string, bool) {
 	want := target
+	family := "inet"
+	if strings.Contains(target, ":") {
+		family = "inet6"
+	}
 	if host {
-		want = target + "/32"
+		if family == "inet6" {
+			want = target + "/128"
+		} else {
+			want = target + "/32"
+		}
 	} else if _, n, err := net.ParseCIDR(target); err == nil {
 		want = n.String()
 	} else {
 		return "", false
 	}
-	out, err := exec.Command("netstat", "-rn", "-f", "inet").CombinedOutput()
+	out, err := exec.Command("netstat", "-rn", "-f", family).CombinedOutput()
 	if err != nil {
 		return "", false
 	}
@@ -105,6 +144,12 @@ func darwinRouteDevice(target string, host bool) (string, bool) {
 func removeSubnetRoute(iface, cidr string) error {
 	if ip, ok := hostCIDR(cidr); ok {
 		return removeHostRoute(iface, ip)
+	}
+	if ip, ok := hostCIDR6(cidr); ok {
+		return removeHostRoute(iface, ip)
+	}
+	if strings.Contains(cidr, ":") {
+		return runCmd("route", "delete", "-inet6", "-net", cidr, "-interface", iface)
 	}
 	return runCmd("route", "delete", "-net", cidr, "-interface", iface)
 }

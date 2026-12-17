@@ -142,7 +142,18 @@ type Route struct {
 	TargetNodeID string `json:"targetNodeId"`
 	// CIDR 是被委派给目标节点的网段，例如 "192.168.3.0/24"。
 	CIDR string `json:"cidr"`
-	// Status 是 "pending" 或 "active"。
+	// Domain 是域名/网址目标路由（规范化后的主机名）。与 CIDR 二选一。
+	Domain string `json:"domain,omitempty"`
+	// ResolvedIPv4/ResolvedIPv6 are the public prefixes resolved by the target
+	// gateway for a Domain route. Populated by the server from the target's
+	// route-egress report; never persisted as static config.
+	ResolvedIPv4   []string `json:"resolvedIpv4,omitempty"`
+	ResolvedIPv6   []string `json:"resolvedIpv6,omitempty"`
+	IPv4Status     string   `json:"ipv4Status,omitempty"`
+	IPv6Status     string   `json:"ipv6Status,omitempty"`
+	LastResolvedAt int64    `json:"lastResolvedAt,omitempty"`
+	LastError      string   `json:"lastError,omitempty"`
+	// Status 是 "pending"、"active" 或 "error"。
 	Status string `json:"status"`
 	// Enabled is a client-local preference and is populated only by the
 	// client ctl API; the coordination server never sets it.
@@ -160,6 +171,12 @@ type Route struct {
 const (
 	RouteStatusPending = "pending"
 	RouteStatusActive  = "active"
+	RouteStatusError   = "error"
+
+	RouteFamilyPending     = "pending"
+	RouteFamilyActive      = "active"
+	RouteFamilyError       = "error"
+	RouteFamilyUnavailable = "unavailable"
 
 	RouteLocalSelf        = "self"
 	RouteLocalLANConflict = "local-conflict"
@@ -401,6 +418,9 @@ type PeersResp struct {
 	// Routes 是本网络已生效（active）的中继路由。所有成员都会收到，用于把
 	// 委派网段的流量注入到目标节点的隧道上。
 	Routes []Route `json:"routes,omitempty"`
+	// TargetRoutes lists every route delegated to the calling node, including
+	// pending domain rules it must resolve and confirm.
+	TargetRoutes []Route `json:"targetRoutes"`
 	// DNSDomain/DNSIP describe the network's .snet domain and the Hub DNS
 	// resolver address. Empty when DNS is disabled or the Hub is unavailable.
 	DNSDomain string `json:"dnsDomain,omitempty"`
@@ -437,6 +457,24 @@ type NetworkSettingsReq struct {
 // "active" once the target node reports allow_relay.
 type SetRoutesReq struct {
 	Routes []Route `json:"routes"`
+}
+
+// RouteEgressReport is one target gateway's report for a domain route.
+type RouteEgressReport struct {
+	Domain         string   `json:"domain"`
+	IPv4           []string `json:"ipv4,omitempty"`
+	IPv6           []string `json:"ipv6,omitempty"`
+	IPv4Status     string   `json:"ipv4Status,omitempty"`
+	IPv6Status     string   `json:"ipv6Status,omitempty"`
+	Applied        bool     `json:"applied"`
+	Error          string   `json:"error,omitempty"`
+	LastResolvedAt int64    `json:"lastResolvedAt,omitempty"`
+}
+
+// UpdateRouteEgressReq reports domain resolution and gateway rule state from
+// the target node. Reports are node-scoped by the caller token.
+type UpdateRouteEgressReq struct {
+	Reports []RouteEgressReport `json:"reports"`
 }
 
 // UpdateRelayCapabilityReq reports whether the calling node is willing and

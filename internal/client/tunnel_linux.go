@@ -29,13 +29,19 @@ func configureInterface(iface, ip string, mtu int) error {
 	return nil
 }
 
-// addHostRoute installs a /32 host route to a peer through the TUN interface.
+// addHostRoute installs a host route to a peer through the TUN interface.
 func addHostRoute(iface, ip string) error {
+	if strings.Contains(ip, ":") {
+		return ensureRoute(iface, ip+"/128")
+	}
 	return ensureRoute(iface, ip+"/32")
 }
 
-// removeHostRoute removes a /32 host route.
+// removeHostRoute removes a host route.
 func removeHostRoute(iface, ip string) error {
+	if strings.Contains(ip, ":") {
+		return runCmd("ip", "-6", "route", "del", ip+"/128", "dev", iface)
+	}
 	return runCmd("ip", "route", "del", ip+"/32", "dev", iface)
 }
 
@@ -56,12 +62,19 @@ func ensureRoute(iface, prefix string) error {
 		}
 		return fmt.Errorf("route %s already exists on %s", prefix, dev)
 	}
+	if strings.Contains(prefix, ":") {
+		return runCmd("ip", "-6", "route", "add", prefix, "dev", iface)
+	}
 	return runCmd("ip", "route", "add", prefix, "dev", iface)
 }
 
 // routeDevice returns the device of the exact-prefix route, if one exists.
 func routeDevice(prefix string) (string, bool) {
-	out, err := exec.Command("ip", "route", "show", prefix).CombinedOutput()
+	args := []string{"route", "show", prefix}
+	if strings.Contains(prefix, ":") {
+		args = []string{"-6", "route", "show", prefix}
+	}
+	out, err := exec.Command("ip", args...).CombinedOutput()
 	if err != nil {
 		return "", false
 	}
@@ -81,7 +94,16 @@ func routeDevice(prefix string) (string, bool) {
 
 // removeSubnetRoute removes a subnet route.
 func removeSubnetRoute(iface, cidr string) error {
+	if strings.Contains(cidr, ":") {
+		return runCmd("ip", "-6", "route", "del", cidr, "dev", iface)
+	}
 	return runCmd("ip", "route", "del", cidr, "dev", iface)
+}
+
+// configureInterfaceIPv6 assigns the virtual IPv6 /128 to the TUN interface.
+func configureInterfaceIPv6(iface, ipv6 string) error {
+	_ = runCmd("ip", "-6", "addr", "replace", ipv6+"/128", "dev", iface)
+	return nil
 }
 
 // enableIPForwarding enables IP forwarding on Linux (requires root)

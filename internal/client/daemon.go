@@ -430,6 +430,11 @@ type Daemon struct {
 	// routeSkipLogged remembers the last logged LAN-conflict set per network so
 	// the poll loop only reports a change, not every two seconds.
 	routeSkipLogged map[string]string
+	// routeEgressMu protects the target-gateway domain resolver cache and
+	// applied nft-table signatures.
+	routeEgressMu      sync.Mutex
+	routeEgressDNS     map[string]*routeEgressDNSCache
+	routeEgressApplied map[string]routeEgressApplied
 	// androidTunFD holds the TUN file descriptor from VpnService on Android.
 	// When non-zero, bringUp uses NewTunnelFromFD instead of NewTunnel.
 	androidTunFD int
@@ -3101,6 +3106,9 @@ func (d *Daemon) pollLoop(nid string) {
 		if st.Self != nil {
 			d.reconcileOwnerRole(nid, st.Self.Role)
 		}
+		// Target gateway: resolve domain rules delegated to this node, apply
+		// scoped IPv4/IPv6 egress rules and report the current prefixes.
+		d.syncRouteEgress(nid, api, st)
 
 		// Legacy path selection is only needed when Relay v2 is not active.
 		// Skip its whoami probes and relay latency voting in relay-v2 mode.
@@ -3188,6 +3196,17 @@ func (d *Daemon) pollLoop(nid string) {
 			nc.Name = st.Name
 			if err := d.save(); err != nil {
 				log.Printf("save name %s: %v", nid, err)
+			}
+		}
+		if st.Self != nil && st.Self.IPv6 != "" && st.Self.IPv6 != nc.IPv6 {
+			nc.IPv6 = st.Self.IPv6
+			if err := d.save(); err != nil {
+				log.Printf("save ipv6 %s: %v", nid, err)
+			}
+		}
+		if rt.tun != nil && nc.IPv6 != "" {
+			if err := rt.tun.EnsureIPv6(nc.IPv6); err != nil {
+				log.Printf("configure ipv6 %s (%s): %v", nid, nc.IPv6, err)
 			}
 		}
 		if st.RelayV2 != nil && st.RelayV2.Enabled {
@@ -5051,6 +5070,15 @@ func (d *Daemon) SetRoutes(nid string, routes []protocol.Route) error {
 		return fmt.Errorf("网络 %s 未找到", nid)
 	}
 	for _, r := range routes {
+		if strings.TrimSpace(r.Domain) != "" {
+			if strings.TrimSpace(r.CIDR) != "" {
+				return fmt.Errorf("目标路由必须二选一填写 IP/网段或域名")
+			}
+			if _, err := protocol.NormalizeRouteDomain(r.Domain); err != nil {
+				return err
+			}
+			continue
+		}
 		cidr := strings.TrimSpace(r.CIDR)
 		if !strings.Contains(cidr, "/") {
 			cidr += "/32"
@@ -5091,12 +5119,9 @@ func (d *Daemon) planRelayRoutesLocked(nid string, nc *NetworkCfg, routes []prot
 		d.updateLANNATRoutesLocked(nid, nil)
 		return peers, nil
 	}
-	enabled := make([]protocol.Route, 0, len(routes))
-	for _, route := range routes {
-		if d.cfg.RouteAllowed(nid, route.CIDR) {
-			enabled = append(enabled, route)
-		}
-	}
+	enabled := expandRelayRoutes(routes, func(route protocol.Route) bool {
+		return d.cfg.RouteAllowed(nid, routeRuleKey(route))
+	})
 	planner := NewRoutePlanner(selfID, true)
 	d.logRelayGatewayRolesLocked(nc, planner.ServedBySelf(enabled))
 	out := planner.Apply(peers, enabled)
@@ -5119,7 +5144,7 @@ func (d *Daemon) updateLANNATRoutesLocked(nid string, routes []string) {
 func (d *Daemon) pruneRouteEnabledLocked(nid string, routes []protocol.Route) {
 	valid := make(map[string]struct{}, len(routes))
 	for _, route := range routes {
-		valid[nid+"|"+route.CIDR] = struct{}{}
+		valid[nid+"|"+routeRuleKey(route)] = struct{}{}
 	}
 	prefix := nid + "|"
 	changed := false
@@ -5141,13 +5166,23 @@ func (d *Daemon) pruneRouteEnabledLocked(nid string, routes []protocol.Route) {
 	}
 }
 
-// SetRouteEnabled stores a per-CIDR local preference and reapplies the
-// network's routing table. A disabled route stays on the server; this device
-// simply stops installing it locally.
-func (d *Daemon) SetRouteEnabled(nid, cidr string, enabled bool) error {
-	cidr = strings.TrimSpace(cidr)
-	if _, _, err := net.ParseCIDR(cidr); err != nil {
-		return fmt.Errorf("无效的 CIDR: %w", err)
+// SetRouteEnabled stores a per-rule local preference and reapplies the
+// network's routing table. A disabled rule stays on the server; this device
+// simply stops installing it locally. key is either a CIDR or "domain:<host>".
+func (d *Daemon) SetRouteEnabled(nid, key string, enabled bool) error {
+	key = strings.TrimSpace(key)
+	if strings.HasPrefix(strings.ToLower(key), "domain:") {
+		domain, err := protocol.NormalizeRouteDomain(strings.TrimPrefix(strings.ToLower(key), "domain:"))
+		if err != nil {
+			return fmt.Errorf("无效的域名路由: %w", err)
+		}
+		key = "domain:" + domain
+	} else if _, _, err := net.ParseCIDR(key); err != nil {
+		domain, derr := protocol.NormalizeRouteDomain(key)
+		if derr != nil {
+			return fmt.Errorf("无效的 CIDR: %w", err)
+		}
+		key = "domain:" + domain
 	}
 	d.mu.Lock()
 	nc := d.cfg.Networks[nid]
@@ -5155,7 +5190,7 @@ func (d *Daemon) SetRouteEnabled(nid, cidr string, enabled bool) error {
 		d.mu.Unlock()
 		return fmt.Errorf("网络 %s 未找到", nid)
 	}
-	changed := d.cfg.SetRouteAllowed(nid, cidr, enabled)
+	changed := d.cfg.SetRouteAllowed(nid, key, enabled)
 	if !changed {
 		d.mu.Unlock()
 		return nil
@@ -5184,7 +5219,7 @@ func (d *Daemon) routeEnabledCopy(nid string, routes []protocol.Route) []protoco
 	d.mu.Lock()
 	enabled := make([]bool, len(routes))
 	for i, route := range routes {
-		enabled[i] = d.cfg.RouteAllowed(nid, route.CIDR)
+		enabled[i] = d.cfg.RouteAllowed(nid, routeRuleKey(route))
 	}
 	nc := d.cfg.Networks[nid]
 	selfID := ""
@@ -5200,13 +5235,24 @@ func (d *Daemon) routeEnabledCopy(nid string, routes []protocol.Route) []protoco
 		if route.Status != protocol.RouteStatusActive {
 			continue
 		}
+		conflictCIDR := ""
+		if route.Domain != "" {
+			for _, prefix := range routeResolvedPrefixes(route) {
+				if localLANConflict(prefix) {
+					conflictCIDR = prefix
+					break
+				}
+			}
+		} else if localLANConflict(route.CIDR) {
+			conflictCIDR = route.CIDR
+		}
 		switch {
 		case selfID != "" && route.TargetNodeID == selfID:
 			out[i].LocalState = protocol.RouteLocalSelf
-			out[i].LocalReason = "本机即该网段网关，无需安装隧道路由"
-		case localLANConflict(route.CIDR):
+			out[i].LocalReason = "本机即该目标路由的网关，无需安装隧道路由"
+		case conflictCIDR != "":
 			out[i].LocalState = protocol.RouteLocalLANConflict
-			out[i].LocalReason = "与本地局域网冲突，已跳过"
+			out[i].LocalReason = fmt.Sprintf("目标 %s 与本地局域网冲突，已跳过", conflictCIDR)
 		}
 	}
 	return out

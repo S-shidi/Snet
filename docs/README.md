@@ -34,6 +34,7 @@
 | 文档 | 用途 |
 |---|---|
 | [`release-notes-v1.5.3.md`](release-notes-v1.5.3.md) | v1.5.3 正式版发布说明 |
+| [`release-notes-v1.6.0-test1.md`](release-notes-v1.6.0-test1.md) | v1.6.0-test1 发布说明（测试版） |
 | [`release-notes-v1.5.3-test5.md`](release-notes-v1.5.3-test5.md) | v1.5.3-test5 发布说明（测试版） |
 | [`release-notes-v1.5.3-test4.md`](release-notes-v1.5.3-test4.md) | v1.5.3-test4 发布说明（测试版） |
 | [`release-notes-v1.5.3-test3.md`](release-notes-v1.5.3-test3.md) | v1.5.3-test3 发布说明（测试版） |

@@ -473,6 +473,12 @@ func (c *apiClient) Services(nid, token string) ([]NetworkService, error) {
 }
 
 // SetServices replaces the network's quick-access services (owner only).
+// SetRouteEgress reports domain-route resolution and gateway state from this
+// target node.
+func (c *apiClient) SetRouteEgress(nid, token string, req protocol.UpdateRouteEgressReq) error {
+	return c.do(http.MethodPut, "/api/v1/networks/"+nid+"/route-egress", token, req, nil)
+}
+
 func (c *apiClient) SetServices(nid, token string, services []NetworkService) ([]NetworkService, error) {
 	var out []NetworkService
 	err := c.do(http.MethodPut, "/api/v1/networks/"+nid+"/services", token,

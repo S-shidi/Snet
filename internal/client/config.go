@@ -37,9 +37,12 @@ type PendingJoin struct {
 // NetworkCfg is the persisted per-network state of this daemon. A daemon can
 // hold any number of networks; only Active ones are brought up on start.
 type NetworkCfg struct {
-	Name        string `json:"name,omitempty"`
-	NodeID      string `json:"nodeId"`
-	IP          string `json:"ip"`
+	Name   string `json:"name,omitempty"`
+	NodeID string `json:"nodeId"`
+	IP     string `json:"ip"`
+	// IPv6 is this node's virtual IPv6 address for the network. Android's
+	// VpnService reads it from config.json to assign the tunnel address.
+	IPv6        string `json:"ipv6,omitempty"`
 	Token       string `json:"token"`
 	PairingCode string `json:"pairingCode,omitempty"`
 	Subnet      string `json:"subnet,omitempty"`

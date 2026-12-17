@@ -6,7 +6,7 @@
  */
 import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo, type WireGuardExport, type NetInfoDetail, type PeersResp, type CreateResp, type JoinResp, type PeerDirect, type NetInfo, type NetNode, type RelayRoute, type IngressRoute, type CreateIngressReq, type NetworkCreationPolicy, type NetworkService } from "./types.js";
 import { $, esc, SPIN, fmtBytes, onlineCount, toast, copyText, renderQR, loadQR, openModal, closeModal, confirmDialog, initTabs } from "./utils.js";
-import { routeCheck, subnetCheck, subnetWidgetHTML, subnetWidgetInit } from "./subnet.js";
+import { domainRouteCheck, routeCheck, subnetCheck, subnetWidgetHTML, subnetWidgetInit } from "./subnet.js";
 import { getLocalePreference, setLocale } from "./i18n.js";
 import { LEGAL_VERSION, LEGAL_TITLE, legalHTML, readLocalLegalAcceptance, writeLocalLegalAcceptance, hasCurrentLegalAcceptance, clearLocalLegalAcceptance } from "./legal.js";
 
@@ -1273,12 +1273,12 @@ function buildNetMenu(nid: string, isOwner: boolean, gone: boolean): HTMLElement
       <button type="button" data-act="members" data-nid="${esc(nid)}">${iconMembers} 查看成员</button>
       <button type="button" data-act="invite" data-nid="${esc(nid)}">${iconInvite} 邀请</button>
       <button type="button" data-act="settings" data-nid="${esc(nid)}">${iconSettings} 设置</button>
-      <button type="button" data-act="subnets" data-nid="${esc(nid)}">${iconSubnets} 子网路由</button>
+      <button type="button" data-act="subnets" data-nid="${esc(nid)}">${iconSubnets} 目标路由</button>
       <hr/>
       <button type="button" data-act="delete" data-nid="${esc(nid)}" class="danger">${iconTrash} 删除网络</button>`;
   } else {
     menu.innerHTML = `
-      <button type="button" data-act="subnets" data-nid="${esc(nid)}">${iconSubnets} 子网路由</button>
+      <button type="button" data-act="subnets" data-nid="${esc(nid)}">${iconSubnets} 目标路由</button>
       <button type="button" data-act="members" data-nid="${esc(nid)}">${iconMembers} 查看成员</button>
       <hr/>
       <button type="button" data-act="remove" data-nid="${esc(nid)}" class="danger">${iconExit} 退出网络</button>`;
@@ -1796,18 +1796,35 @@ async function openNetworkSettings(nid: string) {
 }
 
 /* ── Subnet route modal ───────────────────────────────────────── */
+function relayRouteKey(r: RelayRoute): string {
+  return r.domain ? `domain:${r.domain}` : r.cidr;
+}
+
+function routeResolvedHTML(rt: RelayRoute): string {
+  if (!rt.domain) return "";
+  const parts: string[] = [];
+  const add = (label: string, prefixes: string[] | undefined, status: string | undefined) => {
+    const list = prefixes ?? [];
+    if (list.length) {
+      parts.push(`<div class="route-row-note"><b>${label}</b>: <code>${esc(list.join(", "))}</code></div>`);
+    } else if (status === "unavailable") {
+      parts.push(`<div class="route-row-note"><b>${label}</b>: 未解析/不可用</div>`);
+    } else if (status === "error") {
+      parts.push(`<div class="route-row-note"><b>${label}</b>: 解析失败</div>`);
+    }
+  };
+  add("IPv4", rt.resolvedIpv4, rt.ipv4Status);
+  add("IPv6", rt.resolvedIpv6, rt.ipv6Status);
+  return parts.join("");
+}
+
 async function openSubnetRouteModal(nid: string) {
   const st = status ?? await backend.status();
   const net = (st?.networks ?? []).find((n) => n.networkId === nid);
   const canManage = !!net && canManageNetwork(net);
 
-  // Owner view: the delegated relay routes of the network plus the nodes
-  // that can be picked as the gateway for a delegated subnet. Use the cached
-  // ownerInfo snapshot when available so the modal opens immediately.
   let routes: RelayRoute[] = [];
   let nodes: NetNode[] = [];
-  // Old servers omit allowHubRoute; treat absence as allowed so an upgraded
-  // client does not lose the Hub target before the server is upgraded.
   let allowHub = true;
   if (canManage) {
     let info: NetInfoDetail | undefined = ownerInfo[nid];
@@ -1830,44 +1847,52 @@ async function openSubnetRouteModal(nid: string) {
     nodes = r ? [...(r.peers ?? []), ...(r.self ? [r.self] : [])] : [];
   }
   const selfID = net?.networkId ? (peerDetails[nid]?.self?.id ?? "") : "";
-  // Every node of the network can be the gateway, including this one: the
-  // owner often is the machine that reaches the delegated LAN. A route
-  // delegated to the owner is honoured by the gateway itself (it forwards
-  // the traffic towards the LAN) and by the other members (they send the
-  // traffic through the owner's tunnel).
   const targets = nodes.filter((n) => n.id && (allowHub || !n.isHub));
 
   const renderRows = (list: RelayRoute[]) => {
     if (!list.length) {
-      return `<tr><td colspan="4" class="route-empty">暂无委派路由</td></tr>`;
+      return `<tr><td colspan="4" class="route-empty">暂无目标路由</td></tr>`;
     }
     return list
       .map((rt) => {
         const node = nodes.find((n) => n.id === rt.targetNodeId);
         const target = node ? deviceLabel(node) : `<span class="mono">${esc(rt.targetNodeId.slice(0, 8))}</span>`;
-        const failed = !!node?.relayError;
+        const nodeFailed = !!node?.relayError;
+        const failed = nodeFailed || rt.status === "error";
         const active = rt.status === "active" && !failed;
         const local = active && !!rt.localState;
         const badgeClass = failed ? "err" : local ? "local" : active ? "ok" : "pending";
         const badgeText = failed ? "配置失败" : local ? "本机跳过" : active ? "已生效" : "待确认";
-        const why = failed
-          ? `<div class="route-row-error">${esc(node?.relayError ?? "")}</div>`
-          : local
-            ? `<div class="route-row-note">${esc(rt.localReason ?? "")}</div>`
+        const whyParts: string[] = [];
+        if (nodeFailed) whyParts.push(`<div class="route-row-error">${esc(node?.relayError ?? "")}</div>`);
+        if (rt.lastError && (!nodeFailed || rt.lastError !== node?.relayError)) {
+          whyParts.push(`<div class="route-row-error">${esc(rt.lastError)}</div>`);
+        }
+        if (local) whyParts.push(`<div class="route-row-note">${esc(rt.localReason ?? "")}</div>`);
+        let targetHTML = "";
+        if (rt.domain) {
+          const scope = rt.resolvedIpv4?.length
+            ? `<span class="pill warn route-scope" title="域名解析出的公网地址由目标节点转发">公网出口</span>`
             : "";
-        const rc = routeCheck(rt.cidr);
-        const publicScope = rc.ok && rc.scope === "public"
-          ? rt.cidr.endsWith("/32")
-            ? `<span class="pill warn route-scope" title="公网出口 IP：流量从目标节点公网 IP 发出">公网出口</span>`
-            : `<span class="pill warn route-scope" title="目标设备局域网使用的公网网段">公网网段</span>`
-          : "";
+          targetHTML = `<div><span class="pill">域名</span> <code class="route-cidr">${esc(rt.domain)}</code> ${scope}</div>
+            ${routeResolvedHTML(rt)}${whyParts.join("")}`;
+        } else {
+          const rc = routeCheck(rt.cidr);
+          const publicScope = rc.ok && rc.scope === "public"
+            ? rt.cidr.endsWith("/32")
+              ? `<span class="pill warn route-scope" title="公网出口 IP：流量从目标节点公网 IP 发出">公网出口</span>`
+              : `<span class="pill warn route-scope" title="目标设备局域网使用的公网网段">公网网段</span>`
+            : "";
+          targetHTML = `<code class="route-cidr">${esc(rt.cidr)}</code>${publicScope}${whyParts.join("")}`;
+        }
+        const key = relayRouteKey(rt);
         return `<tr>
           <td class="route-target">${target}</td>
-          <td><code class="route-cidr">${esc(rt.cidr)}</code>${publicScope}${why}</td>
+          <td>${targetHTML}</td>
           <td><span class="route-badge ${badgeClass}">${badgeText}</span></td>
           <td class="route-actions">
-            <button type="button" class="btn ghost sm icon-btn" data-edit-route="${esc(rt.targetNodeId)}|${esc(rt.cidr)}" title="编辑该路由" aria-label="编辑该路由">${ICON_EDIT}</button>
-            <button type="button" class="btn danger ghost sm icon-btn" data-del-route="${esc(rt.targetNodeId)}|${esc(rt.cidr)}" title="删除该路由" aria-label="删除该路由">${ICON_DELETE}</button>
+            <button type="button" class="btn ghost sm icon-btn" data-edit-route="${esc(rt.targetNodeId)}|${esc(key)}" title="编辑该路由" aria-label="编辑该路由">${ICON_EDIT}</button>
+            <button type="button" class="btn danger ghost sm icon-btn" data-del-route="${esc(rt.targetNodeId)}|${esc(key)}" title="删除该路由" aria-label="删除该路由">${ICON_DELETE}</button>
           </td>
         </tr>`;
       })
@@ -1876,7 +1901,7 @@ async function openSubnetRouteModal(nid: string) {
 
   const ownerSection = canManage
     ? `<div class="route-config">
-        <p class="hint">私有网段/单 IP 经目标节点访问局域网；公网单 IP（/32）作为互联网出口；公网网段（如目标设备实际使用的公网 LAN）也可委派，但请确认不会影响成员其他公网访问。与本地局域网冲突的网段会自动跳过。</p>
+        <p class="hint">IP/网段用于访问目标设备所在局域网或指定公网地址；域名/网址由目标设备解析公网 IPv4/IPv6 并作为出口转发。域名只按解析出的 IP 路由，不按 URL 路径分流。</p>
         ${allowHub ? "" : '<p class="hint">当前套餐不允许新增中继HUB路由；已有路由保留，删除后不可重新添加。</p>'}
         <div class="route-form">
           <div class="route-field route-field-node">
@@ -1885,7 +1910,7 @@ async function openSubnetRouteModal(nid: string) {
               ${targets.length
                 ? targets
                     .map((n) => {
-                      const relay = n.allowRelay ? "（已开启中继）" : n.relayError ? "（网关不可用）" : "（未开启中继）";
+                      const relay = n.allowRelay ? "（网关已开启）" : n.relayError ? "（网关不可用）" : "（未开启网关）";
                       const who = n.id === selfID ? "本机" : "";
                       const targetName = n.id === selfID && localDeviceName() ? localDeviceName() : deviceLabelText(n);
                       return `<option value="${esc(n.id)}">${esc(who ? who + " · " : "")}${esc(targetName)} · ${esc(n.ip || "-")}${esc(relay)}</option>`;
@@ -1894,32 +1919,41 @@ async function openSubnetRouteModal(nid: string) {
                 : `<option value="">（无可选节点）</option>`}
             </select>
           </div>
+          <div class="route-field route-field-kind">
+            <label for="sr-kind">类型</label>
+            <select id="sr-kind" class="form-control">
+              <option value="cidr">IP / 网段</option>
+              <option value="domain">域名 / 网址</option>
+            </select>
+          </div>
           <div class="route-field route-field-cidr">
-            <label for="sr-cidr">目标 IP / 网段</label>
+            <label for="sr-cidr" id="sr-cidr-label">目标 IP / 网段</label>
             <input type="text" id="sr-cidr" class="form-control" placeholder="例如: 192.168.50.0/24 或 1.1.1.1" autocomplete="off" spellcheck="false" />
           </div>
-          <button id="sr-route-add" class="btn route-add-btn" type="button" ${targets.length ? "" : "disabled"}><span class="route-add-plus">+</span> 添加委派</button>
+          <button id="sr-route-add" class="btn route-add-btn" type="button" ${targets.length ? "" : "disabled"}><span class="route-add-plus">+</span> 添加目标路由</button>
         </div>
         <p class="msg" id="sr-route-result"></p>
-        <div class="route-list-head">已委派路由</div>
+        <div class="route-list-head">已配置目标路由</div>
         <div class="route-table-wrap">
           <table class="route-table">
-            <thead><tr><th>目标节点</th><th>委派网段</th><th>状态</th><th>操作</th></tr></thead>
+            <thead><tr><th>目标节点</th><th>路由目标</th><th>状态</th><th>操作</th></tr></thead>
             <tbody id="sr-route-rows">${renderRows(routes)}</tbody>
           </table>
         </div>
       </div>`
-    : `<p class="hint">仅创建者可以委派子网路由。</p>`;
+    : `<p class="hint">仅创建者可以配置目标路由。</p>`;
 
   openModal({
-    title: `子网路由 · ${nid}`,
+    title: `目标路由 · ${nid}`,
     wide: true,
     body: ownerSection,
     footer: `<button data-close class="btn ghost">关闭</button>`,
     onBody: (body) => {
       const rowsEl = body.querySelector<HTMLElement>("#sr-route-rows");
       const targetEl = body.querySelector<HTMLSelectElement>("#sr-target");
+      const kindEl = body.querySelector<HTMLSelectElement>("#sr-kind");
       const cidrEl = body.querySelector<HTMLInputElement>("#sr-cidr");
+      const labelEl = body.querySelector<HTMLElement>("#sr-cidr-label");
       const addBtn = body.querySelector<HTMLButtonElement>("#sr-route-add");
       const routeResult = body.querySelector<HTMLElement>("#sr-route-result");
       let draft: RelayRoute[] = routes.map((r) => ({ ...r }));
@@ -1929,14 +1963,20 @@ async function openSubnetRouteModal(nid: string) {
       const rerender = () => {
         if (rowsEl) rowsEl.innerHTML = renderRows(draft);
       };
-
+      const syncInputKind = () => {
+        if (!kindEl || !cidrEl) return;
+        const domain = kindEl.value === "domain";
+        if (labelEl) labelEl.textContent = domain ? "目标域名 / 网址" : "目标 IP / 网段";
+        cidrEl.placeholder = domain ? "例如: example.com 或 https://example.com/path" : "例如: 192.168.50.0/24 或 1.1.1.1";
+      };
       const resetEditing = () => {
         editingKey = "";
         if (addBtn) addBtn.innerHTML = addBtnHTML;
       };
-
       const setEditing = (rt: RelayRoute) => {
-        editingKey = `${rt.targetNodeId}|${rt.cidr}`;
+        editingKey = `${rt.targetNodeId}|${relayRouteKey(rt)}`;
+        if (kindEl) kindEl.value = rt.domain ? "domain" : "cidr";
+        syncInputKind();
         if (targetEl) {
           if (!Array.from(targetEl.options).some((o) => o.value === rt.targetNodeId)) {
             const nd = nodes.find((n) => n.id === rt.targetNodeId);
@@ -1947,11 +1987,11 @@ async function openSubnetRouteModal(nid: string) {
           }
           targetEl.value = rt.targetNodeId;
         }
-        if (cidrEl) cidrEl.value = rt.cidr;
-        if (addBtn) addBtn.innerHTML = "更新路由";
+        if (cidrEl) cidrEl.value = rt.domain ? rt.domain : rt.cidr;
+        if (addBtn) addBtn.innerHTML = "更新目标路由";
         if (routeResult) {
           routeResult.className = "msg";
-          routeResult.textContent = "正在编辑已有路由，修改后点击“更新路由”";
+          routeResult.textContent = "正在编辑已有目标路由，修改后点击“更新目标路由”";
         }
       };
 
@@ -1967,23 +2007,28 @@ async function openSubnetRouteModal(nid: string) {
       const persist = async (list: RelayRoute[], okText: string): Promise<boolean> => {
         if (!addBtn) return false;
         if (typeof backend.setRoutes !== "function") {
-          if (routeResult) { routeResult.className = "msg err"; routeResult.textContent = "当前客户端不支持子网路由，请更新客户端"; }
+          if (routeResult) { routeResult.className = "msg err"; routeResult.textContent = "当前客户端不支持目标路由，请更新客户端"; }
           return false;
         }
         addBtn.disabled = true;
         if (routeResult) { routeResult.className = "msg"; routeResult.textContent = "保存中…"; }
         try {
-          const r = await ctlOrClean(nid, "委派路由", async () => {
+          const r = await ctlOrClean(nid, "目标路由", async () => {
             await backend.setRoutes({
               nid,
-              routes: list.map((x) => ({ targetNodeId: x.targetNodeId, cidr: x.cidr })),
+              routes: list.map((x) => ({
+                targetNodeId: x.targetNodeId,
+                cidr: x.domain ? "" : x.cidr,
+                domain: x.domain ?? "",
+                status: x.status ?? "pending",
+              })),
             });
             return true;
           });
           if (r === null) return false;
           await syncFromServer();
           if (routeResult) { routeResult.className = "msg ok"; routeResult.textContent = okText; }
-          toast("委派路由已更新");
+          toast("目标路由已更新");
           return true;
         } catch (e) {
           if (routeResult) { routeResult.className = "msg"; routeResult.textContent = `保存失败: ${e}`; }
@@ -1993,24 +2038,51 @@ async function openSubnetRouteModal(nid: string) {
         }
       };
 
-      if (rowsEl && targetEl && cidrEl && addBtn) {
+      if (rowsEl && targetEl && kindEl && cidrEl && addBtn) {
+        syncInputKind();
+        kindEl.addEventListener("change", () => {
+          syncInputKind();
+          cidrEl.value = "";
+        });
         const addRoute = async () => {
           const target = targetEl.value;
           if (!target) { if (routeResult) routeResult.textContent = "请选择目标节点"; return; }
           const raw = cidrEl.value.trim();
-          if (!raw) { if (routeResult) routeResult.textContent = "请输入目标 IP 或网段"; return; }
+          if (!raw) { if (routeResult) routeResult.textContent = kindEl.value === "domain" ? "请输入域名或网址" : "请输入目标 IP 或网段"; return; }
+          let nextRoute: RelayRoute;
+          if (kindEl.value === "domain") {
+            const chk = domainRouteCheck(raw);
+            if (!chk.ok) {
+              if (routeResult) { routeResult.className = "msg"; routeResult.textContent = `无效: ${chk.error}`; }
+              return;
+            }
+            nextRoute = { targetNodeId: target, cidr: "", domain: chk.value, status: "pending" };
+            const editIndex = editingKey ? draft.findIndex((r) => `${r.targetNodeId}|${relayRouteKey(r)}` === editingKey) : -1;
+            if (draft.some((r, i) => i !== editIndex && r.domain?.toLowerCase() === chk.value)) {
+              if (routeResult) { routeResult.className = "msg"; routeResult.textContent = "该域名已被目标路由使用，不可重复添加"; }
+              return;
+            }
+            const next = editIndex >= 0
+              ? draft.map((r, i) => i === editIndex ? { ...r, ...nextRoute } : r)
+              : [...draft, nextRoute];
+            if (await persist(next, editIndex >= 0 ? "目标路由已更新" : "目标路由已添加，等待目标设备解析确认")) {
+              resetEditing();
+              cidrEl.value = "";
+            }
+            return;
+          }
           const chk = routeCheck(raw);
           if (!chk.ok) {
             if (routeResult) { routeResult.className = "msg"; routeResult.textContent = `无效: ${chk.error}`; }
             return;
           }
           const cidr = chk.value;
-          const editIndex = editingKey ? draft.findIndex((r) => `${r.targetNodeId}|${r.cidr}` === editingKey) : -1;
-          if (draft.some((r, i) => i !== editIndex && r.cidr === cidr)) {
+          const editIndex = editingKey ? draft.findIndex((r) => `${r.targetNodeId}|${relayRouteKey(r)}` === editingKey) : -1;
+          if (draft.some((r, i) => i !== editIndex && !r.domain && r.cidr === cidr)) {
             if (routeResult) { routeResult.className = "msg"; routeResult.textContent = "该网段已被其他节点委派，不可重复添加"; }
             return;
           }
-          const existingSame = editIndex >= 0 && draft[editIndex].cidr === cidr;
+          const existingSame = editIndex >= 0 && !draft[editIndex].domain && draft[editIndex].cidr === cidr;
           if (!existingSame && chk.scope === "public" && !cidr.endsWith("/32")) {
             const ok = await confirmDialog(
               "委派公网网段",
@@ -2019,15 +2091,11 @@ async function openSubnetRouteModal(nid: string) {
             );
             if (!ok) return;
           }
-          let next: RelayRoute[];
-          if (editIndex >= 0) {
-            next = draft.slice();
-            next[editIndex] = { ...next[editIndex], targetNodeId: target, cidr };
-          } else {
-            next = [...draft, { targetNodeId: target, cidr, status: "pending" }];
-          }
-          const ok = await persist(next, editIndex >= 0 ? "委派路由已更新" : "委派已添加，等待目标节点确认");
-          if (ok) {
+          nextRoute = { targetNodeId: target, cidr, domain: "", status: "pending" };
+          const next = editIndex >= 0
+            ? draft.map((r, i) => i === editIndex ? { ...r, ...nextRoute } : r)
+            : [...draft, nextRoute];
+          if (await persist(next, editIndex >= 0 ? "目标路由已更新" : "目标路由已添加，等待目标设备确认")) {
             resetEditing();
             cidrEl.value = "";
           }
@@ -2041,18 +2109,20 @@ async function openSubnetRouteModal(nid: string) {
           const target = e.target as HTMLElement;
           const editBtn = target.closest<HTMLButtonElement>("[data-edit-route]");
           if (editBtn) {
-            const [nodeId, cidr] = (editBtn.dataset.editRoute ?? "").split("|");
-            const rt = draft.find((r) => r.targetNodeId === nodeId && r.cidr === cidr);
+            const [nodeId, ...rest] = (editBtn.dataset.editRoute ?? "").split("|");
+            const key = rest.join("|");
+            const rt = draft.find((r) => r.targetNodeId === nodeId && relayRouteKey(r) === key);
             if (rt) setEditing(rt);
             return;
           }
           const btn = target.closest<HTMLButtonElement>("[data-del-route]");
           if (!btn) return;
-          const [nodeId, cidr] = (btn.dataset.delRoute ?? "").split("|");
-          const next = draft.filter((r) => !(r.targetNodeId === nodeId && r.cidr === cidr));
+          const [nodeId, ...rest] = (btn.dataset.delRoute ?? "").split("|");
+          const key = rest.join("|");
+          const next = draft.filter((r) => !(r.targetNodeId === nodeId && relayRouteKey(r) === key));
           if (next.length === draft.length) return;
-          if (editingKey === `${nodeId}|${cidr}`) resetEditing();
-          await persist(next, "委派路由已删除");
+          if (editingKey === `${nodeId}|${key}`) resetEditing();
+          await persist(next, "目标路由已删除");
         });
       }
     },
@@ -2259,7 +2329,7 @@ function nodeRouteCell(routes: RelayRoute[] | undefined, nodeID: string): string
   const mine = (routes ?? []).filter((r) => r.targetNodeId === nodeID && r.status === "active");
   if (!mine.length) return '<span class="muted">-</span>';
   return mine
-    .map((r) => `<span class="pill ok subnet-route" title="已生效">${esc(r.cidr)}</span>`)
+    .map((r) => `<span class="pill ok subnet-route" title="${esc(r.domain ? `域名 ${r.domain}` : r.cidr)}">${esc(r.domain ?? r.cidr)}</span>`)
     .join(" ");
 }
 
@@ -2296,7 +2366,7 @@ async function showMembers(nid: string) {
     openModal({
       title: `成员 · ${nid}`,
       wide: true,
-      body: `<div class="tbl-wrap"><table class="members"><thead><tr><th>IP</th><th>设备</th><th>状态</th><th>角色</th><th>子网路由</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>${pendingSection}`,
+      body: `<div class="tbl-wrap"><table class="members"><thead><tr><th>IP</th><th>设备</th><th>状态</th><th>角色</th><th>目标路由</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>${pendingSection}`,
       onBody: (b) => {
         b.querySelectorAll<HTMLElement>("[data-node]").forEach((k) =>
           k.addEventListener("click", async () => {
@@ -2382,7 +2452,7 @@ async function showMembers(nid: string) {
   openModal({
     title: `成员 · ${nid}`,
     wide: true,
-    body: `<p class="hint">成员列表（只读，本机非创建者）</p><div class="tbl-wrap"><table class="members"><thead><tr><th>IP</th><th>设备</th><th>状态</th><th>子网路由</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`,
+    body: `<p class="hint">成员列表（只读，本机非创建者）</p><div class="tbl-wrap"><table class="members"><thead><tr><th>IP</th><th>设备</th><th>状态</th><th>目标路由</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`,
   });
 }
 
@@ -3005,7 +3075,7 @@ function openServicesModal(nid: string) {
             <input id="svc-port" class="form-control" type="number" min="1" max="65535" placeholder="留空默认 80/443" />
           </div>
         </div>
-        <p class="hint">目标设备或 IP 必须在本网络虚拟网段或已配置的子网路由内；选择设备时会跟随设备当前虚拟 IP；路由未生效时服务会标记为“不可用”。</p>
+        <p class="hint">目标设备或 IP 必须在本网络虚拟网段或已配置的目标路由内；选择设备时会跟随设备当前虚拟 IP；路由未生效时服务会标记为“不可用”。</p>
         <p class="hint" id="svc-preview">填写子域名后显示访问地址</p>
         <div class="settings-actions"><button type="button" class="btn sm" id="svc-add">添加到列表</button><span class="msg" id="svc-msg" style="margin:0"></span></div>
       </div>
@@ -3722,8 +3792,8 @@ function openSettingsModal() {
           ${relayGatewaySupported
             ? `<div class="settings-row">
             <div class="settings-row-main">
-              <div class="settings-row-title">允许本设备作为中继网关</div>
-              <div class="settings-row-desc">为其他成员转发流量，需要 IP 转发与 NAT 权限</div>
+              <div class="settings-row-title">允许本设备作为目标路由出口网关</div>
+              <div class="settings-row-desc">为其他成员解析域名并转发目标路由流量，需要 IP 转发与 NAT 权限</div>
             </div>
             <label class="switch">
               <input id="s-allow-relay" type="checkbox" ${allowRelay ? "checked" : ""} ${!status ? "disabled" : ""} />
@@ -3731,7 +3801,7 @@ function openSettingsModal() {
             </label>
           </div>
           <p class="settings-note ${relayErr ? "err" : allowRelay ? "ok" : ""}" id="s-allow-relay-state">${relayErr ? esc(relayErr) : allowRelay ? "已开启，等待目标节点确认路由" : "已关闭"}</p>`
-            : '<p class="settings-note settings-note-center muted">当前系统不支持作为中继网关；仍可使用网络内其他节点提供的中继路由。</p>'}
+            : '<p class="settings-note settings-note-center muted">当前系统不支持作为目标路由出口网关；仍可使用网络内其他节点提供的中继路由。</p>'}
         </div>
       </section>
 
@@ -4450,21 +4520,21 @@ function subnetRouteSummaryHTML(n: NetInfo, r: PeersResp | undefined, routes: Re
     return `<div class="subnet-route-row${inactive ? " inactive" : ""}">
       <span class="subnet-route-node" title="${esc(nodeTitle)}">${nodeDot}${esc(nodeName)}</span>
       <span class="subnet-route-state ${state}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${icon}</span>
-      <code class="subnet-route-cidr" title="${esc(rt.cidr)}">${esc(rt.cidr)}</code>
+      <code class="subnet-route-cidr" title="${esc(rt.domain ? `域名 ${rt.domain}` : rt.cidr)}">${esc(rt.domain ? `域名 ${rt.domain}` : rt.cidr)}</code>
       <label class="switch subnet-route-switch" title="${localSkipped ? esc(label) : "启用 / 停用该路由"}">
-        <input type="checkbox" aria-label="启用路由 ${esc(rt.cidr)}" data-route-toggle="1" data-route-nid="${esc(n.networkId)}" data-route-cidr="${esc(rt.cidr)}" ${rt.enabled !== false ? "checked" : ""} ${state === "self" ? "disabled" : ""} />
+        <input type="checkbox" aria-label="启用路由 ${esc(rt.domain ? `域名 ${rt.domain}` : rt.cidr)}" data-route-toggle="1" data-route-nid="${esc(n.networkId)}" data-route-cidr="${esc(relayRouteKey(rt))}" ${rt.enabled !== false ? "checked" : ""} ${state === "self" ? "disabled" : ""} />
         <span class="slider"></span>
       </label>
     </div>`;
   }).join("");
 
   const config = canManage
-    ? `<button type="button" class="btn ghost sm detail-action-label" data-subnet-route-config title="管理子网路由" aria-label="管理子网路由">${ICON_CONFIG}<span>配置</span></button>`
+    ? `<button type="button" class="btn ghost sm detail-action-label" data-subnet-route-config title="管理目标路由" aria-label="管理目标路由">${ICON_CONFIG}<span>配置</span></button>`
     : "";
-  const emptyText = canManage ? "暂未配置任何路由信息，请点击右上角按钮配置" : "暂无已生效路由";
+  const emptyText = canManage ? "暂未配置任何目标路由，请点击右上角按钮配置" : "暂无已生效目标路由";
   return detailCardHTML({
     card: "subnet",
-    title: "子网路由",
+    title: "目标路由",
     hint: `${active.length} 条`,
     actions: `<div class="detail-head-actions">${config}</div>`,
     body: `<div class="subnet-route-list">${rows || `<div class="subnet-route-empty">${emptyText}</div>`}</div>`,
@@ -4704,7 +4774,7 @@ function serviceSummaryHTML(n: NetInfo, services: NetworkService[] | undefined, 
     const stateTitle = st.ok
       ? "服务目标可达"
       : st.label === "未生效"
-        ? "不可用：目标子网路由未生效或目标设备离线"
+        ? "不可用：目标目标路由未生效或目标设备离线"
         : "不可用：中继 HUB 或 .snet 域名未开启";
     return `<div class="subnet-route-row service-row">
       <span class="subnet-route-node service-name" title="${esc(svc.name)}">${esc(svc.name)}</span>
@@ -5468,12 +5538,12 @@ async function openPlanDetail(nid: string) {
         <small>${esc(planRemainingLabel(expiresAt))}</small>
       </div>
       <div class="plan-metric-grid">
-        ${planMetricHTML("子网路由", usage?.routes, plan.maxRoutes, planUsagePair(usage?.routes, plan.maxRoutes))}
+        ${planMetricHTML("目标路由", usage?.routes, plan.maxRoutes, planUsagePair(usage?.routes, plan.maxRoutes))}
         ${planMetricHTML("加入设备", usage?.devices, plan.maxDevices, planUsagePair(usage?.devices, plan.maxDevices))}
         ${planMetricHTML("公网访问", usage?.ingress, plan.maxIngress, planUsagePair(usage?.ingress, plan.maxIngress))}
         ${planMetricHTML("中继流量（本月）", usage?.relayBytes, plan.relayQuotaBytes, relayText)}
         ${planTextHTML("可创建网络", plan.maxNetworksPerDevice && plan.maxNetworksPerDevice > 0 ? `${plan.maxNetworksPerDevice} 个 / 设备` : "不限")}
-        ${planFlagHTML("中继HUB路由", allowHub, allowHub ? "允许把中继HUB作为子网路由目标。" : "只阻止新增中继HUB路由，已有路由保留。")}
+        ${planFlagHTML("中继HUB路由", allowHub, allowHub ? "允许把中继HUB作为目标路由目标。" : "只阻止新增中继HUB路由，已有路由保留。")}
       </div>
       <p class="plan-detail-note">达到上限后会保留已有资源，但新增设备、路由或公网访问会被拒绝。套餐到期后自动回退到默认套餐。</p>
     </div>`,
@@ -5675,7 +5745,7 @@ function closeNetworkDetail() {
 
 function applyRouteEnabledToCaches(nid: string, cidr: string, enabled: boolean) {
   for (const routes of [peerDetails[nid]?.routes, ownerInfo[nid]?.routes]) {
-    const route = routes?.find((r) => r.cidr === cidr);
+    const route = routes?.find((r) => relayRouteKey(r) === cidr);
     if (route) route.enabled = enabled;
   }
 }

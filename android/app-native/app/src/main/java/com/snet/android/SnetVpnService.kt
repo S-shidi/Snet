@@ -21,6 +21,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import java.io.File
+import java.net.InetAddress
 import java.net.Inet6Address
 
 /**
@@ -36,6 +37,8 @@ class SnetVpnService : VpnService() {
     private val watchdog = Handler(Looper.getMainLooper())
     private var inactiveChecks = 0
     private var v6Ticks = 0
+    private var routeTicks = 0
+    private var lastRouteSig = ""
     private var lastLocalV6 = ""
     private var activeDNS: Pair<String, String>? = null
     private val watchdogRunnable = object : Runnable {
@@ -62,6 +65,16 @@ class SnetVpnService : VpnService() {
             if (v6Ticks >= 5) {
                 v6Ticks = 0
                 updateLocalIPv6()
+            }
+            routeTicks++
+            if (routeTicks >= 3) {
+                routeTicks = 0
+                val sig = currentRouteSignature()
+                if (sig != lastRouteSig) {
+                    lastRouteSig = sig
+                    rebuildVpn()
+                    return
+                }
             }
             watchdog.postDelayed(this, 2000)
         }
@@ -119,6 +132,8 @@ class SnetVpnService : VpnService() {
         isRunning = true
         inactiveChecks = 0
         v6Ticks = 0
+        routeTicks = 0
+        lastRouteSig = currentRouteSignature()
         updateLocalIPv6()
         watchdog.removeCallbacks(watchdogRunnable)
         watchdog.postDelayed(watchdogRunnable, 2000)
@@ -155,6 +170,8 @@ class SnetVpnService : VpnService() {
         isRunning = true
         inactiveChecks = 0
         v6Ticks = 0
+        routeTicks = 0
+        lastRouteSig = currentRouteSignature()
         updateLocalIPv6()
         watchdog.removeCallbacks(watchdogRunnable)
         watchdog.postDelayed(watchdogRunnable, 2000)
@@ -230,10 +247,27 @@ class SnetVpnService : VpnService() {
     }
 
     private fun addConfiguredNetworks(builder: Builder) {
-        val addresses = linkedSetOf<String>()
+        val data = configuredNetworkData()
+        data.first.forEach { (addr, prefix) ->
+            try {
+                builder.addAddress(InetAddress.getByName(addr), prefix)
+            } catch (e: Exception) {
+                Log.w(TAG, "cannot add address $addr/$prefix", e)
+            }
+        }
+        data.second.forEach { (route, prefix) ->
+            try {
+                builder.addRoute(InetAddress.getByName(route), prefix)
+            } catch (e: Exception) {
+                Log.w(TAG, "cannot add route $route/$prefix", e)
+            }
+        }
+    }
+
+    private fun configuredNetworkData(): Pair<Set<Pair<String, Int>>, Set<Pair<String, Int>>> {
+        val addresses = linkedSetOf<Pair<String, Int>>()
         val routes = linkedSetOf<Pair<String, Int>>()
         val config = File(filesDir, "config.json")
-
         if (config.exists()) {
             try {
                 val networks = JSONObject(config.readText()).optJSONObject("networks")
@@ -242,10 +276,10 @@ class SnetVpnService : VpnService() {
                     while (keys.hasNext()) {
                         val network = networks.optJSONObject(keys.next()) ?: continue
                         if (!network.optBoolean("active", true)) continue
-
                         val ip = network.optString("ip", "").trim()
-                        if (ip.isNotEmpty()) addresses.add(ip)
-
+                        if (ip.isNotEmpty()) addresses.add(ip to 32)
+                        val ipv6 = network.optString("ipv6", "").trim()
+                        if (ipv6.isNotEmpty()) addresses.add(ipv6 to 128)
                         val subnet = network.optString("subnet", "").trim()
                         if (subnet.isNotEmpty()) {
                             val parts = subnet.split("/", limit = 2)
@@ -260,10 +294,8 @@ class SnetVpnService : VpnService() {
                 Log.w(TAG, "cannot read network config", e)
             }
         }
-
-        // Delegated peer routes are not persisted in config.json; read the
-        // daemon status so Android also routes LANs advertised by peers (for
-        // example 192.168.1.0/24 via the sdserver gateway).
+        // Delegated peer routes include domain egress IPv4 /32 and IPv6 /128
+        // prefixes; rebuild VpnService routes when they change.
         try {
             val status = JSONObject(SnetCore.getStatus())
             val networks = status.optJSONArray("networks")
@@ -277,8 +309,9 @@ class SnetVpnService : VpnService() {
                         if (cidr.isEmpty()) continue
                         val parts = cidr.split("/", limit = 2)
                         val prefix = parts.getOrNull(1)?.toIntOrNull() ?: continue
-                        if (parts[0].isNotEmpty() && prefix in 0..32) {
-                            routes.add(parts[0] to prefix)
+                        val host = parts.getOrNull(0)?.trim().orEmpty()
+                        if (host.isNotEmpty() && (prefix in 0..32 || host.contains(":"))) {
+                            routes.add(host to prefix)
                         }
                     }
                 }
@@ -286,9 +319,12 @@ class SnetVpnService : VpnService() {
         } catch (e: Exception) {
             Log.w(TAG, "cannot read delegated routes from daemon status", e)
         }
+        return addresses to routes
+    }
 
-        addresses.forEach { builder.addAddress(it, 32) }
-        routes.forEach { (network, prefix) -> builder.addRoute(network, prefix) }
+    private fun currentRouteSignature(): String {
+        val data = configuredNetworkData()
+        return (data.first + data.second).map { "${it.first}/${it.second}" }.sorted().joinToString(",")
     }
 
     override fun onRevoke() {

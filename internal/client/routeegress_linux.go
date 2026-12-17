@@ -1,0 +1,180 @@
+//go:build linux && !android
+
+package client
+
+import (
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"net"
+	"os/exec"
+	"regexp"
+	"strings"
+)
+
+var egressIfaceRE = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+
+func nftEgressAvailable() bool {
+	_, err := exec.LookPath("nft")
+	return err == nil
+}
+
+func routeEgressTableName(nid string) string {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(nid)))
+	return fmt.Sprintf("snet_egress_%x", sum[:6])
+}
+
+func isVirtualEgressIface(name string) bool {
+	n := strings.ToLower(strings.TrimSpace(name))
+	if n == "" || n == "lo" {
+		return true
+	}
+	for _, p := range []string{"tun", "tap", "wg", "utun", "docker", "veth", "virbr"} {
+		if strings.HasPrefix(n, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func defaultRouteDev(family string) (string, bool) {
+	args := []string{"-4", "route", "show", "default"}
+	if family == "ipv6" {
+		args = []string{"-6", "route", "show", "default"}
+	}
+	out, err := exec.Command("ip", args...).CombinedOutput()
+	if err != nil {
+		return "", false
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		f := strings.Fields(line)
+		for i := 0; i+1 < len(f); i++ {
+			if f[i] == "dev" {
+				dev := f[i+1]
+				if !isVirtualEgressIface(dev) && egressIfaceRE.MatchString(dev) {
+					return dev, true
+				}
+			}
+		}
+	}
+	return "", false
+}
+
+func routeEgressIPv6Available() bool {
+	_, ok := defaultRouteDev("ipv6")
+	return ok
+}
+
+func virtualIPv6Subnet(subnet string) string {
+	ip, _, err := parseIPv4CIDR(subnet)
+	if err != nil {
+		return ""
+	}
+	v4 := ip
+	if len(v4) != 4 {
+		return ""
+	}
+	return fmt.Sprintf("fd00:%x:%x:%x::/64", v4[0], v4[1], v4[2])
+}
+
+func parseIPv4CIDR(subnet string) ([4]byte, bool, error) {
+	var out [4]byte
+	ip, ipnet, err := net.ParseCIDR(strings.TrimSpace(subnet))
+	if err != nil {
+		return out, false, err
+	}
+	v4 := ip.To4()
+	if v4 == nil {
+		return out, false, errors.New("not IPv4")
+	}
+	copy(out[:], v4)
+	ones, _ := ipnet.Mask.Size()
+	return out, ones == 24, nil
+}
+
+func nftQuoted(s string) string {
+	return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
+}
+
+func nftHost(prefix string) string {
+	prefix = strings.TrimSpace(prefix)
+	prefix = strings.TrimSuffix(prefix, "/32")
+	prefix = strings.TrimSuffix(prefix, "/128")
+	return prefix
+}
+
+func nftSet(prefixes []string) string {
+	hosts := make([]string, 0, len(prefixes))
+	for _, p := range prefixes {
+		hosts = append(hosts, nftHost(p))
+	}
+	return "{ " + strings.Join(hosts, ", ") + " }"
+}
+
+// buildRouteEgressTable renders the scoped forward + postrouting NAT table.
+// Only traffic from the Snet subnet to the delegated/domain prefixes is
+// forwarded and masqueraded; no default route is ever installed.
+func buildRouteEgressTable(table, wan, subnet string, ipv4, ipv6 []string, v6subnet string, v6available bool) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "table inet %s {\n", table)
+	fmt.Fprintf(&b, "  chain forward {\n    type filter hook forward priority -150; policy accept;\n")
+	wanQ := nftQuoted(wan)
+	if len(ipv4) > 0 {
+		fmt.Fprintf(&b, "    iifname \"tun*\" oifname %s ip saddr %s ip daddr %s accept\n", wanQ, subnet, nftSet(ipv4))
+		fmt.Fprintf(&b, "    iifname \"tun*\" oifname %s ip saddr %s tcp flags syn tcp option maxseg size set rt mtu\n", wanQ, subnet)
+	}
+	if len(ipv6) > 0 && v6available && v6subnet != "" {
+		fmt.Fprintf(&b, "    iifname \"tun*\" oifname %s ip6 saddr %s ip6 daddr %s accept\n", wanQ, v6subnet, nftSet(ipv6))
+		fmt.Fprintf(&b, "    iifname \"tun*\" oifname %s ip6 saddr %s tcp flags syn tcp option maxseg size set 1220\n", wanQ, v6subnet)
+	}
+	fmt.Fprintf(&b, "    oifname \"tun*\" ct state established,related accept\n  }\n")
+	fmt.Fprintf(&b, "  chain postrouting {\n    type nat hook postrouting priority 100; policy accept;\n")
+	if len(ipv4) > 0 {
+		fmt.Fprintf(&b, "    iifname \"tun*\" oifname %s ip saddr %s ip daddr %s masquerade\n", wanQ, subnet, nftSet(ipv4))
+	}
+	if len(ipv6) > 0 && v6available && v6subnet != "" {
+		fmt.Fprintf(&b, "    iifname \"tun*\" oifname %s ip6 saddr %s ip6 daddr %s masquerade\n", wanQ, v6subnet, nftSet(ipv6))
+	}
+	fmt.Fprintf(&b, "  }\n}\n")
+	return b.String()
+}
+
+func nftTableExists(table string) bool {
+	return exec.Command("nft", "list", "table", "inet", table).Run() == nil
+}
+
+// applyRouteEgressRules atomically replaces this network's scoped egress
+// table. With no prefixes it deletes the table. It returns whether an IPv6
+// upstream interface is available so callers can report the IPv6 family
+// accurately.
+func applyRouteEgressRules(nid, subnet string, ipv4, ipv6 []string) (bool, error) {
+	v6available := routeEgressIPv6Available()
+	if len(ipv4) == 0 && len(ipv6) == 0 {
+		table := routeEgressTableName(nid)
+		if nftTableExists(table) {
+			if out, err := exec.Command("nft", "delete", "table", "inet", table).CombinedOutput(); err != nil {
+				return v6available, fmt.Errorf("删除出口规则失败: %w (%s)", err, strings.TrimSpace(string(out)))
+			}
+		}
+		return v6available, nil
+	}
+	if _, err := exec.LookPath("nft"); err != nil {
+		return v6available, errors.New("未找到 nft，当前系统不支持出口网关")
+	}
+	wan, ok := defaultRouteDev("ipv4")
+	if !ok {
+		return v6available, errors.New("未找到可用的 IPv4 物理出口接口")
+	}
+	table := routeEgressTableName(nid)
+	var script strings.Builder
+	if nftTableExists(table) {
+		fmt.Fprintf(&script, "delete table inet %s\n", table)
+	}
+	script.WriteString(buildRouteEgressTable(table, wan, subnet, ipv4, ipv6, virtualIPv6Subnet(subnet), v6available))
+	cmd := exec.Command("nft", "-f", "-")
+	cmd.Stdin = strings.NewReader(script.String())
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return v6available, fmt.Errorf("应用出口规则失败: %w (%s)", err, strings.TrimSpace(string(out)))
+	}
+	return v6available, nil
+}

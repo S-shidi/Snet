@@ -1,8 +1,58 @@
 package client
 
 import (
+	"strings"
+
 	"github.com/S-shidi/snet/shared/protocol"
 )
+
+// routeRuleKey identifies a route rule in local preferences. CIDR rules keep
+// the historical CIDR key (including existing routeEnabled entries); domain
+// rules use a namespaced normalized domain.
+func routeRuleKey(r protocol.Route) string {
+	if r.Domain != "" {
+		return "domain:" + strings.ToLower(strings.TrimSpace(r.Domain))
+	}
+	return strings.TrimSpace(r.CIDR)
+}
+
+func routeResolvedPrefixes(r protocol.Route) []string {
+	if r.Domain == "" {
+		return nil
+	}
+	out := make([]string, 0, len(r.ResolvedIPv4)+len(r.ResolvedIPv6))
+	out = append(out, r.ResolvedIPv4...)
+	out = append(out, r.ResolvedIPv6...)
+	return out
+}
+
+// expandRelayRoutes turns active enabled domain rules into effective CIDR
+// routes and keeps ordinary CIDR rules as-is. The returned slice is consumed
+// by RoutePlanner and OS route installation.
+func expandRelayRoutes(routes []protocol.Route, allowed func(protocol.Route) bool) []protocol.Route {
+	out := make([]protocol.Route, 0, len(routes))
+	for _, route := range routes {
+		if !allowed(route) {
+			continue
+		}
+		if route.Domain == "" {
+			out = append(out, route)
+			continue
+		}
+		if route.Status != protocol.RouteStatusActive {
+			continue
+		}
+		for _, prefix := range routeResolvedPrefixes(route) {
+			out = append(out, protocol.Route{
+				TargetNodeID: route.TargetNodeID,
+				CIDR:         prefix,
+				Domain:       route.Domain,
+				Status:       protocol.RouteStatusActive,
+			})
+		}
+	}
+	return out
+}
 
 // RoutePlanner turns the network's delegated relay routes into effective
 // peer routing entries.

@@ -110,7 +110,15 @@ export type NatStatus = { enabled: boolean; mappings: NatMappingInfo[]; errors: 
 export type RelayRoute = {
   targetNodeId: string;
   cidr: string;
-  status?: "pending" | "active";
+  /** Normalized hostname for a domain/URL target route. */
+  domain?: string;
+  resolvedIpv4?: string[];
+  resolvedIpv6?: string[];
+  ipv4Status?: "pending" | "active" | "error" | "unavailable";
+  ipv6Status?: "pending" | "active" | "error" | "unavailable";
+  lastResolvedAt?: number;
+  lastError?: string;
+  status?: "pending" | "active" | "error";
   /** Client-local preference; missing means enabled. */
   enabled?: boolean;
   /** Why an active route is not installed on this client. */

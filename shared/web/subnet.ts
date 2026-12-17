@@ -332,3 +332,53 @@ export function subnetWidgetInit(wrap: HTMLElement): SubnetWidget {
     render,
   };
 }
+
+
+export type DomainRouteCheck =
+  | { ok: true; value: string; text: string }
+  | { ok: false; error: string };
+
+/**
+ * Parse a domain/URL target route. Only the hostname is used; scheme, port,
+ * path and query are ignored. Keep in sync with protocol.NormalizeRouteDomain.
+ */
+export function domainRouteCheck(raw: string): DomainRouteCheck {
+  let s = raw.trim();
+  if (!s) return { ok: false, error: "请输入域名或网址" };
+  if (/[*\\]/.test(s)) return { ok: false, error: "域名不能包含通配符" };
+  let host = "";
+  try {
+    let u: URL;
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(s)) {
+      u = new URL(s);
+    } else {
+      u = new URL(`https://${s}`);
+    }
+    host = u.hostname.toLowerCase().replace(/\.$/, "");
+  } catch {
+    return { ok: false, error: "无效的域名或网址" };
+  }
+  if (!host) return { ok: false, error: "无效的域名或网址" };
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":")) {
+    return { ok: false, error: "请输入域名，不要输入 IP 地址" };
+  }
+  if (host.length > 253 || !host.includes(".")) {
+    return { ok: false, error: "请输入有效的域名，例如 example.com" };
+  }
+  if (host === "localhost" || host.endsWith(".localhost")) {
+    return { ok: false, error: "不支持 localhost" };
+  }
+  for (const label of host.split(".")) {
+    if (!label || label.length > 63 || label.startsWith("-") || label.endsWith("-")) {
+      return { ok: false, error: "域名格式无效" };
+    }
+    if (!/^[a-z0-9-]+$/.test(label)) {
+      return { ok: false, error: "域名仅支持字母、数字和连字符" };
+    }
+  }
+  return {
+    ok: true,
+    value: host,
+    text: `✓ ${host} · 由目标设备解析公网 IPv4/IPv6 并转发`,
+  };
+}
