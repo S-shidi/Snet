@@ -1118,16 +1118,29 @@ func (pm *PathManager) maintainDirect(now time.Time) {
 	dconn := pm.directConn
 	dconn6 := pm.directConn6
 	needV6 := false
+	var v6Target *net.UDPAddr
 	for _, dp := range pm.directPeers {
-		if dp.v6Addr != nil || (dp.addr != nil && dp.addr.IP.To4() == nil) {
+		if dp.v6Addr != nil {
 			needV6 = true
-			break
+			if v6Target == nil {
+				v6Target = dp.v6Addr
+			}
+		} else if dp.addr != nil && dp.addr.IP.To4() == nil {
+			needV6 = true
 		}
 	}
 	pm.mu.RUnlock()
 
 	localV6 := firstGlobalIPv6()
-	hasV6 := dconn6 != nil || localV6 != ""
+	hasV6 := localV6 != ""
+	if !hasV6 && v6Target != nil {
+		// Some platforms (Android VPN, injected routing) can source IPv6 even
+		// when interface enumeration missed the address. Probe route/source
+		// availability without sending a packet; never emit IPv6 probes from a
+		// host that has no usable global IPv6 source (e.g. OpenWrt with only
+		// link-local addresses).
+		hasV6 = ipv6SourceAvailable(v6Target)
+	}
 	if localV6 != pm.lastV6Logged {
 		pm.lastV6Logged = localV6
 		log.Printf("path %s: local IPv6=%q v6socket=%v", pm.nid, localV6, dconn6 != nil)
@@ -1135,15 +1148,13 @@ func (pm *PathManager) maintainDirect(now time.Time) {
 	if dconn == nil {
 		dconn = pm.ensureDirectConn(false)
 	}
-	// Open the v6 socket whenever a peer advertises a v6 candidate, even if
-	// local enumeration found no address: the OS picks the source and an
-	// injected address (Android) may arrive later.
-	if needV6 && dconn6 == nil {
+	// Open the v6 socket whenever IPv6 can actually be sourced, even if local
+	// enumeration found no address: the OS picks the source and an injected
+	// address (Android) may arrive later.
+	if hasV6 && needV6 && dconn6 == nil {
 		dconn6 = pm.ensureDirectConn(true)
 	}
-	// Only probe v6 candidates when the v6 socket actually bound; a published
-	// address without a socket would just drop every probe.
-	hasV6 = dconn6 != nil
+	hasV6 = ipv6DirectEnabled(localV6, hasV6, dconn6)
 	if dconn == nil && dconn6 == nil {
 		return
 	}
@@ -1240,14 +1251,7 @@ func (pm *PathManager) maintainDirect(now time.Time) {
 			}
 			continue
 		}
-		rawCands := pm.candidatesLocked(dp)
-		cands := rawCands[:0]
-		for _, c := range rawCands {
-			if c.kind == "ipv6" && !hasV6 {
-				continue
-			}
-			cands = append(cands, c)
-		}
+		cands := filterDirectCandidates(pm.candidatesLocked(dp), hasV6)
 		if len(cands) == 0 {
 			continue
 		}
@@ -1286,8 +1290,8 @@ func (pm *PathManager) maintainDirect(now time.Time) {
 			dp.lastProbe = now
 			if now.Sub(dp.lastProbeLog) >= directProbeLog {
 				dp.lastProbeLog = now
-				log.Printf("path %s: DIRECT_PROBE peer=%s candidates=%d packets=%d window=%d",
-					pm.nid, peerID, len(cands), packets, window)
+				log.Printf("path %s: DIRECT_PROBE peer=%s candidates=%d packets=%d window=%d specs=%s",
+					pm.nid, peerID, len(cands), packets, window, directCandidateSummary(cands))
 			}
 		}
 	}
@@ -1783,17 +1787,22 @@ func (pm *PathManager) noteDirectMapping(raw string) {
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
 	changed := !sameUDPAddr(pm.mappedAddr, addr)
-	if pm.mappedAddr != nil && now.Sub(pm.mappedAt) < 10*time.Minute {
-		if pm.mappedAddr.Port == addr.Port && pm.mappedAddr.IP.Equal(addr.IP) {
-			pm.natType = "cone"
-			pm.selfPublicIP = append(net.IP(nil), addr.IP...)
-		} else {
-			pm.natType = "symmetric"
-		}
-	} else if pm.selfPublicIP != nil && !pm.selfPublicIP.Equal(addr.IP) {
+	withinWindow := pm.mappedAddr != nil && now.Sub(pm.mappedAt) < 10*time.Minute
+	// A repeated identical mapping toward the single Relay destination does
+	// not prove endpoint-independent (cone) NAT: a port-restricted or
+	// destination-dependent NAT also reuses that mapping for the same Relay.
+	// Only a changed mapping within the observation window is positive
+	// evidence of symmetric/endpoint-dependent behavior. Keep "unknown"
+	// otherwise instead of misreporting cone and misleading diagnostics.
+	if withinWindow && changed {
+		pm.natType = "symmetric"
+	} else if !withinWindow && pm.selfPublicIP != nil && !pm.selfPublicIP.Equal(addr.IP) {
 		pm.natType = "symmetric"
 	} else if pm.natType == "" {
 		pm.natType = "unknown"
+	}
+	if changed || pm.selfPublicIP == nil {
+		pm.selfPublicIP = append(net.IP(nil), addr.IP...)
 	}
 	pm.mappedAddr = cloneUDPAddr(addr)
 	pm.mappedAt = now
@@ -1809,10 +1818,62 @@ func (pm *PathManager) noteDirectMapping(raw string) {
 			l.nextRegister = time.Time{}
 		}
 	}
-	if s := addr.String(); s != pm.lastMapLog {
-		pm.lastMapLog = s
-		log.Printf("path %s: relay-observed mapping=%s nat=%s", pm.nid, s, pm.natType)
+	logKey := addr.String() + "|" + pm.natType
+	if logKey != pm.lastMapLog {
+		pm.lastMapLog = logKey
+		log.Printf("path %s: relay-observed mapping=%s nat=%s", pm.nid, addr, pm.natType)
 	}
+}
+
+// ipv6SourceAvailable checks whether the host can select a routable global
+// IPv6 source for target without emitting a packet. This keeps IPv6 direct
+// working on platforms where interface enumeration misses the source address
+// while avoiding futile probes on IPv4-only hosts.
+func ipv6SourceAvailable(target *net.UDPAddr) bool {
+	if target == nil || target.IP == nil || target.IP.To4() != nil || !isPublicIPv6(target.IP) {
+		return false
+	}
+	conn, err := net.DialUDP("udp6", nil, target)
+	if err != nil {
+		return false
+	}
+	defer conn.Close()
+	local, ok := conn.LocalAddr().(*net.UDPAddr)
+	return ok && isPublicIPv6(local.IP)
+}
+
+// ipv6DirectEnabled is the final gate for IPv6 candidate probing: it requires
+// both a locally known/injected global IPv6 address (or a validated IPv6
+// source) and a bound IPv6 direct socket.
+func ipv6DirectEnabled(localV6 string, sourceOK bool, conn6 *net.UDPConn) bool {
+	return conn6 != nil && (strings.TrimSpace(localV6) != "" || sourceOK)
+}
+
+// filterDirectCandidates keeps LAN/public candidates intact and drops IPv6
+// candidates only when the host has no usable IPv6 source.
+func filterDirectCandidates(cands []directCandidate, hasV6 bool) []directCandidate {
+	if hasV6 {
+		return cands
+	}
+	out := make([]directCandidate, 0, len(cands))
+	for _, c := range cands {
+		if c.kind == "ipv6" {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+func directCandidateSummary(cands []directCandidate) string {
+	if len(cands) == 0 {
+		return "-"
+	}
+	parts := make([]string, 0, len(cands))
+	for _, c := range cands {
+		parts = append(parts, c.kind+"="+c.addr.String())
+	}
+	return strings.Join(parts, ",")
 }
 
 func (pm *PathManager) handleDirectPeer(f protocol.RelayFrame) {
