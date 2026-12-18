@@ -117,3 +117,10 @@ http://snet.lan
 - 在线升级包：`Snet-v1.5.3-wankecloud-overlay.tar.gz`（6,415,426 字节，SHA-256 `0f92d5c6431d29a9e8a38d4d48958e0216ce2383553d1cb1f51a061f40091bdd`）。
 - 阿里云 OSS：`https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable/Snet-v1.5.3-wankecloud-overlay.tar.gz`；校验：`https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable/SHA256SUMS-firmware-v1.5.3.txt`。
 - 正式版包含 v1.5.3-test4 的 OpenWrt 受限入站防火墙放行与 v1.5.3-test5 的 IPv6 源门控/NAT 诊断修正；升级入口为玩客云 Web 控制台设置页一键升级，保留 `/etc/snet` 设备身份与网络配置。
+
+### 玩客云 v1.5.4 正式版
+
+- Release：`https://github.com/S-shidi/Snet/releases/tag/v1.5.4`，包含 `Snet-v1.5.4-wankecloud-overlay.tar.gz`、`Snet-v1.5.4-wankecloud-s805.burn.img.xz` 与 `SHA256SUMS-firmware-v1.5.4.txt`。
+- 在线升级包：`Snet-v1.5.4-wankecloud-overlay.tar.gz`（6,522,796 字节，SHA-256 `c2991ec57fd246b5f179476028ddf5cc4b7e88a6ce4a9917f4524a6bd05ca708`）。
+- 阿里云 OSS：`https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable/Snet-v1.5.4-wankecloud-overlay.tar.gz`；校验：`https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable/SHA256SUMS-firmware-v1.5.4.txt`。
+- 正式版汇总 v1.5.4 目标路由域名/网址出口、子域名动态解析、同局域网跳过与多网络路由修复、Relay 票自愈、连接与成员加载稳定性、目标路由弹窗及托盘更新；升级保留 `/etc/snet` 设备身份与网络配置。

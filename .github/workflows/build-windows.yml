@@ -210,13 +210,16 @@ jobs:
           # normal download while keeping the NSIS installer inside.
           $setup = "Snet-Setup-v${{ steps.vars.outputs.VERSION }}.exe"
           $setupZip = "Snet-v${{ steps.vars.outputs.VERSION }}-win-Setup.zip"
+          $portable = "Snet-v${{ steps.vars.outputs.VERSION }}-win-portable.zip"
           Compress-Archive -Path $setup -DestinationPath $setupZip -Force
-          @(
-            (Get-FileHash $setup -Algorithm SHA256).Hash + "  " + $setup,
-            (Get-FileHash $setupZip -Algorithm SHA256).Hash + "  " + $setupZip,
-            (Get-FileHash "Snet-v${{ steps.vars.outputs.VERSION }}-win-portable.zip" -Algorithm SHA256).Hash + "  Snet-v${{ steps.vars.outputs.VERSION }}-win-portable.zip"
-          ) | Set-Content SHA256SUMS-windows-v${{ steps.vars.outputs.VERSION }}.txt -Encoding ascii
-          Get-Content SHA256SUMS-windows-v${{ steps.vars.outputs.VERSION }}.txt
+          $sumFile = "SHA256SUMS-windows-v${{ steps.vars.outputs.VERSION }}.txt"
+          $sumLines = @(
+            "$((Get-FileHash $setup -Algorithm SHA256).Hash.ToLower())  $setup",
+            "$((Get-FileHash $setupZip -Algorithm SHA256).Hash.ToLower())  $setupZip",
+            "$((Get-FileHash $portable -Algorithm SHA256).Hash.ToLower())  $portable"
+          )
+          [System.IO.File]::WriteAllLines((Join-Path (Get-Location) $sumFile), $sumLines, [System.Text.Encoding]::ASCII)
+          Get-Content $sumFile
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -236,6 +239,7 @@ jobs:
           files: |
             Snet-Setup-v${{ steps.vars.outputs.VERSION }}.exe
             Snet-v${{ steps.vars.outputs.VERSION }}-win-Setup.zip
+            Snet-v${{ steps.vars.outputs.VERSION }}-win-portable.zip
             SHA256SUMS-windows-v${{ steps.vars.outputs.VERSION }}.txt
           fail_on_unmatched_files: true
 
