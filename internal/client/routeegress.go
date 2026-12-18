@@ -260,6 +260,14 @@ func (d *Daemon) syncRouteEgress(nid string, api *apiClient, st protocol.PeersRe
 		return
 	}
 
+	validDynamic := make(map[string]bool)
+	for _, r := range domainRoutes {
+		if r.IncludeSubdomains {
+			validDynamic[r.Domain] = true
+		}
+	}
+	d.pruneRouteEgressDynamic(nid, validDynamic)
+
 	gatewayReady := allowRelay && relaySupported && relayErr == ""
 	var allV4, allV6 []string
 	for _, p := range staticPrefixes {
@@ -279,6 +287,14 @@ func (d *Daemon) syncRouteEgress(nid string, api *apiClient, st protocol.PeersRe
 	resolved := make([]resolvedDomain, 0, len(domainRoutes))
 	for _, r := range domainRoutes {
 		v4, v6, at, err := d.resolveRouteEgressDomain(nid, r.Domain)
+		if r.IncludeSubdomains {
+			dv4, dv6 := d.activeDynamicRouteEgress(nid, r.Domain)
+			v4 = mergePrefixes(nil, v4, dv4)
+			v6 = mergePrefixes(nil, v6, dv6)
+			if len(v4)+len(v6) > 0 {
+				err = nil
+			}
+		}
 		rd := resolvedDomain{route: r, ipv4: v4, ipv6: v6, at: at}
 		if err != nil {
 			rd.resolveE = err.Error()
@@ -305,6 +321,7 @@ func (d *Daemon) syncRouteEgress(nid string, api *apiClient, st protocol.PeersRe
 	} else if len(allV4) == 0 && len(allV6) == 0 {
 		applyErr = errors.New("目标节点未解析到可公网转发的地址")
 	} else {
+		d.routeEgressApplyMu.Lock()
 		d.routeEgressMu.Lock()
 		prev, hadPrev := d.routeEgressApplied[nid]
 		d.routeEgressMu.Unlock()
@@ -326,6 +343,7 @@ func (d *Daemon) syncRouteEgress(nid string, api *apiClient, st protocol.PeersRe
 				log.Printf("route egress apply %s: %v", nid, applyErr)
 			}
 		}
+		d.routeEgressApplyMu.Unlock()
 	}
 
 	if len(domainRoutes) == 0 {
@@ -441,12 +459,16 @@ func (d *Daemon) clearRouteEgressIfApplied(nid, subnet string) {
 	if !had {
 		return
 	}
-	if _, err := applyRouteEgressRules(nid, subnet, nil, nil); err != nil {
+	d.routeEgressApplyMu.Lock()
+	_, err := applyRouteEgressRules(nid, subnet, nil, nil)
+	d.routeEgressApplyMu.Unlock()
+	if err != nil {
 		log.Printf("route egress clear %s: %v", nid, err)
 		return
 	}
 	d.routeEgressMu.Lock()
 	delete(d.routeEgressApplied, nid)
+	delete(d.routeEgressDynamic, nid)
 	if d.routeEgressDNS != nil {
 		prefix := nid + "|"
 		for k := range d.routeEgressDNS {

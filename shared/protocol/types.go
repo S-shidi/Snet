@@ -144,6 +144,10 @@ type Route struct {
 	CIDR string `json:"cidr"`
 	// Domain 是域名/网址目标路由（规范化后的主机名）。与 CIDR 二选一。
 	Domain string `json:"domain,omitempty"`
+	// IncludeSubdomains makes a Domain rule cover the domain itself and every
+	// descendant hostname (e.g. example.com and api.example.com). The target
+	// resolves subdomains on demand and reports their public prefixes.
+	IncludeSubdomains bool `json:"includeSubdomains,omitempty"`
 	// ResolvedIPv4/ResolvedIPv6 are the public prefixes resolved by the target
 	// gateway for a Domain route. Populated by the server from the target's
 	// route-egress report; never persisted as static config.

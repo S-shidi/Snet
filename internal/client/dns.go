@@ -20,12 +20,14 @@ type dnsSetting struct {
 var dnsApplyMu sync.Mutex
 var dnsApplied []dnsSetting
 
-// syncDNSConfigs applies the current per-network .snet split-DNS settings.
-// It is best-effort: a platform without a supported resolver manager keeps
-// working, and the next peer/network change retries.
+// syncDNSConfigs applies the current per-network .snet split-DNS settings and
+// selective suffix-domain route resolvers. It is best-effort: a platform
+// without a supported resolver manager keeps working, and the next
+// peer/network change retries.
 func (d *Daemon) syncDNSConfigs() {
+	d.syncSuffixDNSServers()
 	d.mu.Lock()
-	settings := make([]dnsSetting, 0, len(d.cfg.Networks))
+	settings := make([]dnsSetting, 0, len(d.cfg.Networks)+len(d.suffixRoutes))
 	for nid, nc := range d.cfg.Networks {
 		if nc == nil || !nc.Active || nc.DNSDomain == "" || nc.DNSIP == "" {
 			continue
@@ -35,6 +37,24 @@ func (d *Daemon) syncDNSConfigs() {
 			iface = rt.tun.InterfaceName()
 		}
 		settings = append(settings, dnsSetting{Domain: strings.ToLower(nc.DNSDomain), IP: nc.DNSIP, Iface: iface})
+	}
+	for nid, rules := range d.suffixRoutes {
+		rt := d.nets[nid]
+		nc := d.cfg.Networks[nid]
+		if rt == nil || rt.tun == nil || nc == nil || !nc.Active {
+			continue
+		}
+		localDNS := strings.TrimSpace(rt.tun.ip)
+		iface := rt.tun.InterfaceName()
+		if localDNS == "" {
+			continue
+		}
+		for _, rule := range rules {
+			if rule.Self || !rule.Enabled || rule.TargetIP == "" {
+				continue
+			}
+			settings = append(settings, dnsSetting{Domain: rule.Domain, IP: localDNS, Iface: iface})
+		}
 	}
 	sigParts := make([]string, 0, len(settings))
 	for _, s := range settings {
@@ -55,15 +75,20 @@ func (d *Daemon) syncDNSConfigs() {
 
 func validDNSDomain(domain string) bool {
 	domain = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(domain)), ".")
-	if domain == "" || len(domain) > 253 || !strings.HasSuffix(domain, ".snet") {
+	if domain == "" || len(domain) > 253 || !strings.Contains(domain, ".") {
 		return false
 	}
-	for _, r := range domain {
-		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '.' && r != '-' {
+	for _, label := range strings.Split(domain, ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
 			return false
 		}
+		for _, r := range label {
+			if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
+				return false
+			}
+		}
 	}
-	return !strings.Contains(domain, "..")
+	return domain != "localhost" && !strings.HasSuffix(domain, ".localhost")
 }
 
 func applyDNSConfigs(settings []dnsSetting) error {
@@ -123,25 +148,45 @@ func applyDNSWindows(settings []dnsSetting) error {
 }
 
 func applyDNSLinux(settings []dnsSetting) error {
-	// Remove split-DNS settings from interfaces that disappeared/changed.
-	for _, old := range dnsApplied {
-		still := false
-		for _, s := range settings {
-			if s.Iface == old.Iface && s.Domain == old.Domain && s.IP == old.IP {
-				still = true
-				break
-			}
-		}
-		if !still && old.Iface != "" {
-			_ = exec.Command("resolvectl", "revert", old.Iface).Run()
-		}
-	}
+	// Group settings per interface: resolvectl replaces the complete DNS
+	// server and routing-domain list on each call, so multiple suffix domains
+	// must be applied together.
+	byIface := make(map[string][]dnsSetting)
+	newIfaces := make(map[string]bool)
 	for _, s := range settings {
 		if !validDNSDomain(s.Domain) || s.IP == "" || s.Iface == "" {
 			continue
 		}
-		_ = exec.Command("resolvectl", "dns", s.Iface, s.IP).Run()
-		_ = exec.Command("resolvectl", "domain", s.Iface, "~"+s.Domain).Run()
+		byIface[s.Iface] = append(byIface[s.Iface], s)
+		newIfaces[s.Iface] = true
+	}
+	for _, old := range dnsApplied {
+		if old.Iface != "" && !newIfaces[old.Iface] {
+			_ = exec.Command("resolvectl", "revert", old.Iface).Run()
+		}
+	}
+	for iface, list := range byIface {
+		seenIP := map[string]bool{}
+		var ips []string
+		seenDomain := map[string]bool{}
+		var domains []string
+		for _, s := range list {
+			if !seenIP[s.IP] {
+				seenIP[s.IP] = true
+				ips = append(ips, s.IP)
+			}
+			d := "~" + s.Domain
+			if !seenDomain[d] {
+				seenDomain[d] = true
+				domains = append(domains, d)
+			}
+		}
+		sort.Strings(ips)
+		sort.Strings(domains)
+		args := append([]string{"dns", iface}, ips...)
+		_ = exec.Command("resolvectl", args...).Run()
+		args = append([]string{"domain", iface}, domains...)
+		_ = exec.Command("resolvectl", args...).Run()
 	}
 	dnsApplied = append([]dnsSetting(nil), settings...)
 	return nil

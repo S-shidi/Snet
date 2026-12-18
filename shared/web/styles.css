@@ -2639,3 +2639,7 @@ body.app-booting #header-more { visibility: hidden !important; pointer-events: n
 .member-owner-actions .btn { height: 24px; padding: 0 9px; font-size: 11px; }
 .member-owner-actions .btn svg { width: 12px; height: 12px; }
 .route-actions .icon-btn { width: 24px; height: 24px; }
+
+.route-field[hidden] { display: none !important; }
+.route-check { display: flex; align-items: center; gap: 8px; color: var(--text, #1f2937); font-size: 13px; font-weight: 500; cursor: pointer; }
+.route-check input[type="checkbox"] { width: 16px; height: 16px; margin: 0; }

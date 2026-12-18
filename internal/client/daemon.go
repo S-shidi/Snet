@@ -246,10 +246,16 @@ type netRuntime struct {
 	// probe echoes tunnel probe packets from other members so the UI can
 	// measure latency and loss without depending on ICMP.
 	probe *probeResponder
+	// dnsSrv is the local Snet DNS endpoint for suffix-domain target routes.
+	dnsSrv *suffixDNSServer
 }
 
 // shutdown tears down the path manager (if any) and the WireGuard tunnel.
 func (rt *netRuntime) shutdown() {
+	if rt.dnsSrv != nil {
+		rt.dnsSrv.Close()
+		rt.dnsSrv = nil
+	}
 	if rt.probe != nil {
 		rt.probe.Close()
 		rt.probe = nil
@@ -440,6 +446,16 @@ type Daemon struct {
 	routeEgressDNS     map[string]*routeEgressDNSCache
 	routeEgressApplied map[string]routeEgressApplied
 	routeEgressReports map[string]*routeEgressReportState
+	routeEgressDynamic map[string]map[string]map[string]int64 // nid -> rule domain -> prefix -> expiry
+	routeEgressApplyMu sync.Mutex
+	// suffixRoutes caches active domain-suffix targets per network.
+	suffixRoutes    map[string][]suffixRouteTarget
+	suffixRoutesSig map[string]string
+	// learnedRoutePrefixes are host prefixes learned from target DNS answers,
+	// merged into WireGuard routes before the DNS answer is returned.
+	learnedRoutePrefixes map[string]map[string]map[string]int64 // nid -> targetID|domain -> prefix -> expiry
+	plannedBasePeers     map[string][]protocol.Node
+	routeApplyFallback   map[string]string
 	// sameLANPeers caches, per network, target nodes that share this client's
 	// physical LAN. It is refreshed by the poll loop's route planner.
 	sameLANPeers map[string]map[string]bool
@@ -492,37 +508,42 @@ func NewDaemonAt(cfg *Config, configPath string) *Daemon {
 		}
 	}
 	return &Daemon{
-		cfg:                cfg,
-		configPath:         configPath,
-		apiManager:         NewAPIManager(ctx),
-		nets:               make(map[string]*netRuntime),
-		pendingRuns:        make(map[string]chan struct{}),
-		netErrs:            make(map[string]string),
-		lanNATErrs:         make(map[string]string),
-		lanNATRoutes:       make(map[string][]string),
-		relayServed:        make(map[string]string),
-		retryPending:       make(map[string]struct{}),
-		retryAttempts:      make(map[string]int),
-		routeWake:          make(chan struct{}, 1),
-		relayEP:            make(map[string]string),
-		relayCands:         make(map[string][]string),
-		relayRTT:           make(map[string]int64),
-		relaySelAt:         make(map[string]int64),
-		obsList:            make(map[string][]string),
-		obsAt:              make(map[string]int64),
-		peerSeenAt:         make(map[string]int64),
-		peerSeenMarks:      make(map[string]map[string]peerSeenMark),
-		selfPub:            sp,
-		endV6:              make(map[string]string),
-		directPub:          make(map[string]string),
-		directPubPending:   make(map[string]string),
-		directPubAt:        make(map[string]time.Time),
-		nat:                newNatManager(cfg, ctx),
-		syncKick:           make(map[string]time.Time),
-		endpointPubRunning: make(map[string]bool),
-		deviceIDFile:       DefaultDeviceIDFile,
-		ctx:                ctx,
-		cancel:             cancel,
+		cfg:                  cfg,
+		configPath:           configPath,
+		apiManager:           NewAPIManager(ctx),
+		nets:                 make(map[string]*netRuntime),
+		pendingRuns:          make(map[string]chan struct{}),
+		netErrs:              make(map[string]string),
+		lanNATErrs:           make(map[string]string),
+		lanNATRoutes:         make(map[string][]string),
+		relayServed:          make(map[string]string),
+		retryPending:         make(map[string]struct{}),
+		retryAttempts:        make(map[string]int),
+		routeWake:            make(chan struct{}, 1),
+		suffixRoutes:         make(map[string][]suffixRouteTarget),
+		suffixRoutesSig:      make(map[string]string),
+		learnedRoutePrefixes: make(map[string]map[string]map[string]int64),
+		plannedBasePeers:     make(map[string][]protocol.Node),
+		routeApplyFallback:   make(map[string]string),
+		relayEP:              make(map[string]string),
+		relayCands:           make(map[string][]string),
+		relayRTT:             make(map[string]int64),
+		relaySelAt:           make(map[string]int64),
+		obsList:              make(map[string][]string),
+		obsAt:                make(map[string]int64),
+		peerSeenAt:           make(map[string]int64),
+		peerSeenMarks:        make(map[string]map[string]peerSeenMark),
+		selfPub:              sp,
+		endV6:                make(map[string]string),
+		directPub:            make(map[string]string),
+		directPubPending:     make(map[string]string),
+		directPubAt:          make(map[string]time.Time),
+		nat:                  newNatManager(cfg, ctx),
+		syncKick:             make(map[string]time.Time),
+		endpointPubRunning:   make(map[string]bool),
+		deviceIDFile:         DefaultDeviceIDFile,
+		ctx:                  ctx,
+		cancel:               cancel,
 	}
 }
 
@@ -3124,6 +3145,7 @@ func (d *Daemon) pollLoop(nid string) {
 		// Target gateway: resolve domain rules delegated to this node, apply
 		// scoped IPv4/IPv6 egress rules and report the current prefixes.
 		d.syncRouteEgress(nid, api, st)
+		d.syncSuffixRouteState(nid, nc, st)
 
 		// Legacy path selection is only needed when Relay v2 is not active.
 		// Skip its whoami probes and relay latency voting in relay-v2 mode.
@@ -3250,6 +3272,7 @@ func (d *Daemon) pollLoop(nid string) {
 			// delegated to a node must travel through that node's tunnel.
 			d.pruneRouteEnabledLocked(nid, st.Routes)
 			peers, skipped, sameLAN := d.planRelayRoutesLocked(nid, nc, st.Routes, peers, subnets, selfIP)
+			d.routeApplyFallback[nid] = ""
 			if err := rt.tun.ApplyPeers(peers, nc.Subnet, ""); err != nil {
 				log.Printf("apply relay-v2 peers %s: %v", nid, err)
 				d.noteApplyErrLocked(nid, err)
@@ -3304,6 +3327,7 @@ func (d *Daemon) pollLoop(nid string) {
 		if len(peers) == 0 {
 			log.Printf("poll peers %s: got 0 peers", nid)
 		}
+		d.routeApplyFallback[nid] = st.RelayEndpoint
 		if err := rt.tun.ApplyPeers(peers, nc.Subnet, st.RelayEndpoint); err != nil {
 			log.Printf("apply peers %s: %v", nid, err)
 			d.noteApplyErrLocked(nid, err)
@@ -5099,6 +5123,9 @@ func (d *Daemon) SetRoutes(nid string, routes []protocol.Route) error {
 			}
 			continue
 		}
+		if r.IncludeSubdomains {
+			return fmt.Errorf("只有域名路由可以包含子域名")
+		}
 		cidr := strings.TrimSpace(r.CIDR)
 		if !strings.Contains(cidr, "/") {
 			cidr += "/32"
@@ -5139,6 +5166,8 @@ func (d *Daemon) planRelayRoutesLocked(nid string, nc *NetworkCfg, routes []prot
 		if d.sameLANPeers != nil {
 			delete(d.sameLANPeers, nid)
 		}
+		delete(d.learnedRoutePrefixes, nid)
+		d.plannedBasePeers[nid] = cloneProtocolNodes(peers)
 		d.updateLANNATRoutesLocked(nid, nil)
 		return peers, nil, nil
 	}
@@ -5154,6 +5183,8 @@ func (d *Daemon) planRelayRoutesLocked(nid string, nc *NetworkCfg, routes []prot
 	planner.SetSameLANPeers(sameLAN)
 	d.logRelayGatewayRolesLocked(nc, planner.ServedBySelf(enabled))
 	out := planner.Apply(peers, enabled)
+	d.plannedBasePeers[nid] = cloneProtocolNodes(out)
+	out = mergeLearnedPeerRoutes(out, d.activeLearnedPrefixesLocked(nid))
 	skipped := planner.Skipped()
 	sameLANskipped := planner.SkippedSameLAN()
 	d.updateLANNATRoutesLocked(nid, lanNATRemoteRoutes(enabled, selfID, skipped))

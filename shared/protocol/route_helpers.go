@@ -124,3 +124,19 @@ func (r Route) EffectivePrefixes() []string {
 	}
 	return nil
 }
+
+// DomainRouteMatches reports whether host is covered by a domain route. Exact
+// rules match only the normalized hostname; IncludeSubdomains rules also match
+// any descendant label boundary (api.example.com, a.b.example.com) but never a
+// lookalike suffix (notexample.com).
+func DomainRouteMatches(base string, includeSubdomains bool, host string) bool {
+	base = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(base)), ".")
+	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	if base == "" || host == "" {
+		return false
+	}
+	if host == base {
+		return true
+	}
+	return includeSubdomains && strings.HasSuffix(host, "."+base)
+}

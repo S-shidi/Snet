@@ -70,3 +70,24 @@ func TestRelayNodeKeyStable(t *testing.T) {
 		t.Fatal("node key hex must be 16 characters")
 	}
 }
+
+func TestDomainRouteMatches(t *testing.T) {
+	cases := []struct {
+		base, host string
+		include    bool
+		want       bool
+	}{
+		{"example.com", "example.com", false, true},
+		{"example.com", "api.example.com", false, false},
+		{"example.com", "api.example.com", true, true},
+		{"example.com", "a.b.example.com", true, true},
+		{"example.com", "notexample.com", true, false},
+		{"example.com", "example.com.evil.test", true, false},
+		{"Example.COM.", "API.EXAMPLE.COM.", true, true},
+	}
+	for _, tc := range cases {
+		if got := DomainRouteMatches(tc.base, tc.include, tc.host); got != tc.want {
+			t.Fatalf("DomainRouteMatches(%q, %v, %q) = %v, want %v", tc.base, tc.include, tc.host, got, tc.want)
+		}
+	}
+}

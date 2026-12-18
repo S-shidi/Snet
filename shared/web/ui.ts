@@ -1903,7 +1903,8 @@ async function openSubnetRouteModal(nid: string) {
           const scope = rt.resolvedIpv4?.length
             ? `<span class="pill warn route-scope" title="域名解析出的公网地址由目标节点转发">公网出口</span>`
             : "";
-          targetHTML = `<div><span class="pill">域名</span> <code class="route-cidr">${esc(rt.domain)}</code> ${scope}</div>
+          const domainPill = rt.includeSubdomains ? "域名 + 子域名" : "域名";
+          targetHTML = `<div><span class="pill">${domainPill}</span> <code class="route-cidr">${esc(rt.domain)}</code> ${scope}</div>
             ${routeResolvedHTML(rt)}${whyParts.join("")}`;
         } else {
           const rc = routeCheck(rt.cidr);
@@ -1955,6 +1956,12 @@ async function openSubnetRouteModal(nid: string) {
               <option value="domain">域名 / 网址</option>
             </select>
           </div>
+          <div class="route-field route-field-include" id="sr-include-wrap" hidden>
+            <label class="route-check" for="sr-include-subdomains">
+              <input type="checkbox" id="sr-include-subdomains" />
+              包含子域名（根域及所有子域）
+            </label>
+          </div>
           <div class="route-field route-field-cidr">
             <label for="sr-cidr" id="sr-cidr-label">目标 IP / 网段</label>
             <input type="text" id="sr-cidr" class="form-control" placeholder="例如: 192.168.50.0/24 或 1.1.1.1" autocomplete="off" spellcheck="false" />
@@ -1983,6 +1990,8 @@ async function openSubnetRouteModal(nid: string) {
       const kindEl = body.querySelector<HTMLSelectElement>("#sr-kind");
       const cidrEl = body.querySelector<HTMLInputElement>("#sr-cidr");
       const labelEl = body.querySelector<HTMLElement>("#sr-cidr-label");
+      const includeWrap = body.querySelector<HTMLElement>("#sr-include-wrap");
+      const includeEl = body.querySelector<HTMLInputElement>("#sr-include-subdomains");
       const addBtn = body.querySelector<HTMLButtonElement>("#sr-route-add");
       const routeResult = body.querySelector<HTMLElement>("#sr-route-result");
       let draft: RelayRoute[] = routes.map((r) => ({ ...r }));
@@ -1996,6 +2005,8 @@ async function openSubnetRouteModal(nid: string) {
         if (!kindEl || !cidrEl) return;
         const domain = kindEl.value === "domain";
         if (labelEl) labelEl.textContent = domain ? "目标域名 / 网址" : "目标 IP / 网段";
+        if (includeWrap) includeWrap.hidden = !domain;
+        if (!domain && includeEl) includeEl.checked = false;
         cidrEl.placeholder = domain ? "例如: example.com 或 https://example.com/path" : "例如: 192.168.50.0/24 或 1.1.1.1";
       };
       const resetEditing = () => {
@@ -2017,6 +2028,7 @@ async function openSubnetRouteModal(nid: string) {
           targetEl.value = rt.targetNodeId;
         }
         if (cidrEl) cidrEl.value = rt.domain ? rt.domain : rt.cidr;
+        if (includeEl) includeEl.checked = rt.domain ? !!rt.includeSubdomains : false;
         if (addBtn) addBtn.innerHTML = "更新目标路由";
         if (routeResult) {
           routeResult.className = "msg";
@@ -2049,6 +2061,7 @@ async function openSubnetRouteModal(nid: string) {
                 targetNodeId: x.targetNodeId,
                 cidr: x.domain ? "" : x.cidr,
                 domain: x.domain ?? "",
+                includeSubdomains: x.domain ? !!x.includeSubdomains : false,
                 status: x.status ?? "pending",
               })),
             });
@@ -2085,7 +2098,7 @@ async function openSubnetRouteModal(nid: string) {
               if (routeResult) { routeResult.className = "msg"; routeResult.textContent = `无效: ${chk.error}`; }
               return;
             }
-            nextRoute = { targetNodeId: target, cidr: "", domain: chk.value, status: "pending" };
+            nextRoute = { targetNodeId: target, cidr: "", domain: chk.value, includeSubdomains: !!includeEl?.checked, status: "pending" };
             const editIndex = editingKey ? draft.findIndex((r) => `${r.targetNodeId}|${relayRouteKey(r)}` === editingKey) : -1;
             if (draft.some((r, i) => i !== editIndex && r.domain?.toLowerCase() === chk.value)) {
               if (routeResult) { routeResult.className = "msg"; routeResult.textContent = "该域名已被目标路由使用，不可重复添加"; }
@@ -2097,6 +2110,7 @@ async function openSubnetRouteModal(nid: string) {
             if (await persist(next, editIndex >= 0 ? "目标路由已更新" : "目标路由已添加，等待目标设备解析确认")) {
               resetEditing();
               cidrEl.value = "";
+              if (includeEl) includeEl.checked = false;
             }
             return;
           }
@@ -2358,7 +2372,7 @@ function nodeRouteCell(routes: RelayRoute[] | undefined, nodeID: string): string
   const mine = (routes ?? []).filter((r) => r.targetNodeId === nodeID && r.status === "active");
   if (!mine.length) return '<span class="muted">-</span>';
   return mine
-    .map((r) => `<span class="pill ok subnet-route" title="${esc(r.domain ? `域名 ${r.domain}` : r.cidr)}">${esc(r.domain ?? r.cidr)}</span>`)
+    .map((r) => `<span class="pill ok subnet-route" title="${esc(r.domain ? `域名 ${r.domain}${r.includeSubdomains ? "（含子域名）" : ""}` : r.cidr)}">${esc(r.domain ? `${r.domain}${r.includeSubdomains ? "+子域名" : ""}` : r.cidr)}</span>`)
     .join(" ");
 }
 
@@ -4552,7 +4566,7 @@ function subnetRouteSummaryHTML(n: NetInfo, r: PeersResp | undefined, routes: Re
     return `<div class="subnet-route-row${inactive ? " inactive" : ""}">
       <span class="subnet-route-node" title="${esc(nodeTitle)}">${nodeDot}${esc(nodeName)}</span>
       <span class="subnet-route-state ${state}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${icon}</span>
-      <code class="subnet-route-cidr" title="${esc(rt.domain ? `域名 ${rt.domain}` : rt.cidr)}">${esc(rt.domain ? `域名 ${rt.domain}` : rt.cidr)}</code>
+      <code class="subnet-route-cidr" title="${esc(rt.domain ? `域名 ${rt.domain}${rt.includeSubdomains ? "（含子域名）" : ""}` : rt.cidr)}">${esc(rt.domain ? `${rt.includeSubdomains ? "域名+子域名 " : "域名 "}${rt.domain}` : rt.cidr)}</code>
       <label class="switch subnet-route-switch" title="${localSkipped ? esc(label) : "启用 / 停用该路由"}">
         <input type="checkbox" aria-label="启用路由 ${esc(rt.domain ? `域名 ${rt.domain}` : rt.cidr)}" data-route-toggle="1" data-route-nid="${esc(n.networkId)}" data-route-cidr="${esc(relayRouteKey(rt))}" ${rt.enabled !== false ? "checked" : ""} ${state === "self" ? "disabled" : ""} />
         <span class="slider"></span>

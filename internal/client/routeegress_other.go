@@ -7,3 +7,5 @@ func applyRouteEgressRules(_ string, _ string, _ []string, _ []string) (bool, er
 }
 
 func routeEgressAvailable() bool { return false }
+
+func routeEgressIPv6Ready() bool { return false }

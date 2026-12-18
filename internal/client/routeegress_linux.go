@@ -180,3 +180,5 @@ func applyRouteEgressRules(nid, subnet string, ipv4, ipv6 []string) (bool, error
 	}
 	return v6available, nil
 }
+
+func routeEgressIPv6Ready() bool { return routeEgressIPv6Available() }

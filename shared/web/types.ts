@@ -112,6 +112,8 @@ export type RelayRoute = {
   cidr: string;
   /** Normalized hostname for a domain/URL target route. */
   domain?: string;
+  /** Route the domain itself and all subdomains (target resolves on demand). */
+  includeSubdomains?: boolean;
   resolvedIpv4?: string[];
   resolvedIpv6?: string[];
   ipv4Status?: "pending" | "active" | "error" | "unavailable";
