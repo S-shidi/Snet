@@ -24,8 +24,60 @@ func physicalSubnets() []string {
 		return mergeCIDRs(linuxRouteSubnets(), interfaceSubnets())
 	case "darwin":
 		return mergeCIDRs(darwinRouteSubnets(), interfaceSubnets())
+	case "windows":
+		return mergeCIDRs(windowsRouteSubnets(), interfaceSubnets())
 	}
 	return interfaceSubnets()
+}
+
+// windowsRouteSubnets parses the numeric IPv4 route table columns
+// (destination, netmask, gateway, interface) so it is independent of the
+// Windows display language. Host routes and routes on Snet/Wintun adapters
+// are excluded.
+func windowsRouteSubnets() []string {
+	virtualIPs := map[string]bool{}
+	if ifaces, err := net.Interfaces(); err == nil {
+		for _, iface := range ifaces {
+			if !isVirtualIface(iface.Name) {
+				continue
+			}
+			addrs, _ := iface.Addrs()
+			for _, addr := range addrs {
+				if ipNet, ok := addr.(*net.IPNet); ok && ipNet.IP.To4() != nil {
+					virtualIPs[ipNet.IP.To4().String()] = true
+				}
+			}
+		}
+	}
+	out, err := exec.Command("route", "print", "-4").CombinedOutput()
+	if err != nil {
+		return nil
+	}
+	seen := map[string]struct{}{}
+	var result []string
+	for _, line := range strings.Split(string(out), "\n") {
+		f := strings.Fields(line)
+		if len(f) < 4 {
+			continue
+		}
+		dest := net.ParseIP(f[0]).To4()
+		maskIP := net.ParseIP(f[1]).To4()
+		if dest == nil || maskIP == nil || dest.IsUnspecified() || virtualIPs[f[3]] {
+			continue
+		}
+		mask := net.IPMask(maskIP)
+		ones, bits := mask.Size()
+		if bits != 32 || ones < 8 || ones > 31 {
+			continue
+		}
+		cidr := (&net.IPNet{IP: dest.Mask(mask), Mask: mask}).String()
+		if _, dup := seen[cidr]; dup {
+			continue
+		}
+		seen[cidr] = struct{}{}
+		result = append(result, cidr)
+	}
+	return result
 }
 
 // interfaceSubnets enumerates up, non-loopback, non-point-to-point interfaces

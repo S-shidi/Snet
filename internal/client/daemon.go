@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -3145,7 +3146,21 @@ func (d *Daemon) pollLoop(nid string) {
 		// Target gateway: resolve domain rules delegated to this node, apply
 		// scoped IPv4/IPv6 egress rules and report the current prefixes.
 		d.syncRouteEgress(nid, api, st)
-		d.syncSuffixRouteState(nid, nc, st)
+		suffixLocalSubs := d.DetectLocalSubnetsForServer(server)
+		suffixSelfPub := ""
+		if st.Self != nil {
+			suffixSelfPub = st.Self.PublicIPv4
+		}
+		if suffixSelfPub == "" {
+			d.mu.Lock()
+			suffixSelfPub = d.selfPub[nid]
+			rtNow := d.nets[nid]
+			d.mu.Unlock()
+			if suffixSelfPub == "" && rtNow != nil && rtNow.path != nil {
+				suffixSelfPub = rtNow.path.MappedPublicIP()
+			}
+		}
+		d.syncSuffixRouteState(nid, nc, st, suffixLocalSubs, suffixSelfPub)
 
 		// Legacy path selection is only needed when Relay v2 is not active.
 		// Skip its whoami probes and relay latency voting in relay-v2 mode.
@@ -5467,6 +5482,9 @@ func (d *Daemon) DetectLocalSubnetsForServer(serverAddr string) []string {
 	// once VpnService owns the default route. Derive the physical LAN prefix
 	// from the source address used to reach the coordination server so LAN
 	// peers are still classified correctly.
+	if runtime.GOOS == "windows" {
+		result = mergeCIDRs(result, windowsRouteSubnets())
+	}
 	if d.singleActiveNetwork {
 		if ip, err := LocalIPForServer(serverAddr); err == nil {
 			if parsed := net.ParseIP(ip); parsed != nil {
@@ -5492,7 +5510,7 @@ func (d *Daemon) DetectLocalSubnetsForServer(serverAddr string) []string {
 // bridges that should not be advertised as routable LAN subnets.
 func isVirtualIface(name string) bool {
 	n := strings.ToLower(name)
-	prefixes := []string{"utun", "wg", "tun", "tap", "docker", "br-", "veth", "virbr", "lo"}
+	prefixes := []string{"utun", "wg", "tun", "tap", "docker", "br-", "veth", "virbr", "lo", "snet", "wintun"}
 	for _, p := range prefixes {
 		if strings.HasPrefix(n, p) {
 			return true

@@ -129,7 +129,7 @@ func startSuffixDNSServer(nid, ip string, handler func([]byte, bool) []byte) (*s
 // syncSuffixRouteState refreshes the suffix rules known to this client. A
 // target keeps rules delegated to itself regardless of its local route
 // preference; remote rules are installed only when locally enabled.
-func (d *Daemon) syncSuffixRouteState(nid string, nc *NetworkCfg, st protocol.PeersResp) {
+func (d *Daemon) syncSuffixRouteState(nid string, nc *NetworkCfg, st protocol.PeersResp, localSubnets []string, selfPublic string) {
 	if nc == nil {
 		return
 	}
@@ -142,7 +142,14 @@ func (d *Daemon) syncSuffixRouteState(nid string, nc *NetworkCfg, st protocol.Pe
 		if st.Self.IP != "" {
 			selfIP = st.Self.IP
 		}
+		if selfPublic == "" {
+			selfPublic = st.Self.PublicIPv4
+		}
 	}
+	if selfPublic == "" {
+		selfPublic = nc.PublicIP
+	}
+	sameLAN := sameLANPeerIDs(st.Peers, localSubnets, selfPublic)
 	nodeIP := make(map[string]string, len(st.Peers)+1)
 	for _, p := range st.Peers {
 		if p.ID != "" && p.IP != "" {
@@ -164,6 +171,9 @@ func (d *Daemon) syncSuffixRouteState(nid string, nc *NetworkCfg, st protocol.Pe
 	d.mu.Lock()
 	for _, r := range st.Routes {
 		if r.Domain == "" || !r.IncludeSubdomains || r.Status != protocol.RouteStatusActive || r.TargetNodeID == selfID {
+			continue
+		}
+		if sameLAN[r.TargetNodeID] {
 			continue
 		}
 		ip := nodeIP[r.TargetNodeID]

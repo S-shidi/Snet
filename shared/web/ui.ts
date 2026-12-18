@@ -1835,7 +1835,8 @@ function routeResolvedHTML(rt: RelayRoute): string {
   const add = (label: string, prefixes: string[] | undefined, status: string | undefined) => {
     const list = prefixes ?? [];
     if (list.length) {
-      parts.push(`<div class="route-row-note"><b>${label}</b>: <code>${esc(list.join(", "))}</code></div>`);
+      const chips = list.map((p) => `<code class="route-prefix">${esc(p)}</code>`).join("");
+      parts.push(`<div class="route-row-resolved"><span class="route-row-note-title">${label}</span>${chips}</div>`);
     } else if (status === "unavailable") {
       parts.push(`<div class="route-row-note"><b>${label}</b>: 未解析/不可用</div>`);
     } else if (status === "error") {
@@ -1885,7 +1886,9 @@ async function openSubnetRouteModal(nid: string) {
     return list
       .map((rt) => {
         const node = nodes.find((n) => n.id === rt.targetNodeId);
-        const target = node ? deviceLabel(node) : `<span class="mono">${esc(rt.targetNodeId.slice(0, 8))}</span>`;
+        const targetName = node ? deviceLabel(node) : `<span class="mono">${esc(rt.targetNodeId.slice(0, 8))}</span>`;
+        const targetMeta = node?.ip ? `<div class="route-target-meta mono">${esc(node.ip)}</div>` : "";
+        const target = `<div class="route-target-name">${targetName}</div>${targetMeta}`;
         const nodeFailed = !!node?.relayError;
         const failed = nodeFailed || rt.status === "error";
         const active = rt.status === "active" && !failed;
@@ -1956,17 +1959,23 @@ async function openSubnetRouteModal(nid: string) {
               <option value="domain">域名 / 网址</option>
             </select>
           </div>
-          <div class="route-field route-field-include" id="sr-include-wrap" hidden>
-            <label class="route-check" for="sr-include-subdomains">
-              <input type="checkbox" id="sr-include-subdomains" />
-              包含子域名（根域及所有子域）
-            </label>
-          </div>
           <div class="route-field route-field-cidr">
             <label for="sr-cidr" id="sr-cidr-label">目标 IP / 网段</label>
             <input type="text" id="sr-cidr" class="form-control" placeholder="例如: 192.168.50.0/24 或 1.1.1.1" autocomplete="off" spellcheck="false" />
           </div>
-          <button id="sr-route-add" class="btn route-add-btn" type="button" ${targets.length ? "" : "disabled"}><span class="route-add-plus">+</span> 添加目标路由</button>
+          <div class="route-field route-field-include" id="sr-include-wrap" hidden>
+            <label class="route-check" for="sr-include-subdomains">
+              <input type="checkbox" id="sr-include-subdomains" />
+              <span>
+                <strong>包含子域名</strong>
+                <small>匹配根域及所有级子域；目标设备按实际访问域名动态解析并转发</small>
+              </span>
+            </label>
+          </div>
+          <div class="route-form-actions">
+            <button id="sr-route-cancel" class="btn ghost" type="button" hidden>取消编辑</button>
+            <button id="sr-route-add" class="btn route-add-btn" type="button" ${targets.length ? "" : "disabled"}><span class="route-add-plus">+</span> 添加目标路由</button>
+          </div>
         </div>
         <p class="msg" id="sr-route-result"></p>
         <div class="route-list-head">已配置目标路由</div>
@@ -1982,6 +1991,7 @@ async function openSubnetRouteModal(nid: string) {
   openModal({
     title: `目标路由 · ${nid}`,
     wide: true,
+    className: "route-modal",
     body: ownerSection,
     footer: `<button data-close class="btn ghost">关闭</button>`,
     onBody: (body) => {
@@ -1993,6 +2003,7 @@ async function openSubnetRouteModal(nid: string) {
       const includeWrap = body.querySelector<HTMLElement>("#sr-include-wrap");
       const includeEl = body.querySelector<HTMLInputElement>("#sr-include-subdomains");
       const addBtn = body.querySelector<HTMLButtonElement>("#sr-route-add");
+      const cancelBtn = body.querySelector<HTMLButtonElement>("#sr-route-cancel");
       const routeResult = body.querySelector<HTMLElement>("#sr-route-result");
       let draft: RelayRoute[] = routes.map((r) => ({ ...r }));
       let editingKey = "";
@@ -2012,6 +2023,7 @@ async function openSubnetRouteModal(nid: string) {
       const resetEditing = () => {
         editingKey = "";
         if (addBtn) addBtn.innerHTML = addBtnHTML;
+        if (cancelBtn) cancelBtn.hidden = true;
       };
       const setEditing = (rt: RelayRoute) => {
         editingKey = `${rt.targetNodeId}|${relayRouteKey(rt)}`;
@@ -2030,6 +2042,7 @@ async function openSubnetRouteModal(nid: string) {
         if (cidrEl) cidrEl.value = rt.domain ? rt.domain : rt.cidr;
         if (includeEl) includeEl.checked = rt.domain ? !!rt.includeSubdomains : false;
         if (addBtn) addBtn.innerHTML = "更新目标路由";
+        if (cancelBtn) cancelBtn.hidden = false;
         if (routeResult) {
           routeResult.className = "msg";
           routeResult.textContent = "正在编辑已有目标路由，修改后点击“更新目标路由”";
@@ -2101,7 +2114,7 @@ async function openSubnetRouteModal(nid: string) {
             nextRoute = { targetNodeId: target, cidr: "", domain: chk.value, includeSubdomains: !!includeEl?.checked, status: "pending" };
             const editIndex = editingKey ? draft.findIndex((r) => `${r.targetNodeId}|${relayRouteKey(r)}` === editingKey) : -1;
             if (draft.some((r, i) => i !== editIndex && r.domain?.toLowerCase() === chk.value)) {
-              if (routeResult) { routeResult.className = "msg"; routeResult.textContent = "该域名已被目标路由使用，不可重复添加"; }
+              if (routeResult) { routeResult.className = "msg"; routeResult.textContent = "该域名已有目标路由；请点击编辑，按需勾选“包含子域名”后保存"; }
               return;
             }
             const next = editIndex >= 0
@@ -2145,6 +2158,13 @@ async function openSubnetRouteModal(nid: string) {
         };
 
         addBtn.addEventListener("click", () => void addRoute());
+        cancelBtn?.addEventListener("click", () => {
+          resetEditing();
+          cidrEl.value = "";
+          if (includeEl) includeEl.checked = false;
+          if (routeResult) { routeResult.className = "msg"; routeResult.textContent = ""; }
+          cidrEl.focus();
+        });
         cidrEl.addEventListener("keydown", (e) => {
           if (e.key === "Enter") { e.preventDefault(); void addRoute(); }
         });

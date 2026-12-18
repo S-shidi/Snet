@@ -122,6 +122,7 @@ export type ModalOpts = {
   body: string;
   footer?: string;
   wide?: boolean;
+  className?: string;
   onBody?: (b: HTMLElement) => void;
   onSave?: (b: HTMLElement) => void;
   onClose?: () => void;
@@ -130,7 +131,7 @@ export type ModalOpts = {
 export function openModal(opts: ModalOpts) {
   modalRoot.innerHTML = `
     <div class="modal-backdrop">
-      <div class="modal${opts.wide ? " wide" : ""}" role="dialog" aria-modal="true">
+      <div class="modal${opts.wide ? " wide" : ""}${opts.className ? " " + opts.className : ""}" role="dialog" aria-modal="true">
         <div class="modal-head">
           <h3>${esc(opts.title)}</h3>
           <button data-close class="btn icon" title="关闭">✕</button>

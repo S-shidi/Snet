@@ -2643,3 +2643,61 @@ body.app-booting #header-more { visibility: hidden !important; pointer-events: n
 .route-field[hidden] { display: none !important; }
 .route-check { display: flex; align-items: center; gap: 8px; color: var(--text, #1f2937); font-size: 13px; font-weight: 500; cursor: pointer; }
 .route-check input[type="checkbox"] { width: 16px; height: 16px; margin: 0; }
+
+/* ── target route modal refinements ───────── */
+.modal.route-modal { width: 720px; max-width: min(96vw, 720px); }
+.modal.route-modal .modal-body { padding: 18px 20px; }
+.route-form {
+  grid-template-columns: minmax(0, 1fr) 140px;
+  grid-template-areas:
+    "node kind"
+    "cidr cidr"
+    "include include"
+    "actions actions";
+  align-items: start;
+  gap: 12px 14px;
+}
+.route-field-node { grid-area: node; }
+.route-field-kind { grid-area: kind; }
+.route-field-cidr { grid-area: cidr; }
+.route-field-include { grid-area: include; }
+.route-form-actions { grid-area: actions; display: flex; justify-content: flex-end; gap: 8px; }
+.route-field-node .form-control,
+.route-field-kind .form-control { width: 100%; }
+.route-field .route-check {
+  display: flex; align-items: flex-start; gap: 9px;
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg); color: var(--text); font-size: 13px; font-weight: 500;
+  letter-spacing: 0; cursor: pointer;
+}
+.route-field .route-check input[type="checkbox"] { flex: 0 0 auto; width: 16px; height: 16px; margin: 2px 0 0; }
+.route-field .route-check span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.route-field .route-check small { color: var(--dim); font-size: 11.5px; font-weight: 400; line-height: 1.4; }
+.route-add-btn { height: 36px; white-space: nowrap; }
+.route-form-actions .btn { white-space: nowrap; }
+.route-table-wrap { overflow-x: auto; }
+.route-table { min-width: 620px; }
+.route-table th:nth-child(1) { width: 24%; }
+.route-table th:nth-child(2) { width: 43%; }
+.route-table th:nth-child(3) { width: 98px; }
+.route-table th:nth-child(4) { width: 84px; }
+.route-target-name { font-weight: 600; overflow-wrap: anywhere; }
+.route-target-meta { margin-top: 2px; color: var(--dim); font-size: 11.5px; overflow-wrap: anywhere; }
+.route-target { word-break: normal; overflow-wrap: anywhere; }
+.route-actions { white-space: nowrap; text-align: right; }
+.route-actions .icon-btn { width: 26px; height: 26px; }
+.route-actions .icon-btn + .icon-btn { margin-left: 6px; }
+.route-row-resolved { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
+.route-row-note-title { color: var(--dim); font-size: 11.5px; font-weight: 600; margin-right: 2px; }
+.route-prefix, .route-row-resolved code {
+  display: inline-block; padding: 1px 5px; border-radius: 4px;
+  background: var(--bg); color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere;
+}
+@media (max-width: 620px) {
+  .modal.route-modal { width: 100%; max-width: 100vw; }
+  .route-form { grid-template-columns: minmax(0, 1fr); grid-template-areas: "node" "kind" "cidr" "include" "actions"; }
+  .route-form-actions { justify-content: stretch; }
+  .route-form-actions .btn { flex: 1 1 auto; }
+  .route-table { min-width: 560px; }
+}
