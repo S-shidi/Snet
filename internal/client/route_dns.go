@@ -126,10 +126,22 @@ func startSuffixDNSServer(nid, ip string, handler func([]byte, bool) []byte) (*s
 	return s, nil
 }
 
+// suffixRouteTargetsSignature serializes suffix rules for change detection.
+func suffixRouteTargetsSignature(list []suffixRouteTarget) string {
+	sigParts := make([]string, 0, len(list))
+	for _, rule := range list {
+		sigParts = append(sigParts, fmt.Sprintf("%s|%s|%s|%t|%t", rule.Domain, rule.TargetNodeID, rule.TargetIP, rule.Self, rule.Enabled))
+	}
+	return strings.Join(sigParts, ",")
+}
+
 // syncSuffixRouteState refreshes the suffix rules known to this client. A
 // target keeps rules delegated to itself regardless of its local route
-// preference; remote rules are installed only when locally enabled.
-func (d *Daemon) syncSuffixRouteState(nid string, nc *NetworkCfg, st protocol.PeersResp, localSubnets []string, selfPublic string) {
+// preference; remote rules are skipped when the effective route planner says
+// the target is on this LAN or every resolved prefix was skipped locally.
+// sameLAN and skippedPrefixes must come from the same route-planning pass so
+// the OS routes and the split-DNS rules cannot disagree.
+func (d *Daemon) syncSuffixRouteState(nid string, nc *NetworkCfg, st protocol.PeersResp, sameLAN map[string]bool, skippedPrefixes []string) {
 	if nc == nil {
 		return
 	}
@@ -142,14 +154,7 @@ func (d *Daemon) syncSuffixRouteState(nid string, nc *NetworkCfg, st protocol.Pe
 		if st.Self.IP != "" {
 			selfIP = st.Self.IP
 		}
-		if selfPublic == "" {
-			selfPublic = st.Self.PublicIPv4
-		}
 	}
-	if selfPublic == "" {
-		selfPublic = nc.PublicIP
-	}
-	sameLAN := sameLANPeerIDs(st.Peers, localSubnets, selfPublic)
 	nodeIP := make(map[string]string, len(st.Peers)+1)
 	for _, p := range st.Peers {
 		if p.ID != "" && p.IP != "" {
@@ -158,6 +163,12 @@ func (d *Daemon) syncSuffixRouteState(nid string, nc *NetworkCfg, st protocol.Pe
 	}
 	if selfIP != "" {
 		nodeIP[selfID] = selfIP
+	}
+	skipped := make(map[string]struct{}, len(skippedPrefixes))
+	for _, prefix := range skippedPrefixes {
+		if key := canonicalRoutePrefix(prefix); key != "" {
+			skipped[key] = struct{}{}
+		}
 	}
 	byDomain := make(map[string]suffixRouteTarget)
 	for _, r := range st.TargetRoutes {
@@ -175,6 +186,18 @@ func (d *Daemon) syncSuffixRouteState(nid string, nc *NetworkCfg, st protocol.Pe
 		}
 		if sameLAN[r.TargetNodeID] {
 			continue
+		}
+		if prefixes := routeResolvedPrefixes(r); len(prefixes) > 0 {
+			allSkipped := true
+			for _, prefix := range prefixes {
+				if _, ok := skipped[canonicalRoutePrefix(prefix)]; !ok {
+					allSkipped = false
+					break
+				}
+			}
+			if allSkipped {
+				continue
+			}
 		}
 		ip := nodeIP[r.TargetNodeID]
 		if ip == "" {
@@ -195,11 +218,7 @@ func (d *Daemon) syncSuffixRouteState(nid string, nc *NetworkCfg, st protocol.Pe
 		}
 		return list[i].Domain < list[j].Domain
 	})
-	sigParts := make([]string, 0, len(list))
-	for _, rule := range list {
-		sigParts = append(sigParts, fmt.Sprintf("%s|%s|%s|%t|%t", rule.Domain, rule.TargetNodeID, rule.TargetIP, rule.Self, rule.Enabled))
-	}
-	sig := strings.Join(sigParts, ",")
+	sig := suffixRouteTargetsSignature(list)
 	changed := d.suffixRoutesSig[nid] != sig
 	if d.suffixRoutes == nil {
 		d.suffixRoutes = make(map[string][]suffixRouteTarget)
@@ -212,8 +231,72 @@ func (d *Daemon) syncSuffixRouteState(nid string, nc *NetworkCfg, st protocol.Pe
 	d.pruneLearnedRoutesLocked(nid, list)
 	d.mu.Unlock()
 	if changed {
+		parts := make([]string, 0, len(list))
+		for _, rule := range list {
+			mode := "disabled"
+			if rule.Self {
+				mode = "self"
+			} else if rule.Enabled {
+				mode = "enabled"
+			}
+			parts = append(parts, fmt.Sprintf("%s->%s@%s[%s]", rule.Domain, rule.TargetNodeID, rule.TargetIP, mode))
+		}
+		if len(parts) == 0 {
+			log.Printf("suffix dns rules %s: none", nid)
+		} else {
+			log.Printf("suffix dns rules %s: %s", nid, strings.Join(parts, ", "))
+		}
 		d.syncSuffixDNSServers()
 	}
+}
+
+// reconcileSuffixRouteStateLocked removes split-DNS immediately when a route
+// is disabled or its target is known to share this LAN. Enabling is applied by
+// the next successful poll so the OS route and the DNS/NRPT rule become active
+// together. Caller must hold d.mu. It returns whether the rule set changed.
+func (d *Daemon) reconcileSuffixRouteStateLocked(nid string) bool {
+	rules := d.suffixRoutes[nid]
+	if len(rules) == 0 {
+		return false
+	}
+	sameLAN := d.sameLANPeers[nid]
+	out := make([]suffixRouteTarget, 0, len(rules))
+	for _, rule := range rules {
+		if rule.Self {
+			out = append(out, rule)
+			continue
+		}
+		if sameLAN[rule.TargetNodeID] {
+			continue
+		}
+		if !d.cfg.RouteAllowed(nid, routeRuleKey(protocol.Route{Domain: rule.Domain})) {
+			rule.Enabled = false
+		}
+		out = append(out, rule)
+	}
+	sig := suffixRouteTargetsSignature(out)
+	changed := d.suffixRoutesSig[nid] != sig
+	if d.suffixRoutes == nil {
+		d.suffixRoutes = make(map[string][]suffixRouteTarget)
+	}
+	if d.suffixRoutesSig == nil {
+		d.suffixRoutesSig = make(map[string]string)
+	}
+	d.suffixRoutes[nid] = out
+	d.suffixRoutesSig[nid] = sig
+	if changed {
+		d.pruneLearnedRoutesLocked(nid, out)
+	}
+	return changed
+}
+
+func hasUsableSuffixRules(rules []suffixRouteTarget) bool {
+	for _, rule := range rules {
+		if rule.Self || rule.Enabled {
+			return true
+		}
+	}
+	return false
 }
 
 func (d *Daemon) syncSuffixDNSServers() {
@@ -224,7 +307,7 @@ func (d *Daemon) syncSuffixDNSServers() {
 			continue
 		}
 		ip := strings.TrimSpace(rt.tun.ip)
-		if len(d.suffixRoutes[nid]) == 0 || ip == "" {
+		if !hasUsableSuffixRules(d.suffixRoutes[nid]) || ip == "" {
 			if rt.dnsSrv != nil {
 				rt.dnsSrv.Close()
 				rt.dnsSrv = nil
@@ -340,7 +423,7 @@ func (d *Daemon) handleSuffixDNSQuery(nid string, query []byte, tcp bool) []byte
 	}
 	resp, err := forwardDNSQuery(query, rule.TargetIP, tcp)
 	if err != nil {
-		log.Printf("suffix dns forward %s via %s (%s): %v", nid, rule.Domain, rule.TargetIP, err)
+		log.Printf("suffix dns forward %s via %s node=%s (%s): %v", nid, rule.Domain, rule.TargetNodeID, rule.TargetIP, err)
 		return dnsFailureResponse(info, dnsmessage.RCodeServerFailure)
 	}
 	v4, v6, _ := dnsAnswerPrefixes(resp)

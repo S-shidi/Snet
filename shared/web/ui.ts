@@ -1060,7 +1060,7 @@ const DETAIL_CARD_ICONS: Record<string, string> = {
 
 function detailCardIcon(card: string): string {
   const svg = DETAIL_CARD_ICONS[card];
-  return svg ? `<span class="detail-card-icon detail-card-icon-${esc(card)}" aria-hidden="true">${svg}</span>` : "";
+  return svg ? `<span class="detail-card-icon" aria-hidden="true">${svg}</span>` : "";
 }
 
 function cardHeadRight(actions: string, card: string): string {
@@ -1080,7 +1080,7 @@ function detailCardHTML(opts: {
   const icon = detailCardIcon(opts.card);
   const hint = opts.hint
     ? (DETAIL_CARD_ICONS[opts.card]
-      ? `<span class="detail-count-tag detail-count-tag-${esc(opts.card)}">${esc(opts.hint)}</span>`
+      ? `<span class="detail-count-tag">${esc(opts.hint)}</span>`
       : `<span class="hint">${esc(opts.hint)}</span>`)
     : "";
   return `<section class="detail-card${opts.className ? " " + opts.className : ""}" ${cardSectionAttrs(opts.card)} aria-label="${esc(opts.title)}">

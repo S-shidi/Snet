@@ -1,6 +1,8 @@
 package client
 
 import (
+	"context"
+	"net"
 	"testing"
 
 	"golang.org/x/net/dns/dnsmessage"
@@ -74,15 +76,93 @@ func TestSuffixRouteStateSkipsSameLANTarget(t *testing.T) {
 			Status: protocol.RouteStatusActive,
 		}},
 	}
-	d.syncSuffixRouteState("n1", cfg.Networks["n1"], st, []string{"172.168.102.0/24"}, "218.108.24.66")
+	sameLAN := sameLANPeerIDs(st.Peers, []string{"172.168.102.0/24"}, "218.108.24.66")
+	d.syncSuffixRouteState("n1", cfg.Networks["n1"], st, sameLAN, nil)
 	if len(d.suffixRoutes["n1"]) != 0 {
 		t.Fatalf("same-LAN suffix rule should be skipped: %+v", d.suffixRoutes["n1"])
 	}
 	// A remote target with an overlapping LAN must still be configured.
 	st.Peers[0].PublicIPv4 = "39.181.5.161"
-	d.syncSuffixRouteState("n1", cfg.Networks["n1"], st, []string{"172.168.102.0/24"}, "218.108.24.66")
+	sameLAN = sameLANPeerIDs(st.Peers, []string{"172.168.102.0/24"}, "218.108.24.66")
+	d.syncSuffixRouteState("n1", cfg.Networks["n1"], st, sameLAN, nil)
 	if len(d.suffixRoutes["n1"]) != 1 {
 		t.Fatalf("remote suffix rule missing: %+v", d.suffixRoutes["n1"])
+	}
+}
+
+func TestSuffixRouteStateSkipsWhenAllResolvedPrefixesSkipped(t *testing.T) {
+	cfg := &Config{Networks: map[string]*NetworkCfg{
+		"n1": {NodeID: "self", IP: "10.10.2.4", Active: true, Subnet: "10.10.2.0/24"},
+	}}
+	d := NewDaemonAt(cfg, "")
+	st := protocol.PeersResp{
+		Peers: []protocol.Node{{
+			ID: "target", IP: "10.10.2.3", DirectEndpoint: "172.168.102.134:51823", PublicIPv4: "218.108.24.66",
+		}},
+		Routes: []protocol.Route{{
+			TargetNodeID: "target", Domain: "iccsxc.spdbccc.com.cn", IncludeSubdomains: true,
+			ResolvedIPv4: []string{"103.142.97.216/32"}, Status: protocol.RouteStatusActive,
+		}},
+	}
+	d.syncSuffixRouteState("n1", cfg.Networks["n1"], st, nil, []string{"103.142.97.216/32"})
+	if len(d.suffixRoutes["n1"]) != 0 {
+		t.Fatalf("suffix rule with all prefixes skipped should be removed: %+v", d.suffixRoutes["n1"])
+	}
+}
+
+func TestConfirmedLANPathOverridesStalePublicIP(t *testing.T) {
+	cfg := &Config{Networks: map[string]*NetworkCfg{
+		"n1": {NodeID: "self", IP: "10.10.2.4", Active: true, Subnet: "10.10.2.0/24"},
+	}}
+	d := NewDaemonAt(cfg, "")
+	pm := NewPathManager(context.Background(), "n1", cfg.Networks["n1"], "")
+	key := protocol.RelayNodeKey("target")
+	pm.peerKeys = map[uint64]string{key: "target"}
+	pm.directPeers = map[uint64]*directPeer{key: {
+		kind: "lan", ready: true, confirmed: true, addr: &net.UDPAddr{IP: net.ParseIP("172.168.102.134"), Port: 51823},
+	}}
+	d.nets["n1"] = &netRuntime{path: pm}
+
+	peers := []protocol.Node{{
+		ID: "target", IP: "10.10.2.3", PublicKey: "key", DirectEndpoint: "172.168.102.134:51823",
+		PublicIPv4: "39.181.5.161", // stale/mismatched public IP
+	}}
+	routes := []protocol.Route{{
+		TargetNodeID: "target", CIDR: "103.142.97.216/32", Status: protocol.RouteStatusActive,
+	}}
+	_, _, _ = d.planRelayRoutesLocked("n1", cfg.Networks["n1"], routes, peers, []string{"172.168.102.0/24"}, "218.108.24.66")
+	if !d.sameLANPeers["n1"]["target"] {
+		t.Fatalf("confirmed LAN path was not classified as same-LAN: %+v", d.sameLANPeers["n1"])
+	}
+	st := protocol.PeersResp{
+		Peers: peers,
+		Routes: []protocol.Route{{
+			TargetNodeID: "target", Domain: "iccsxc.spdbccc.com.cn", IncludeSubdomains: true,
+			Status: protocol.RouteStatusActive,
+		}},
+	}
+	d.syncSuffixRouteState("n1", cfg.Networks["n1"], st, d.sameLANPeers["n1"], nil)
+	if len(d.suffixRoutes["n1"]) != 0 {
+		t.Fatalf("confirmed same-LAN target must not install suffix DNS: %+v", d.suffixRoutes["n1"])
+	}
+}
+
+func TestReconcileSuffixRouteStateRemovesDisabledRule(t *testing.T) {
+	cfg := &Config{Networks: map[string]*NetworkCfg{
+		"n1": {NodeID: "self", IP: "10.10.2.4", Active: true, Subnet: "10.10.2.0/24"},
+	}}
+	d := NewDaemonAt(cfg, "")
+	d.suffixRoutes["n1"] = []suffixRouteTarget{{
+		Domain: "iccsxc.spdbccc.com.cn", TargetNodeID: "target", TargetIP: "10.10.2.3", Enabled: true,
+	}}
+	d.suffixRoutesSig["n1"] = suffixRouteTargetsSignature(d.suffixRoutes["n1"])
+	d.cfg.SetRouteAllowed("n1", "domain:iccsxc.spdbccc.com.cn", false)
+	if !d.reconcileSuffixRouteStateLocked("n1") {
+		t.Fatal("disabled suffix route change was not detected")
+	}
+	rules := d.suffixRoutes["n1"]
+	if len(rules) != 1 || rules[0].Enabled {
+		t.Fatalf("disabled suffix route still enabled: %+v", rules)
 	}
 }
 

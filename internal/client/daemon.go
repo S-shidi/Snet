@@ -3282,21 +3282,6 @@ func (d *Daemon) pollLoop(nid string) {
 		// Target gateway: resolve domain rules delegated to this node, apply
 		// scoped IPv4/IPv6 egress rules and report the current prefixes.
 		d.syncRouteEgress(nid, api, st)
-		suffixLocalSubs := d.DetectLocalSubnetsForServer(server)
-		suffixSelfPub := ""
-		if st.Self != nil {
-			suffixSelfPub = st.Self.PublicIPv4
-		}
-		if suffixSelfPub == "" {
-			d.mu.Lock()
-			suffixSelfPub = d.selfPub[nid]
-			rtNow := d.nets[nid]
-			d.mu.Unlock()
-			if suffixSelfPub == "" && rtNow != nil && rtNow.path != nil {
-				suffixSelfPub = rtNow.path.MappedPublicIP()
-			}
-		}
-		d.syncSuffixRouteState(nid, nc, st, suffixLocalSubs, suffixSelfPub)
 
 		// Legacy path selection is only needed when Relay v2 is not active.
 		// Skip its whoami probes and relay latency voting in relay-v2 mode.
@@ -3404,10 +3389,7 @@ func (d *Daemon) pollLoop(nid string) {
 			}
 			subnets := d.DetectLocalSubnetsForServer(server)
 			selfIP := ""
-			if st.Self != nil && st.Self.PublicIPv4 != "" {
-				selfIP = st.Self.PublicIPv4
-				d.selfPub[nid] = selfIP
-			} else if mappedIP := rt.path.MappedPublicIP(); mappedIP != "" {
+			if mappedIP := rt.path.MappedPublicIP(); mappedIP != "" {
 				selfIP = mappedIP
 				d.selfPub[nid] = selfIP
 				if nc.PublicIP != mappedIP {
@@ -3417,25 +3399,34 @@ func (d *Daemon) pollLoop(nid string) {
 					}
 				}
 			}
+			if selfIP == "" && st.Self != nil && st.Self.PublicIPv4 != "" {
+				selfIP = st.Self.PublicIPv4
+				d.selfPub[nid] = selfIP
+			}
+			if selfIP == "" {
+				selfIP = d.selfPub[nid]
+			}
 			rt.path.UpdatePeersWithContext(st.Peers, subnets, selfIP)
 			peers := rt.path.PreparePeers(st.Peers)
 			// Inject the network's delegated relay routes: the CIDR an owner
 			// delegated to a node must travel through that node's tunnel.
 			d.pruneRouteEnabledLocked(nid, st.Routes)
-			peers, skipped, sameLAN := d.planRelayRoutesLocked(nid, nc, st.Routes, peers, subnets, selfIP)
+			peers, skipped, sameLANskipped := d.planRelayRoutesLocked(nid, nc, st.Routes, peers, subnets, selfIP)
 			d.routeApplyFallback[nid] = ""
 			if err := rt.tun.ApplyPeers(peers, nc.Subnet, ""); err != nil {
 				log.Printf("apply relay-v2 peers %s: %v", nid, err)
 				d.noteApplyErrLocked(nid, err)
 			} else {
 				d.noteApplyErrLocked(nid, nil)
-				d.logSkippedRoutesLocked(nid, skipped, sameLAN)
+				d.logSkippedRoutesLocked(nid, skipped, sameLANskipped)
 			}
+			suffixSameLAN := d.sameLANPeers[nid]
 			pm := rt.path
 			nodeID := nc.NodeID
 			token := nc.Token
 			seenStats, _ := rt.tun.Stats()
 			d.mu.Unlock()
+			d.syncSuffixRouteState(nid, nc, st, suffixSameLAN, skipped)
 			d.reportPeerSeen(nid, peers, seenStats, api, token)
 			d.publishDirectEndpoints(nid, api, token, nodeID, pm)
 			d.syncDNSConfigs()
@@ -3455,11 +3446,20 @@ func (d *Daemon) pollLoop(nid string) {
 		// Inject the network's delegated relay routes into the peer routing
 		// entries so the delegated CIDRs travel through their gateway node.
 		d.pruneRouteEnabledLocked(nid, st.Routes)
-		selfIP := d.selfPub[nid]
+		selfIP := ""
+		if rt.path != nil {
+			selfIP = rt.path.MappedPublicIP()
+		}
+		if selfIP == "" && st.Self != nil {
+			selfIP = st.Self.PublicIPv4
+		}
+		if selfIP == "" {
+			selfIP = d.selfPub[nid]
+		}
 		if selfIP == "" {
 			selfIP = nc.PublicIP
 		}
-		peers, skipped, sameLAN := d.planRelayRoutesLocked(nid, nc, st.Routes, peers, localSubs, selfIP)
+		peers, skipped, sameLANskipped := d.planRelayRoutesLocked(nid, nc, st.Routes, peers, localSubs, selfIP)
 		// Per-peer WireGuard tunnel stats straight from the engine, so the
 		// poll line distinguishes a real data-plane handshake from the
 		// relay-group "online" guess (Cc, CJEB, KAYS... consumers poll peers
@@ -3484,9 +3484,11 @@ func (d *Daemon) pollLoop(nid string) {
 			d.noteApplyErrLocked(nid, err)
 		} else {
 			d.noteApplyErrLocked(nid, nil)
-			d.logSkippedRoutesLocked(nid, skipped, sameLAN)
+			d.logSkippedRoutesLocked(nid, skipped, sameLANskipped)
 		}
+		suffixSameLAN := d.sameLANPeers[nid]
 		d.mu.Unlock()
+		d.syncSuffixRouteState(nid, nc, st, suffixSameLAN, skipped)
 		d.reportPeerSeen(nid, peers, pstats, api, token)
 		d.syncDNSConfigs()
 	}
@@ -4197,6 +4199,14 @@ func (d *Daemon) leaveLocked(nid string) {
 	delete(d.lanNATRoutes, nid)
 	delete(d.retryPending, nid)
 	delete(d.retryAttempts, nid)
+	delete(d.suffixRoutes, nid)
+	delete(d.suffixRoutesSig, nid)
+	delete(d.learnedRoutePrefixes, nid)
+	delete(d.plannedBasePeers, nid)
+	delete(d.routeApplyFallback, nid)
+	delete(d.routePrefixConflicts, nid)
+	delete(d.sameLANPeers, nid)
+	delete(d.routeSkipLogged, nid)
 	d.applyLANNATLocked()
 	d.applyRelayGatewayLocked()
 	d.refreshOpenWRTInputRulesLocked()
@@ -5338,6 +5348,13 @@ func (d *Daemon) planRelayRoutesLocked(nid string, nc *NetworkCfg, routes []prot
 		return d.cfg.RouteAllowed(nid, routeRuleKey(route))
 	})
 	sameLAN := sameLANPeerIDs(peers, localSubnets, selfPublicIP)
+	// A confirmed LAN direct data path proves locality even when server
+	// public-IP reports are stale or still empty after relay failures.
+	if rt := d.nets[nid]; rt != nil && rt.path != nil {
+		for id := range rt.path.ConfirmedLANPeerIDs() {
+			sameLAN[id] = true
+		}
+	}
 	if d.sameLANPeers == nil {
 		d.sameLANPeers = make(map[string]map[string]bool)
 	}
@@ -5452,10 +5469,15 @@ func (d *Daemon) SetRouteEnabled(nid, key string, enabled bool) error {
 		d.mu.Unlock()
 		return err
 	}
+	suffixChanged := false
 	if nc.Active {
+		suffixChanged = d.reconcileSuffixRouteStateLocked(nid)
 		d.broadcastRouteWakeLocked()
 	}
 	d.mu.Unlock()
+	if suffixChanged {
+		d.syncDNSConfigs()
+	}
 	return nil
 }
 

@@ -255,6 +255,28 @@ func (pm *PathManager) Run() {
 	}
 }
 
+// ConfirmedLANPeerIDs returns peers whose direct data path is currently
+// confirmed over a LAN candidate. This is a stronger locality signal than
+// public-IP equality, which can go stale when NAT mappings or relay reports
+// lag behind the live data path.
+func (pm *PathManager) ConfirmedLANPeerIDs() map[string]bool {
+	if pm == nil {
+		return nil
+	}
+	pm.mu.RLock()
+	defer pm.mu.RUnlock()
+	out := make(map[string]bool)
+	for key, dp := range pm.directPeers {
+		if dp == nil || !dp.ready || !dp.confirmed || dp.kind != "lan" {
+			continue
+		}
+		if id := pm.peerKeys[key]; id != "" {
+			out[id] = true
+		}
+	}
+	return out
+}
+
 // UpdatePeers reconciles the shim/peer set. It is safe to call from a control
 // loop; shims are only bound once per peer identity.
 func (pm *PathManager) UpdatePeers(peers []protocol.Node) {
