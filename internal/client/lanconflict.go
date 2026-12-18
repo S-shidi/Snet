@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+	"sync"
+	"time"
 )
 
 // physicalSubnetsFn is the source of the machine's real (non-tunnel) IPv4
@@ -33,8 +35,18 @@ func physicalSubnets() []string {
 // windowsRouteSubnets parses the numeric IPv4 route table columns
 // (destination, netmask, gateway, interface) so it is independent of the
 // Windows display language. Host routes and routes on Snet/Wintun adapters
-// are excluded.
+// are excluded. The subprocess output is cached briefly because the poll
+// loop asks for local subnets every tick.
+var windowsSubnetsMu sync.Mutex
+var windowsSubnetsCache []string
+var windowsSubnetsAt time.Time
+
 func windowsRouteSubnets() []string {
+	windowsSubnetsMu.Lock()
+	defer windowsSubnetsMu.Unlock()
+	if !windowsSubnetsAt.IsZero() && time.Since(windowsSubnetsAt) < 5*time.Second {
+		return append([]string(nil), windowsSubnetsCache...)
+	}
 	virtualIPs := map[string]bool{}
 	if ifaces, err := net.Interfaces(); err == nil {
 		for _, iface := range ifaces {
@@ -51,6 +63,8 @@ func windowsRouteSubnets() []string {
 	}
 	out, err := exec.Command("route", "print", "-4").CombinedOutput()
 	if err != nil {
+		windowsSubnetsAt = time.Now()
+		windowsSubnetsCache = nil
 		return nil
 	}
 	seen := map[string]struct{}{}
@@ -77,6 +91,8 @@ func windowsRouteSubnets() []string {
 		seen[cidr] = struct{}{}
 		result = append(result, cidr)
 	}
+	windowsSubnetsAt = time.Now()
+	windowsSubnetsCache = append([]string(nil), result...)
 	return result
 }
 

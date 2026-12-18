@@ -1,6 +1,7 @@
 package client
 
 import (
+	"context"
 	"log"
 	"os"
 	"os/exec"
@@ -9,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 type dnsSetting struct {
@@ -19,6 +21,7 @@ type dnsSetting struct {
 
 var dnsApplyMu sync.Mutex
 var dnsApplied []dnsSetting
+var applyDNSConfigsFn = applyDNSConfigs
 
 // syncDNSConfigs applies the current per-network .snet split-DNS settings and
 // selective suffix-domain route resolvers. It is best-effort: a platform
@@ -62,14 +65,73 @@ func (d *Daemon) syncDNSConfigs() {
 	}
 	sort.Strings(sigParts)
 	sig := strings.Join(sigParts, ",")
-	if sig == d.dnsSig {
+	if sig == d.dnsWantedSig {
 		d.mu.Unlock()
 		return
 	}
-	d.dnsSig = sig
+	d.dnsWantedSig = sig
+	d.dnsPendingSig = sig
+	d.dnsPendingSettings = append([]dnsSetting(nil), settings...)
+	startWorker := !d.dnsWorkerRunning
+	if startWorker {
+		d.dnsWorkerRunning = true
+	}
 	d.mu.Unlock()
-	if err := applyDNSConfigs(settings); err != nil {
+	if startWorker {
+		go d.dnsApplyLoop()
+	}
+}
+
+// dnsApplyLoop applies the newest desired split-DNS settings serially outside
+// d.mu. Failures are retried with bounded backoff, and newer settings always
+// supersede an older retry.
+func (d *Daemon) dnsApplyLoop() {
+	failures := 0
+	for {
+		d.mu.Lock()
+		settings := append([]dnsSetting(nil), d.dnsPendingSettings...)
+		sig := d.dnsPendingSig
+		d.mu.Unlock()
+
+		err := applyDNSConfigsFn(settings)
+		d.mu.Lock()
+		if err == nil {
+			d.dnsAppliedSig = sig
+			failures = 0
+			if d.dnsPendingSig == sig {
+				d.dnsWorkerRunning = false
+				d.mu.Unlock()
+				return
+			}
+			d.mu.Unlock()
+			continue
+		}
+		desired := d.dnsPendingSig
+		d.mu.Unlock()
 		log.Printf("dns config: %v", err)
+		if desired != sig {
+			continue
+		}
+		failures++
+		shift := failures - 1
+		if shift > 3 {
+			shift = 3
+		}
+		delay := time.Duration(1<<shift) * 5 * time.Second
+		timer := time.NewTimer(delay)
+		var done <-chan struct{}
+		if d.ctx != nil {
+			done = d.ctx.Done()
+		}
+		select {
+		case <-timer.C:
+		case <-done:
+			timer.Stop()
+			d.mu.Lock()
+			d.dnsWorkerRunning = false
+			d.mu.Unlock()
+			return
+		}
 	}
 }
 
@@ -144,7 +206,9 @@ func applyDNSWindows(settings []dnsSetting) error {
 		}
 		ps += " Add-DnsClientNrptRule -Namespace '." + s.Domain + "' -NameServers '" + s.IP + "' -DisplayName 'Snet - " + s.Domain + "' | Out-Null;"
 	}
-	return exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", ps).Run()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, "powershell", "-NoProfile", "-NonInteractive", "-Command", ps).Run()
 }
 
 func applyDNSLinux(settings []dnsSetting) error {

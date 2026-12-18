@@ -743,6 +743,7 @@ function checkForUpdatesOnce(force = false): Promise<void> {
 let refreshing = false;
 let refreshAgain = false;
 let optionalRefreshing = false;
+let optionalRefreshForce = false;
 let lastAndroidNetSig = "";
 // Initial boot is intentionally blocking: the shell stays hidden behind the
 // explicit startup overlay until local status and the first network snapshot
@@ -917,11 +918,12 @@ async function bootApp(): Promise<void> {
       // so the page does not hammer the loopback socket.
       await sleep(Date.now() - startedAt > 5000 ? 800 : 250);
     }
-    showStartupState("正在加载网络", "正在加载网络、成员和路由信息，请稍候…");
-    await loadInitialNetworkData();
+    // Never hold the whole UI behind remote network/member/ingress calls: a
+    // slow or unreachable coordination server must not delay first paint.
     appReady = true;
     document.body.classList.remove("app-booting");
     renderAll();
+    startBackgroundRefresh(true);
     void checkForUpdatesOnce();
   })().finally(() => {
     bootPromise = null;
@@ -960,21 +962,14 @@ async function refresh(force = false): Promise<void> {
     await refreshReady();
     return;
   }
-  // Explicit refresh / reconnect / post-edit path: drop the throttles, await
-  // enriched network+peer data, then redraw. A member's route card must never
-  // keep showing a stale ownerInfo snapshot after the server route changes.
+  // Explicit refresh / reconnect / post-edit path: redraw from local status
+  // immediately and refresh remote enrichments in the background. Waiting on
+  // an unreachable server here used to freeze dialogs and route toggles.
   lastOwnerFetch = 0;
   lastPeerSubnetsFetch = 0;
   lastIngressFetch = 0;
   lastServicesFetch = 0;
   await fetchStatus();
-  await Promise.all([
-    refreshOwnerInfo(true),
-    refreshPeerSubnets(true),
-    refreshWireGuardExports(true),
-    refreshIngressInfo(true),
-    refreshServicesInfo(true),
-  ]);
   if (!appReady || !status) return;
   lastDetailHTML = "";
   renderHeader();
@@ -984,18 +979,24 @@ async function refresh(force = false): Promise<void> {
   maybeShowOnboarding();
   notifyAndroidNetworkConfig();
   syncAndroidVpnState();
+  startBackgroundRefresh(true);
   void checkForUpdatesOnce();
 }
 
-function startBackgroundRefresh(): void {
-  if (optionalRefreshing || !appReady) return;
+function startBackgroundRefresh(force = false): void {
+  if (!appReady) return;
+  if (optionalRefreshing) {
+    if (force) optionalRefreshForce = true;
+    return;
+  }
   optionalRefreshing = true;
+  optionalRefreshForce = false;
   void Promise.all([
-    refreshOwnerInfo(),
-    refreshPeerSubnets(),
-    refreshWireGuardExports(),
-    refreshIngressInfo(),
-    refreshServicesInfo(),
+    refreshOwnerInfo(force),
+    refreshPeerSubnets(force),
+    refreshWireGuardExports(force),
+    refreshIngressInfo(force),
+    refreshServicesInfo(force),
   ]).then(() => {
     if (!appReady || !status) return;
     renderHeader();
@@ -1006,6 +1007,10 @@ function startBackgroundRefresh(): void {
     // Enrichment is best-effort; cached data stays on screen.
   }).finally(() => {
     optionalRefreshing = false;
+    if (optionalRefreshForce) {
+      optionalRefreshForce = false;
+      startBackgroundRefresh(true);
+    }
   });
 }
 
@@ -1089,6 +1094,41 @@ const wgExports: Record<string, Record<string, WireGuardExport>> = {};
 // so a background refresh does not snap them shut.
 const expandedCards = new Set<string>();
 let lastOwnerFetch = 0;
+
+type BackoffState = { failures: number; until: number };
+const ownerBackoff = new Map<string, BackoffState>();
+const peerBackoff = new Map<string, BackoffState>();
+const ingressBackoff = new Map<string, BackoffState>();
+const servicesBackoff = new Map<string, BackoffState>();
+const wgExportBackoff = new Map<string, BackoffState>();
+const refreshFlights = new Map<string, Promise<unknown>>();
+
+function singleFlight<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const existing = refreshFlights.get(key) as Promise<T> | undefined;
+  if (existing) return existing;
+  const p = fn().finally(() => {
+    if (refreshFlights.get(key) === p) refreshFlights.delete(key);
+  });
+  refreshFlights.set(key, p);
+  return p;
+}
+
+function backoffRemaining(map: Map<string, BackoffState>, key: string, force: boolean): number {
+  if (force) return 0;
+  const b = map.get(key);
+  return b && b.until > Date.now() ? b.until - Date.now() : 0;
+}
+
+function noteRefreshFailure(map: Map<string, BackoffState>, key: string): void {
+  const prev = map.get(key);
+  const failures = Math.min((prev?.failures ?? 0) + 1, 5);
+  map.set(key, { failures, until: Date.now() + Math.min(30000, 1000 * 2 ** failures) });
+}
+
+function noteRefreshSuccess(map: Map<string, BackoffState>, key: string): void {
+  map.delete(key);
+}
+
 async function refreshOwnerInfo(force = false) {
   const now = Date.now();
   if (!force && now - lastOwnerFetch < 4000) return;
@@ -1100,9 +1140,14 @@ async function refreshOwnerInfo(force = false) {
   const nets = (status.networks ?? []).filter((n) => n.serverState !== "gone");
   await Promise.all(
     nets.map(async (n) => {
+      if (backoffRemaining(ownerBackoff, n.networkId, force) > 0) return;
       try {
-        ownerInfo[n.networkId] = await withTimeout(backend.netinfo(n.networkId), 3000, "网络详情加载超时");
+        const info = await singleFlight(`owner:${n.networkId}`, () =>
+          withTimeout(backend.netinfo(n.networkId), 3000, "网络详情加载超时"));
+        ownerInfo[n.networkId] = info;
+        noteRefreshSuccess(ownerBackoff, n.networkId);
       } catch {
+        noteRefreshFailure(ownerBackoff, n.networkId);
         // Keep the last successful snapshot on a transient timeout; a cold
         // boot simply renders without owner enrichment until the next retry.
       }
@@ -1139,10 +1184,13 @@ async function refreshPeerSubnets(force = false) {
   if (!status) return;
   await Promise.all(
     (status.networks ?? []).map(async (n) => {
+      if (backoffRemaining(peerBackoff, n.networkId, force) > 0) return;
       try {
-        const r = await withTimeout(backend.peers(n.networkId), 3000, "成员信息加载超时");
+        const r = await singleFlight(`peers:${n.networkId}`, () =>
+          withTimeout(backend.peers(n.networkId), 3000, "成员信息加载超时"));
         peerDetails[n.networkId] = r;
         delete peerErrors[n.networkId];
+        noteRefreshSuccess(peerBackoff, n.networkId);
         const list = r.peers ?? [];
         const selfOnline = r.self ? !!r.self.online : false;
         peerSummary[n.networkId] = {
@@ -1150,6 +1198,7 @@ async function refreshPeerSubnets(force = false) {
           total: list.length + 1,
         };
       } catch (e) {
+        noteRefreshFailure(peerBackoff, n.networkId);
         // A slow/unreachable coordination request is often transient. Keep the
         // last successful snapshot instead of flashing a fatal error and
         // blanking the member cards.
@@ -5340,10 +5389,14 @@ async function refreshIngressInfo(force = false): Promise<void> {
   lastIngressFetch = now;
   const nets = (status?.networks ?? []).filter((n) => n.serverState !== "gone");
   await Promise.all(nets.map(async (n) => {
+    if (backoffRemaining(ingressBackoff, n.networkId, force) > 0) return;
     try {
-      ingressInfo[n.networkId] = await withTimeout(backend.ingressRoutes!(n.networkId), 3000, "公网访问加载超时");
+      ingressInfo[n.networkId] = await singleFlight(`ingress:${n.networkId}`, () =>
+        withTimeout(backend.ingressRoutes!(n.networkId), 3000, "公网访问加载超时"));
+      noteRefreshSuccess(ingressBackoff, n.networkId);
     } catch {
-      // Keep the last known list; retry on the next refresh.
+      noteRefreshFailure(ingressBackoff, n.networkId);
+      // Keep the last known list; retry after a bounded backoff.
     }
   }));
 }
@@ -5355,10 +5408,14 @@ async function refreshServicesInfo(force = false): Promise<void> {
   lastServicesFetch = now;
   const nets = (status?.networks ?? []).filter((n) => n.serverState !== "gone");
   await Promise.all(nets.map(async (n) => {
+    if (backoffRemaining(servicesBackoff, n.networkId, force) > 0) return;
     try {
-      servicesInfo[n.networkId] = await withTimeout(backend.services!(n.networkId), 3000, "快捷服务加载超时");
+      servicesInfo[n.networkId] = await singleFlight(`services:${n.networkId}`, () =>
+        withTimeout(backend.services!(n.networkId), 3000, "快捷服务加载超时"));
+      noteRefreshSuccess(servicesBackoff, n.networkId);
     } catch {
-      // Keep the last known list; retry on the next refresh.
+      noteRefreshFailure(servicesBackoff, n.networkId);
+      // Keep the last known list; retry after a bounded backoff.
     }
   }));
 }
@@ -5367,14 +5424,18 @@ async function refreshWireGuardExports(force = false): Promise<void> {
   if (!force && !status) return;
   const ownerNets = (status?.networks ?? []).filter((n) => n.owner);
   await Promise.all(ownerNets.map(async (n) => {
+    if (backoffRemaining(wgExportBackoff, n.networkId, force) > 0) return;
     try {
-      const items = await withTimeout(backend.wireguardExports(n.networkId), 3000, "WireGuard 配置加载超时");
+      const items = await singleFlight(`wgx:${n.networkId}`, () =>
+        withTimeout(backend.wireguardExports(n.networkId), 3000, "WireGuard 配置加载超时"));
       const m: Record<string, WireGuardExport> = {};
       for (const e of items) m[e.nodeId] = e;
       wgExports[n.networkId] = m;
+      noteRefreshSuccess(wgExportBackoff, n.networkId);
     } catch {
+      noteRefreshFailure(wgExportBackoff, n.networkId);
       // Keep the last successful map; the configuration lives in the daemon
-      // and will be retried on the next refresh.
+      // and will be retried after a bounded backoff.
     }
   }));
 }
@@ -6139,18 +6200,20 @@ function bindNetworkDetailEvents() {
       const nid = input.dataset.routeNid || detailNid || "";
       const cidr = input.dataset.routeCidr || "";
       if (!nid || !cidr) return;
-      input.disabled = true;
+      const enabled = input.checked;
+      const prevEnabled = !enabled;
+      applyRouteEnabledToCaches(nid, cidr, enabled);
+      renderNetworkDetail();
       try {
-        const enabled = input.checked;
         await backend.setRouteEnabled({ nid, cidr, enabled });
-        applyRouteEnabledToCaches(nid, cidr, enabled);
-        renderNetworkDetail();
+        toast(enabled ? "目标路由已启用" : "目标路由已关闭");
+        // Enrichment runs in the background with single-flight/backoff; it
+        // never blocks the toggle or the rest of the UI.
         void refreshAfterDeviceChange();
       } catch (err) {
-        input.checked = !input.checked;
+        applyRouteEnabledToCaches(nid, cidr, prevEnabled);
+        renderNetworkDetail();
         toast(String(err), "err");
-      } finally {
-        input.disabled = false;
       }
       return;
     }

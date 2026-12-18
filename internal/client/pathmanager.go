@@ -184,6 +184,11 @@ type directPeer struct {
 	lastPing     time.Time
 	lastProbeLog time.Time
 	probeRounds  int
+	// probeFailures/probeHoldUntil back off repeated unconfirmed or dead
+	// direct paths so one unreachable peer cannot trigger a 17-65 packet
+	// probe burst every ten seconds forever.
+	probeFailures  int
+	probeHoldUntil time.Time
 	// probedEndpoints remembers public endpoints actually probed recently so
 	// an ACK from the same NAT mapping can still be accepted after a NAT
 	// rebind without accepting an arbitrary source port on a shared IP.
@@ -1251,6 +1256,9 @@ func (pm *PathManager) maintainDirect(now time.Time) {
 			}
 			continue
 		}
+		if now.Before(dp.probeHoldUntil) {
+			continue
+		}
 		cands := filterDirectCandidates(pm.candidatesLocked(dp), hasV6)
 		if len(cands) == 0 {
 			continue
@@ -1626,6 +1634,8 @@ func (pm *PathManager) confirmDirectData(key uint64, addr *net.UDPAddr, now time
 	if !dp.confirmed {
 		dp.confirmed = true
 		dp.confirmSince = now
+		dp.probeFailures = 0
+		dp.probeHoldUntil = time.Time{}
 		log.Printf("path %s: DIRECT_CONFIRM peer=%s addr=%s kind=%s", pm.nid, pm.peerKeys[key], dp.addr, dp.kind)
 	}
 	dp.lastData = now
@@ -1633,11 +1643,22 @@ func (pm *PathManager) confirmDirectData(key uint64, addr *net.UDPAddr, now time
 }
 
 // demoteDirectLocked clears direct-path state after an unconfirmed probe or a
-// silent data path, returning traffic to the relay until the next probe.
+// silent data path, returning traffic to the relay until the next probe. The
+// next probe is delayed with exponential backoff after repeated failures.
 func (pm *PathManager) demoteDirectLocked(dp *directPeer, now time.Time) {
 	pm.resetDirectLocked(dp, now)
 	dp.lastData = time.Time{}
 	dp.lastProbe = time.Time{}
+	dp.probeFailures++
+	shift := dp.probeFailures - 1
+	if shift > 2 {
+		shift = 2
+	}
+	hold := time.Duration(1<<shift) * 10 * time.Second
+	if hold > 60*time.Second {
+		hold = 60 * time.Second
+	}
+	dp.probeHoldUntil = now.Add(hold)
 }
 
 // resetDirectLocked clears probe/data readiness while retaining candidate

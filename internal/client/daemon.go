@@ -385,6 +385,9 @@ type Daemon struct {
 	// syncMu serializes membership recovery so startup and an explicit
 	// refresh cannot rotate node tokens concurrently.
 	syncMu sync.Mutex
+	// provisionMu serializes create/join provisioning without holding d.mu
+	// across their coordination-server round trips.
+	provisionMu sync.Mutex
 	// syncKick throttles background membership resyncs triggered by auth/token
 	// errors from poll loops.
 	syncKick map[string]time.Time
@@ -457,6 +460,9 @@ type Daemon struct {
 	learnedRoutePrefixes map[string]map[string]map[string]int64 // nid -> targetID|domain -> prefix -> expiry
 	plannedBasePeers     map[string][]protocol.Node
 	routeApplyFallback   map[string]string
+	// routePrefixConflicts records, per network, prefixes skipped because
+	// another active local network already owns their OS route.
+	routePrefixConflicts map[string]map[string]string
 	// sameLANPeers caches, per network, target nodes that share this client's
 	// physical LAN. It is refreshed by the poll loop's route planner.
 	sameLANPeers map[string]map[string]bool
@@ -468,8 +474,14 @@ type Daemon struct {
 	singleActiveNetwork bool
 	// hostnameCache caches the machine hostname for device registration.
 	hostnameCache string
-	// dnsSig is the last applied .snet split-DNS configuration.
-	dnsSig string
+	// dnsWantedSig/dnsPendingSig/dnsAppliedSig track desired vs applied
+	// split-DNS settings. The worker applies them outside d.mu so a slow
+	// PowerShell/networksetup call never blocks Status or network toggles.
+	dnsWantedSig       string
+	dnsPendingSig      string
+	dnsAppliedSig      string
+	dnsPendingSettings []dnsSetting
+	dnsWorkerRunning   bool
 	// keyRotationStop signals the periodic key-rotation goroutine to exit.
 	keyRotationStop chan struct{}
 	// keyRotating guards against concurrent rotations (loop tick vs manual
@@ -488,6 +500,11 @@ type Daemon struct {
 	// endpointPubRunning single-flights asynchronous local-endpoint reports.
 	endpointPubMu      sync.Mutex
 	endpointPubRunning map[string]bool
+	// relayCapabilityRunning/pending coalesce gateway capability reports so a
+	// slow server does not accumulate one 30-second request burst per caller.
+	relayCapabilityMu      sync.Mutex
+	relayCapabilityRunning bool
+	relayCapabilityPending bool
 
 	// Last aggregate counters used to derive real-time speeds for /ctl/status.
 	lastStatusAt time.Time
@@ -520,7 +537,8 @@ func NewDaemonAt(cfg *Config, configPath string) *Daemon {
 		relayServed:          make(map[string]string),
 		retryPending:         make(map[string]struct{}),
 		retryAttempts:        make(map[string]int),
-		routeWake:            make(chan struct{}, 1),
+		routeWake:            make(chan struct{}),
+		routePrefixConflicts: make(map[string]map[string]string),
 		suffixRoutes:         make(map[string][]suffixRouteTarget),
 		suffixRoutesSig:      make(map[string]string),
 		learnedRoutePrefixes: make(map[string]map[string]map[string]int64),
@@ -858,6 +876,55 @@ func (d *Daemon) apiForServerLocked(server string) (*apiClient, error) {
 	return newAPIClient(server, d.ctx), nil
 }
 
+// networkAPISnapshot captures everything a control operation needs from a
+// network so its remote HTTP call can run without holding d.mu. A slow or
+// unreachable coordination server must never stall Status or other controls.
+type networkAPISnapshot struct {
+	api      *apiClient
+	server   string
+	token    string
+	nodeID   string
+	deviceID string
+	owner    bool
+}
+
+func (d *Daemon) networkAPISnapshot(nid string) (networkAPISnapshot, error) {
+	return d.networkAPISnapshotContext(nil, nid)
+}
+
+func (d *Daemon) networkAPISnapshotContext(ctx context.Context, nid string) (networkAPISnapshot, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	nc := d.cfg.Networks[nid]
+	if nc == nil {
+		return networkAPISnapshot{}, fmt.Errorf("网络 %s 未找到", nid)
+	}
+	api, server, err := d.apiForNetworkLocked(nid)
+	if err != nil {
+		return networkAPISnapshot{}, err
+	}
+	if ctx != nil {
+		api = api.withContext(ctx)
+	}
+	return networkAPISnapshot{
+		api:      api,
+		server:   server,
+		token:    nc.Token,
+		nodeID:   nc.NodeID,
+		deviceID: d.cfg.DeviceID,
+		owner:    nc.Owner,
+	}, nil
+}
+
+// networkTokenCurrentLocked reports whether nid still exists with the token
+// used for a remote call. Remote results are discarded when the network was
+// removed, re-joined or had its token rotated while the call was in flight.
+// Caller must hold d.mu.
+func (d *Daemon) networkTokenCurrentLocked(nid, token string) bool {
+	nc := d.cfg.Networks[nid]
+	return nc != nil && nc.Token == token
+}
+
 func (d *Daemon) publicKeyLocked() string {
 	return pubKeyB64FromPrivHex(d.cfg.PrivateKey)
 }
@@ -1193,8 +1260,8 @@ func (d *Daemon) VerifyCreateCode(serverAddr, code string) error {
 // Optional share metadata (description, tags, visibility) may be passed via
 // the variadic shareOpt, keeping existing callers source-compatible.
 func (d *Daemon) Create(serverAddr string, port int, name, subnet string, approvalRequired bool, opts ...shareOpt) (protocol.CreateNetworkResp, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	d.provisionMu.Lock()
+	defer d.provisionMu.Unlock()
 
 	var so shareOpt
 	for _, o := range opts {
@@ -1221,21 +1288,25 @@ func (d *Daemon) Create(serverAddr string, port int, name, subnet string, approv
 		}
 	}
 
+	d.mu.Lock()
 	serverAddr = normalizeServer(strings.TrimSpace(serverAddr))
 	if serverAddr == "" {
 		serverAddr = normalizeServer(strings.TrimSpace(d.cfg.DefaultServerURL))
 	}
 	if serverAddr == "" {
+		d.mu.Unlock()
 		return protocol.CreateNetworkResp{}, errors.New("未配置默认协调服务器，请先在设置中填写")
 	}
 	if err := d.ensureKeys(port); err != nil {
+		d.mu.Unlock()
 		return protocol.CreateNetworkResp{}, err
 	}
 	api, err := d.apiForServerLocked(serverAddr)
+	d.mu.Unlock()
 	if err != nil {
 		return protocol.CreateNetworkResp{}, err
 	}
-	if err := d.ensureDeviceIDUniqueLocked(api); err != nil {
+	if err := d.ensureDeviceIDUnique(api); err != nil {
 		return protocol.CreateNetworkResp{}, err
 	}
 	// Reject an explicitly chosen subnet that collides with this machine's real
@@ -1260,7 +1331,10 @@ func (d *Daemon) Create(serverAddr string, port int, name, subnet string, approv
 	policy, policyErr := api.NetworkCreationPolicy()
 	usedSaved := false
 	if policyErr == nil && policy.Mode == protocol.NetworkCreationCode && createCode == "" {
-		if saved, ok := d.cfg.SavedCreateCode(serverAddr); ok && saved.Code != "" && saved.UpdatedAt == policy.UpdatedAt {
+		d.mu.Lock()
+		saved, ok := d.cfg.SavedCreateCode(serverAddr)
+		d.mu.Unlock()
+		if ok && saved.Code != "" && saved.UpdatedAt == policy.UpdatedAt {
 			createCode = saved.Code
 			usedSaved = true
 		} else {
@@ -1272,27 +1346,38 @@ func (d *Daemon) Create(serverAddr string, port int, name, subnet string, approv
 		dnsLabel = *so.dnsLabel
 	}
 	dnsEnabled := so.dnsEnabled != nil && *so.dnsEnabled
-	resp, err := api.CreateNetwork(d.publicKeyLocked(), d.cfg.DeviceID, name, subnet, approvalRequired, desc, so.tags, vis, so.allowOverlap, createCode, dnsLabel, dnsEnabled)
+	d.mu.Lock()
+	publicKey := d.publicKeyLocked()
+	deviceID := d.cfg.DeviceID
+	d.mu.Unlock()
+	resp, err := api.CreateNetwork(publicKey, deviceID, name, subnet, approvalRequired, desc, so.tags, vis, so.allowOverlap, createCode, dnsLabel, dnsEnabled)
 	if err != nil {
 		var se *httpStatusErr
 		if usedSaved && errors.As(err, &se) && se.code == http.StatusUnauthorized {
+			d.mu.Lock()
 			if d.cfg.ClearSavedCreateCode(serverAddr) {
 				_ = d.save()
 			}
+			d.mu.Unlock()
 		}
 		return resp, err
 	}
 	if policyErr == nil && policy.Mode == protocol.NetworkCreationCode && createCode != "" {
+		d.mu.Lock()
 		if d.cfg.SetSavedCreateCode(serverAddr, createCode, policy.UpdatedAt) {
 			if err := d.save(); err != nil {
 				log.Printf("save remembered create code %s: %v", serverAddr, err)
 			}
 		}
+		d.mu.Unlock()
 	}
+	d.mu.Lock()
 	if err := d.attachWithIdentity(resp.NetworkID, name, resp.NodeID, resp.IP, resp.Token, resp.PairingCode, resp.Subnet, true, serverAddr, resp.SnetServID); err != nil {
+		d.mu.Unlock()
 		return resp, err
 	}
 	resp.Link = d.inviteLinkLocked(resp.NetworkID, resp.PairingCode, name)
+	d.mu.Unlock()
 	// Post-create reconciliation and relay-capability reporting can block on
 	// the coordination server. Do them after the HTTP response has had time to
 	// flush, otherwise a slow server makes the client's create request appear
@@ -1307,54 +1392,68 @@ func (d *Daemon) Create(serverAddr string, port int, name, subnet string, approv
 func (d *Daemon) finishCreateAsync(nid string) {
 	time.Sleep(100 * time.Millisecond)
 	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.cfg.Networks[nid] == nil {
+	exists := d.cfg.Networks[nid] != nil
+	d.mu.Unlock()
+	if !exists {
 		return
 	}
-	d.reconcileOwnership(nid)
-	d.publishRelayCapabilityLocked()
+	d.reconcileOwnershipAsync(nid)
+	d.publishRelayCapabilityAsync()
 }
 
 // Join joins an existing network by nid + pairing code.
 func (d *Daemon) Join(serverAddr string, port int, nid, code string) (protocol.JoinResp, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	d.provisionMu.Lock()
+	defer d.provisionMu.Unlock()
 
+	d.mu.Lock()
 	if strings.TrimSpace(serverAddr) == "" {
 		serverAddr = constants.DefaultServer
 	} else {
 		serverAddr = normalizeServer(serverAddr)
 	}
 	if err := d.ensureKeys(port); err != nil {
+		d.mu.Unlock()
 		return protocol.JoinResp{}, err
 	}
 	api, err := d.apiForServerLocked(serverAddr)
+	d.mu.Unlock()
 	if err != nil {
 		return protocol.JoinResp{}, err
 	}
-	if err := d.ensureDeviceIDUniqueLocked(api); err != nil {
+	if err := d.ensureDeviceIDUnique(api); err != nil {
 		return protocol.JoinResp{}, err
 	}
-	resp, err := api.Join(nid, code, d.publicKeyLocked(), d.cfg.DeviceID)
+	d.mu.Lock()
+	publicKey := d.publicKeyLocked()
+	deviceID := d.cfg.DeviceID
+	d.mu.Unlock()
+	resp, err := api.Join(nid, code, publicKey, deviceID)
 	if err != nil {
 		return resp, err
 	}
 	if resp.Status == "pending" {
+		d.mu.Lock()
+		defer d.mu.Unlock()
 		if _, ok := d.cfg.Networks[resp.NetworkID]; ok {
 			return resp, fmt.Errorf("本机已加入网络 %s", resp.NetworkID)
 		}
 		return resp, d.registerPendingLocked(resp, serverAddr)
 	}
+	d.mu.Lock()
 	if _, ok := d.cfg.Networks[resp.NetworkID]; ok {
+		d.mu.Unlock()
 		return resp, fmt.Errorf("本机已加入网络 %s", resp.NetworkID)
 	}
-	if err := d.attachWithIdentity(resp.NetworkID, resp.Name, resp.NodeID, resp.IP, resp.Token, "", resp.Subnet, false, serverAddr, resp.SnetServID); err != nil {
+	err = d.attachWithIdentity(resp.NetworkID, resp.Name, resp.NodeID, resp.IP, resp.Token, "", resp.Subnet, false, serverAddr, resp.SnetServID)
+	d.mu.Unlock()
+	if err != nil {
 		return resp, err
 	}
-	d.reconcileOwnership(resp.NetworkID)
+	d.reconcileOwnershipAsync(resp.NetworkID)
 	// Tell the server whether this device can act as a relay gateway, so a
 	// route delegated to it can become active.
-	d.publishRelayCapabilityLocked()
+	d.publishRelayCapabilityAsync()
 	return resp, nil
 }
 
@@ -1468,10 +1567,10 @@ func (d *Daemon) pendingLoop(pendingID string, stop chan struct{}) {
 			delete(d.cfg.PendingJoins, pendingID)
 			delete(d.pendingRuns, pendingID)
 			_ = d.save()
-			d.reconcileOwnership(status.NetworkID)
-			// Report the relay gateway capability for the newly joined network.
-			d.publishRelayCapabilityLocked()
 			d.mu.Unlock()
+			d.reconcileOwnershipAsync(status.NetworkID)
+			// Report the relay gateway capability for the newly joined network.
+			d.publishRelayCapabilityAsync()
 			log.Printf("pending %s approved, joined %s", pendingID, status.NetworkID)
 			return
 		case "denied":
@@ -1497,26 +1596,33 @@ func (d *Daemon) pendingLoop(pendingID string, stop chan struct{}) {
 // CancelPending stops waiting for approval and drops the pending request.
 func (d *Daemon) CancelPending(pendingID string) error {
 	d.mu.Lock()
-	defer d.mu.Unlock()
 	pj := d.cfg.PendingJoins[pendingID]
 	if pj == nil {
+		d.mu.Unlock()
 		return fmt.Errorf("待批准请求 %s 未找到", pendingID)
 	}
 	server := pj.SnetServURL
 	if strings.TrimSpace(server) == "" {
 		server = constants.DefaultServer
 	}
+	deviceID := d.cfg.DeviceID
 	api, apiErr := d.apiForServerLocked(server)
+	d.mu.Unlock()
 	if apiErr != nil {
 		return fmt.Errorf("取消加入请求失败: %w", apiErr)
 	}
-	if err := api.CancelPending(pendingID, d.cfg.DeviceID); err != nil {
+	if err := api.CancelPending(pendingID, deviceID); err != nil {
 		var se *httpStatusErr
 		// 404 means the server already removed/approved it; local cleanup can
 		// still proceed. Any other error must be surfaced so the user can retry.
 		if !errors.As(err, &se) || (se.code != 404 && se.code != 401) {
 			return fmt.Errorf("取消加入请求失败: %w", err)
 		}
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.cfg.PendingJoins[pendingID] == nil {
+		return nil
 	}
 	if stop := d.pendingRuns[pendingID]; stop != nil {
 		close(stop)
@@ -1667,18 +1773,35 @@ func (d *Daemon) ensureRecoveryTokenLocked(nc *NetworkCfg) {
 	}
 }
 
-// ensureDeviceIDUniqueLocked verifies with the server that a freshly generated
+// ensureDeviceIDUnique verifies with the server that a freshly generated
 // identity is unused. A 400 collision response triggers regeneration and a
 // retry; every other error is returned to the caller so a network is never
-// created under an unverified fresh identity. Caller must hold d.mu.
-func (d *Daemon) ensureDeviceIDUniqueLocked(api *apiClient) error {
-	if !d.deviceIDFresh || d.cfg.DeviceID == "" {
+// created under an unverified fresh identity. The HTTP call runs without d.mu.
+func (d *Daemon) ensureDeviceIDUnique(api *apiClient) error {
+	d.mu.Lock()
+	fresh := d.deviceIDFresh
+	deviceID := d.cfg.DeviceID
+	d.mu.Unlock()
+	if !fresh || deviceID == "" {
 		return nil
 	}
 	for attempt := 0; attempt < 8; attempt++ {
-		err := api.RegisterDeviceFresh(d.cfg.DeviceID, d.publicKeyLocked(), d.hostnameLocked())
+		d.mu.Lock()
+		if !d.deviceIDFresh {
+			d.mu.Unlock()
+			return nil
+		}
+		deviceID = d.cfg.DeviceID
+		pub := d.publicKeyLocked()
+		hostname := d.hostnameLocked()
+		d.mu.Unlock()
+		err := api.RegisterDeviceFresh(deviceID, pub, hostname)
 		if err == nil {
-			d.deviceIDFresh = false
+			d.mu.Lock()
+			if d.cfg.DeviceID == deviceID {
+				d.deviceIDFresh = false
+			}
+			d.mu.Unlock()
 			return nil
 		}
 		var se *httpStatusErr
@@ -1692,14 +1815,24 @@ func (d *Daemon) ensureDeviceIDUniqueLocked(api *apiClient) error {
 		if !validDeviceID(id) {
 			continue
 		}
+		d.mu.Lock()
+		if d.cfg.DeviceID != deviceID {
+			d.mu.Unlock()
+			continue
+		}
 		d.cfg.DeviceID = id
+		var saveErr error
 		if d.deviceIDFile != "" {
 			if err := SaveDeviceKeypair(d.deviceIDFile, id, d.cfg.PrivateKey, d.cfg.RecoveryToken); err != nil {
-				return err
+				saveErr = err
 			}
 		}
-		if err := d.save(); err != nil {
-			return err
+		if saveErr == nil {
+			saveErr = d.save()
+		}
+		d.mu.Unlock()
+		if saveErr != nil {
+			return saveErr
 		}
 	}
 	return fmt.Errorf("could not allocate a unique device id")
@@ -3070,9 +3203,12 @@ func (d *Daemon) pollLoop(nid string) {
 	first := true
 	for {
 		if !first {
+			d.mu.Lock()
+			wake := d.routeWake
+			d.mu.Unlock()
 			select {
 			case <-ticker.C:
-			case <-d.routeWake:
+			case <-wake:
 			case <-d.ctx.Done():
 				return
 			}
@@ -4064,6 +4200,7 @@ func (d *Daemon) leaveLocked(nid string) {
 	d.applyLANNATLocked()
 	d.applyRelayGatewayLocked()
 	d.refreshOpenWRTInputRulesLocked()
+	d.broadcastRouteWakeLocked()
 }
 
 // Poke sends a few UDP datagrams to a peer's virtual IP. The packets are
@@ -4187,21 +4324,19 @@ func (d *Daemon) Rejoin(nid string) error {
 // the network entirely.
 func (d *Daemon) Remove(nid string) error {
 	d.mu.Lock()
-	defer func() {
-		d.mu.Unlock()
-		d.syncDNSConfigs()
-	}()
-
 	nc := d.cfg.Networks[nid]
 	if nc == nil {
+		d.mu.Unlock()
 		return fmt.Errorf("网络 %s 未找到", nid)
 	}
-	d.leaveLocked(nid)
 	api, _, err := d.apiForNetworkLocked(nid)
+	token := nc.Token
+	nodeID := nc.NodeID
+	d.mu.Unlock()
 	if err != nil {
 		return err
 	}
-	if err := api.RemoveNode(nid, nc.NodeID, nc.Token); err != nil {
+	if err := api.RemoveNode(nid, nodeID, token); err != nil {
 		// 404: the node was already gone on the server (network deleted by owner).
 		// 401: the node was kicked and its token invalidated — server-side cleanup
 		// already happened. In either case proceed with local cleanup. Any other
@@ -4212,9 +4347,18 @@ func (d *Daemon) Remove(nid string) error {
 			return fmt.Errorf("remove node %s from server: %w", nid, err)
 		}
 	}
+	d.mu.Lock()
+	if !d.networkTokenCurrentLocked(nid, token) {
+		d.mu.Unlock()
+		return nil
+	}
+	d.leaveLocked(nid)
 	delete(d.cfg.Networks, nid)
 	delete(d.serverState, nid)
-	return d.save()
+	err = d.save()
+	d.mu.Unlock()
+	d.syncDNSConfigs()
+	return err
 }
 
 // SetOfficialHub enables or disables the coordination server's official relay
@@ -4263,12 +4407,6 @@ func (d *Daemon) SetOfficialHub(nid string, enabled bool) error {
 // every member's IP on the server; this node itself picks the new IP up via
 // the poll loop.
 func (d *Daemon) UpdateSettings(nid, name, subnet string, approvalRequired *bool, opts ...shareOpt) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	nc := d.cfg.Networks[nid]
-	if nc == nil {
-		return fmt.Errorf("网络 %s 未找到", nid)
-	}
 	var so shareOpt
 	for _, o := range opts {
 		if o.description != nil {
@@ -4287,40 +4425,70 @@ func (d *Daemon) UpdateSettings(nid, name, subnet string, approvalRequired *bool
 			so.dnsEnabled = o.dnsEnabled
 		}
 	}
+	d.mu.Lock()
+	nc := d.cfg.Networks[nid]
+	if nc == nil {
+		d.mu.Unlock()
+		return fmt.Errorf("网络 %s 未找到", nid)
+	}
 	if subnet != "" && subnet != nc.Subnet {
 		for other, oc := range d.cfg.Networks {
 			if other != nid && subnetsOverlap(subnet, oc.Subnet) {
+				d.mu.Unlock()
 				return fmt.Errorf("网段 %s 与已加入网络 %s（%s）冲突", subnet, other, oc.Subnet)
 			}
 		}
 	}
 	api, _, err := d.apiForNetworkLocked(nid)
 	if err != nil {
+		d.mu.Unlock()
 		return err
 	}
-	if err := api.UpdateNetworkSettings(nid, nc.Token, name, subnet, approvalRequired, so.description, so.tags, so.visibility, so.dnsLabel, so.dnsEnabled); err != nil {
+	token := nc.Token
+	d.mu.Unlock()
+
+	if err := api.UpdateNetworkSettings(nid, token, name, subnet, approvalRequired, so.description, so.tags, so.visibility, so.dnsLabel, so.dnsEnabled); err != nil {
 		return wrapNetGone(err)
 	}
+
+	d.mu.Lock()
+	cur := d.cfg.Networks[nid]
+	if cur == nil || cur.Token != token {
+		d.mu.Unlock()
+		return nil
+	}
 	if name != "" {
-		nc.Name = name
+		cur.Name = name
 	}
 	if subnet != "" {
-		nc.Subnet = subnet
+		cur.Subnet = subnet
 	}
 	if so.dnsLabel != nil {
-		nc.DNSDomain = strings.TrimSpace(*so.dnsLabel) + ".snet"
+		cur.DNSDomain = strings.TrimSpace(*so.dnsLabel) + ".snet"
 	}
+	saveErr := d.save()
+	d.mu.Unlock()
+	if saveErr != nil {
+		return saveErr
+	}
+
 	// Enabling .snet may auto-generate the subdomain and Hub DNS IP on the
 	// server. Pull the authoritative values now so the very next status
-	// refresh (and the quick-services enable flow) sees the new domain
-	// without waiting for the background peer sync.
+	// refresh (and the quick-services enable flow) sees the new domain without
+	// waiting for the background peer sync. This round trip also runs outside
+	// d.mu so an unreachable server cannot stall Status.
 	if so.dnsLabel != nil || so.dnsEnabled != nil {
-		if st, perr := api.PeersState(nid, nc.Token, false); perr == nil {
-			nc.DNSDomain = st.DNSDomain
-			nc.DNSIP = st.DNSIP
+		if st, perr := api.PeersState(nid, token, false); perr == nil {
+			d.mu.Lock()
+			if cur := d.cfg.Networks[nid]; cur != nil && cur.Token == token {
+				cur.DNSDomain = st.DNSDomain
+				cur.DNSIP = st.DNSIP
+				saveErr = d.save()
+			}
+			d.mu.Unlock()
 		}
 	}
-	return d.save()
+	return saveErr
 }
 
 // coordinationDomainSuffix returns the registrable domain of a coordination
@@ -4349,107 +4517,79 @@ func ingressDomainHitsCoordination(serverURL, domain string) bool {
 
 // IngressRoutes returns the owner's public ingress mappings.
 func (d *Daemon) IngressRoutes(nid string) ([]protocol.IngressRoute, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	nc := d.cfg.Networks[nid]
-	if nc == nil {
-		return nil, fmt.Errorf("网络 %s 未找到", nid)
-	}
-	api, _, err := d.apiForNetworkLocked(nid)
+	return d.IngressRoutesContext(nil, nid)
+}
+
+func (d *Daemon) IngressRoutesContext(ctx context.Context, nid string) ([]protocol.IngressRoute, error) {
+	snap, err := d.networkAPISnapshotContext(ctx, nid)
 	if err != nil {
 		return nil, err
 	}
-	return api.IngressRoutes(nid, nc.Token)
+	return snap.api.IngressRoutes(nid, snap.token)
 }
 
 func (d *Daemon) CreateIngress(nid string, req protocol.CreateIngressReq) (protocol.IngressRoute, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	nc := d.cfg.Networks[nid]
-	if nc == nil {
-		return protocol.IngressRoute{}, fmt.Errorf("网络 %s 未找到", nid)
-	}
-	if req.Domain != "" && ingressDomainHitsCoordination(serverForConfig(nc), req.Domain) {
-		return protocol.IngressRoute{}, fmt.Errorf("不能使用协调服务器域名或其子域名")
-	}
-	api, _, err := d.apiForNetworkLocked(nid)
+	snap, err := d.networkAPISnapshot(nid)
 	if err != nil {
 		return protocol.IngressRoute{}, err
 	}
-	return api.CreateIngress(nid, nc.Token, req)
+	if req.Domain != "" && ingressDomainHitsCoordination(snap.server, req.Domain) {
+		return protocol.IngressRoute{}, fmt.Errorf("不能使用协调服务器域名或其子域名")
+	}
+	return snap.api.CreateIngress(nid, snap.token, req)
 }
 
 func (d *Daemon) UpdateIngress(nid, routeID, targetNodeID string, req protocol.UpdateIngressReq) (protocol.IngressRoute, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	nc := d.cfg.Networks[nid]
-	if nc == nil {
-		return protocol.IngressRoute{}, fmt.Errorf("网络 %s 未找到", nid)
-	}
-	if req.Domain != "" && ingressDomainHitsCoordination(serverForConfig(nc), req.Domain) {
-		return protocol.IngressRoute{}, fmt.Errorf("不能使用协调服务器域名或其子域名")
-	}
-	api, _, err := d.apiForNetworkLocked(nid)
+	snap, err := d.networkAPISnapshot(nid)
 	if err != nil {
 		return protocol.IngressRoute{}, err
 	}
-	return api.UpdateIngress(nid, nc.Token, routeID, targetNodeID, req)
+	if req.Domain != "" && ingressDomainHitsCoordination(snap.server, req.Domain) {
+		return protocol.IngressRoute{}, fmt.Errorf("不能使用协调服务器域名或其子域名")
+	}
+	return snap.api.UpdateIngress(nid, snap.token, routeID, targetNodeID, req)
 }
 
 func (d *Daemon) DeleteIngress(nid, routeID string) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	nc := d.cfg.Networks[nid]
-	if nc == nil {
-		return fmt.Errorf("网络 %s 未找到", nid)
-	}
-	api, _, err := d.apiForNetworkLocked(nid)
+	snap, err := d.networkAPISnapshot(nid)
 	if err != nil {
 		return err
 	}
-	return api.DeleteIngress(nid, nc.Token, routeID)
+	return snap.api.DeleteIngress(nid, snap.token, routeID)
 }
 
 func (d *Daemon) SetIngressAllowed(nid string, allow bool) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	nc := d.cfg.Networks[nid]
-	if nc == nil {
-		return fmt.Errorf("网络 %s 未找到", nid)
-	}
-	api, _, err := d.apiForNetworkLocked(nid)
+	snap, err := d.networkAPISnapshot(nid)
 	if err != nil {
 		return err
 	}
-	return api.SetIngressAllowed(nid, nc.Token, nc.NodeID, allow)
+	return snap.api.SetIngressAllowed(nid, snap.token, snap.nodeID, allow)
 }
 
 // SetNodeRole updates a peer node's role within a network this node owns.
 func (d *Daemon) SetNodeRole(nid, nodeID, role string) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	nc := d.cfg.Networks[nid]
-	if nc == nil {
-		return fmt.Errorf("网络 %s 未找到", nid)
-	}
-	api, _, err := d.apiForNetworkLocked(nid)
+	snap, err := d.networkAPISnapshot(nid)
 	if err != nil {
 		return err
 	}
-	if err := api.SetNodeRole(nid, nc.Token, nodeID, role); err != nil {
+	if err := snap.api.SetNodeRole(nid, snap.token, nodeID, role); err != nil {
 		return wrapNetGone(err)
 	}
 	// Reflect an ownership transfer immediately. Without this the status
 	// endpoint would keep reporting owner=true until the next peer poll
 	// reconciles the role, and the UI would still show creator controls.
 	if strings.EqualFold(role, "owner") {
-		isSelf := nodeID == nc.NodeID
-		if nc.Owner != isSelf {
-			nc.Owner = isSelf
-			if err := d.save(); err != nil {
-				log.Printf("save local owner after transfer %s: %v", nid, err)
+		d.mu.Lock()
+		if cur := d.cfg.Networks[nid]; cur != nil && cur.Token == snap.token {
+			isSelf := nodeID == cur.NodeID
+			if cur.Owner != isSelf {
+				cur.Owner = isSelf
+				if err := d.save(); err != nil {
+					log.Printf("save local owner after transfer %s: %v", nid, err)
+				}
 			}
 		}
+		d.mu.Unlock()
 	}
 	return nil
 }
@@ -4727,47 +4867,70 @@ func (d *Daemon) publishRelayCapabilityLocked() {
 // the caller. The HTTP calls run outside the daemon lock so a slow server
 // cannot stall the control API or the daemon startup.
 func (d *Daemon) publishRelayCapabilityAsync() {
+	d.relayCapabilityMu.Lock()
+	if d.relayCapabilityRunning {
+		d.relayCapabilityPending = true
+		d.relayCapabilityMu.Unlock()
+		return
+	}
+	d.relayCapabilityRunning = true
+	d.relayCapabilityMu.Unlock()
 	go func() {
-		d.mu.Lock()
-		subnets := relayGatewaySubnets(d.cfg.Networks)
-		sort.Strings(subnets)
-		key := strings.Join(subnets, ",")
-		applied := relayGatewaySupported() && d.cfg.RelayAllowed() && d.relayErr == "" &&
-			len(subnets) > 0 && d.relayGatewayPendingKey == "" && d.relayGatewayKey == key && !d.relayGatewayClean
-		allow := applied
-		relayErr := d.relayErr
-		if !relayGatewaySupported() {
-			relayErr = "当前系统不支持中继网络模式"
-		}
-		type target struct {
-			nid    string
-			token  string
-			server string
-		}
-		var targets []target
-		for nid, nc := range d.cfg.Networks {
-			if nc == nil {
+		for {
+			d.publishRelayCapabilityOnce()
+			d.relayCapabilityMu.Lock()
+			if d.relayCapabilityPending {
+				d.relayCapabilityPending = false
+				d.relayCapabilityMu.Unlock()
 				continue
 			}
-			targets = append(targets, target{nid: nid, token: nc.Token, server: d.serverForConfigLocked(nc)})
-		}
-		d.mu.Unlock()
-		for _, t := range targets {
-			api, err := d.apiForServerLocked(t.server)
-			if err != nil {
-				log.Printf("report relay capability %s: %v", t.nid, err)
-				continue
-			}
-			if err := api.SetRelayCapability(t.nid, t.token, allow, relayErr); err != nil {
-				var se *httpStatusErr
-				// Startup may briefly race a token refresh; 401 is retried by
-				// the heartbeat after SyncNetworks and should not spam the log.
-				if !errors.As(err, &se) || se.code != http.StatusUnauthorized {
-					log.Printf("report relay capability %s: %v", t.nid, err)
-				}
-			}
+			d.relayCapabilityRunning = false
+			d.relayCapabilityMu.Unlock()
+			return
 		}
 	}()
+}
+
+func (d *Daemon) publishRelayCapabilityOnce() {
+	d.mu.Lock()
+	subnets := relayGatewaySubnets(d.cfg.Networks)
+	sort.Strings(subnets)
+	key := strings.Join(subnets, ",")
+	applied := relayGatewaySupported() && d.cfg.RelayAllowed() && d.relayErr == "" &&
+		len(subnets) > 0 && d.relayGatewayPendingKey == "" && d.relayGatewayKey == key && !d.relayGatewayClean
+	allow := applied
+	relayErr := d.relayErr
+	if !relayGatewaySupported() {
+		relayErr = "当前系统不支持中继网络模式"
+	}
+	type target struct {
+		nid    string
+		token  string
+		server string
+	}
+	var targets []target
+	for nid, nc := range d.cfg.Networks {
+		if nc == nil {
+			continue
+		}
+		targets = append(targets, target{nid: nid, token: nc.Token, server: d.serverForConfigLocked(nc)})
+	}
+	d.mu.Unlock()
+	for _, t := range targets {
+		api, err := d.apiForServerLocked(t.server)
+		if err != nil {
+			log.Printf("report relay capability %s: %v", t.nid, err)
+			continue
+		}
+		if err := api.SetRelayCapability(t.nid, t.token, allow, relayErr); err != nil {
+			var se *httpStatusErr
+			// Startup may briefly race a token refresh; 401 is retried by
+			// the heartbeat after SyncNetworks and should not spam the log.
+			if !errors.As(err, &se) || se.code != http.StatusUnauthorized {
+				log.Printf("report relay capability %s: %v", t.nid, err)
+			}
+		}
+	}
 }
 
 // SetRelayOptions updates the two relay switches of this device:
@@ -4957,81 +5120,62 @@ func (d *Daemon) publishDeviceNameAsync() {
 
 // RenameNetworkDevice lets the network owner rename another member's device.
 func (d *Daemon) RenameNetworkDevice(nid, nodeID, name string) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	nc := d.cfg.Networks[nid]
-	if nc == nil {
-		return fmt.Errorf("网络 %s 未找到", nid)
-	}
-	api, _, err := d.apiForNetworkLocked(nid)
+	snap, err := d.networkAPISnapshot(nid)
 	if err != nil {
 		return err
 	}
-	return wrapNetGone(api.RenameNetworkDevice(nid, nodeID, nc.Token, name))
+	return wrapNetGone(snap.api.RenameNetworkDevice(nid, nodeID, snap.token, name))
 }
 
 // SetNodeIP lets the network owner change a member's virtual IPv4 address.
 func (d *Daemon) SetNodeIP(nid, nodeID, ip string) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	nc := d.cfg.Networks[nid]
-	if nc == nil {
-		return fmt.Errorf("网络 %s 未找到", nid)
-	}
-	api, _, err := d.apiForNetworkLocked(nid)
+	snap, err := d.networkAPISnapshot(nid)
 	if err != nil {
 		return err
 	}
-	return wrapNetGone(api.SetNodeIP(nid, nodeID, nc.Token, ip))
+	return wrapNetGone(snap.api.SetNodeIP(nid, nodeID, snap.token, ip))
 }
 
 // Gateways returns gateway candidates for a network the caller owns.
 func (d *Daemon) Gateways(nid string) ([]protocol.GatewayInfo, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	nc := d.cfg.Networks[nid]
-	if nc == nil {
-		return nil, fmt.Errorf("网络 %s 未找到", nid)
-	}
-	api, _, err := d.apiForNetworkLocked(nid)
+	snap, err := d.networkAPISnapshot(nid)
 	if err != nil {
 		return nil, err
 	}
-	return api.Gateways(nid, nc.Token)
+	return snap.api.Gateways(nid, snap.token)
 }
 
 // WireGuardConfig exports a standard WireGuard configuration through the
 // selected gateway node. The private key is persisted only in the local daemon
 // config so it can be shown again from the device card.
 func (d *Daemon) WireGuardConfig(nid, gatewayNodeID string) (string, string, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	nc := d.cfg.Networks[nid]
-	if nc == nil {
-		return "", "", fmt.Errorf("网络 %s 未找到", nid)
-	}
-	api, _, err := d.apiForNetworkLocked(nid)
+	snap, err := d.networkAPISnapshot(nid)
 	if err != nil {
 		return "", "", err
 	}
-	cfg, nodeID, err := api.WireGuardConfig(nid, nc.Token, gatewayNodeID)
+	cfg, nodeID, err := snap.api.WireGuardConfig(nid, snap.token, gatewayNodeID)
 	if err != nil {
 		return "", "", err
 	}
 	if nodeID != "" {
-		if d.cfg.WireGuardExports == nil {
-			d.cfg.WireGuardExports = make(map[string]WireGuardExport)
+		d.mu.Lock()
+		if cur := d.cfg.Networks[nid]; cur != nil && cur.Token == snap.token {
+			if d.cfg.WireGuardExports == nil {
+				d.cfg.WireGuardExports = make(map[string]WireGuardExport)
+			}
+			d.cfg.WireGuardExports[nid+"/"+nodeID] = WireGuardExport{
+				NodeID:        nodeID,
+				NetworkID:     nid,
+				GatewayNodeID: gatewayNodeID,
+				Config:        cfg,
+				CreatedAt:     time.Now().UTC().Format(time.RFC3339),
+			}
+			if saveErr := d.save(); saveErr != nil {
+				d.mu.Unlock()
+				return "", "", saveErr
+			}
 		}
-		d.cfg.WireGuardExports[nid+"/"+nodeID] = WireGuardExport{
-			NodeID:        nodeID,
-			NetworkID:     nid,
-			GatewayNodeID: gatewayNodeID,
-			Config:        cfg,
-			CreatedAt:     time.Now().UTC().Format(time.RFC3339),
-		}
-		if err := d.save(); err != nil {
-			return "", "", err
-		}
+		d.mu.Unlock()
 	}
 	return cfg, nodeID, nil
 }
@@ -5087,20 +5231,15 @@ func (d *Daemon) routeHitsKnownControlPlaneLocked(nid, cidr string, nc *NetworkC
 // node confirms it can act as the gateway.
 // Services returns the network's quick-access services.
 func (d *Daemon) Services(nid string) ([]NetworkService, error) {
-	d.mu.Lock()
-	nc := d.cfg.Networks[nid]
-	if nc == nil {
-		d.mu.Unlock()
-		return nil, fmt.Errorf("网络 %s 未找到", nid)
-	}
-	api, _, err := d.apiForNetworkLocked(nid)
+	return d.ServicesContext(nil, nid)
+}
+
+func (d *Daemon) ServicesContext(ctx context.Context, nid string) ([]NetworkService, error) {
+	snap, err := d.networkAPISnapshotContext(ctx, nid)
 	if err != nil {
-		d.mu.Unlock()
 		return nil, err
 	}
-	token := nc.Token
-	d.mu.Unlock()
-	return api.Services(nid, token)
+	return snap.api.Services(nid, snap.token)
 }
 
 // SetServices replaces the network's quick-access services (owner only).
@@ -5123,22 +5262,25 @@ func (d *Daemon) SetServices(nid string, services []NetworkService) ([]NetworkSe
 
 func (d *Daemon) SetRoutes(nid string, routes []protocol.Route) error {
 	d.mu.Lock()
-	defer d.mu.Unlock()
 	nc := d.cfg.Networks[nid]
 	if nc == nil {
+		d.mu.Unlock()
 		return fmt.Errorf("网络 %s 未找到", nid)
 	}
 	for _, r := range routes {
 		if strings.TrimSpace(r.Domain) != "" {
 			if strings.TrimSpace(r.CIDR) != "" {
+				d.mu.Unlock()
 				return fmt.Errorf("目标路由必须二选一填写 IP/网段或域名")
 			}
 			if _, err := protocol.NormalizeRouteDomain(r.Domain); err != nil {
+				d.mu.Unlock()
 				return err
 			}
 			continue
 		}
 		if r.IncludeSubdomains {
+			d.mu.Unlock()
 			return fmt.Errorf("只有域名路由可以包含子域名")
 		}
 		cidr := strings.TrimSpace(r.CIDR)
@@ -5146,21 +5288,26 @@ func (d *Daemon) SetRoutes(nid string, routes []protocol.Route) error {
 			cidr += "/32"
 		}
 		if d.routeHitsKnownControlPlaneLocked(nid, cidr, nc) {
+			d.mu.Unlock()
 			return fmt.Errorf("路由 %s 包含协调服务器或中继地址", cidr)
 		}
 	}
 	api, _, err := d.apiForNetworkLocked(nid)
 	if err != nil {
+		d.mu.Unlock()
 		return err
 	}
-	if err := api.SetRoutes(nid, nc.Token, routes); err != nil {
+	token := nc.Token
+	d.mu.Unlock()
+
+	if err := api.SetRoutes(nid, token, routes); err != nil {
 		var se *httpStatusErr
 		if errors.As(err, &se) && se.code == 404 {
 			// An older server returns 404 for the unknown /routes endpoint.
 			// Only GET /networks/{nid} returning 404 proves the network itself
 			// is gone; otherwise report a version/capability mismatch instead
 			// of telling the user to clean up a live network.
-			if _, infoErr := api.NetworkInfo(nid, nc.Token); infoErr != nil {
+			if _, infoErr := api.NetworkInfo(nid, token); infoErr != nil {
 				return wrapNetGone(infoErr)
 			}
 			return fmt.Errorf("服务端不支持该功能，请检查服务端版本")
@@ -5182,6 +5329,7 @@ func (d *Daemon) planRelayRoutesLocked(nid string, nc *NetworkCfg, routes []prot
 			delete(d.sameLANPeers, nid)
 		}
 		delete(d.learnedRoutePrefixes, nid)
+		delete(d.routePrefixConflicts, nid)
 		d.plannedBasePeers[nid] = cloneProtocolNodes(peers)
 		d.updateLANNATRoutesLocked(nid, nil)
 		return peers, nil, nil
@@ -5196,8 +5344,37 @@ func (d *Daemon) planRelayRoutesLocked(nid string, nc *NetworkCfg, routes []prot
 	d.sameLANPeers[nid] = sameLAN
 	planner := NewRoutePlanner(selfID, true)
 	planner.SetSameLANPeers(sameLAN)
+	// A prefix already routed through another active local Snet tunnel cannot
+	// also be installed on this one: the host route table has a single owner
+	// per destination. Skip it here instead of failing ApplyPeers every poll
+	// with a route conflict; when the owner is disabled/left, the broadcast
+	// wake re-plans this network and it takes over.
+	blocked := make(map[string]string)
+	for otherNID, oc := range d.cfg.Networks {
+		if otherNID == nid || oc == nil || !oc.Active {
+			continue
+		}
+		otherRT := d.nets[otherNID]
+		if otherRT == nil || otherRT.tun == nil {
+			continue
+		}
+		for _, prefix := range otherRT.tun.PeerSubnets() {
+			if cp := canonicalRoutePrefix(prefix); cp != "" {
+				blocked[cp] = otherNID
+			}
+		}
+	}
+	planner.SetBlockedPrefixes(blocked)
 	d.logRelayGatewayRolesLocked(nc, planner.ServedBySelf(enabled))
 	out := planner.Apply(peers, enabled)
+	if conflicts := planner.Conflicts(); len(conflicts) > 0 {
+		if d.routePrefixConflicts == nil {
+			d.routePrefixConflicts = make(map[string]map[string]string)
+		}
+		d.routePrefixConflicts[nid] = conflicts
+	} else {
+		delete(d.routePrefixConflicts, nid)
+	}
 	d.plannedBasePeers[nid] = cloneProtocolNodes(out)
 	out = mergeLearnedPeerRoutes(out, d.activeLearnedPrefixesLocked(nid))
 	skipped := planner.Skipped()
@@ -5275,15 +5452,22 @@ func (d *Daemon) SetRouteEnabled(nid, key string, enabled bool) error {
 		d.mu.Unlock()
 		return err
 	}
-	active := nc.Active
-	d.mu.Unlock()
-	if active && d.routeWake != nil {
-		select {
-		case d.routeWake <- struct{}{}:
-		default:
-		}
+	if nc.Active {
+		d.broadcastRouteWakeLocked()
 	}
+	d.mu.Unlock()
 	return nil
+}
+
+// broadcastRouteWakeLocked wakes every active network poll loop so released
+// or newly-enabled route prefixes are re-owned/re-planned immediately. Caller
+// must hold d.mu.
+func (d *Daemon) broadcastRouteWakeLocked() {
+	if d.routeWake == nil {
+		return
+	}
+	close(d.routeWake)
+	d.routeWake = make(chan struct{})
 }
 
 // routeEnabledCopy annotates server routes with the local preference without
@@ -5303,6 +5487,7 @@ func (d *Daemon) routeEnabledCopy(nid string, routes []protocol.Route, peers []p
 		selfID = nc.NodeID
 	}
 	sameLAN, hasSameLANCache := d.sameLANPeers[nid]
+	prefixConflicts := d.routePrefixConflicts[nid]
 	d.mu.Unlock()
 	if !hasSameLANCache && len(peers) > 0 {
 		// The poll loop normally refreshes sameLANPeers before the UI fetches
@@ -5332,15 +5517,32 @@ func (d *Daemon) routeEnabledCopy(nid string, routes []protocol.Route, peers []p
 			continue
 		}
 		conflictCIDR := ""
+		conflictOwner := ""
+		conflictPrefix := ""
+		checkConflict := func(prefix string) bool {
+			if owner, ok := prefixConflicts[canonicalRoutePrefix(prefix)]; ok {
+				conflictOwner = owner
+				conflictPrefix = prefix
+				return true
+			}
+			return false
+		}
 		if route.Domain != "" {
 			for _, prefix := range routeResolvedPrefixes(route) {
 				if localLANConflict(prefix) {
 					conflictCIDR = prefix
 					break
 				}
+				if checkConflict(prefix) {
+					break
+				}
 			}
-		} else if localLANConflict(route.CIDR) {
-			conflictCIDR = route.CIDR
+		} else {
+			if localLANConflict(route.CIDR) {
+				conflictCIDR = route.CIDR
+			} else {
+				checkConflict(route.CIDR)
+			}
 		}
 		sameLANTarget := sameLAN[route.TargetNodeID] && isPublicEgressRoute(route)
 		switch {
@@ -5350,6 +5552,9 @@ func (d *Daemon) routeEnabledCopy(nid string, routes []protocol.Route, peers []p
 		case sameLANTarget:
 			out[i].LocalState = protocol.RouteLocalLANConflict
 			out[i].LocalReason = "目标设备与本机在同一局域网，无需经 Snet 转发"
+		case conflictOwner != "":
+			out[i].LocalState = protocol.RouteLocalLANConflict
+			out[i].LocalReason = fmt.Sprintf("目标 %s 已由本机网络 %s 接管，已跳过", conflictPrefix, conflictOwner)
 		case conflictCIDR != "":
 			out[i].LocalState = protocol.RouteLocalLANConflict
 			out[i].LocalReason = fmt.Sprintf("目标 %s 与本地局域网冲突，已跳过", conflictCIDR)
@@ -5376,11 +5581,23 @@ func (d *Daemon) logSkippedRoutesLocked(nid string, skipped, sameLAN []string) {
 		return
 	}
 	d.routeSkipLogged[nid] = sig
+	conflicts := d.routePrefixConflicts[nid]
+	var lanSkipped, crossNetwork []string
+	for _, prefix := range skipped {
+		if owner, ok := conflicts[canonicalRoutePrefix(prefix)]; ok {
+			crossNetwork = append(crossNetwork, fmt.Sprintf("%s（网络 %s）", prefix, owner))
+		} else {
+			lanSkipped = append(lanSkipped, prefix)
+		}
+	}
 	if len(sameLAN) > 0 {
 		log.Printf("network %s: 目标设备与本机在同一局域网，已跳过公网目标路由: %s", nid, strings.Join(sameLAN, ", "))
 	}
-	if conflict := diffStrings(skipped, sameLAN); len(conflict) > 0 {
-		log.Printf("network %s: 与本地局域网冲突，已跳过: %s", nid, strings.Join(conflict, ", "))
+	if lanSkipped := diffStrings(lanSkipped, sameLAN); len(lanSkipped) > 0 {
+		log.Printf("network %s: 与本地局域网冲突，已跳过: %s", nid, strings.Join(lanSkipped, ", "))
+	}
+	if len(crossNetwork) > 0 {
+		log.Printf("network %s: 目标前缀已由其他本机网络接管，已跳过: %s", nid, strings.Join(crossNetwork, ", "))
 	}
 }
 
@@ -5540,48 +5757,35 @@ func ipNetCIDR(n *net.IPNet) string {
 
 // ApprovePending approves a member's join request on a network this node owns.
 func (d *Daemon) ApprovePending(nid, pendingID string) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	nc := d.cfg.Networks[nid]
-	if nc == nil {
-		return fmt.Errorf("网络 %s 未找到", nid)
-	}
-	api, _, err := d.apiForNetworkLocked(nid)
+	snap, err := d.networkAPISnapshot(nid)
 	if err != nil {
 		return err
 	}
-	return api.ApprovePending(nid, nc.Token, pendingID)
+	return snap.api.ApprovePending(nid, snap.token, pendingID)
 }
 
 // DenyPending rejects a member's join request on a network this node owns.
 func (d *Daemon) DenyPending(nid, pendingID string) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	nc := d.cfg.Networks[nid]
-	if nc == nil {
-		return fmt.Errorf("网络 %s 未找到", nid)
-	}
-	api, _, err := d.apiForNetworkLocked(nid)
+	snap, err := d.networkAPISnapshot(nid)
 	if err != nil {
 		return err
 	}
-	return api.DenyPending(nid, nc.Token, pendingID)
+	return snap.api.DenyPending(nid, snap.token, pendingID)
 }
 
 // DeleteNetwork deletes a network on the server and forgets it locally.
 func (d *Daemon) DeleteNetwork(nid string) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	nc := d.cfg.Networks[nid]
-	if nc == nil {
-		return fmt.Errorf("网络 %s 未找到", nid)
-	}
-	api, _, err := d.apiForNetworkLocked(nid)
+	snap, err := d.networkAPISnapshot(nid)
 	if err != nil {
 		return err
 	}
-	if err := api.DeleteNetwork(nid, nc.Token); err != nil {
+	if err := snap.api.DeleteNetwork(nid, snap.token); err != nil {
 		return wrapNetGone(err)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.networkTokenCurrentLocked(nid, snap.token) {
+		return nil
 	}
 	d.leaveLocked(nid)
 	delete(d.cfg.Networks, nid)
@@ -5590,32 +5794,20 @@ func (d *Daemon) DeleteNetwork(nid string) error {
 
 // Kick removes another member from a network this node owns.
 func (d *Daemon) Kick(nid, nodeID string) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	nc := d.cfg.Networks[nid]
-	if nc == nil {
-		return fmt.Errorf("网络 %s 未找到", nid)
-	}
-	api, _, err := d.apiForNetworkLocked(nid)
+	snap, err := d.networkAPISnapshot(nid)
 	if err != nil {
 		return err
 	}
-	return wrapNetGone(api.KickNode(nid, nc.Token, nodeID))
+	return wrapNetGone(snap.api.KickNode(nid, snap.token, nodeID))
 }
 
 // ResetCode issues a fresh pairing code for a network this node owns.
 func (d *Daemon) ResetCode(nid string) (string, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	nc := d.cfg.Networks[nid]
-	if nc == nil {
-		return "", fmt.Errorf("网络 %s 未找到", nid)
-	}
-	api, _, err := d.apiForNetworkLocked(nid)
+	snap, err := d.networkAPISnapshot(nid)
 	if err != nil {
 		return "", err
 	}
-	code, err := api.ResetCode(nid, nc.Token)
+	code, err := snap.api.ResetCode(nid, snap.token)
 	return code, wrapNetGone(err)
 }
 
@@ -5639,17 +5831,11 @@ func (d *Daemon) inviteLinkLocked(nid, code, name string) string {
 // The pairing code and the network id stay internal: only the link is handed
 // out, so joining always goes through an invite link.
 func (d *Daemon) InviteLink(nid string) (protocol.InviteLinkResp, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	nc := d.cfg.Networks[nid]
-	if nc == nil {
-		return protocol.InviteLinkResp{}, fmt.Errorf("网络 %s 未找到", nid)
-	}
-	api, _, err := d.apiForNetworkLocked(nid)
+	snap, err := d.networkAPISnapshot(nid)
 	if err != nil {
 		return protocol.InviteLinkResp{}, err
 	}
-	info, err := api.NetworkInfo(nid, nc.Token)
+	info, err := snap.api.NetworkInfo(nid, snap.token)
 	if err != nil {
 		return protocol.InviteLinkResp{}, wrapNetGone(err)
 	}
@@ -5659,48 +5845,36 @@ func (d *Daemon) InviteLink(nid string) (protocol.InviteLinkResp, error) {
 	return protocol.InviteLinkResp{
 		NetworkID: info.ID,
 		Name:      info.Name,
-		Link:      d.inviteLinkLocked(info.ID, info.PairingCode, info.Name),
+		Link:      protocol.BuildLink(info.ID, info.PairingCode, snap.server, info.Name),
 	}, nil
 }
 
 // RotateInvite issues a fresh invite link for a network this node owns. Every
 // link shared before the rotation stops working immediately.
 func (d *Daemon) RotateInvite(nid string) (protocol.RotateInviteResp, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	nc := d.cfg.Networks[nid]
-	if nc == nil {
-		return protocol.RotateInviteResp{}, fmt.Errorf("网络 %s 未找到", nid)
-	}
-	api, _, err := d.apiForNetworkLocked(nid)
+	snap, err := d.networkAPISnapshot(nid)
 	if err != nil {
 		return protocol.RotateInviteResp{}, err
 	}
-	resp, err := api.RotateInvite(nid, nc.Token)
+	resp, err := snap.api.RotateInvite(nid, snap.token)
 	if err != nil {
 		return resp, wrapNetGone(err)
 	}
-	resp.Link = d.inviteLinkLocked(resp.NetworkID, resp.PairingCode, resp.Name)
+	resp.Link = protocol.BuildLink(resp.NetworkID, resp.PairingCode, snap.server, resp.Name)
 	return resp, nil
 }
 
 // Info fetches full network info from the server (owner details included).
 func (d *Daemon) Info(nid string) (protocol.NetworkInfoResp, error) {
-	d.mu.Lock()
-	nc := d.cfg.Networks[nid]
-	if nc == nil {
-		d.mu.Unlock()
-		return protocol.NetworkInfoResp{}, fmt.Errorf("网络 %s 未找到", nid)
-	}
-	api, _, err := d.apiForNetworkLocked(nid)
+	return d.InfoContext(nil, nid)
+}
+
+func (d *Daemon) InfoContext(ctx context.Context, nid string) (protocol.NetworkInfoResp, error) {
+	snap, err := d.networkAPISnapshotContext(ctx, nid)
 	if err != nil {
-		d.mu.Unlock()
 		return protocol.NetworkInfoResp{}, err
 	}
-	token := nc.Token
-	deviceID := d.cfg.DeviceID
-	cachedOwner := nc.Owner
-	d.mu.Unlock()
+	api, token, deviceID, cachedOwner := snap.api, snap.token, snap.deviceID, snap.owner
 
 	// Fast path for the owner: avoid two sequential server round-trips on
 	// every owner view/modal open. Fall back to the member-safe endpoint only
@@ -5733,7 +5907,7 @@ func (d *Daemon) Info(nid string) (protocol.NetworkInfoResp, error) {
 		}
 	}
 	d.mu.Lock()
-	if current := d.cfg.Networks[nid]; current != nil && current.Owner != isOwner {
+	if current := d.cfg.Networks[nid]; current != nil && current.Token == token && current.Owner != isOwner {
 		current.Owner = isOwner
 		if err := d.save(); err != nil {
 			log.Printf("save owner flag %s: %v", nid, err)
@@ -5776,20 +5950,15 @@ func (d *Daemon) reconcileOwnerRole(nid, role string) {
 // any member of the network (the server's /peers endpoint is member-scoped),
 // so non-owner clients can show a read-only member list.
 func (d *Daemon) Peers(nid string) (protocol.PeersResp, error) {
-	d.mu.Lock()
-	nc := d.cfg.Networks[nid]
-	if nc == nil {
-		d.mu.Unlock()
-		return protocol.PeersResp{}, fmt.Errorf("网络 %s 未找到", nid)
-	}
-	api, _, err := d.apiForNetworkLocked(nid)
+	return d.PeersContext(nil, nid)
+}
+
+func (d *Daemon) PeersContext(ctx context.Context, nid string) (protocol.PeersResp, error) {
+	snap, err := d.networkAPISnapshotContext(ctx, nid)
 	if err != nil {
-		d.mu.Unlock()
 		return protocol.PeersResp{}, err
 	}
-	token := nc.Token
-	d.mu.Unlock()
-	resp, err := api.PeersState(nid, token, true)
+	resp, err := snap.api.PeersState(nid, snap.token, true)
 	if err != nil {
 		return resp, err
 	}
@@ -5882,19 +6051,26 @@ func (d *Daemon) SetDeviceID(id string) error {
 // Claim adopts an ownerless (legacy) network as this device's owner.
 func (d *Daemon) Claim(nid string) error {
 	d.mu.Lock()
-	defer d.mu.Unlock()
 	nc := d.cfg.Networks[nid]
 	if nc == nil {
+		d.mu.Unlock()
 		return fmt.Errorf("网络 %s 未找到", nid)
 	}
 	api, _, err := d.apiForNetworkLocked(nid)
+	token := nc.Token
+	deviceID := d.cfg.DeviceID
+	d.mu.Unlock()
 	if err != nil {
 		return err
 	}
-	if err := api.ClaimNetwork(nid, nc.Token, d.cfg.DeviceID); err != nil {
+	if err := api.ClaimNetwork(nid, token, deviceID); err != nil {
 		return wrapNetGone(err)
 	}
-	nc.Owner = true
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if cur := d.cfg.Networks[nid]; cur != nil && cur.Token == token {
+		cur.Owner = true
+	}
 	return d.save()
 }
 

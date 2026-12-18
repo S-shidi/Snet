@@ -111,9 +111,21 @@ type apiClient struct {
 	ctx    context.Context
 
 	// smu guards the one-time incompatible-version warning emitted by
-	// noteServerVersion.
-	smu    sync.Mutex
-	warned bool
+	// noteServerVersion. Pointers let request-scoped client copies share it.
+	smu    *sync.Mutex
+	warned *bool
+}
+
+// withContext returns a shallow client copy bound to ctx. The transport and
+// version-warning state are shared, so canceling one interactive request only
+// cancels its own HTTP round trip.
+func (c *apiClient) withContext(ctx context.Context) *apiClient {
+	if ctx == nil {
+		return c
+	}
+	cp := *c
+	cp.ctx = ctx
+	return &cp
 }
 
 // newAPIClient builds an HTTP client for the coordination server. TLS uses
@@ -151,7 +163,7 @@ func newAPIClient(server string, ctx context.Context) *apiClient {
 		return dialer.DialContext(ctx, network, addr)
 	}
 	httpClient := &http.Client{Transport: transport, Timeout: 30 * time.Second}
-	return &apiClient{server: strings.TrimRight(server, "/"), http: httpClient, ctx: ctx}
+	return &apiClient{server: strings.TrimRight(server, "/"), http: httpClient, ctx: ctx, smu: &sync.Mutex{}, warned: new(bool)}
 }
 
 func (c *apiClient) do(method, path string, token string, body any, out any) error {
@@ -242,10 +254,10 @@ func (c *apiClient) noteServerVersion(v string) {
 	}
 	c.smu.Lock()
 	defer c.smu.Unlock()
-	if major == protocol.APIVersion || c.warned {
+	if major == protocol.APIVersion || *c.warned {
 		return
 	}
-	c.warned = true
+	*c.warned = true
 	log.Printf("warn: server %s runs api version %d, this client speaks %d; upgrade one side", c.server, major, protocol.APIVersion)
 }
 

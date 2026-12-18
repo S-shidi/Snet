@@ -11,10 +11,47 @@ const AUTH_NS = "/ctl/auth";
 let authToken: string | null = localStorage.getItem("snet_token") || null;
 
 /* ── fetch helpers ────────────────────────────────────────────── */
+function requestTimeoutMs(path: string, method = "GET"): number {
+  if (path === "/status" || path.startsWith("/status?")) return 4500;
+  if (path === "/create" || path === "/join" || path === "/inspect-invite" ||
+      path === "/create-policy" || path === "/verify-create-code" ||
+      path.startsWith("/upgrade/")) return 60000;
+  if (method === "GET" &&
+      (path.startsWith("/netinfo") || path.startsWith("/peers") ||
+       path.startsWith("/ingress") || path.startsWith("/services") ||
+       path.startsWith("/gateways") || path.startsWith("/check-update"))) {
+    return 3500;
+  }
+  if (method === "GET") return 6000;
+  return 15000;
+}
+
+async function abortableFetch(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const external = init.signal;
+  const onExternalAbort = () => controller.abort();
+  if (external) {
+    if (external.aborted) controller.abort();
+    else external.addEventListener("abort", onExternalAbort, { once: true });
+  }
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (e) {
+    if (controller.signal.aborted) {
+      throw new Error(external?.aborted ? "请求已取消" : "请求超时");
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
+    external?.removeEventListener("abort", onExternalAbort);
+  }
+}
+
 async function api(path: string, opts?: RequestInit): Promise<any> {
   const headers: Record<string, string> = { ...((opts?.headers as Record<string, string>) || {}) };
   if (authToken) headers["Authorization"] = "Bearer " + authToken;
-  const res = await fetch(NS + path, { ...opts, headers });
+  const res = await abortableFetch(NS + path, { ...opts, headers }, requestTimeoutMs(path, opts?.method || "GET"));
   const text = await res.text();
   if (!res.ok) {
     if (res.status === 401) {
@@ -35,7 +72,7 @@ async function authApi(path: string, opts?: RequestInit): Promise<any> {
   const headers: Record<string, string> = (opts?.headers as Record<string, string>) || {};
   if (authToken) headers["Authorization"] = "Bearer " + authToken;
   if (opts?.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
-  const res = await fetch(AUTH_NS + path, { ...opts, headers });
+  const res = await abortableFetch(AUTH_NS + path, { ...opts, headers }, 6000);
   const text = await res.text();
   if (!res.ok) {
     let msg = "HTTP " + res.status;
@@ -162,11 +199,11 @@ const backend: Backend = {
   async wireguardConfig(nid: string, gatewayNodeID: string): Promise<WireGuardConfigResp> {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (authToken) headers.Authorization = "Bearer " + authToken;
-    const res = await fetch(NS + "/wireguard-config", {
+    const res = await abortableFetch(NS + "/wireguard-config", {
       method: "POST",
       headers,
       body: JSON.stringify({ nid, gatewayNodeID }),
-    });
+    }, 15000);
     const text = await res.text();
     if (!res.ok) {
       let msg = "HTTP " + res.status;

@@ -734,7 +734,7 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 	})
 
 	mux.HandleFunc("GET /ctl/ingress", func(w http.ResponseWriter, r *http.Request) {
-		routes, err := d.IngressRoutes(r.URL.Query().Get("nid"))
+		routes, err := d.IngressRoutesContext(r.Context(), r.URL.Query().Get("nid"))
 		if err != nil {
 			writeCtlErr(w, 500, err)
 			return
@@ -1110,7 +1110,7 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 	// Quick-access services: <label>.<dnsDomain> -> targetIp[:port].
 	mux.HandleFunc("GET /ctl/services", func(w http.ResponseWriter, r *http.Request) {
 		nid := r.URL.Query().Get("nid")
-		services, err := d.Services(nid)
+		services, err := d.ServicesContext(r.Context(), nid)
 		if err != nil {
 			writeCtlErr(w, 500, err)
 			return
@@ -1169,7 +1169,7 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 
 	mux.HandleFunc("GET /ctl/netinfo", func(w http.ResponseWriter, r *http.Request) {
 		nid := r.URL.Query().Get("nid")
-		info, err := d.Info(nid)
+		info, err := d.InfoContext(r.Context(), nid)
 		if err != nil {
 			writeCtlErr(w, 500, err)
 			return
@@ -1179,7 +1179,7 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 
 	mux.HandleFunc("GET /ctl/peers", func(w http.ResponseWriter, r *http.Request) {
 		nid := r.URL.Query().Get("nid")
-		peers, err := d.Peers(nid)
+		peers, err := d.PeersContext(r.Context(), nid)
 		if err != nil {
 			writeCtlErr(w, 500, err)
 			return

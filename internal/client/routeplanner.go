@@ -187,6 +187,12 @@ type RoutePlanner struct {
 	// public egress. The caller surfaces these in the network status.
 	skipped        []string
 	skippedSameLAN []string
+	// blockedPrefixes maps a canonical CIDR already routed by another active
+	// local Snet network to that network's ID. A host route table can only
+	// deliver a prefix through one interface, so the other network must skip
+	// it instead of failing ApplyPeers every poll with a route conflict.
+	blockedPrefixes map[string]string
+	conflicts       map[string]string
 }
 
 // NewRoutePlanner returns a planner for the given node and switch state.
@@ -201,6 +207,35 @@ func (p *RoutePlanner) SetSameLANPeers(ids map[string]bool) {
 	}
 }
 
+// SetBlockedPrefixes marks CIDRs already owned by another active local
+// network. Canonicalization happens in Apply so callers may pass raw prefixes.
+func (p *RoutePlanner) SetBlockedPrefixes(owners map[string]string) {
+	if p != nil {
+		p.blockedPrefixes = owners
+	}
+}
+
+// Conflicts returns prefixes skipped in the most recent Apply because another
+// active local network already owns their OS route, mapped to that network ID.
+func (p *RoutePlanner) Conflicts() map[string]string {
+	if p == nil || len(p.conflicts) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(p.conflicts))
+	for prefix, owner := range p.conflicts {
+		out[prefix] = owner
+	}
+	return out
+}
+
+func canonicalRoutePrefix(prefix string) string {
+	prefix = strings.TrimSpace(prefix)
+	if _, ipnet, err := net.ParseCIDR(prefix); err == nil {
+		return ipnet.String()
+	}
+	return prefix
+}
+
 // Apply returns the peer list with the delegated routes injected. The input
 // slice is never modified; a new slice is returned when something changed.
 //
@@ -213,8 +248,13 @@ func (p *RoutePlanner) Apply(peers []protocol.Node, routes []protocol.Route) []p
 	}
 	p.skipped = nil
 	p.skippedSameLAN = nil
+	p.conflicts = nil
 	if !p.useRelay || len(routes) == 0 || len(peers) == 0 {
 		return peers
+	}
+	blocked := make(map[string]string, len(p.blockedPrefixes))
+	for prefix, owner := range p.blockedPrefixes {
+		blocked[canonicalRoutePrefix(prefix)] = owner
 	}
 	byTarget := make(map[string][]string)
 	for _, r := range routes {
@@ -233,6 +273,14 @@ func (p *RoutePlanner) Apply(peers []protocol.Node, routes []protocol.Route) []p
 			continue
 		}
 		if localLANConflict(r.CIDR) {
+			p.skipped = append(p.skipped, r.CIDR)
+			continue
+		}
+		if owner, conflict := blocked[canonicalRoutePrefix(r.CIDR)]; conflict {
+			if p.conflicts == nil {
+				p.conflicts = make(map[string]string)
+			}
+			p.conflicts[canonicalRoutePrefix(r.CIDR)] = owner
 			p.skipped = append(p.skipped, r.CIDR)
 			continue
 		}
