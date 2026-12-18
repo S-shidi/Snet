@@ -79,13 +79,13 @@ func TestAPIClientRetriesIdempotentGetAfterConnectionClose(t *testing.T) {
 }
 
 func TestResolveUDPHostCachedUsesPinnedHostIP(t *testing.T) {
-	setServerDialIP("https://snet.uizhi.eu.org:8090", "66.187.6.46")
+	setServerDialIP("https://snet.uizhi.eu.org:8090", "203.0.113.10")
 	defer setServerDialIP("https://snet.uizhi.eu.org:8090", "")
 	addr, err := resolveUDPHostCached("snet.uizhi.eu.org:8092")
 	if err != nil {
 		t.Fatalf("resolveUDPHostCached: %v", err)
 	}
-	if addr.IP.String() != "66.187.6.46" || addr.Port != 8092 {
+	if addr.IP.String() != "203.0.113.10" || addr.Port != 8092 {
 		t.Fatalf("resolved = %v", addr)
 	}
 }
