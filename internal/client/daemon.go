@@ -6284,6 +6284,7 @@ func (d *Daemon) Status() (map[string]any, error) {
 		"legalAcceptedVersion":  d.cfg.LegalAcceptedVersion,
 		"legalAcceptedAt":       d.cfg.LegalAcceptedAt,
 		"legalAcceptedPlatform": d.cfg.LegalAcceptedPlatform,
+		"webPasswordSet":        d.cfg.WebPasswordHash != "",
 		"wgPort":                d.cfg.WireguardPort,
 		"rxSpeed":               rxSpeed,
 		"txSpeed":               txSpeed,

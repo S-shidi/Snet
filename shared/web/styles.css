@@ -1540,21 +1540,26 @@ pre.code { user-select: all; }
 /* ── first-run onboarding overlay ───────── */
 #onboarding {
   position: fixed; inset: 0; z-index: 90;
-  display: flex; align-items: center; justify-content: center;
-  padding: 24px 16px; overflow-y: auto;
-  background: rgba(4,6,12,.6); backdrop-filter: blur(3px);
+  display: flex; align-items: stretch; justify-content: center;
+  padding: 0; overflow-y: auto;
+  background:
+    radial-gradient(1200px 640px at 50% -15%, rgba(79,140,255,.12), transparent 58%),
+    radial-gradient(900px 520px at -5% 105%, rgba(63,182,139,.08), transparent 52%),
+    radial-gradient(700px 500px at 50% 40%, rgba(25,34,54,.38), transparent 70%),
+    var(--bg);
   animation: fade .2s ease;
 }
 #onboarding[hidden] { display: none; }
 .onboarding-card {
-  width: 100%; max-width: 460px; height: auto; max-height: calc(100dvh - 48px); overflow: hidden; padding: 32px;
-  display: flex; flex-direction: column;
-  background: var(--card); border: 1px solid var(--border2); border-radius: 16px;
-  box-shadow: var(--shadow); animation: pop .2s ease;
+  width: 100%; max-width: none; min-height: 100vh; min-height: 100dvh; max-height: none; height: auto; overflow: visible;
+  padding: 40px clamp(20px, 4vw, 48px);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: transparent; border: 0; border-radius: 0; box-shadow: none;
+  animation: fade .22s ease;
 }
 .onb-head {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  height: auto; flex: none; padding: 0 0 32px; margin: 0; box-sizing: border-box;
+  width: 100%; max-width: 460px; height: auto; flex: none; padding: 0 0 28px; margin: 0; box-sizing: border-box;
   background: transparent; border: 0; box-shadow: none;
 }
 .onb-brand { display: flex; flex-direction: column; align-items: center; gap: 7px; min-width: 0; }
@@ -1562,7 +1567,7 @@ pre.code { user-select: all; }
 .onb-brand-copy { display: flex; flex-direction: column; align-items: center; line-height: 1.2; min-width: 0; }
 .onb-brand-copy b { font-size: 19px; font-weight: 700; letter-spacing: .3px; }
 .onb-brand-copy span { color: var(--faint); font-size: 11.5px; }
-.onb-middle { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+.onb-middle { width: 100%; max-width: 460px; flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
 .onb-step { display: flex; flex-direction: column; width: 100%; margin: auto 0; flex: none; }
 .onb-step[hidden] { display: none !important; }
 .onb-step h2 { margin: 0 0 7px; font-size: 20px; font-weight: 650; text-align: center; letter-spacing: .1px; }
@@ -1579,7 +1584,7 @@ pre.code { user-select: all; }
 .onb-points li::before { content: ""; position: absolute; left: 1px; top: .55em; width: 5px; height: 5px; border-radius: 50%; background: var(--ok); }
 .onb-link-row { margin: 0 0 12px; text-align: center; font-size: 12px; }
 .onb-link-row .settings-link { cursor: pointer; }
-.onb-foot { flex: 0 0 96px; display: flex; align-items: flex-start; padding-top: 16px; }
+.onb-foot { width: 100%; max-width: 460px; flex: 0 0 96px; display: flex; align-items: flex-start; padding-top: 16px; }
 .onb-actions { display: flex; flex-direction: column; gap: 10px; width: 100%; flex: none; }
 .onb-actions[hidden] { display: none !important; }
 .onb-actions .btn-full { margin: 0; }
@@ -1623,7 +1628,7 @@ pre.code { user-select: all; }
 .legal-section p { margin: 0 0 7px; }
 .legal-section p:last-child { margin-bottom: 0; }
 @media (max-width: 480px) {
-  .onboarding-card { padding: 32px; }
+  .onboarding-card { padding: 28px 18px; }
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -1971,7 +1976,7 @@ header::after { background: linear-gradient(90deg, transparent, var(--border2), 
   border-color: var(--border2);
   box-shadow: 0 10px 24px rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.05);
 }
-.card, .net, .member-card, .settings-panel, .route-config, .subnet-route-summary, .member-summary, .auth-form, .onboarding-card {
+.card, .net, .member-card, .settings-panel, .route-config, .subnet-route-summary, .member-summary, .auth-form {
   background: linear-gradient(180deg, rgba(24,33,50,.88), rgba(15,21,33,.9));
   border-color: var(--border);
   box-shadow: 0 1px 0 rgba(255,255,255,.035), 0 16px 40px rgba(0,0,0,.16);
@@ -2548,6 +2553,28 @@ body.app-booting #header-more { visibility: hidden !important; pointer-events: n
   margin: 0; color: var(--text); font-size: 13px; font-weight: 700; line-height: 1.2;
 }
 .detail-card-title .hint { font-size: 11px; color: var(--dim); }
+.detail-card-icon {
+  width: 25px; height: 25px; border-radius: 8px; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.28);
+  border: 1px solid rgba(255,255,255,.16);
+}
+.detail-card-icon svg { width: 15px; height: 15px; display: block; }
+.detail-card-icon-ingress { background: linear-gradient(135deg, #38bdf8 0%, #2563eb 100%); box-shadow: 0 4px 14px rgba(37,99,235,.36), inset 0 1px 0 rgba(255,255,255,.28); }
+.detail-card-icon-services { background: linear-gradient(135deg, #fbbf24 0%, #f97316 100%); box-shadow: 0 4px 14px rgba(249,115,22,.34), inset 0 1px 0 rgba(255,255,255,.32); }
+.detail-card-icon-subnet { background: linear-gradient(135deg, #c084fc 0%, #7c3aed 100%); box-shadow: 0 4px 14px rgba(124,58,237,.36), inset 0 1px 0 rgba(255,255,255,.28); }
+.detail-card-icon-members { background: linear-gradient(135deg, #34d399 0%, #0d9488 100%); box-shadow: 0 4px 14px rgba(13,148,136,.34), inset 0 1px 0 rgba(255,255,255,.28); }
+.detail-count-tag {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 19px; padding: 1px 8px; border-radius: 999px;
+  font-size: 10.5px; font-weight: 700; line-height: 1.35; letter-spacing: .2px;
+  white-space: nowrap; border: 1px solid transparent;
+}
+.detail-count-tag-ingress { color: #9bdcff; background: rgba(56,189,248,.13); border-color: rgba(56,189,248,.30); }
+.detail-count-tag-services { color: #ffd38a; background: rgba(251,146,60,.13); border-color: rgba(251,146,60,.30); }
+.detail-count-tag-subnet { color: #d8c4ff; background: rgba(167,139,250,.14); border-color: rgba(167,139,250,.32); }
+.detail-count-tag-members { color: #9ff0d1; background: rgba(52,211,153,.13); border-color: rgba(52,211,153,.30); }
 [data-collapsed="1"] .detail-card-head { margin-bottom: 0; }
 .icon-btn {
   width: 28px; height: 28px; padding: 0 !important;

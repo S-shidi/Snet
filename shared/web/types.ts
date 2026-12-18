@@ -143,6 +143,8 @@ export type DaemonStatus = {
   legalAcceptedAt?: number;
   /** Platform that recorded the acceptance (web/desktop/android). */
   legalAcceptedPlatform?: string;
+  /** Whether a local web/control password hash has been configured. */
+  webPasswordSet?: boolean;
   wgPort?: number;
   rxSpeed?: number;
   txSpeed?: number;

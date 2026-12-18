@@ -640,9 +640,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (authState === "no_password") {
       showPage("");
       // A fresh daemon must drive first-run state. Stale browser preferences
-      // from an earlier test deployment must not skip the agreement, password
-      // step, or the create/join guide.
-      try { localStorage.removeItem("snet.onboarding.network.done"); } catch {}
+      // from an earlier test deployment must not skip the agreement or password step.
       const freshStatus = await backend.status().catch(() => null);
       const skipLegal = freshStatus?.legalAcceptedVersion === LEGAL_VERSION;
       if (!skipLegal) clearLocalLegalAcceptance();

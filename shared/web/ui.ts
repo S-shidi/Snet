@@ -1051,6 +1051,18 @@ function cardBodyWrap(card: string, inner: string): string {
   return `<div class="card-body" id="card-body-${card}">${inner}</div>`;
 }
 
+const DETAIL_CARD_ICONS: Record<string, string> = {
+  ingress: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9S14.5 18.4 12 21M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9"/></svg>',
+  services: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4.5 13.2H11L10 22l8.8-11.5H12L13 2Z"/></svg>',
+  subnet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="18" r="2.4"/><circle cx="19" cy="6" r="2.4"/><path d="M7.4 18h5.2a3 3 0 0 0 3-3v-3.5a3 3 0 0 0-3-3H9.8"/><path d="m11.8 6.5 2 2-2 2"/></svg>',
+  members: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 20a5.5 5.5 0 0 1 11 0"/><circle cx="17.2" cy="9.3" r="2.5"/><path d="M16 14.7a4.6 4.6 0 0 1 4.8 4.6"/></svg>',
+};
+
+function detailCardIcon(card: string): string {
+  const svg = DETAIL_CARD_ICONS[card];
+  return svg ? `<span class="detail-card-icon detail-card-icon-${esc(card)}" aria-hidden="true">${svg}</span>` : "";
+}
+
 function cardHeadRight(actions: string, card: string): string {
   return `<div class="card-head-right">${actions}${cardCollapseBtn(card)}</div>`;
 }
@@ -1065,9 +1077,15 @@ function detailCardHTML(opts: {
   body: string;
   className?: string;
 }): string {
-  return `<section class="detail-card${opts.className ? " " + opts.className : ""}" ${cardSectionAttrs(opts.card)} aria-label="${opts.title}">
+  const icon = detailCardIcon(opts.card);
+  const hint = opts.hint
+    ? (DETAIL_CARD_ICONS[opts.card]
+      ? `<span class="detail-count-tag detail-count-tag-${esc(opts.card)}">${esc(opts.hint)}</span>`
+      : `<span class="hint">${esc(opts.hint)}</span>`)
+    : "";
+  return `<section class="detail-card${opts.className ? " " + opts.className : ""}" ${cardSectionAttrs(opts.card)} aria-label="${esc(opts.title)}">
     <div class="detail-card-head" ${cardHeadAttrs(opts.card)}>
-      <div class="detail-card-title"><h3>${opts.title}</h3>${opts.hint ? `<span class="hint">${opts.hint}</span>` : ""}</div>
+      <div class="detail-card-title">${icon}<h3>${esc(opts.title)}</h3>${hint}</div>
       ${cardHeadRight(opts.actions || "", opts.card)}
     </div>
     ${cardBodyWrap(opts.card, opts.body)}
@@ -6334,12 +6352,22 @@ async function ensureDaemon() {
 }
 
 /* ── First-run onboarding ─────────────────────────────────────── */
-const ONBOARDING_NETWORK_KEY = "snet.onboarding.network.done";
 let onboardingBound = false;
 let firstRunPasswordHandler: ((password: string) => Promise<void>) | null = null;
 
-function onboardingNetworkDone(): boolean {
-  try { return localStorage.getItem(ONBOARDING_NETWORK_KEY) === "1"; } catch { return false; }
+function hideOnboarding(): void {
+  const ov = $("#onboarding") as HTMLElement | null;
+  if (ov) ov.hidden = true;
+}
+
+function ensureDevicePasswordHandler(): boolean {
+  if (firstRunPasswordHandler) return true;
+  if (!backend || typeof backend.changePassword !== "function") return false;
+  if (!backend.hasDaemonControl && !isAndroidClient()) return false;
+  firstRunPasswordHandler = async (password) => {
+    await backend.changePassword!("", password);
+  };
+  return true;
 }
 
 function syncOnboardingMiddleHeight(): void {
@@ -6377,7 +6405,7 @@ function bindOnboarding(): void {
     }
     if (legalMsg) { legalMsg.className = "msg"; legalMsg.textContent = ""; }
     markLegalAccepted();
-    if (firstRunPasswordHandler) {
+    if (ensureDevicePasswordHandler()) {
       showOnboardingStep("password");
       return;
     }
@@ -6406,9 +6434,10 @@ function bindOnboarding(): void {
     try {
       await firstRunPasswordHandler(pw.value);
       firstRunPasswordHandler = null;
+      if (status) status.webPasswordSet = true;
       if (pw) pw.value = "";
       if (pw2) pw2.value = "";
-      showOnboardingStep("network");
+      hideOnboarding();
     } catch (err) {
       if (pwMsg) { pwMsg.className = "msg err"; pwMsg.textContent = `设置失败: ${String(err)}`; }
     } finally {
@@ -6427,32 +6456,22 @@ function bindOnboarding(): void {
       btn.setAttribute("aria-label", show ? "隐藏密码" : "显示密码");
     });
   });
-  $("#onb-create")?.addEventListener("click", () => { openCreateModal(); });
-  $("#onb-join")?.addEventListener("click", () => { openJoinModal(); });
-  $("#onb-later")?.addEventListener("click", (e) => {
-    e.preventDefault();
-    try { localStorage.setItem(ONBOARDING_NETWORK_KEY, "1"); } catch {}
-    const ov = $("#onboarding") as HTMLElement | null;
-    if (ov) ov.hidden = true;
-  });
 }
 
-function showOnboardingStep(step: "legal" | "password" | "network"): void {
+function showOnboardingStep(step: "legal" | "password"): void {
   const ov = $("#onboarding") as HTMLElement | null;
   const legalStep = $("#onb-legal-step") as HTMLElement | null;
   const passwordStep = $("#onb-password-step") as HTMLElement | null;
-  const networkStep = $("#onb-network-step") as HTMLElement | null;
   const legalActions = $("#onb-legal-actions") as HTMLElement | null;
   const passwordActions = $("#onb-password-actions") as HTMLElement | null;
-  const networkActions = $("#onb-network-actions") as HTMLElement | null;
+  const card = $("#onb-card") as HTMLElement | null;
   if (!ov) return;
+  if (card) card.dataset.step = step;
   syncOnboardingMiddleHeight();
   if (legalStep) legalStep.hidden = step !== "legal";
   if (passwordStep) passwordStep.hidden = step !== "password";
-  if (networkStep) networkStep.hidden = step !== "network";
   if (legalActions) legalActions.hidden = step !== "legal";
   if (passwordActions) passwordActions.hidden = step !== "password";
-  if (networkActions) networkActions.hidden = step !== "network";
   ov.hidden = false;
 }
 
@@ -6490,7 +6509,6 @@ function maybeShowOnboarding(): void {
       ov.hidden = true;
       return;
     }
-    try { localStorage.removeItem(ONBOARDING_NETWORK_KEY); } catch {}
     showOnboardingStep("legal");
     return;
   }
@@ -6500,11 +6518,14 @@ function maybeShowOnboarding(): void {
     return;
   }
   const hasNetworks = (status.networks?.length ?? 0) > 0 || (status.pendingJoins?.length ?? 0) > 0;
-  if (hasNetworks || onboardingNetworkDone()) {
-    ov.hidden = true;
-    return;
+  const deviceShell = !!backend?.hasDaemonControl || isAndroidClient();
+  if (status.webPasswordSet === false && (firstRunPasswordHandler || (deviceShell && !hasNetworks))) {
+    if (ensureDevicePasswordHandler()) {
+      showOnboardingStep("password");
+      return;
+    }
   }
-  showOnboardingStep("network");
+  ov.hidden = true;
 }
 
 /* ── Event bindings ───────────────────────────────────────────── */
