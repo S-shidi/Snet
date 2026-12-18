@@ -1,6 +1,7 @@
 package client
 
 import (
+	"net"
 	"strings"
 
 	"github.com/S-shidi/snet/shared/protocol"
@@ -61,6 +62,103 @@ func expandRelayRoutes(routes []protocol.Route, allowed func(protocol.Route) boo
 	return out
 }
 
+// isPublicEgressRoute reports whether a target route sends traffic towards the
+// public Internet (a domain rule or a public CIDR), rather than into a private
+// network behind the target. Such routes are unnecessary for a member that is
+// on the same LAN as the target: the member can use its own LAN gateway and
+// going through Snet would NAT-hairpin back into the same LAN.
+func isPublicEgressRoute(r protocol.Route) bool {
+	if r.Domain != "" {
+		return true
+	}
+	if r.CIDR == "" {
+		return false
+	}
+	ip, _, err := net.ParseCIDR(r.CIDR)
+	if err != nil {
+		return false
+	}
+	if ip.IsPrivate() || ip.IsLoopback() || ip.IsUnspecified() || ip.IsMulticast() ||
+		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
+		return false
+	}
+	if v4 := ip.To4(); v4 != nil && v4[0] == 100 && v4[1] >= 64 && v4[1] <= 127 {
+		return false
+	}
+	return true
+}
+
+func nodePublicIPv4(p protocol.Node) net.IP {
+	if ip := net.ParseIP(strings.TrimSpace(p.PublicIPv4)); ip != nil && ip.To4() != nil {
+		return ip.To4()
+	}
+	for _, raw := range []string{p.RelayFlow, p.Endpoint, p.DirectEndpoint} {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		host := raw
+		if h, _, err := net.SplitHostPort(raw); err == nil {
+			host = h
+		}
+		if ip := net.ParseIP(strings.Trim(host, "[]")); ip != nil && ip.To4() != nil && !ip.IsPrivate() {
+			if v4 := ip.To4(); v4[0] != 100 || v4[1] < 64 || v4[1] > 127 {
+				return v4
+			}
+		}
+	}
+	return nil
+}
+
+// peerHasLANEndpoint reports whether the peer advertises a local/direct
+// endpoint. DirectEndpoint and LocalEndpoint are LAN/NAT-internal candidates by
+// protocol; they may use globally-scoped-looking private ranges such as
+// 172.168.x.x, so they cannot be classified by RFC1918 alone.
+func peerHasLANEndpoint(p protocol.Node) bool {
+	for _, raw := range []string{p.DirectEndpoint, p.LocalEndpoint} {
+		if peerDirectAddr(raw) != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// sameLANPeerIDs returns the target nodes that share a physical LAN with this
+// client. A private endpoint inside one of our connected subnets is the
+// strongest signal. As a fallback for platforms that cannot enumerate every
+// Wi-Fi subnet (notably Android), a private peer endpoint sharing our public
+// egress IP is treated as same-LAN too.
+func sameLANPeerIDs(peers []protocol.Node, localSubnets []string, selfPublicIP string) map[string]bool {
+	nets := parseLocalNets(localSubnets)
+	selfPublic := net.ParseIP(strings.TrimSpace(selfPublicIP))
+	if v4 := selfPublic.To4(); v4 != nil {
+		selfPublic = v4
+	} else {
+		selfPublic = nil
+	}
+	out := make(map[string]bool)
+	for _, p := range peers {
+		if p.ID == "" {
+			continue
+		}
+		subnetMatch := peerLANAddr(p.DirectEndpoint, nets) != nil || peerLANAddr(p.LocalEndpoint, nets) != nil
+		peerPublic := nodePublicIPv4(p)
+		// A common private subnet such as 192.168.5.0/24 can also exist at a
+		// remote site. Require matching public egress when both sides know it,
+		// so a remote target with an overlapping private range is not mistaken
+		// for a same-LAN peer.
+		samePublic := selfPublic == nil || peerPublic == nil || peerPublic.Equal(selfPublic)
+		if subnetMatch && samePublic {
+			out[p.ID] = true
+			continue
+		}
+		if selfPublic != nil && peerHasLANEndpoint(p) && peerPublic != nil && peerPublic.Equal(selfPublic) {
+			out[p.ID] = true
+		}
+	}
+	return out
+}
+
 // RoutePlanner turns the network's delegated relay routes into effective
 // peer routing entries.
 //
@@ -80,15 +178,27 @@ type RoutePlanner struct {
 	selfID string
 	// useRelay mirrors the local "use relay gateways" switch.
 	useRelay bool
+	// sameLANPeers marks target nodes that are on the same physical LAN as
+	// this client. Public egress routes through them are skipped to avoid
+	// NAT hairpinning back into that LAN.
+	sameLANPeers map[string]bool
 	// skipped holds delegated CIDRs that were not injected because they
-	// overlap this machine's physical LAN. The caller surfaces these in the
-	// network status so the user knows a route was deliberately ignored.
-	skipped []string
+	// overlap this machine's physical LAN or target a same-LAN node for
+	// public egress. The caller surfaces these in the network status.
+	skipped        []string
+	skippedSameLAN []string
 }
 
 // NewRoutePlanner returns a planner for the given node and switch state.
 func NewRoutePlanner(selfID string, useRelay bool) *RoutePlanner {
 	return &RoutePlanner{selfID: selfID, useRelay: useRelay}
+}
+
+// SetSameLANPeers sets the target node IDs that share this client's LAN.
+func (p *RoutePlanner) SetSameLANPeers(ids map[string]bool) {
+	if p != nil {
+		p.sameLANPeers = ids
+	}
 }
 
 // Apply returns the peer list with the delegated routes injected. The input
@@ -102,6 +212,7 @@ func (p *RoutePlanner) Apply(peers []protocol.Node, routes []protocol.Route) []p
 		return peers
 	}
 	p.skipped = nil
+	p.skippedSameLAN = nil
 	if !p.useRelay || len(routes) == 0 || len(peers) == 0 {
 		return peers
 	}
@@ -114,6 +225,11 @@ func (p *RoutePlanner) Apply(peers []protocol.Node, routes []protocol.Route) []p
 			continue
 		}
 		if r.TargetNodeID == p.selfID {
+			continue
+		}
+		if p.sameLANPeers[r.TargetNodeID] && isPublicEgressRoute(r) {
+			p.skipped = append(p.skipped, r.CIDR)
+			p.skippedSameLAN = append(p.skippedSameLAN, r.CIDR)
 			continue
 		}
 		if localLANConflict(r.CIDR) {
@@ -152,6 +268,15 @@ func (p *RoutePlanner) Skipped() []string {
 		return nil
 	}
 	return p.skipped
+}
+
+// SkippedSameLAN returns the public egress CIDRs skipped because their target
+// node is on the same LAN as this client.
+func (p *RoutePlanner) SkippedSameLAN() []string {
+	if p == nil {
+		return nil
+	}
+	return p.skippedSameLAN
 }
 
 // ServedBySelf returns the CIDRs that are delegated to this node itself. The

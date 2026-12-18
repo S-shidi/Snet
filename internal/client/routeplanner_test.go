@@ -178,3 +178,49 @@ func TestRoutePlannerInjectsPublicHost(t *testing.T) {
 		t.Fatalf("public host route not injected: %+v", out)
 	}
 }
+
+func TestSameLANPeerIDs(t *testing.T) {
+	peers := []protocol.Node{
+		{ID: "lan-direct", DirectEndpoint: "172.168.102.134:51823", PublicIPv4: "39.181.5.161"},
+		{ID: "lan-local", LocalEndpoint: "192.168.5.9:51821", PublicIPv4: "39.181.5.161"},
+		{ID: "overlap-remote", DirectEndpoint: "192.168.5.6:51823", PublicIPv4: "8.8.8.8"},
+		{ID: "same-egress", DirectEndpoint: "172.168.102.20:51823", PublicIPv4: "218.108.24.66"},
+		{ID: "hub", PublicIPv4: "43.143.11.56"},
+	}
+	got := sameLANPeerIDs(peers, []string{"172.168.102.0/24", "192.168.5.0/24"}, "39.181.5.161")
+	if !got["lan-direct"] || !got["lan-local"] {
+		t.Fatalf("same-LAN peers = %+v, want subnet matches", got)
+	}
+	if got["overlap-remote"] || got["hub"] {
+		t.Fatalf("remote peers incorrectly marked same LAN: %+v", got)
+	}
+	got = sameLANPeerIDs(peers[2:4], nil, "218.108.24.66")
+	if got["overlap-remote"] || !got["same-egress"] {
+		t.Fatalf("same public egress fallback = %+v, want only same-egress", got)
+	}
+	if got := sameLANPeerIDs([]protocol.Node{{ID: "no-lan-endpoint", PublicIPv4: "218.108.24.66"}}, nil, "218.108.24.66"); got["no-lan-endpoint"] {
+		t.Fatalf("peer without LAN endpoint marked same LAN: %+v", got)
+	}
+}
+
+func TestRoutePlannerSkipsPublicRoutesToSameLANPeer(t *testing.T) {
+	withPhysicalSubnets(t, []string{"172.168.102.0/24"})
+	peers := []protocol.Node{{ID: "gateway", IP: "10.10.2.3", DirectEndpoint: "172.168.102.134:51823"}}
+	routes := []protocol.Route{
+		{TargetNodeID: "gateway", Domain: "iccsxc.spdbccc.com.cn", CIDR: "103.142.97.216/32", Status: protocol.RouteStatusActive},
+		{TargetNodeID: "gateway", CIDR: "104.21.5.102/32", Status: protocol.RouteStatusActive},
+		{TargetNodeID: "gateway", CIDR: "192.168.50.0/24", Status: protocol.RouteStatusActive},
+	}
+	p := NewRoutePlanner("self", true)
+	p.SetSameLANPeers(sameLANPeerIDs(peers, []string{"172.168.102.0/24"}, ""))
+	out := p.Apply(peers, routes)
+	if len(out[0].AllowedIPs) != 1 || out[0].AllowedIPs[0] != "192.168.50.0/24" {
+		t.Fatalf("same-LAN public routes not skipped: %+v", out[0].AllowedIPs)
+	}
+	if got := p.Skipped(); len(got) != 2 || got[0] != "103.142.97.216/32" || got[1] != "104.21.5.102/32" {
+		t.Fatalf("skipped = %+v", got)
+	}
+	if got := p.SkippedSameLAN(); len(got) != 2 {
+		t.Fatalf("same-LAN skipped = %+v", got)
+	}
+}

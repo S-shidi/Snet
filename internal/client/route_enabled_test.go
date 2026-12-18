@@ -39,13 +39,13 @@ func TestPlanRelayRoutesHonorsPerRouteSwitch(t *testing.T) {
 	}}
 
 	d.cfg.SetRouteAllowed("NET1", "10.20.30.0/24", false)
-	out, _ := d.planRelayRoutesLocked("NET1", nc, routes, peers)
+	out, _, _ := d.planRelayRoutesLocked("NET1", nc, routes, peers, nil, "")
 	if len(out) != 1 || len(out[0].AllowedIPs) != 0 {
 		t.Fatalf("disabled route still injected: %+v", out)
 	}
 
 	d.cfg.SetRouteAllowed("NET1", "10.20.30.0/24", true)
-	out, _ = d.planRelayRoutesLocked("NET1", nc, routes, peers)
+	out, _, _ = d.planRelayRoutesLocked("NET1", nc, routes, peers, nil, "")
 	if len(out) != 1 || len(out[0].AllowedIPs) != 1 || out[0].AllowedIPs[0] != "10.20.30.0/24" {
 		t.Fatalf("enabled route not injected: %+v", out)
 	}

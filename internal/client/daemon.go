@@ -440,6 +440,9 @@ type Daemon struct {
 	routeEgressDNS     map[string]*routeEgressDNSCache
 	routeEgressApplied map[string]routeEgressApplied
 	routeEgressReports map[string]*routeEgressReportState
+	// sameLANPeers caches, per network, target nodes that share this client's
+	// physical LAN. It is refreshed by the poll loop's route planner.
+	sameLANPeers map[string]map[string]bool
 	// androidTunFD holds the TUN file descriptor from VpnService on Android.
 	// When non-zero, bringUp uses NewTunnelFromFD instead of NewTunnel.
 	androidTunFD int
@@ -3246,13 +3249,13 @@ func (d *Daemon) pollLoop(nid string) {
 			// Inject the network's delegated relay routes: the CIDR an owner
 			// delegated to a node must travel through that node's tunnel.
 			d.pruneRouteEnabledLocked(nid, st.Routes)
-			peers, skipped := d.planRelayRoutesLocked(nid, nc, st.Routes, peers)
+			peers, skipped, sameLAN := d.planRelayRoutesLocked(nid, nc, st.Routes, peers, subnets, selfIP)
 			if err := rt.tun.ApplyPeers(peers, nc.Subnet, ""); err != nil {
 				log.Printf("apply relay-v2 peers %s: %v", nid, err)
 				d.noteApplyErrLocked(nid, err)
 			} else {
 				d.noteApplyErrLocked(nid, nil)
-				d.logSkippedRoutesLocked(nid, skipped)
+				d.logSkippedRoutesLocked(nid, skipped, sameLAN)
 			}
 			pm := rt.path
 			nodeID := nc.NodeID
@@ -3273,11 +3276,16 @@ func (d *Daemon) pollLoop(nid string) {
 		// not merely the advertised primary; all per-peer relay decisions hang
 		// off the selected relay so failover actually moves the data plane.
 		st.RelayEndpoint = sel
-		peers := d.resolvePeerEndpoints(nid, rt, st, d.DetectLocalSubnetsForServer(server), observed)
+		localSubs := d.DetectLocalSubnetsForServer(server)
+		peers := d.resolvePeerEndpoints(nid, rt, st, localSubs, observed)
 		// Inject the network's delegated relay routes into the peer routing
 		// entries so the delegated CIDRs travel through their gateway node.
 		d.pruneRouteEnabledLocked(nid, st.Routes)
-		peers, skipped := d.planRelayRoutesLocked(nid, nc, st.Routes, peers)
+		selfIP := d.selfPub[nid]
+		if selfIP == "" {
+			selfIP = nc.PublicIP
+		}
+		peers, skipped, sameLAN := d.planRelayRoutesLocked(nid, nc, st.Routes, peers, localSubs, selfIP)
 		// Per-peer WireGuard tunnel stats straight from the engine, so the
 		// poll line distinguishes a real data-plane handshake from the
 		// relay-group "online" guess (Cc, CJEB, KAYS... consumers poll peers
@@ -3301,7 +3309,7 @@ func (d *Daemon) pollLoop(nid string) {
 			d.noteApplyErrLocked(nid, err)
 		} else {
 			d.noteApplyErrLocked(nid, nil)
-			d.logSkippedRoutesLocked(nid, skipped)
+			d.logSkippedRoutesLocked(nid, skipped, sameLAN)
 		}
 		d.mu.Unlock()
 		d.reportPeerSeen(nid, peers, pstats, api, token)
@@ -5122,24 +5130,34 @@ func (d *Daemon) SetRoutes(nid string, routes []protocol.Route) error {
 
 // planRelayRoutesLocked merges the network's enabled delegated relay routes
 // into the peer routing entries. Caller must hold d.mu.
-func (d *Daemon) planRelayRoutesLocked(nid string, nc *NetworkCfg, routes []protocol.Route, peers []protocol.Node) ([]protocol.Node, []string) {
+func (d *Daemon) planRelayRoutesLocked(nid string, nc *NetworkCfg, routes []protocol.Route, peers []protocol.Node, localSubnets []string, selfPublicIP string) ([]protocol.Node, []string, []string) {
 	selfID := ""
 	if nc != nil {
 		selfID = nc.NodeID
 	}
 	if len(routes) == 0 {
+		if d.sameLANPeers != nil {
+			delete(d.sameLANPeers, nid)
+		}
 		d.updateLANNATRoutesLocked(nid, nil)
-		return peers, nil
+		return peers, nil, nil
 	}
 	enabled := expandRelayRoutes(routes, func(route protocol.Route) bool {
 		return d.cfg.RouteAllowed(nid, routeRuleKey(route))
 	})
+	sameLAN := sameLANPeerIDs(peers, localSubnets, selfPublicIP)
+	if d.sameLANPeers == nil {
+		d.sameLANPeers = make(map[string]map[string]bool)
+	}
+	d.sameLANPeers[nid] = sameLAN
 	planner := NewRoutePlanner(selfID, true)
+	planner.SetSameLANPeers(sameLAN)
 	d.logRelayGatewayRolesLocked(nc, planner.ServedBySelf(enabled))
 	out := planner.Apply(peers, enabled)
 	skipped := planner.Skipped()
+	sameLANskipped := planner.SkippedSameLAN()
 	d.updateLANNATRoutesLocked(nid, lanNATRemoteRoutes(enabled, selfID, skipped))
-	return out, skipped
+	return out, skipped, sameLANskipped
 }
 
 // updateLANNATRoutesLocked refreshes the destination list exposed to local
@@ -5224,7 +5242,7 @@ func (d *Daemon) SetRouteEnabled(nid, key string, enabled bool) error {
 
 // routeEnabledCopy annotates server routes with the local preference without
 // mutating the server response. Caller must not hold d.mu.
-func (d *Daemon) routeEnabledCopy(nid string, routes []protocol.Route) []protocol.Route {
+func (d *Daemon) routeEnabledCopy(nid string, routes []protocol.Route, peers []protocol.Node) []protocol.Route {
 	if len(routes) == 0 {
 		return routes
 	}
@@ -5238,7 +5256,27 @@ func (d *Daemon) routeEnabledCopy(nid string, routes []protocol.Route) []protoco
 	if nc != nil {
 		selfID = nc.NodeID
 	}
+	sameLAN, hasSameLANCache := d.sameLANPeers[nid]
 	d.mu.Unlock()
+	if !hasSameLANCache && len(peers) > 0 {
+		// The poll loop normally refreshes sameLANPeers before the UI fetches
+		// routes; if this response arrives first, derive the set from the
+		// response's own node list so the annotation is accurate immediately.
+		server := ""
+		selfIP := ""
+		d.mu.Lock()
+		if current := d.cfg.Networks[nid]; current != nil {
+			server = d.serverForConfigLocked(current)
+			selfIP = d.selfPub[nid]
+			if selfIP == "" {
+				selfIP = current.PublicIP
+			}
+		}
+		d.mu.Unlock()
+		if server != "" {
+			sameLAN = sameLANPeerIDs(peers, d.DetectLocalSubnetsForServer(server), selfIP)
+		}
+	}
 	out := make([]protocol.Route, len(routes))
 	for i, route := range routes {
 		out[i] = route
@@ -5258,10 +5296,14 @@ func (d *Daemon) routeEnabledCopy(nid string, routes []protocol.Route) []protoco
 		} else if localLANConflict(route.CIDR) {
 			conflictCIDR = route.CIDR
 		}
+		sameLANTarget := sameLAN[route.TargetNodeID] && isPublicEgressRoute(route)
 		switch {
 		case selfID != "" && route.TargetNodeID == selfID:
 			out[i].LocalState = protocol.RouteLocalSelf
 			out[i].LocalReason = "本机即该目标路由的网关，无需安装隧道路由"
+		case sameLANTarget:
+			out[i].LocalState = protocol.RouteLocalLANConflict
+			out[i].LocalReason = "目标设备与本机在同一局域网，无需经 Snet 转发"
 		case conflictCIDR != "":
 			out[i].LocalState = protocol.RouteLocalLANConflict
 			out[i].LocalReason = fmt.Sprintf("目标 %s 与本地局域网冲突，已跳过", conflictCIDR)
@@ -5275,12 +5317,12 @@ func (d *Daemon) routeEnabledCopy(nid string, routes []protocol.Route) []protoco
 // conflict is exposed to the UI through routeEnabledCopy; it must not put the
 // whole network into an error state. The message is only written when the set
 // changes, so the poll loop does not spam the log. Caller must hold d.mu.
-func (d *Daemon) logSkippedRoutesLocked(nid string, skipped []string) {
+func (d *Daemon) logSkippedRoutesLocked(nid string, skipped, sameLAN []string) {
 	if len(skipped) == 0 {
 		delete(d.routeSkipLogged, nid)
 		return
 	}
-	sig := strings.Join(skipped, ", ")
+	sig := strings.Join(skipped, ", ") + "|" + strings.Join(sameLAN, ", ")
 	if d.routeSkipLogged == nil {
 		d.routeSkipLogged = make(map[string]string)
 	}
@@ -5288,7 +5330,29 @@ func (d *Daemon) logSkippedRoutesLocked(nid string, skipped []string) {
 		return
 	}
 	d.routeSkipLogged[nid] = sig
-	log.Printf("network %s: 与本地局域网冲突，已跳过: %s", nid, sig)
+	if len(sameLAN) > 0 {
+		log.Printf("network %s: 目标设备与本机在同一局域网，已跳过公网目标路由: %s", nid, strings.Join(sameLAN, ", "))
+	}
+	if conflict := diffStrings(skipped, sameLAN); len(conflict) > 0 {
+		log.Printf("network %s: 与本地局域网冲突，已跳过: %s", nid, strings.Join(conflict, ", "))
+	}
+}
+
+func diffStrings(all, remove []string) []string {
+	if len(remove) == 0 {
+		return all
+	}
+	skip := make(map[string]bool, len(remove))
+	for _, s := range remove {
+		skip[s] = true
+	}
+	out := make([]string, 0, len(all))
+	for _, s := range all {
+		if !skip[s] {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // logRelayGatewayRolesLocked reports the subnets this node forwards as the
@@ -5594,7 +5658,7 @@ func (d *Daemon) Info(nid string) (protocol.NetworkInfoResp, error) {
 	// when the server rejects owner access (e.g. after ownership transfer).
 	if cachedOwner {
 		if resp, ownerErr := api.NetworkInfo(nid, token); ownerErr == nil {
-			resp.Routes = d.routeEnabledCopy(nid, resp.Routes)
+			resp.Routes = d.routeEnabledCopy(nid, resp.Routes, resp.Nodes)
 			return resp, nil
 		} else {
 			var se *httpStatusErr
@@ -5633,7 +5697,7 @@ func (d *Daemon) Info(nid string) (protocol.NetworkInfoResp, error) {
 	if err != nil {
 		return resp, wrapNetGone(err)
 	}
-	resp.Routes = d.routeEnabledCopy(nid, resp.Routes)
+	resp.Routes = d.routeEnabledCopy(nid, resp.Routes, resp.Nodes)
 	return resp, nil
 }
 
@@ -5680,7 +5744,7 @@ func (d *Daemon) Peers(nid string) (protocol.PeersResp, error) {
 	if err != nil {
 		return resp, err
 	}
-	resp.Routes = d.routeEnabledCopy(nid, resp.Routes)
+	resp.Routes = d.routeEnabledCopy(nid, resp.Routes, resp.Peers)
 	return resp, nil
 }
 
