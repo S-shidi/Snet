@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"sort"
@@ -31,9 +32,67 @@ type routeEgressApplied struct {
 var errRouteEgressUnsupported = errors.New("当前系统不支持域名出口网关")
 
 const (
-	routeEgressDNSRefresh = 30 * time.Second
-	routeEgressDNSGrace   = 5 * time.Minute
+	routeEgressDNSRefresh      = 30 * time.Second
+	routeEgressDNSGrace        = 5 * time.Minute
+	routeEgressReportHeartbeat = 30 * time.Second
+	routeEgressRetryMin        = 15 * time.Second
+	routeEgressRetryMax        = 60 * time.Second
 )
+
+// routeEgressReportState rate-limits route-egress reports per network. The
+// same report is sent at most once per heartbeat; a failed report is retried
+// with exponential backoff instead of hammering the control plane every poll.
+type routeEgressReportState struct {
+	Sig         string
+	AttemptSig  string
+	LastSuccess time.Time
+	RetryAt     time.Time
+	Backoff     time.Duration
+	LastErr     string
+}
+
+func routeEgressReportsSignature(req protocol.UpdateRouteEgressReq) string {
+	reports := append([]protocol.RouteEgressReport(nil), req.Reports...)
+	sort.Slice(reports, func(i, j int) bool {
+		a, b := reports[i], reports[j]
+		if a.Domain != b.Domain {
+			return a.Domain < b.Domain
+		}
+		if a.IPv4Status != b.IPv4Status {
+			return a.IPv4Status < b.IPv4Status
+		}
+		if a.IPv6Status != b.IPv6Status {
+			return a.IPv6Status < b.IPv6Status
+		}
+		if a.Applied != b.Applied {
+			return !a.Applied
+		}
+		return a.Error < b.Error
+	})
+	var b strings.Builder
+	for _, r := range reports {
+		fmt.Fprintf(&b, "%s\x00%s\x00%s\x00%s\x00%s\x00%t\x00%s\n",
+			r.Domain, strings.Join(r.IPv4, ","), strings.Join(r.IPv6, ","),
+			r.IPv4Status, r.IPv6Status, r.Applied, r.Error)
+	}
+	return b.String()
+}
+
+func routeEgressReportDue(st *routeEgressReportState, sig string, now time.Time) bool {
+	if st == nil {
+		return true
+	}
+	if sig != st.AttemptSig {
+		return true
+	}
+	if !st.RetryAt.IsZero() {
+		return !now.Before(st.RetryAt)
+	}
+	if st.Sig == sig && !st.LastSuccess.IsZero() && now.Sub(st.LastSuccess) < routeEgressReportHeartbeat {
+		return false
+	}
+	return true
+}
 
 func (d *Daemon) resolveRouteEgressDomain(nid, domain string) (v4, v6 []string, resolvedAt int64, err error) {
 	key := nid + "|" + domain
@@ -315,11 +374,63 @@ func (d *Daemon) syncRouteEgress(nid string, api *apiClient, st protocol.PeersRe
 		}
 		req.Reports = append(req.Reports, rep)
 	}
-	if err := api.SetRouteEgress(nid, token, req); err != nil {
+	reportSig := routeEgressReportsSignature(req)
+	now := time.Now()
+	d.routeEgressMu.Lock()
+	if d.routeEgressReports == nil {
+		d.routeEgressReports = make(map[string]*routeEgressReportState)
+	}
+	rs := d.routeEgressReports[nid]
+	if !routeEgressReportDue(rs, reportSig, now) {
+		d.routeEgressMu.Unlock()
+		return
+	}
+	d.routeEgressMu.Unlock()
+
+	reportErr := api.SetRouteEgress(nid, token, req)
+	done := time.Now()
+	var logMsg string
+	d.routeEgressMu.Lock()
+	if rs == nil {
+		rs = &routeEgressReportState{}
+		d.routeEgressReports[nid] = rs
+	}
+	rs.AttemptSig = reportSig
+	if reportErr == nil {
+		rs.Sig = reportSig
+		rs.LastSuccess = done
+		rs.RetryAt = time.Time{}
+		rs.Backoff = 0
+		rs.LastErr = ""
+	} else {
 		var se *httpStatusErr
-		if !errors.As(err, &se) || se.code != 404 {
-			log.Printf("report route egress %s: %v", nid, err)
+		if errors.As(reportErr, &se) && se.code == 404 {
+			// The rule may have been deleted while the report was in flight.
+			rs.Sig = reportSig
+			rs.LastSuccess = done
+			rs.RetryAt = time.Time{}
+			rs.Backoff = 0
+			rs.LastErr = ""
+		} else {
+			if rs.Backoff <= 0 {
+				rs.Backoff = routeEgressRetryMin
+			} else {
+				rs.Backoff *= 2
+				if rs.Backoff > routeEgressRetryMax {
+					rs.Backoff = routeEgressRetryMax
+				}
+			}
+			rs.RetryAt = done.Add(rs.Backoff)
+			msg := reportErr.Error()
+			if rs.LastErr != msg {
+				rs.LastErr = msg
+				logMsg = fmt.Sprintf("report route egress %s: %v", nid, reportErr)
+			}
 		}
+	}
+	d.routeEgressMu.Unlock()
+	if logMsg != "" {
+		log.Print(logMsg)
 	}
 }
 

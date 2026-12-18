@@ -439,6 +439,7 @@ type Daemon struct {
 	routeEgressMu      sync.Mutex
 	routeEgressDNS     map[string]*routeEgressDNSCache
 	routeEgressApplied map[string]routeEgressApplied
+	routeEgressReports map[string]*routeEgressReportState
 	// androidTunFD holds the TUN file descriptor from VpnService on Android.
 	// When non-zero, bringUp uses NewTunnelFromFD instead of NewTunnel.
 	androidTunFD int

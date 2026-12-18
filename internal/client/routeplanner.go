@@ -21,8 +21,15 @@ func routeResolvedPrefixes(r protocol.Route) []string {
 		return nil
 	}
 	out := make([]string, 0, len(r.ResolvedIPv4)+len(r.ResolvedIPv6))
-	out = append(out, r.ResolvedIPv4...)
-	out = append(out, r.ResolvedIPv6...)
+	// A family explicitly marked unavailable/error must not be installed:
+	// e.g. a target without an IPv6 uplink can still resolve AAAA records.
+	// Empty preserves compatibility with older servers that omitted status.
+	if r.IPv4Status == "" || r.IPv4Status == protocol.RouteFamilyActive {
+		out = append(out, r.ResolvedIPv4...)
+	}
+	if r.IPv6Status == "" || r.IPv6Status == protocol.RouteFamilyActive {
+		out = append(out, r.ResolvedIPv6...)
+	}
 	return out
 }
 
