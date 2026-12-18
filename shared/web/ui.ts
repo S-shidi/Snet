@@ -5,7 +5,7 @@
  * and call init() to wire everything up.
  */
 import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo, type WireGuardExport, type NetInfoDetail, type PeersResp, type CreateResp, type JoinResp, type PeerDirect, type NetInfo, type NetNode, type RelayRoute, type IngressRoute, type CreateIngressReq, type NetworkCreationPolicy, type NetworkService } from "./types.js";
-import { $, esc, SPIN, fmtBytes, onlineCount, toast, copyText, renderQR, loadQR, openModal, closeModal, confirmDialog, initTabs } from "./utils.js";
+import { $, esc, SPIN, fmtBytes, onlineCount, toast, copyText, renderQR, loadQR, openModal, closeModal, confirmDialog, initTabs, displayDeviceID } from "./utils.js";
 import { domainRouteCheck, routeCheck, subnetCheck, subnetWidgetHTML, subnetWidgetInit } from "./subnet.js";
 import { getLocalePreference, setLocale } from "./i18n.js";
 import { LEGAL_VERSION, LEGAL_TITLE, legalHTML, readLocalLegalAcceptance, writeLocalLegalAcceptance, hasCurrentLegalAcceptance, clearLocalLegalAcceptance } from "./legal.js";
@@ -1121,9 +1121,9 @@ const servicesBackoff = new Map<string, BackoffState>();
 const wgExportBackoff = new Map<string, BackoffState>();
 const refreshFlights = new Map<string, Promise<unknown>>();
 
-function singleFlight<T>(key: string, fn: () => Promise<T>): Promise<T> {
+function singleFlight<T>(key: string, fn: () => Promise<T>, force = false): Promise<T> {
   const existing = refreshFlights.get(key) as Promise<T> | undefined;
-  if (existing) return existing;
+  if (existing && !force) return existing;
   const p = fn().finally(() => {
     if (refreshFlights.get(key) === p) refreshFlights.delete(key);
   });
@@ -1161,7 +1161,7 @@ async function refreshOwnerInfo(force = false) {
       if (backoffRemaining(ownerBackoff, n.networkId, force) > 0) return;
       try {
         const info = await singleFlight(`owner:${n.networkId}`, () =>
-          withTimeout(backend.netinfo(n.networkId), 3000, "网络详情加载超时"));
+          withTimeout(backend.netinfo(n.networkId, true), 3000, "网络详情加载超时"), force);
         ownerInfo[n.networkId] = info;
         noteRefreshSuccess(ownerBackoff, n.networkId);
       } catch {
@@ -1205,7 +1205,7 @@ async function refreshPeerSubnets(force = false) {
       if (backoffRemaining(peerBackoff, n.networkId, force) > 0) return;
       try {
         const r = await singleFlight(`peers:${n.networkId}`, () =>
-          withTimeout(backend.peers(n.networkId), 3000, "成员信息加载超时"));
+          withTimeout(backend.peers(n.networkId, force), 3000, "成员信息加载超时"), force);
         peerDetails[n.networkId] = r;
         delete peerErrors[n.networkId];
         noteRefreshSuccess(peerBackoff, n.networkId);
@@ -1896,25 +1896,6 @@ function relayRouteKey(r: RelayRoute): string {
   return r.domain ? `domain:${r.domain}` : r.cidr;
 }
 
-function routeResolvedHTML(rt: RelayRoute): string {
-  if (!rt.domain) return "";
-  const parts: string[] = [];
-  const add = (label: string, prefixes: string[] | undefined, status: string | undefined) => {
-    const list = prefixes ?? [];
-    if (list.length) {
-      const chips = list.map((p) => `<code class="route-prefix">${esc(p)}</code>`).join("");
-      parts.push(`<div class="route-row-resolved"><span class="route-row-note-title">${label}</span>${chips}</div>`);
-    } else if (status === "unavailable") {
-      parts.push(`<div class="route-row-note"><b>${label}</b>: 未解析/不可用</div>`);
-    } else if (status === "error") {
-      parts.push(`<div class="route-row-note"><b>${label}</b>: 解析失败</div>`);
-    }
-  };
-  add("IPv4", rt.resolvedIpv4, rt.ipv4Status);
-  add("IPv6", rt.resolvedIpv6, rt.ipv6Status);
-  return parts.join("");
-}
-
 async function openSubnetRouteModal(nid: string) {
   const st = status ?? await backend.status();
   const net = (st?.networks ?? []).find((n) => n.networkId === nid);
@@ -1946,50 +1927,23 @@ async function openSubnetRouteModal(nid: string) {
   const selfID = net?.networkId ? (peerDetails[nid]?.self?.id ?? "") : "";
   const targets = nodes.filter((n) => n.id && (allowHub || !n.isHub));
 
+  const nodeDisplayName = (node: NetNode): string => {
+    const isSelf = (!!selfID && node.id === selfID) || (!!net?.ip && node.ip === net.ip) || (!!node.deviceId && node.deviceId === status?.deviceId);
+    return (isSelf ? localDeviceName() : "") || node.deviceName?.trim() || displayDeviceID(node.deviceId) || node.id.slice(0, 8);
+  };
   const renderRows = (list: RelayRoute[]) => {
     if (!list.length) {
-      return `<tr><td colspan="4" class="route-empty">暂无目标路由</td></tr>`;
+      return `<tr><td colspan="3" class="route-empty">暂无目标路由</td></tr>`;
     }
     return list
       .map((rt) => {
         const node = nodes.find((n) => n.id === rt.targetNodeId);
-        const targetName = node ? deviceLabel(node) : `<span class="mono">${esc(rt.targetNodeId.slice(0, 8))}</span>`;
-        const targetMeta = node?.ip ? `<div class="route-target-meta mono">${esc(node.ip)}</div>` : "";
-        const target = `<div class="route-target-name">${targetName}</div>${targetMeta}`;
-        const nodeFailed = !!node?.relayError;
-        const failed = nodeFailed || rt.status === "error";
-        const active = rt.status === "active" && !failed;
-        const local = active && !!rt.localState;
-        const badgeClass = failed ? "err" : local ? "local" : active ? "ok" : "pending";
-        const badgeText = failed ? "配置失败" : local ? "本机跳过" : active ? "已生效" : "待确认";
-        const whyParts: string[] = [];
-        if (nodeFailed) whyParts.push(`<div class="route-row-error">${esc(node?.relayError ?? "")}</div>`);
-        if (rt.lastError && (!nodeFailed || rt.lastError !== node?.relayError)) {
-          whyParts.push(`<div class="route-row-error">${esc(rt.lastError)}</div>`);
-        }
-        if (local) whyParts.push(`<div class="route-row-note">${esc(rt.localReason ?? "")}</div>`);
-        let targetHTML = "";
-        if (rt.domain) {
-          const scope = rt.resolvedIpv4?.length
-            ? `<span class="pill warn route-scope" title="域名解析出的公网地址由目标节点转发">公网出口</span>`
-            : "";
-          const domainPill = rt.includeSubdomains ? "域名 + 子域名" : "域名";
-          targetHTML = `<div><span class="pill">${domainPill}</span> <code class="route-cidr">${esc(rt.domain)}</code> ${scope}</div>
-            ${routeResolvedHTML(rt)}${whyParts.join("")}`;
-        } else {
-          const rc = routeCheck(rt.cidr);
-          const publicScope = rc.ok && rc.scope === "public"
-            ? rt.cidr.endsWith("/32")
-              ? `<span class="pill warn route-scope" title="公网出口 IP：流量从目标节点公网 IP 发出">公网出口</span>`
-              : `<span class="pill warn route-scope" title="目标设备局域网使用的公网网段">公网网段</span>`
-            : "";
-          targetHTML = `<code class="route-cidr">${esc(rt.cidr)}</code>${publicScope}${whyParts.join("")}`;
-        }
+        const targetName = node ? nodeDisplayName(node) : rt.targetNodeId.slice(0, 8);
+        const routeTarget = rt.domain || rt.cidr;
         const key = relayRouteKey(rt);
         return `<tr>
-          <td class="route-target">${target}</td>
-          <td>${targetHTML}</td>
-          <td><span class="route-badge ${badgeClass}">${badgeText}</span></td>
+          <td class="route-target"><div class="route-target-name" title="${esc(targetName)}">${esc(targetName)}</div></td>
+          <td class="route-target-value"><code class="route-cidr" title="${esc(routeTarget)}">${esc(routeTarget)}</code></td>
           <td class="route-actions">
             <button type="button" class="btn ghost sm icon-btn" data-edit-route="${esc(rt.targetNodeId)}|${esc(key)}" title="编辑该路由" aria-label="编辑该路由">${ICON_EDIT}</button>
             <button type="button" class="btn danger ghost sm icon-btn" data-del-route="${esc(rt.targetNodeId)}|${esc(key)}" title="删除该路由" aria-label="删除该路由">${ICON_DELETE}</button>
@@ -2048,7 +2002,7 @@ async function openSubnetRouteModal(nid: string) {
         <div class="route-list-head">已配置目标路由</div>
         <div class="route-table-wrap">
           <table class="route-table">
-            <thead><tr><th>目标节点</th><th>路由目标</th><th>状态</th><th>操作</th></tr></thead>
+            <thead><tr><th>目标节点</th><th>路由目标</th><th>操作</th></tr></thead>
             <tbody id="sr-route-rows">${renderRows(routes)}</tbody>
           </table>
         </div>
@@ -2117,7 +2071,7 @@ async function openSubnetRouteModal(nid: string) {
       };
 
       const syncFromServer = async () => {
-        const info = await backend.netinfo(nid);
+        const info = await backend.netinfo(nid, true);
         ownerInfo[nid] = info;
         routes = info.routes ?? [];
         nodes = (info.nodes ?? []) as unknown as NetNode[];
@@ -2369,7 +2323,7 @@ async function showPending(nid: string) {
     }
     const rows = pending.map((p) => {
       return `<tr>
-        <td><code>${p.deviceId ? esc(p.deviceId) : "-"}</code></td>
+        <td><code>${p.deviceId ? esc(displayDeviceID(p.deviceId)) : "-"}</code></td>
         <td><code>${esc(p.publicKey.slice(0, 12))}…</code></td>
         <td><span class="pill warn">待批准</span></td>
         <td>
@@ -2420,7 +2374,7 @@ function roleLabel(role: string): string {
 function deviceLabel(nd: { deviceName?: string; deviceId?: string; isHub?: boolean }): string {
   if (nd.isHub) return "中继HUB";
   const name = nd.deviceName?.trim();
-  const id = nd.deviceId || "";
+  const id = displayDeviceID(nd.deviceId);
   if (name && id) return `${esc(name)} <span class="muted mono">(${esc(id)})</span>`;
   if (name) return esc(name);
   if (id) return `<span class="muted mono">${esc(id)}</span>`;
@@ -2430,7 +2384,7 @@ function deviceLabel(nd: { deviceName?: string; deviceId?: string; isHub?: boole
 function deviceLabelText(nd: { deviceName?: string; deviceId?: string; isHub?: boolean }): string {
   if (nd.isHub) return "中继HUB";
   const name = nd.deviceName?.trim();
-  const id = nd.deviceId || "";
+  const id = displayDeviceID(nd.deviceId);
   if (name && id) return `${name} (${id})`;
   if (name) return name;
   if (id) return id;
@@ -2449,7 +2403,7 @@ function selfAwareDeviceName(nd: { deviceName?: string; deviceId?: string; id?: 
     const local = localDeviceName();
     if (local) return local;
   }
-  return nd.deviceName?.trim() || nd.deviceId || nd.id || "";
+  return nd.deviceName?.trim() || displayDeviceID(nd.deviceId) || nd.id || "";
 }
 
 function nodeRouteCell(routes: RelayRoute[] | undefined, nodeID: string): string {
@@ -2471,8 +2425,14 @@ async function showMembers(nid: string) {
   }
   const myIp = mine?.ip;
   if (mine?.owner) {
-    const r = await withTimeout(backend.netinfo(nid), 3000, "成员信息加载超时");
-    ownerInfo[nid] = r;
+    // Prefer the last good snapshot so opening members is instant on a slow
+    // link. The background refresh and manual refresh update it; daemon-side
+    // caching covers a cold UI cache.
+    let r = ownerInfo[nid];
+    if (!r) {
+      r = await withTimeout(backend.netinfo(nid), 3000, "成员信息加载超时");
+      ownerInfo[nid] = r;
+    }
     const rows = onlineFirst((r.nodes ?? []).filter((nd) => !nd.isHub), (nd) => nd.ip === myIp || !!nd.online).map((nd) => {
       const online = nd.online ? '<span class="pill ok">在线</span>' : '<span class="pill off">离线</span>';
       const isSelf = nd.ip === myIp || nd.deviceId === (status?.deviceId ?? "");
@@ -2488,7 +2448,7 @@ async function showMembers(nid: string) {
       return `<tr><td class="mono">${esc(nd.ip)}</td><td>${deviceLabel(nd)}</td><td>${online}</td><td>${roleCtl}</td><td>${routeCell}</td><td>${kick}</td></tr>`;
     }).join("");
     const pendingRows = (r.pending ?? []).map((p) => {
-      return `<tr><td colspan="2"><span class="muted">设备</span> <code>${p.deviceId ? esc(p.deviceId) : "-"}</code><span class="muted"> 公钥</span> <code>${esc(p.publicKey.slice(0, 12))}…</code></td><td><span class="pill warn">待批准</span></td><td>-</td><td><button data-pend="${esc(p.id)}" class="btn sm" style="background:var(--ok)">批准</button> <button data-pend="${esc(p.id)}" class="btn danger sm">拒绝</button></td></tr>`;
+      return `<tr><td colspan="2"><span class="muted">设备</span> <code>${p.deviceId ? esc(displayDeviceID(p.deviceId)) : "-"}</code><span class="muted"> 公钥</span> <code>${esc(p.publicKey.slice(0, 12))}…</code></td><td><span class="pill warn">待批准</span></td><td>-</td><td><button data-pend="${esc(p.id)}" class="btn sm" style="background:var(--ok)">批准</button> <button data-pend="${esc(p.id)}" class="btn danger sm">拒绝</button></td></tr>`;
     }).join("");
     const pendingSection = pendingRows
       ? `<div class="pending-block"><h4>待批准加入请求</h4><div class="tbl-wrap"><table class="members"><tbody>${pendingRows}</tbody></table></div></div>`
@@ -2570,8 +2530,18 @@ async function showMembers(nid: string) {
     });
     return;
   }
-  // Non-owner: read-only peers view
-  const [r, info] = await Promise.all([backend.peers(nid), backend.netinfo(nid)]);
+  // Non-owner: read-only peers view. Render cached data immediately when
+  // available instead of waiting for two upstream round-trips.
+  let r = peerDetails[nid];
+  let info = ownerInfo[nid];
+  const missing: Promise<void>[] = [];
+  if (!r) missing.push(withTimeout(backend.peers(nid), 3000, "成员信息加载超时").then((v) => { r = v; peerDetails[nid] = v; }));
+  if (!info) missing.push(withTimeout(backend.netinfo(nid), 3000, "成员信息加载超时").then((v) => { info = v; ownerInfo[nid] = v; }));
+  if (missing.length) await Promise.all(missing);
+  if (!r || !info) {
+    toast("成员信息加载失败，请稍后重试", "err");
+    return;
+  }
   const all = onlineFirst((r.self ? [r.self, ...(r.peers ?? [])] : (r.peers ?? [])).filter((nd) => !nd.isHub), (nd) => nd.ip === myIp || !!nd.online);
   const rows = all.map((nd) => {
     const isSelf = nd.ip === myIp;
@@ -2923,11 +2893,11 @@ async function openIngressModal(nid: string) {
   const nodeByID = new Map(nodes.map((n) => [n.id, n]));
   const targets = nodes.filter((n) => !n.isHub);
   const targetOpts = targets
-    .map((n) => `<option value="${esc(n.id)}">${esc(n.deviceName || n.deviceId || n.id)} · ${esc(n.ip)}</option>`)
+    .map((n) => `<option value="${esc(n.id)}">${esc(n.deviceName || displayDeviceID(n.deviceId) || n.id)} · ${esc(n.ip)}</option>`)
     .join("");
   const rows = routes.map((r) => {
     const target = nodeByID.get(r.targetNodeId);
-    const targetLabel = target ? (target.deviceName || target.deviceId || target.ip) : r.targetNodeId;
+    const targetLabel = target ? (target.deviceName || displayDeviceID(target.deviceId) || target.ip) : r.targetNodeId;
     return `<div class="settings-row">
       <div class="settings-row-main">
         <div class="settings-row-title">${esc(r.domain)} <span class="pill ${ingressStatusClass(r.status)}">${esc(ingressStatusLabel(r.status))}</span></div>
@@ -3039,7 +3009,7 @@ async function openIngressModal(nid: string) {
             const nd = nodeByID.get(route.targetNodeId);
             const opt = document.createElement("option");
             opt.value = route.targetNodeId;
-            opt.textContent = nd ? (nd.deviceName || nd.deviceId || nd.ip) : route.targetNodeId;
+            opt.textContent = nd ? (nd.deviceName || displayDeviceID(nd.deviceId) || nd.ip) : route.targetNodeId;
             target.appendChild(opt);
           }
           target.value = route.targetNodeId;
@@ -3144,7 +3114,7 @@ function serviceTargetDisplay(nid: string, svc: NetworkService, nodes: NetNode[]
   if (!svc.targetNodeId) return svc.targetIp || "-";
   const node = nodes.find((nd) => nd.id === svc.targetNodeId);
   if (!node) return `设备已移除${svc.targetIp ? ` · ${svc.targetIp}` : ""}`;
-  const name = selfAwareDeviceName(node, !!selfId && node.id === selfId) || node.deviceId || node.id;
+  const name = selfAwareDeviceName(node, !!selfId && node.id === selfId) || displayDeviceID(node.deviceId) || node.id;
   return `${name} · ${svc.targetIp || node.ip}`;
 }
 
@@ -3163,7 +3133,7 @@ function openServicesModal(nid: string) {
   const peerSelfId = String(peerDetails[nid]?.self?.id || "");
   const targetNodes = serviceTargetNodes(nid);
   const targetOpts = targetNodes.map((nd) => {
-    const name = selfAwareDeviceName(nd, !!peerSelfId && nd.id === peerSelfId) || nd.deviceId || nd.id;
+    const name = selfAwareDeviceName(nd, !!peerSelfId && nd.id === peerSelfId) || displayDeviceID(nd.deviceId) || nd.id;
     return `<option value="${esc(nd.id)}">${esc(name)} · ${esc(nd.ip)}</option>`;
   }).join("");
   let domain = networkDnsDomain(net, peerDetails[nid]) || (ownerInfo[nid]?.dnsLabel ? `${ownerInfo[nid]!.dnsLabel}.snet` : "");
@@ -3860,7 +3830,7 @@ function openSettingsModal() {
           <div class="settings-profile-copy">
             <h2 class="settings-device-name" id="s-device-name">${esc(status?.deviceName || "未设置")}</h2>
             <div class="settings-device-id-row">
-              <code class="settings-device-id" id="s-device-id" role="button" tabindex="0" title="点击复制设备 ID" aria-label="点击复制设备 ID">${esc(status?.deviceId || "-")}</code>
+              <code class="settings-device-id" id="s-device-id" role="button" tabindex="0" title="点击复制设备 ID" aria-label="点击复制设备 ID">${esc(status?.deviceId ? displayDeviceID(status.deviceId) : "-")}</code>
             </div>
           </div>
         </div>
@@ -4573,7 +4543,7 @@ function pendingBannersHTML(nid: string, pending: NetInfoDetail["pending"]): str
     if (!cur || String(p.createdAt || "") > String(cur.createdAt || "")) latest.set(key, p);
   }
   return [...latest.values()].map((p) => {
-    const label = p.deviceName || p.deviceId || p.publicKey.slice(0, 12);
+    const label = p.deviceName || displayDeviceID(p.deviceId) || p.publicKey.slice(0, 12);
     return `<div class="pending-request-banner">
       <span class="pending-request-mark">!</span>
       <span class="pending-request-text"><b>${esc(label)}</b> 请求加入网络，等待你的批准</span>
@@ -4782,7 +4752,7 @@ function ingressSummaryHTML(n: NetInfo, routes: IngressRoute[] | undefined, canM
   const cross = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
   const rows = list.map((r) => {
     const nd = nodes.get(r.targetNodeId);
-    const name = nd?.deviceName?.trim() || nd?.deviceId || r.targetNodeId;
+    const name = nd?.deviceName?.trim() || displayDeviceID(nd?.deviceId) || r.targetNodeId;
     const online = !!nd?.online;
     const waiting = nd ? nd.allowIngress !== true : r.lastError === INGRESS_WAITING_DEVICE;
     const state = waiting ? "relay" : r.status === "active" ? "direct" : r.status === "error" ? "offline" : "relay";
@@ -4982,7 +4952,7 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
     const dotOnline = isSelf ? connected : online;
     const statusDot = `<span class="status-dot ${dotOnline ? "ok" : "off"}" title="${dotOnline ? "在线" : "离线"}"></span>`;
     const shownDeviceName = selfAwareDeviceName(nd, isSelf);
-    const deviceName = shownDeviceName || (nd.deviceId || "").slice(0, 8);
+    const deviceName = shownDeviceName || displayDeviceID(nd.deviceId);
     const nameHTML = deviceName ? (shownDeviceName ? esc(deviceName) : `<span class="muted mono">${esc(deviceName)}</span>`) : "-";
     const hubName = nd.isHub
       ? `<span class="hub-name">${statusDot}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M17.5 19a4.5 4.5 0 0 0 .5-8.97A6.5 6.5 0 0 0 5.2 12.2 3.5 3.5 0 0 0 6.5 19h11Z"/></svg> 中继HUB</span>`
@@ -5055,7 +5025,7 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
         <div class="member-card-line member-device-line">
           <span class="member-card-label">设备 ID</span>
           <button type="button" class="member-device-id" data-copy-device-id="${esc(nd.deviceId || "")}" title="${nd.deviceId ? "点击复制设备 ID" : "无设备 ID"}" ${nd.deviceId ? "" : "disabled"}>
-            <code>${esc(nd.deviceId || "-")}</code>
+            <code>${esc(nd.deviceId ? displayDeviceID(nd.deviceId) : "-")}</code>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="13" height="13" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
           </button>
         </div>
@@ -5293,7 +5263,7 @@ async function runPeerTest(btn: HTMLButtonElement) {
       showTestResultModal("测试失败：未找到成员", "err");
       return;
     }
-    const name = node.deviceName?.trim() || node.deviceId || node.id;
+    const name = node.deviceName?.trim() || displayDeviceID(node.deviceId) || node.id;
     if (!node.online) {
       showTestResultModal(`设备「${name}」当前离线，无法测试。`, "err");
       return;
@@ -5313,7 +5283,16 @@ async function runPeerTest(btn: HTMLButtonElement) {
     const avg = Math.max(0, Number(r.avgRtt) || 0);
     const cls = loss >= 50 || avg >= 200 ? "err" : loss > 0 || avg >= 80 ? "warn" : "ok";
     const rtt = avg > 0 ? `${avg.toFixed(0)} ms` : "无响应";
-    showTestResultModal(`响应速度：${rtt}\n丢包：${loss.toFixed(0)}%`, cls);
+    const net = status?.networks?.find((n) => n.networkId === nid);
+    const nodeID = btn.dataset.detailPing || "";
+    const pd = net?.relayPath?.peerDirect?.[nodeID];
+    const relayReady = (net?.relayPath?.relayReady ?? 0) > 0;
+    const path = effectivePath(pd, relayReady);
+    const pathLabel = path === "direct" ? `直连（${directKindLabel(pd) || "未知"}）` : path === "relay" ? "中继" : "正在发现路径";
+    const hint = loss >= 100
+      ? (path === "relay" ? "\n中继不可达：目标可能离线，或中继服务器/链路当前不可用。" : "\n目标不可达：请检查目标设备是否在线及路由。")
+      : "";
+    showTestResultModal(`当前路径：${pathLabel}\n响应速度：${rtt}\n丢包：${loss.toFixed(0)}%${hint}`, cls);
   } catch (e) {
     const msg = String(e).replace(/^Error:\s*/, "") || "未知错误";
     showTestResultModal(`测试失败：${msg}`, "err");
@@ -6281,9 +6260,9 @@ function renderStatus() {
     if (statusJson) statusJson.textContent = "(未连接后台服务)";
     return;
   }
-  if (deviceId) deviceId.textContent = status.deviceId || "-";
+  if (deviceId) deviceId.textContent = status.deviceId ? displayDeviceID(status.deviceId) : "-";
   const emptyDeviceId = $("#empty-device-id");
-  if (emptyDeviceId) emptyDeviceId.textContent = status.deviceId || "-";
+  if (emptyDeviceId) emptyDeviceId.textContent = status.deviceId ? displayDeviceID(status.deviceId) : "-";
   if (svcWgport) svcWgport.textContent = String(status.wgPort ?? "-");
   const nets = status.networks ?? [];
   if (svcNat) {

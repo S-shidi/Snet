@@ -736,7 +736,7 @@ details.cgnat-compact[open] .warn-chevron { transform: rotate(180deg); }
 }
 .member-card-last { color: var(--faint); font-size: 11.5px; }
 .member-card-actions { display: flex; align-items: center; gap: 6px; }
-.member-card-actions .btn { height: 24px; padding: 0 10px; font-size: 12px; }
+.member-card-actions .btn { height: 24px; padding: 0 10px; font-size: 12px; border-radius: 999px; }
 .member-empty { margin: 4px 0 0; }
 .ping-modal {
   display: flex; align-items: flex-start; gap: 12px; padding: 4px 0 8px;
@@ -2652,7 +2652,7 @@ body.app-booting #header-more { visibility: hidden !important; pointer-events: n
   display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px;
   padding: 2px 0 8px;
 }
-.member-owner-actions .btn { height: 24px; padding: 0 9px; font-size: 11px; }
+.member-owner-actions .btn { height: 24px; padding: 0 9px; font-size: 11px; border-radius: 999px; }
 .member-owner-actions .btn svg { width: 12px; height: 12px; }
 .route-actions .icon-btn { width: 24px; height: 24px; }
 
@@ -2661,7 +2661,7 @@ body.app-booting #header-more { visibility: hidden !important; pointer-events: n
 .route-check input[type="checkbox"] { width: 16px; height: 16px; margin: 0; }
 
 /* ── target route modal refinements ───────── */
-.modal.route-modal { width: 720px; max-width: min(96vw, 720px); }
+.modal.route-modal { width: 504px; max-width: min(96vw, 504px); }
 .modal.route-modal .modal-body { padding: 18px 20px; }
 .route-form {
   grid-template-columns: minmax(0, 1fr) 140px;
@@ -2691,14 +2691,14 @@ body.app-booting #header-more { visibility: hidden !important; pointer-events: n
 .route-field .route-check small { color: var(--dim); font-size: 11.5px; font-weight: 400; line-height: 1.4; }
 .route-add-btn { height: 36px; white-space: nowrap; }
 .route-form-actions .btn { white-space: nowrap; }
-.route-table-wrap { overflow-x: auto; }
-.route-table { min-width: 620px; }
-.route-table th:nth-child(1) { width: 24%; }
-.route-table th:nth-child(2) { width: 43%; }
-.route-table th:nth-child(3) { width: 98px; }
-.route-table th:nth-child(4) { width: 84px; }
-.route-target-name { font-weight: 600; overflow-wrap: anywhere; }
-.route-target-meta { margin-top: 2px; color: var(--dim); font-size: 11.5px; overflow-wrap: anywhere; }
+.route-table-wrap { overflow: hidden; }
+.route-table { width: 100%; min-width: 0; }
+.route-table th:nth-child(1) { width: 32%; }
+.route-table th:nth-child(2) { width: auto; }
+.route-table th:nth-child(3) { width: 76px; text-align: right; }
+.route-target-name { font-weight: 600; overflow-wrap: anywhere; word-break: break-word; }
+.route-target-value { min-width: 0; }
+.route-target-value .route-cidr { max-width: 100%; white-space: normal; overflow-wrap: anywhere; word-break: break-all; }
 .route-target { word-break: normal; overflow-wrap: anywhere; }
 .route-actions { white-space: nowrap; text-align: right; }
 .route-actions .icon-btn { width: 26px; height: 26px; }
@@ -2715,5 +2715,5 @@ body.app-booting #header-more { visibility: hidden !important; pointer-events: n
   .route-form { grid-template-columns: minmax(0, 1fr); grid-template-areas: "node" "kind" "cidr" "include" "actions"; }
   .route-form-actions { justify-content: stretch; }
   .route-form-actions .btn { flex: 1 1 auto; }
-  .route-table { min-width: 560px; }
+  .route-table { width: 100%; min-width: 0; }
 }

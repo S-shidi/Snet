@@ -166,42 +166,87 @@ func newAPIClient(server string, ctx context.Context) *apiClient {
 	return &apiClient{server: strings.TrimRight(server, "/"), http: httpClient, ctx: ctx, smu: &sync.Mutex{}, warned: new(bool)}
 }
 
+// retryableTransportError identifies connection-level failures where a fresh
+// TCP/TLS connection is likely to succeed. Corrupted keep-alive connections
+// (notably "tls: bad record MAC" on unstable links) otherwise poison every
+// subsequent request sharing the same transport.
+func retryableTransportError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	for _, needle := range []string{
+		"tls: bad record mac", "connection reset", "forcibly closed", "broken pipe",
+		"unexpected eof", "wsarecv", "wsasend", "use of closed network connection",
+	} {
+		if strings.Contains(msg, needle) {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *apiClient) do(method, path string, token string, body any, out any) error {
-	var rdr io.Reader
+	var payload []byte
 	if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
 			return err
 		}
-		rdr = bytes.NewReader(b)
+		payload = b
 	}
-	req, err := http.NewRequestWithContext(c.ctx, method, c.server+path, rdr)
-	if err != nil {
-		return err
+	idempotent := method == http.MethodGet || method == http.MethodHead
+	for attempt := 0; attempt < 2; attempt++ {
+		var rdr io.Reader
+		if payload != nil {
+			rdr = bytes.NewReader(payload)
+		}
+		req, err := http.NewRequestWithContext(c.ctx, method, c.server+path, rdr)
+		if err != nil {
+			return err
+		}
+		if payload != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		req.Header.Set(protocol.VersionHeader, fmt.Sprint(protocol.APIVersion))
+		resp, err := c.http.Do(req)
+		if err != nil {
+			c.http.CloseIdleConnections()
+			if idempotent && attempt == 0 && (c.ctx == nil || c.ctx.Err() == nil) && retryableTransportError(err) {
+				continue
+			}
+			return err
+		}
+		c.noteServerVersion(resp.Header.Get(protocol.VersionHeader))
+		data, readErr := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if readErr != nil {
+			c.http.CloseIdleConnections()
+			if idempotent && attempt == 0 && (c.ctx == nil || c.ctx.Err() == nil) && retryableTransportError(readErr) {
+				continue
+			}
+			return readErr
+		}
+		if resp.StatusCode >= 400 {
+			var e protocol.ErrResp
+			_ = json.Unmarshal(data, &e)
+			return &httpStatusErr{code: resp.StatusCode, msg: e.Error}
+		}
+		if out != nil && len(data) > 0 {
+			return json.Unmarshal(data, out)
+		}
+		return nil
 	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	req.Header.Set(protocol.VersionHeader, fmt.Sprint(protocol.APIVersion))
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	c.noteServerVersion(resp.Header.Get(protocol.VersionHeader))
-	data, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode >= 400 {
-		var e protocol.ErrResp
-		_ = json.Unmarshal(data, &e)
-		return &httpStatusErr{code: resp.StatusCode, msg: e.Error}
-	}
-	if out != nil && len(data) > 0 {
-		return json.Unmarshal(data, out)
-	}
-	return nil
+	return errors.New("request failed after retry")
 }
 
 // doText is do for endpoints that return a plain-text body (WireGuard .conf).

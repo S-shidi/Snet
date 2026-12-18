@@ -846,8 +846,22 @@ func (pm *PathManager) maintainRelays(now time.Time) {
 	}
 }
 
+func resolveUDPHostCached(raw string) (*net.UDPAddr, error) {
+	if host, port, err := net.SplitHostPort(raw); err == nil && host != "" && net.ParseIP(host) == nil {
+		// Reuse the cached/pinned coordination-host IP when available. Relay
+		// UDP needs no TLS hostname, and this keeps relay HELLO working when
+		// the host resolver is briefly unavailable or poisoned by VPN routes.
+		if ip := dialIPForHost(host); ip != "" {
+			if addr, err := net.ResolveUDPAddr("udp", net.JoinHostPort(ip, port)); err == nil {
+				return addr, nil
+			}
+		}
+	}
+	return net.ResolveUDPAddr("udp", raw)
+}
+
 func (pm *PathManager) dialRelayLink(l *relayLink) {
-	raddr, err := net.ResolveUDPAddr("udp", l.endpoint)
+	raddr, err := resolveUDPHostCached(l.endpoint)
 	if err != nil {
 		log.Printf("path %s: relay endpoint %s: %v", pm.nid, l.endpoint, err)
 		pm.relayLinkRetry(l)

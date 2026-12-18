@@ -189,8 +189,8 @@ const backend: Backend = {
   async remove(nid: string): Promise<void> { await api("/remove", jsonPost("/remove", { nid })); },
   async deleteNet(nid: string): Promise<void> { await api("/delete", jsonPost("/delete", { nid })); },
 
-  async netinfo(nid: string): Promise<NetInfoDetail> { return api("/netinfo?nid=" + encodeURIComponent(nid)); },
-  async peers(nid: string): Promise<PeersResp> { return api("/peers?nid=" + encodeURIComponent(nid)); },
+  async netinfo(nid: string, fresh?: boolean): Promise<NetInfoDetail> { return api("/netinfo?nid=" + encodeURIComponent(nid) + (fresh ? "&fresh=1" : "")); },
+  async peers(nid: string, fresh?: boolean): Promise<PeersResp> { return api("/peers?nid=" + encodeURIComponent(nid) + (fresh ? "&fresh=1" : "")); },
 
   async gateways(nid: string): Promise<GatewayInfo[]> {
     return api("/gateways?nid=" + encodeURIComponent(nid));

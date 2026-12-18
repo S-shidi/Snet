@@ -294,12 +294,12 @@ func setRelayOptions(allowRelay, useRelay bool) error {
 	return nil
 }
 
-func setRouteEnabled(nid, cidr string, enabled bool) error {
+func setRouteEnabled(nid, key string, enabled bool) error {
 	token, err := readCtlToken()
 	if err != nil {
 		return err
 	}
-	body := fmt.Sprintf(`{"nid":%q,"cidr":%q,"enabled":%t}`, nid, cidr, enabled)
+	body := fmt.Sprintf(`{"nid":%q,"cidr":%q,"enabled":%t}`, nid, key, enabled)
 	req, err := http.NewRequest(http.MethodPost, "http://"+ctlAddr+"/ctl/route-enabled", strings.NewReader(body))
 	if err != nil {
 		return err

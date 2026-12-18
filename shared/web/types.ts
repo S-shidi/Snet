@@ -312,9 +312,9 @@ export interface Backend {
   /** Delete network from server (owner only) */
   deleteNet(nid: string): Promise<void>;
   /** Get network info (owner detail) */
-  netinfo(nid: string): Promise<NetInfoDetail>;
+  netinfo(nid: string, fresh?: boolean): Promise<NetInfoDetail>;
   /** Get peers for a network */
-  peers(nid: string): Promise<PeersResp>;
+  peers(nid: string, fresh?: boolean): Promise<PeersResp>;
   /** List WireGuard gateway candidates (owner only) */
   gateways(nid: string): Promise<GatewayInfo[]>;
   /** Export a standard WireGuard config through a gateway (owner only) */

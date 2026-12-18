@@ -1169,7 +1169,7 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 
 	mux.HandleFunc("GET /ctl/netinfo", func(w http.ResponseWriter, r *http.Request) {
 		nid := r.URL.Query().Get("nid")
-		info, err := d.InfoContext(r.Context(), nid)
+		info, err := d.InfoContextFresh(r.Context(), nid, r.URL.Query().Get("fresh") == "1")
 		if err != nil {
 			writeCtlErr(w, 500, err)
 			return
@@ -1179,7 +1179,7 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 
 	mux.HandleFunc("GET /ctl/peers", func(w http.ResponseWriter, r *http.Request) {
 		nid := r.URL.Query().Get("nid")
-		peers, err := d.PeersContext(r.Context(), nid)
+		peers, err := d.PeersContextFresh(r.Context(), nid, r.URL.Query().Get("fresh") == "1")
 		if err != nil {
 			writeCtlErr(w, 500, err)
 			return

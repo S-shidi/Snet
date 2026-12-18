@@ -3,6 +3,13 @@ import qrcodeDefault from "qrcode-generator";
 
 const $ = <T extends HTMLElement>(sel: string): T => document.querySelector<T>(sel)!;
 
+/** displayDeviceID shortens a device ID for display without altering the
+ * protocol value. Full IDs remain available for copying and API calls. */
+export function displayDeviceID(id?: string | null): string {
+  const value = String(id ?? "").trim();
+  return value.length > 16 ? value.slice(0, 16) : value;
+}
+
 export { $ };
 
 export const esc = (s: string): string =>

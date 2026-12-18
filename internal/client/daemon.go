@@ -466,6 +466,10 @@ type Daemon struct {
 	// sameLANPeers caches, per network, target nodes that share this client's
 	// physical LAN. It is refreshed by the poll loop's route planner.
 	sameLANPeers map[string]map[string]bool
+	// peerSnapshots/infoSnapshots hold the last successful member and network
+	// detail responses so control requests remain instant across slow links.
+	peerSnapshots map[string]peerSnapshot
+	infoSnapshots map[string]infoSnapshot
 	// androidTunFD holds the TUN file descriptor from VpnService on Android.
 	// When non-zero, bringUp uses NewTunnelFromFD instead of NewTunnel.
 	androidTunFD int
@@ -541,6 +545,8 @@ func NewDaemonAt(cfg *Config, configPath string) *Daemon {
 		routePrefixConflicts: make(map[string]map[string]string),
 		suffixRoutes:         make(map[string][]suffixRouteTarget),
 		suffixRoutesSig:      make(map[string]string),
+		peerSnapshots:        make(map[string]peerSnapshot),
+		infoSnapshots:        make(map[string]infoSnapshot),
 		learnedRoutePrefixes: make(map[string]map[string]map[string]int64),
 		plannedBasePeers:     make(map[string][]protocol.Node),
 		routeApplyFallback:   make(map[string]string),
@@ -3271,6 +3277,7 @@ func (d *Daemon) pollLoop(nid string) {
 			continue
 		}
 
+		d.cachePeerSnapshot(nid, token, st)
 		// The member-safe peer response carries this node's authoritative
 		// role. Reconcile the cached owner flag so an ownership transfer made
 		// in the admin console is visible without opening network details.
@@ -3981,7 +3988,7 @@ func serverProbeAddr(server string) string {
 // probePublicIP sends one UDP probe to the server and returns the public IP
 // the server observed for us.
 func probePublicIP(probeAddr, nid, nodeID, token string) (string, error) {
-	raddr, err := net.ResolveUDPAddr("udp", probeAddr)
+	raddr, err := resolveUDPHostCached(probeAddr)
 	if err != nil {
 		return "", err
 	}
@@ -4019,7 +4026,7 @@ func probePublicIP(probeAddr, nid, nodeID, token string) (string, error) {
 // request and reply share a single UDP exchange, so no relay protocol version
 // negotiation is needed beyond the in-band prefix.
 func relayControl(relayAddr string, req interface{}) ([]byte, error) {
-	raddr, err := net.ResolveUDPAddr("udp", relayAddr)
+	raddr, err := resolveUDPHostCached(relayAddr)
 	if err != nil {
 		return nil, err
 	}
@@ -4207,6 +4214,8 @@ func (d *Daemon) leaveLocked(nid string) {
 	delete(d.routePrefixConflicts, nid)
 	delete(d.sameLANPeers, nid)
 	delete(d.routeSkipLogged, nid)
+	delete(d.peerSnapshots, nid)
+	delete(d.infoSnapshots, nid)
 	d.applyLANNATLocked()
 	d.applyRelayGatewayLocked()
 	d.refreshOpenWRTInputRulesLocked()
@@ -5892,6 +5901,38 @@ func (d *Daemon) Info(nid string) (protocol.NetworkInfoResp, error) {
 }
 
 func (d *Daemon) InfoContext(ctx context.Context, nid string) (protocol.NetworkInfoResp, error) {
+	return d.InfoContextFresh(ctx, nid, false)
+}
+
+// InfoContextFresh returns the cached network detail immediately unless fresh
+// is requested. Fresh requests still fall back to the last successful snapshot
+// when the coordination server is slow or unreachable, keeping the members UI
+// usable across unstable links.
+func (d *Daemon) InfoContextFresh(ctx context.Context, nid string, fresh bool) (protocol.NetworkInfoResp, error) {
+	if !fresh {
+		if cached, at, ok := d.cachedInfoSnapshot(nid); ok {
+			cached.Routes = d.routeEnabledCopy(nid, cached.Routes, cached.Nodes)
+			log.Printf("network info %s: serving cached snapshot age=%s", nid, time.Since(at).Round(time.Second))
+			return cached, nil
+		}
+	}
+	resp, err := d.fetchInfoRemote(ctx, nid)
+	if err != nil {
+		if cached, at, ok := d.cachedInfoSnapshot(nid); ok {
+			cached.Routes = d.routeEnabledCopy(nid, cached.Routes, cached.Nodes)
+			log.Printf("network info %s: upstream failed (%v); serving cached snapshot age=%s", nid, err, time.Since(at).Round(time.Second))
+			return cached, nil
+		}
+		return resp, err
+	}
+	if snap, snapErr := d.networkAPISnapshotContext(ctx, nid); snapErr == nil {
+		d.cacheInfoSnapshot(nid, snap.token, resp)
+	}
+	resp.Routes = d.routeEnabledCopy(nid, resp.Routes, resp.Nodes)
+	return resp, nil
+}
+
+func (d *Daemon) fetchInfoRemote(ctx context.Context, nid string) (protocol.NetworkInfoResp, error) {
 	snap, err := d.networkAPISnapshotContext(ctx, nid)
 	if err != nil {
 		return protocol.NetworkInfoResp{}, err
@@ -5903,7 +5944,6 @@ func (d *Daemon) InfoContext(ctx context.Context, nid string) (protocol.NetworkI
 	// when the server rejects owner access (e.g. after ownership transfer).
 	if cachedOwner {
 		if resp, ownerErr := api.NetworkInfo(nid, token); ownerErr == nil {
-			resp.Routes = d.routeEnabledCopy(nid, resp.Routes, resp.Nodes)
 			return resp, nil
 		} else {
 			var se *httpStatusErr
@@ -5942,7 +5982,6 @@ func (d *Daemon) InfoContext(ctx context.Context, nid string) (protocol.NetworkI
 	if err != nil {
 		return resp, wrapNetGone(err)
 	}
-	resp.Routes = d.routeEnabledCopy(nid, resp.Routes, resp.Nodes)
 	return resp, nil
 }
 
@@ -5976,14 +6015,34 @@ func (d *Daemon) Peers(nid string) (protocol.PeersResp, error) {
 }
 
 func (d *Daemon) PeersContext(ctx context.Context, nid string) (protocol.PeersResp, error) {
+	return d.PeersContextFresh(ctx, nid, false)
+}
+
+// PeersContextFresh returns the last successful member snapshot unless fresh
+// is requested. Fresh requests bypass the cache, start a new upstream call and
+// fall back to the snapshot only when upstream fails.
+func (d *Daemon) PeersContextFresh(ctx context.Context, nid string, fresh bool) (protocol.PeersResp, error) {
+	if !fresh {
+		if cached, at, ok := d.cachedPeerSnapshot(nid); ok {
+			cached.Routes = d.routeEnabledCopy(nid, cached.Routes, cached.Peers)
+			log.Printf("peers %s: serving cached snapshot age=%s", nid, time.Since(at).Round(time.Second))
+			return cached, nil
+		}
+	}
 	snap, err := d.networkAPISnapshotContext(ctx, nid)
 	if err != nil {
 		return protocol.PeersResp{}, err
 	}
 	resp, err := snap.api.PeersState(nid, snap.token, true)
 	if err != nil {
+		if cached, at, ok := d.cachedPeerSnapshot(nid); ok {
+			cached.Routes = d.routeEnabledCopy(nid, cached.Routes, cached.Peers)
+			log.Printf("peers %s: upstream failed (%v); serving cached snapshot age=%s", nid, err, time.Since(at).Round(time.Second))
+			return cached, nil
+		}
 		return resp, err
 	}
+	d.cachePeerSnapshot(nid, snap.token, resp)
 	resp.Routes = d.routeEnabledCopy(nid, resp.Routes, resp.Peers)
 	return resp, nil
 }

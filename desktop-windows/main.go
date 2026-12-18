@@ -291,8 +291,8 @@ func setupSystray(app *application.App, window *application.WebviewWindow, svc *
 		networkItems = append(networkItems, item)
 	}
 	menu.AddSeparator()
-	routeRoot := menu.AddSubmenu(trayT("subnetRoutes"))
-	routeMenuItem := menu.FindByLabel(trayT("subnetRoutes"))
+	routeRoot := menu.AddSubmenu(trayT("targetRoutes"))
+	routeMenuItem := menu.FindByLabel(trayT("targetRoutes"))
 	if routeMenuItem != nil {
 		routeMenuItem.SetBitmap(subnetIcon())
 	}
@@ -547,7 +547,8 @@ type trayStatusResponse struct {
 }
 
 type trayRoute struct {
-	CIDR    string
+	Key     string // CIDR or "domain:<host>" route rule key
+	Label   string
 	Enabled bool
 	Active  bool
 }
@@ -734,32 +735,45 @@ func queryTrayRoutes(token, nid string) []trayRoute {
 		return nil
 	}
 	var peers struct {
-		Routes []struct {
-			CIDR    string `json:"cidr"`
-			Status  string `json:"status"`
-			Enabled *bool  `json:"enabled"`
-		} `json:"routes"`
+		Routes []trayRouteWire `json:"routes"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&peers); err != nil {
 		return nil
 	}
-	out := make([]trayRoute, 0, len(peers.Routes))
-	seen := make(map[string]struct{}, len(peers.Routes))
-	for _, r := range peers.Routes {
-		if r.CIDR == "" {
+	return parseTrayRoutes(peers.Routes)
+}
+
+type trayRouteWire struct {
+	CIDR    string `json:"cidr"`
+	Domain  string `json:"domain"`
+	Status  string `json:"status"`
+	Enabled *bool  `json:"enabled"`
+}
+
+func parseTrayRoutes(in []trayRouteWire) []trayRoute {
+	out := make([]trayRoute, 0, len(in))
+	seen := make(map[string]struct{}, len(in))
+	for _, r := range in {
+		key := strings.TrimSpace(r.CIDR)
+		label := key
+		if domain := strings.ToLower(strings.TrimSpace(r.Domain)); domain != "" {
+			key = "domain:" + domain
+			label = domain
+		}
+		if key == "" || label == "" {
 			continue
 		}
-		if _, ok := seen[r.CIDR]; ok {
+		if _, ok := seen[key]; ok {
 			continue
 		}
-		seen[r.CIDR] = struct{}{}
+		seen[key] = struct{}{}
 		enabled := true
 		if r.Enabled != nil {
 			enabled = *r.Enabled
 		}
-		out = append(out, trayRoute{CIDR: r.CIDR, Enabled: enabled, Active: r.Status == "active"})
+		out = append(out, trayRoute{Key: key, Label: label, Enabled: enabled, Active: r.Status == "active"})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].CIDR < out[j].CIDR })
+	sort.Slice(out, func(i, j int) bool { return out[i].Label < out[j].Label })
 	return out
 }
 
@@ -871,12 +885,12 @@ func rebuildTrayRoutes(root *application.Menu, networks []trayNetwork) {
 		for _, route := range network.Routes {
 			route := route
 			nid := network.NID
-			item := root.AddCheckbox(route.CIDR, route.Enabled).SetBitmap(routeStateIcon(route))
+			item := root.AddCheckbox(route.Label, route.Enabled).SetBitmap(routeStateIcon(route))
 			item.OnClick(func(ctx *application.Context) {
 				checked := ctx.IsChecked()
 				go func() {
-					if err := setRouteEnabled(nid, route.CIDR, checked); err != nil {
-						log.Printf("tray route %s/%s: %v", nid, route.CIDR, err)
+					if err := setRouteEnabled(nid, route.Key, checked); err != nil {
+						log.Printf("tray route %s/%s: %v", nid, route.Key, err)
 					}
 				}()
 			})
@@ -946,7 +960,7 @@ func watchTrayStatus(statusItem, allowRelayItem *application.MenuItem, networkIt
 			statusItem.SetHidden(false)
 			if trayItems.deviceID != nil {
 				trayItems.deviceID.SetLabel(trayTF("deviceID", trayShortID(st.DeviceID)))
-				trayItems.deviceID.SetTooltip(st.DeviceID)
+				trayItems.deviceID.SetTooltip(trayT("copyDeviceID"))
 			}
 			allowRelayItem.SetBitmap(relayCheckIcon(st.AllowRelay))
 			if netSig != lastNetworkState {
@@ -1018,7 +1032,9 @@ func trayRouteSignature(networks []trayNetwork) string {
 		b.WriteString(n.NID)
 		b.WriteByte(':')
 		for _, r := range n.Routes {
-			b.WriteString(r.CIDR)
+			b.WriteString(r.Key)
+			b.WriteByte('=')
+			b.WriteString(r.Label)
 			if r.Active {
 				b.WriteByte('a')
 			} else {
