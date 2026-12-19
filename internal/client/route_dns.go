@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
@@ -20,6 +21,7 @@ import (
 
 const (
 	suffixDNSPort           = 53
+	suffixDNSInternalPort   = 15353
 	suffixDNSTTL            = 30
 	routeEgressDynamicTTL   = 2 * time.Minute
 	suffixDNSMaxQueryBytes  = 4096
@@ -39,6 +41,7 @@ type suffixRouteTarget struct {
 type suffixDNSServer struct {
 	nid  string
 	ip   string
+	port int
 	udp  *net.UDPConn
 	tcp  net.Listener
 	once sync.Once
@@ -58,21 +61,48 @@ func (s *suffixDNSServer) Close() {
 	})
 }
 
+func listenSuffixDNSPort(ip net.IP, port int) (*net.UDPConn, net.Listener, error) {
+	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: ip, Port: port})
+	if err != nil {
+		return nil, nil, err
+	}
+	ln, err := net.Listen("tcp4", net.JoinHostPort(ip.String(), fmt.Sprint(port)))
+	if err != nil {
+		_ = udp.Close()
+		return nil, nil, err
+	}
+	return udp, ln, nil
+}
+
+// startSuffixDNSServer prefers the standard DNS port. On hosts where a local
+// resolver (for example OpenWrt dnsmasq) already owns the tun address on port
+// 53, it falls back to an internal port. The nftables egress table then
+// redirects member queries from port 53 to that internal port, so members and
+// older clients keep using the standard protocol.
 func startSuffixDNSServer(nid, ip string, handler func([]byte, bool) []byte) (*suffixDNSServer, error) {
+	return startSuffixDNSServerWith(nid, ip, handler, listenSuffixDNSPort)
+}
+
+func startSuffixDNSServerWith(nid, ip string, handler func([]byte, bool) []byte, listen func(net.IP, int) (*net.UDPConn, net.Listener, error)) (*suffixDNSServer, error) {
 	parsed := net.ParseIP(strings.TrimSpace(ip))
 	if parsed == nil || parsed.To4() == nil {
 		return nil, fmt.Errorf("无效的 Snet DNS 监听地址 %q", ip)
 	}
-	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: parsed, Port: suffixDNSPort})
+	port := suffixDNSPort
+	udp, ln, err := listen(parsed, port)
 	if err != nil {
-		return nil, err
+		firstErr := err
+		if !errors.Is(err, syscall.EADDRINUSE) {
+			return nil, err
+		}
+		port = suffixDNSInternalPort
+		udp, ln, err = listen(parsed, port)
+		if err != nil {
+			return nil, fmt.Errorf("端口 %d 被占用，备用端口 %d 也无法监听: %w (原错误: %v)", suffixDNSPort, suffixDNSInternalPort, err, firstErr)
+		}
+		log.Printf("suffix dns listen %s on %s: port %d busy, using internal port %d with nft redirect", nid, parsed.String(), suffixDNSPort, port)
 	}
-	ln, err := net.Listen("tcp4", net.JoinHostPort(parsed.String(), fmt.Sprint(suffixDNSPort)))
-	if err != nil {
-		_ = udp.Close()
-		return nil, err
-	}
-	s := &suffixDNSServer{nid: nid, ip: parsed.String(), udp: udp, tcp: ln}
+	s := &suffixDNSServer{nid: nid, ip: parsed.String(), port: port, udp: udp, tcp: ln}
 	go func() {
 		buf := make([]byte, suffixDNSMaxQueryBytes)
 		for {
@@ -347,6 +377,18 @@ func (d *Daemon) syncSuffixDNSServers() {
 		rt.dnsErr = ""
 		rt.dnsAttempt = time.Time{}
 	}
+}
+
+// suffixDNSListenPort returns the active local DNS listener port, or 0 when
+// no listener is running. Caller must not hold d.mu.
+func (d *Daemon) suffixDNSListenPort(nid string) int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	rt := d.nets[nid]
+	if rt == nil || rt.dnsSrv == nil {
+		return 0
+	}
+	return rt.dnsSrv.port
 }
 
 func (d *Daemon) matchSuffixRule(nid, host string) (suffixRouteTarget, bool) {
@@ -626,7 +668,7 @@ func (d *Daemon) logSuffixDNSFailure(key, format string, args ...any) {
 // suffixDNSHealthError reports whether this node, acting as a domain-route
 // gateway, has a usable suffix/exact DNS listener for members. Empty means no
 // listener is required or it is ready.
-func (d *Daemon) suffixDNSHealthError(nid string) string {
+func (d *Daemon) suffixDNSHealthError(nid string, requireListener bool) string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	rt := d.nets[nid]
@@ -634,11 +676,13 @@ func (d *Daemon) suffixDNSHealthError(nid string) string {
 	if rt == nil || rt.tun == nil || nc == nil || !nc.Active {
 		return ""
 	}
-	needs := false
-	for _, rule := range d.suffixRoutes[nid] {
-		if rule.Self {
-			needs = true
-			break
+	needs := requireListener
+	if !needs {
+		for _, rule := range d.suffixRoutes[nid] {
+			if rule.Self {
+				needs = true
+				break
+			}
 		}
 	}
 	if !needs || rt.dnsSrv != nil {
@@ -780,7 +824,8 @@ func (d *Daemon) addDynamicRouteEgress(nid, domain string, v4, v6 []string) erro
 	mergedV6 := mergePrefixes(prev.IPv6, v6)
 	d.routeEgressMu.Unlock()
 
-	v6ok, err := applyRouteEgressRules(nid, subnet, localIP, mergedV4, mergedV6)
+	dnsPort := d.suffixDNSListenPort(nid)
+	v6ok, err := applyRouteEgressRules(nid, subnet, localIP, dnsPort, mergedV4, mergedV6)
 	if err != nil {
 		d.routeEgressMu.Lock()
 		for _, p := range v4 {
@@ -792,7 +837,7 @@ func (d *Daemon) addDynamicRouteEgress(nid, domain string, v4, v6 []string) erro
 		d.routeEgressMu.Unlock()
 		return err
 	}
-	sig := subnet + "|" + strings.Join(mergedV4, ",") + "|" + strings.Join(mergedV6, ",")
+	sig := fmt.Sprintf("%s|%d|%s|%s", subnet, dnsPort, strings.Join(mergedV4, ","), strings.Join(mergedV6, ","))
 	d.routeEgressMu.Lock()
 	if d.routeEgressApplied == nil {
 		d.routeEgressApplied = make(map[string]routeEgressApplied)

@@ -17,6 +17,8 @@ func TestOpenWRTInputRulesScoped(t *testing.T) {
 		`iifname "tun*" ip saddr 10.10.2.0/24 ip daddr 10.10.2.3 tcp dport { 22, 80, 443 } accept`,
 		`iifname "tun*" ip saddr 10.10.2.0/24 ip daddr 10.10.2.3 udp dport 53 accept`,
 		`iifname "tun*" ip saddr 10.10.2.0/24 ip daddr 10.10.2.3 tcp dport 53 accept`,
+		`iifname "tun*" ip saddr 10.10.2.0/24 ip daddr 10.10.2.3 udp dport 15353 accept comment "snet-input-dns-internal"`,
+		`iifname "tun*" ip saddr 10.10.2.0/24 ip daddr 10.10.2.3 tcp dport 15353 accept comment "snet-input-dns-internal"`,
 		`iifname "tun*" ip saddr 10.10.2.0/24 ip daddr 10.10.2.3 udp dport 19433 accept`,
 		`iifname "tun*" ip saddr 10.10.2.0/24 ip daddr 10.10.2.3 icmp type echo-request accept`,
 		`iifname "tun*" ip saddr 10.10.2.0/24 ip daddr 10.10.2.4 tcp dport { 22, 80, 443 } accept`,

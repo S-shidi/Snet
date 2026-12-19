@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"strings"
+	"syscall"
 	"testing"
 
 	"golang.org/x/net/dns/dnsmessage"
@@ -236,15 +237,15 @@ func TestSuffixDNSHealthErrorWhenSelfListenerUnavailable(t *testing.T) {
 	d.suffixRoutes["n1"] = []suffixRouteTarget{{
 		Domain: "example.com", IncludeSubdomains: true, TargetNodeID: "self", TargetIP: "10.10.2.4", Self: true, Enabled: true,
 	}}
-	if got := d.suffixDNSHealthError("n1"); got == "" {
+	if got := d.suffixDNSHealthError("n1", false); got == "" {
 		t.Fatal("missing error when self DNS listener is not running")
 	}
 	d.nets["n1"].dnsErr = "bind: address already in use"
-	if got := d.suffixDNSHealthError("n1"); !strings.Contains(got, "address already in use") {
+	if got := d.suffixDNSHealthError("n1", false); !strings.Contains(got, "address already in use") {
 		t.Fatalf("health error = %q", got)
 	}
-	d.nets["n1"].dnsSrv = &suffixDNSServer{ip: "10.10.2.4"}
-	if got := d.suffixDNSHealthError("n1"); got != "" {
+	d.nets["n1"].dnsSrv = &suffixDNSServer{ip: "10.10.2.4", port: suffixDNSInternalPort}
+	if got := d.suffixDNSHealthError("n1", false); got != "" {
 		t.Fatalf("healthy listener reported error: %q", got)
 	}
 }
@@ -259,5 +260,49 @@ func TestExactDomainRuleDoesNotMatchSubdomainInDNS(t *testing.T) {
 	}
 	if _, ok := d.matchSuffixRule("n1", "example.com"); !ok {
 		t.Fatal("exact-only rule failed to match root")
+	}
+}
+
+func TestSuffixDNSHealthRequiresListenerBeforeRulesExist(t *testing.T) {
+	cfg := &Config{Networks: map[string]*NetworkCfg{
+		"n1": {NodeID: "self", IP: "10.10.2.4", Active: true, Subnet: "10.10.2.0/24"},
+	}}
+	d := NewDaemonAt(cfg, "")
+	d.nets["n1"] = &netRuntime{tun: &Tunnel{ip: "10.10.2.4"}}
+	if got := d.suffixDNSHealthError("n1", false); got != "" {
+		t.Fatalf("listener should not be required without domain rules: %q", got)
+	}
+	if got := d.suffixDNSHealthError("n1", true); got == "" {
+		t.Fatal("target with domain route must wait for DNS listener")
+	}
+}
+
+func TestSuffixDNSServerFallsBackWhenPort53Busy(t *testing.T) {
+	var ports []int
+	srv, err := startSuffixDNSServerWith("n1", "127.0.0.1", nil, func(ip net.IP, port int) (*net.UDPConn, net.Listener, error) {
+		ports = append(ports, port)
+		if port == suffixDNSPort {
+			return nil, nil, syscall.EADDRINUSE
+		}
+		udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: ip, Port: 0})
+		if err != nil {
+			return nil, nil, err
+		}
+		ln, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			_ = udp.Close()
+			return nil, nil, err
+		}
+		return udp, ln, nil
+	})
+	if err != nil {
+		t.Fatalf("fallback listener: %v", err)
+	}
+	defer srv.Close()
+	if len(ports) != 2 || ports[0] != suffixDNSPort || ports[1] != suffixDNSInternalPort {
+		t.Fatalf("listen ports = %v", ports)
+	}
+	if srv.port != suffixDNSInternalPort {
+		t.Fatalf("server port = %d, want %d", srv.port, suffixDNSInternalPort)
 	}
 }

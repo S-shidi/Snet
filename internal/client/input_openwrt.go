@@ -1,6 +1,7 @@
 package client
 
 import (
+	"fmt"
 	"log"
 	"net"
 	"sort"
@@ -42,6 +43,8 @@ func openWRTInputRules(entries []openWRTInputRule) string {
 			prefix+`tcp dport { 22, 80, 443 } accept comment "snet-input-services"`,
 			prefix+`udp dport 53 accept comment "snet-input-dns"`,
 			prefix+`tcp dport 53 accept comment "snet-input-dns"`,
+			prefix+fmt.Sprintf(`udp dport %d accept comment "snet-input-dns-internal"`, suffixDNSInternalPort),
+			prefix+fmt.Sprintf(`tcp dport %d accept comment "snet-input-dns-internal"`, suffixDNSInternalPort),
 			prefix+`udp dport 19433 accept comment "snet-input-probe"`,
 			prefix+`icmp type echo-request accept comment "snet-input-icmp"`,
 		)

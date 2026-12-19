@@ -307,7 +307,11 @@ func (d *Daemon) syncRouteEgress(nid string, api *apiClient, st protocol.PeersRe
 	allV4 = mergePrefixes(allV4)
 	allV6 = mergePrefixes(allV6)
 
-	sig := subnet + "|" + strings.Join(allV4, ",") + "|" + strings.Join(allV6, ",")
+	dnsListenPort := 0
+	if len(domainRoutes) > 0 {
+		dnsListenPort = d.suffixDNSListenPort(nid)
+	}
+	sig := fmt.Sprintf("%s|%d|%s|%s", subnet, dnsListenPort, strings.Join(allV4, ","), strings.Join(allV6, ","))
 	var v6Available bool
 	var applyErr error
 	if !gatewayReady {
@@ -329,7 +333,7 @@ func (d *Daemon) syncRouteEgress(nid string, api *apiClient, st protocol.PeersRe
 		if hadPrev && prev.Sig == sig && prev.Subnet == subnet {
 			v6Available = prev.IPv6Enabled
 		} else {
-			v6Available, applyErr = applyRouteEgressRules(nid, subnet, localIP, allV4, allV6)
+			v6Available, applyErr = applyRouteEgressRules(nid, subnet, localIP, dnsListenPort, allV4, allV6)
 			if applyErr == nil {
 				d.routeEgressMu.Lock()
 				if d.routeEgressApplied == nil {
@@ -350,7 +354,7 @@ func (d *Daemon) syncRouteEgress(nid string, api *apiClient, st protocol.PeersRe
 	if len(domainRoutes) == 0 {
 		return
 	}
-	dnsHealth := d.suffixDNSHealthError(nid)
+	dnsHealth := d.suffixDNSHealthError(nid, len(domainRoutes) > 0)
 	req := protocol.UpdateRouteEgressReq{Reports: make([]protocol.RouteEgressReport, 0, len(resolved))}
 	for _, rd := range resolved {
 		rep := protocol.RouteEgressReport{
@@ -468,7 +472,7 @@ func (d *Daemon) clearRouteEgressIfApplied(nid, subnet string) {
 		return
 	}
 	d.routeEgressApplyMu.Lock()
-	_, err := applyRouteEgressRules(nid, subnet, "", nil, nil)
+	_, err := applyRouteEgressRules(nid, subnet, "", 0, nil, nil)
 	d.routeEgressApplyMu.Unlock()
 	if err != nil {
 		log.Printf("route egress clear %s: %v", nid, err)

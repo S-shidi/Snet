@@ -116,13 +116,20 @@ func nftSet(prefixes []string) string {
 // buildRouteEgressTable renders the scoped forward + postrouting NAT table.
 // Only traffic from the Snet subnet to the delegated/domain prefixes is
 // forwarded and masqueraded; no default route is ever installed.
-func buildRouteEgressTable(table, wan, subnet, localIP string, ipv4, ipv6 []string, v6subnet string, v6available bool) string {
+func buildRouteEgressTable(table, wan, subnet, localIP string, ipv4, ipv6 []string, v6subnet string, v6available bool, dnsListenPort int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "table inet %s {\n", table)
-	if ip := net.ParseIP(strings.TrimSpace(localIP)).To4(); ip != nil {
+	if ip := net.ParseIP(strings.TrimSpace(localIP)).To4(); ip != nil && dnsListenPort > 0 {
+		ip4 := ip.String()
+		if dnsListenPort != suffixDNSPort {
+			fmt.Fprintf(&b, "  chain dstnat {\n    type nat hook prerouting priority -150; policy accept;\n")
+			fmt.Fprintf(&b, "    iifname \"tun*\" ip saddr %s ip daddr %s udp dport 53 dnat ip to %s:%d\n", subnet, ip4, ip4, dnsListenPort)
+			fmt.Fprintf(&b, "    iifname \"tun*\" ip saddr %s ip daddr %s tcp dport 53 dnat ip to %s:%d\n", subnet, ip4, ip4, dnsListenPort)
+			fmt.Fprintf(&b, "  }\n")
+		}
 		fmt.Fprintf(&b, "  chain input {\n    type filter hook input priority -150; policy accept;\n")
-		fmt.Fprintf(&b, "    iifname \"tun*\" ip saddr %s ip daddr %s udp dport 53 accept\n", subnet, ip.String())
-		fmt.Fprintf(&b, "    iifname \"tun*\" ip saddr %s ip daddr %s tcp dport 53 accept\n", subnet, ip.String())
+		fmt.Fprintf(&b, "    iifname \"tun*\" ip saddr %s ip daddr %s udp dport %d accept\n", subnet, ip4, dnsListenPort)
+		fmt.Fprintf(&b, "    iifname \"tun*\" ip saddr %s ip daddr %s tcp dport %d accept\n", subnet, ip4, dnsListenPort)
 		fmt.Fprintf(&b, "  }\n")
 	}
 	fmt.Fprintf(&b, "  chain forward {\n    type filter hook forward priority -150; policy accept;\n")
@@ -155,7 +162,7 @@ func nftTableExists(table string) bool {
 // table. With no prefixes it deletes the table. It returns whether an IPv6
 // upstream interface is available so callers can report the IPv6 family
 // accurately.
-func applyRouteEgressRules(nid, subnet, localIP string, ipv4, ipv6 []string) (bool, error) {
+func applyRouteEgressRules(nid, subnet, localIP string, dnsListenPort int, ipv4, ipv6 []string) (bool, error) {
 	v6available := routeEgressIPv6Available()
 	if len(ipv4) == 0 && len(ipv6) == 0 {
 		table := routeEgressTableName(nid)
@@ -169,7 +176,7 @@ func applyRouteEgressRules(nid, subnet, localIP string, ipv4, ipv6 []string) (bo
 	if _, err := exec.LookPath("nft"); err != nil {
 		return v6available, errors.New("未找到 nft，当前系统不支持出口网关")
 	}
-	ensureSuffixDNSInputFirewall(subnet, localIP)
+	ensureSuffixDNSInputFirewall(subnet, localIP, dnsListenPort)
 	wan, ok := defaultRouteDev("ipv4")
 	if !ok {
 		return v6available, errors.New("未找到可用的 IPv4 物理出口接口")
@@ -179,7 +186,7 @@ func applyRouteEgressRules(nid, subnet, localIP string, ipv4, ipv6 []string) (bo
 	if nftTableExists(table) {
 		fmt.Fprintf(&script, "delete table inet %s\n", table)
 	}
-	script.WriteString(buildRouteEgressTable(table, wan, subnet, localIP, ipv4, ipv6, virtualIPv6Subnet(subnet), v6available))
+	script.WriteString(buildRouteEgressTable(table, wan, subnet, localIP, ipv4, ipv6, virtualIPv6Subnet(subnet), v6available, dnsListenPort))
 	cmd := exec.Command("nft", "-f", "-")
 	cmd.Stdin = strings.NewReader(script.String())
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -196,9 +203,9 @@ func routeEgressIPv6Ready() bool { return routeEgressIPv6Available() }
 // host firewall (firewalld or ufw) is active. Hosts with a default-accept
 // INPUT policy already accept this traffic; hosts using the nftables table
 // rendered above get an equivalent scoped rule there.
-func ensureSuffixDNSInputFirewall(subnet, localIP string) {
+func ensureSuffixDNSInputFirewall(subnet, localIP string, dnsListenPort int) {
 	ip := net.ParseIP(strings.TrimSpace(localIP)).To4()
-	if ip == nil {
+	if ip == nil || dnsListenPort <= 0 {
 		return
 	}
 	ip4 := ip.String()
@@ -206,18 +213,26 @@ func ensureSuffixDNSInputFirewall(subnet, localIP string) {
 	if subnet == "" {
 		return
 	}
+	ports := []int{suffixDNSPort}
+	if dnsListenPort != suffixDNSPort {
+		ports = append(ports, dnsListenPort)
+	}
 	if _, err := exec.LookPath("firewall-cmd"); err == nil {
 		if exec.Command("firewall-cmd", "--state").Run() == nil {
 			for _, proto := range []string{"udp", "tcp"} {
-				rule := fmt.Sprintf(`rule family="ipv4" source address="%s" destination address="%s" port port="53" protocol="%s" accept`, subnet, ip4, proto)
-				_ = exec.Command("firewall-cmd", "--add-rich-rule="+rule).Run()
+				for _, port := range ports {
+					rule := fmt.Sprintf(`rule family="ipv4" source address="%s" destination address="%s" port port="%d" protocol="%s" accept`, subnet, ip4, port, proto)
+					_ = exec.Command("firewall-cmd", "--add-rich-rule="+rule).Run()
+				}
 			}
 		}
 	}
 	if _, err := exec.LookPath("ufw"); err == nil {
 		if out, err := exec.Command("ufw", "status").CombinedOutput(); err == nil && strings.Contains(string(out), "Status: active") {
 			for _, proto := range []string{"udp", "tcp"} {
-				_ = exec.Command("ufw", "allow", "from", subnet, "to", ip4, "port", "53", "proto", proto).Run()
+				for _, port := range ports {
+					_ = exec.Command("ufw", "allow", "from", subnet, "to", ip4, "port", fmt.Sprint(port), "proto", proto).Run()
+				}
 			}
 		}
 	}
