@@ -2,7 +2,7 @@
 
 package client
 
-func applyRouteEgressRules(_ string, _ string, _ []string, _ []string) (bool, error) {
+func applyRouteEgressRules(_, _, _ string, _ []string, _ []string) (bool, error) {
 	return false, errRouteEgressUnsupported
 }
 

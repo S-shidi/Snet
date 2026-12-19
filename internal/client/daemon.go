@@ -248,7 +248,9 @@ type netRuntime struct {
 	// measure latency and loss without depending on ICMP.
 	probe *probeResponder
 	// dnsSrv is the local Snet DNS endpoint for suffix-domain target routes.
-	dnsSrv *suffixDNSServer
+	dnsSrv     *suffixDNSServer
+	dnsErr     string
+	dnsAttempt time.Time
 }
 
 // shutdown tears down the path manager (if any) and the WireGuard tunnel.
@@ -455,6 +457,8 @@ type Daemon struct {
 	// suffixRoutes caches active domain-suffix targets per network.
 	suffixRoutes    map[string][]suffixRouteTarget
 	suffixRoutesSig map[string]string
+	suffixDNSLogMu  sync.Mutex
+	suffixDNSLogAt  map[string]time.Time
 	// learnedRoutePrefixes are host prefixes learned from target DNS answers,
 	// merged into WireGuard routes before the DNS answer is returned.
 	learnedRoutePrefixes map[string]map[string]map[string]int64 // nid -> targetID|domain -> prefix -> expiry

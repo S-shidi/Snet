@@ -219,6 +219,7 @@ func (d *Daemon) syncRouteEgress(nid string, api *apiClient, st protocol.PeersRe
 		return
 	}
 	nodeID := nc.NodeID
+	localIP := nc.IP
 	subnet := nc.Subnet
 	token := nc.Token
 	allowRelay := d.cfg.RelayAllowed()
@@ -262,9 +263,7 @@ func (d *Daemon) syncRouteEgress(nid string, api *apiClient, st protocol.PeersRe
 
 	validDynamic := make(map[string]bool)
 	for _, r := range domainRoutes {
-		if r.IncludeSubdomains {
-			validDynamic[r.Domain] = true
-		}
+		validDynamic[r.Domain] = true
 	}
 	d.pruneRouteEgressDynamic(nid, validDynamic)
 
@@ -287,21 +286,23 @@ func (d *Daemon) syncRouteEgress(nid string, api *apiClient, st protocol.PeersRe
 	resolved := make([]resolvedDomain, 0, len(domainRoutes))
 	for _, r := range domainRoutes {
 		v4, v6, at, err := d.resolveRouteEgressDomain(nid, r.Domain)
-		if r.IncludeSubdomains {
-			dv4, dv6 := d.activeDynamicRouteEgress(nid, r.Domain)
-			v4 = mergePrefixes(nil, v4, dv4)
-			v6 = mergePrefixes(nil, v6, dv6)
-			if len(v4)+len(v6) > 0 {
-				err = nil
-			}
+		// Dynamic prefixes learned by on-demand DNS queries belong in the
+		// target's firewall/NAT rules, but must not be broadcast in the root
+		// domain's periodic report: every member learns only the names it
+		// actually queries, and the report stays below the server prefix cap.
+		dv4, dv6 := d.activeDynamicRouteEgress(nid, r.Domain)
+		nftV4 := mergePrefixes(nil, v4, dv4)
+		nftV6 := mergePrefixes(nil, v6, dv6)
+		if len(nftV4)+len(nftV6) > 0 {
+			err = nil
 		}
 		rd := resolvedDomain{route: r, ipv4: v4, ipv6: v6, at: at}
 		if err != nil {
 			rd.resolveE = err.Error()
 		}
 		resolved = append(resolved, rd)
-		allV4 = append(allV4, v4...)
-		allV6 = append(allV6, v6...)
+		allV4 = append(allV4, nftV4...)
+		allV6 = append(allV6, nftV6...)
 	}
 	allV4 = mergePrefixes(allV4)
 	allV6 = mergePrefixes(allV6)
@@ -328,7 +329,7 @@ func (d *Daemon) syncRouteEgress(nid string, api *apiClient, st protocol.PeersRe
 		if hadPrev && prev.Sig == sig && prev.Subnet == subnet {
 			v6Available = prev.IPv6Enabled
 		} else {
-			v6Available, applyErr = applyRouteEgressRules(nid, subnet, allV4, allV6)
+			v6Available, applyErr = applyRouteEgressRules(nid, subnet, localIP, allV4, allV6)
 			if applyErr == nil {
 				d.routeEgressMu.Lock()
 				if d.routeEgressApplied == nil {
@@ -349,6 +350,7 @@ func (d *Daemon) syncRouteEgress(nid string, api *apiClient, st protocol.PeersRe
 	if len(domainRoutes) == 0 {
 		return
 	}
+	dnsHealth := d.suffixDNSHealthError(nid)
 	req := protocol.UpdateRouteEgressReq{Reports: make([]protocol.RouteEgressReport, 0, len(resolved))}
 	for _, rd := range resolved {
 		rep := protocol.RouteEgressReport{
@@ -389,6 +391,12 @@ func (d *Daemon) syncRouteEgress(nid string, api *apiClient, st protocol.PeersRe
 			}
 		case len(rd.ipv4) == 0 && len(rd.ipv6) > 0 && !v6Available:
 			rep.Error = "当前出口设备没有可用的 IPv6 上行"
+		}
+		if dnsHealth != "" {
+			rep.Applied = false
+			if rep.Error == "" {
+				rep.Error = dnsHealth
+			}
 		}
 		req.Reports = append(req.Reports, rep)
 	}
@@ -460,7 +468,7 @@ func (d *Daemon) clearRouteEgressIfApplied(nid, subnet string) {
 		return
 	}
 	d.routeEgressApplyMu.Lock()
-	_, err := applyRouteEgressRules(nid, subnet, nil, nil)
+	_, err := applyRouteEgressRules(nid, subnet, "", nil, nil)
 	d.routeEgressApplyMu.Unlock()
 	if err != nil {
 		log.Printf("route egress clear %s: %v", nid, err)

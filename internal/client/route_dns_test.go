@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"net"
+	"strings"
 	"testing"
 
 	"golang.org/x/net/dns/dnsmessage"
@@ -46,8 +47,8 @@ func TestMergeLearnedPeerRoutes(t *testing.T) {
 func TestSuffixRouteStateMatchesLongestRule(t *testing.T) {
 	d := NewDaemonAt(&Config{Networks: map[string]*NetworkCfg{}}, "")
 	d.suffixRoutes["n1"] = []suffixRouteTarget{
-		{Domain: "sub.example.com", TargetNodeID: "t1", TargetIP: "10.88.0.2", Enabled: true},
-		{Domain: "example.com", TargetNodeID: "t2", TargetIP: "10.88.0.3", Enabled: true},
+		{Domain: "sub.example.com", IncludeSubdomains: true, TargetNodeID: "t1", TargetIP: "10.88.0.2", Enabled: true},
+		{Domain: "example.com", IncludeSubdomains: true, TargetNodeID: "t2", TargetIP: "10.88.0.3", Enabled: true},
 	}
 	rule, ok := d.matchSuffixRule("n1", "api.sub.example.com")
 	if !ok || rule.TargetNodeID != "t1" {
@@ -174,5 +175,89 @@ func TestWindowsVirtualAdaptersExcluded(t *testing.T) {
 	}
 	if isVirtualIface("Ethernet") || isVirtualIface("Wi-Fi") {
 		t.Fatal("physical Windows adapter wrongly treated as virtual")
+	}
+}
+
+func TestExactDomainRuleMatchesRootOnly(t *testing.T) {
+	d := NewDaemonAt(&Config{Networks: map[string]*NetworkCfg{}}, "")
+	d.suffixRoutes["n1"] = []suffixRouteTarget{
+		{Domain: "example.com", IncludeSubdomains: false, TargetNodeID: "t1", TargetIP: "10.88.0.2", Enabled: true},
+	}
+	if rule, ok := d.matchSuffixRule("n1", "example.com"); !ok || rule.TargetNodeID != "t1" {
+		t.Fatalf("exact root match = %+v ok=%v", rule, ok)
+	}
+	if _, ok := d.matchSuffixRule("n1", "api.example.com"); ok {
+		t.Fatal("exact-only rule must not match a subdomain")
+	}
+	if _, ok := d.matchSuffixRule("n1", "notexample.com"); ok {
+		t.Fatal("exact-only rule must not match lookalike suffix")
+	}
+}
+
+func TestSyncSuffixRouteStateIncludesExactRules(t *testing.T) {
+	cfg := &Config{Networks: map[string]*NetworkCfg{
+		"n1": {NodeID: "self", IP: "10.10.2.4", Active: true, Subnet: "10.10.2.0/24"},
+	}}
+	d := NewDaemonAt(cfg, "")
+	st := protocol.PeersResp{
+		Peers: []protocol.Node{{ID: "target", IP: "10.10.2.3", PublicIPv4: "39.181.5.161"}},
+		Routes: []protocol.Route{{
+			TargetNodeID: "target", Domain: "example.com", IncludeSubdomains: false,
+			ResolvedIPv4: []string{"103.142.97.216/32"}, Status: protocol.RouteStatusActive,
+		}},
+		TargetRoutes: []protocol.Route{{
+			TargetNodeID: "self", Domain: "exact-self.example.com", IncludeSubdomains: false,
+			ResolvedIPv4: []string{"203.0.113.10/32"}, Status: protocol.RouteStatusActive,
+		}},
+	}
+	d.syncSuffixRouteState("n1", cfg.Networks["n1"], st, nil, nil)
+	rules := d.suffixRoutes["n1"]
+	if len(rules) != 2 {
+		t.Fatalf("rules = %+v, want remote exact + self exact", rules)
+	}
+	byDomain := map[string]suffixRouteTarget{}
+	for _, r := range rules {
+		byDomain[r.Domain] = r
+	}
+	if r, ok := byDomain["example.com"]; !ok || r.Self || r.IncludeSubdomains || r.TargetNodeID != "target" {
+		t.Fatalf("remote exact rule = %+v", r)
+	}
+	if r, ok := byDomain["exact-self.example.com"]; !ok || !r.Self || r.IncludeSubdomains {
+		t.Fatalf("self exact rule = %+v", r)
+	}
+}
+
+func TestSuffixDNSHealthErrorWhenSelfListenerUnavailable(t *testing.T) {
+	cfg := &Config{Networks: map[string]*NetworkCfg{
+		"n1": {NodeID: "self", IP: "10.10.2.4", Active: true, Subnet: "10.10.2.0/24"},
+	}}
+	d := NewDaemonAt(cfg, "")
+	d.nets["n1"] = &netRuntime{tun: &Tunnel{ip: "10.10.2.4"}}
+	d.suffixRoutes["n1"] = []suffixRouteTarget{{
+		Domain: "example.com", IncludeSubdomains: true, TargetNodeID: "self", TargetIP: "10.10.2.4", Self: true, Enabled: true,
+	}}
+	if got := d.suffixDNSHealthError("n1"); got == "" {
+		t.Fatal("missing error when self DNS listener is not running")
+	}
+	d.nets["n1"].dnsErr = "bind: address already in use"
+	if got := d.suffixDNSHealthError("n1"); !strings.Contains(got, "address already in use") {
+		t.Fatalf("health error = %q", got)
+	}
+	d.nets["n1"].dnsSrv = &suffixDNSServer{ip: "10.10.2.4"}
+	if got := d.suffixDNSHealthError("n1"); got != "" {
+		t.Fatalf("healthy listener reported error: %q", got)
+	}
+}
+
+func TestExactDomainRuleDoesNotMatchSubdomainInDNS(t *testing.T) {
+	d := NewDaemonAt(&Config{Networks: map[string]*NetworkCfg{}}, "")
+	d.suffixRoutes["n1"] = []suffixRouteTarget{
+		{Domain: "example.com", IncludeSubdomains: false, TargetNodeID: "t1", TargetIP: "10.88.0.2", Enabled: true},
+	}
+	if _, ok := d.matchSuffixRule("n1", "api.example.com"); ok {
+		t.Fatal("exact-only rule unexpectedly matched subdomain")
+	}
+	if _, ok := d.matchSuffixRule("n1", "example.com"); !ok {
+		t.Fatal("exact-only rule failed to match root")
 	}
 }

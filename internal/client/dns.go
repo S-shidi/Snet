@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"os"
 	"os/exec"
@@ -17,6 +18,7 @@ type dnsSetting struct {
 	Domain string
 	IP     string
 	Iface  string
+	Exact  bool
 }
 
 var dnsApplyMu sync.Mutex
@@ -56,12 +58,22 @@ func (d *Daemon) syncDNSConfigs() {
 			if rule.Self || !rule.Enabled || rule.TargetIP == "" {
 				continue
 			}
-			settings = append(settings, dnsSetting{Domain: rule.Domain, IP: localDNS, Iface: iface})
+			// Exact-only domain routes need an exact FQDN rule so sibling
+			// subdomains keep using the normal system resolver. Windows NRPT
+			// supports FQDN rules; suffix-only resolvers would hijack all
+			// subdomains, so they keep the historical behaviour for now.
+			if !rule.IncludeSubdomains && runtime.GOOS != "windows" {
+				continue
+			}
+			settings = append(settings, dnsSetting{
+				Domain: rule.Domain, IP: localDNS, Iface: iface,
+				Exact: !rule.IncludeSubdomains,
+			})
 		}
 	}
 	sigParts := make([]string, 0, len(settings))
 	for _, s := range settings {
-		sigParts = append(sigParts, s.Domain+"|"+s.IP+"|"+s.Iface)
+		sigParts = append(sigParts, fmt.Sprintf("%s|%s|%s|%t", s.Domain, s.IP, s.Iface, s.Exact))
 	}
 	sort.Strings(sigParts)
 	sig := strings.Join(sigParts, ",")
@@ -175,6 +187,9 @@ func applyDNSDarwin(settings []dnsSetting) error {
 	}
 	want := map[string]bool{}
 	for _, s := range settings {
+		if s.Exact {
+			continue
+		}
 		if !validDNSDomain(s.Domain) || s.IP == "" {
 			continue
 		}
@@ -204,7 +219,13 @@ func applyDNSWindows(settings []dnsSetting) error {
 		if !validDNSDomain(s.Domain) || s.IP == "" {
 			continue
 		}
-		ps += " Add-DnsClientNrptRule -Namespace '." + s.Domain + "' -NameServers '" + s.IP + "' -DisplayName 'Snet - " + s.Domain + "' | Out-Null;"
+		namespace := "." + s.Domain
+		display := "Snet - " + s.Domain
+		if s.Exact {
+			namespace = s.Domain
+			display = "Snet - " + s.Domain + " (exact)"
+		}
+		ps += " Add-DnsClientNrptRule -Namespace '" + namespace + "' -NameServers '" + s.IP + "' -DisplayName '" + display + "' | Out-Null;"
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -218,6 +239,9 @@ func applyDNSLinux(settings []dnsSetting) error {
 	byIface := make(map[string][]dnsSetting)
 	newIfaces := make(map[string]bool)
 	for _, s := range settings {
+		if s.Exact {
+			continue
+		}
 		if !validDNSDomain(s.Domain) || s.IP == "" || s.Iface == "" {
 			continue
 		}

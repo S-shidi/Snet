@@ -28,11 +28,12 @@ const (
 
 // suffixRouteTarget identifies the target node for a suffix-domain rule.
 type suffixRouteTarget struct {
-	Domain       string
-	TargetNodeID string
-	TargetIP     string
-	Self         bool
-	Enabled      bool
+	Domain            string
+	IncludeSubdomains bool
+	TargetNodeID      string
+	TargetIP          string
+	Self              bool
+	Enabled           bool
 }
 
 type suffixDNSServer struct {
@@ -130,7 +131,7 @@ func startSuffixDNSServer(nid, ip string, handler func([]byte, bool) []byte) (*s
 func suffixRouteTargetsSignature(list []suffixRouteTarget) string {
 	sigParts := make([]string, 0, len(list))
 	for _, rule := range list {
-		sigParts = append(sigParts, fmt.Sprintf("%s|%s|%s|%t|%t", rule.Domain, rule.TargetNodeID, rule.TargetIP, rule.Self, rule.Enabled))
+		sigParts = append(sigParts, fmt.Sprintf("%s|%t|%s|%s|%t|%t", rule.Domain, rule.IncludeSubdomains, rule.TargetNodeID, rule.TargetIP, rule.Self, rule.Enabled))
 	}
 	return strings.Join(sigParts, ",")
 }
@@ -172,16 +173,17 @@ func (d *Daemon) syncSuffixRouteState(nid string, nc *NetworkCfg, st protocol.Pe
 	}
 	byDomain := make(map[string]suffixRouteTarget)
 	for _, r := range st.TargetRoutes {
-		if r.Domain == "" || !r.IncludeSubdomains || r.TargetNodeID != selfID || selfIP == "" {
+		if r.Domain == "" || r.TargetNodeID != selfID || selfIP == "" {
 			continue
 		}
 		byDomain[r.Domain] = suffixRouteTarget{
-			Domain: r.Domain, TargetNodeID: selfID, TargetIP: selfIP, Self: true, Enabled: true,
+			Domain: r.Domain, IncludeSubdomains: r.IncludeSubdomains,
+			TargetNodeID: selfID, TargetIP: selfIP, Self: true, Enabled: true,
 		}
 	}
 	d.mu.Lock()
 	for _, r := range st.Routes {
-		if r.Domain == "" || !r.IncludeSubdomains || r.Status != protocol.RouteStatusActive || r.TargetNodeID == selfID {
+		if r.Domain == "" || r.Status != protocol.RouteStatusActive || r.TargetNodeID == selfID {
 			continue
 		}
 		if sameLAN[r.TargetNodeID] {
@@ -204,7 +206,8 @@ func (d *Daemon) syncSuffixRouteState(nid string, nc *NetworkCfg, st protocol.Pe
 			continue
 		}
 		byDomain[r.Domain] = suffixRouteTarget{
-			Domain: r.Domain, TargetNodeID: r.TargetNodeID, TargetIP: ip,
+			Domain: r.Domain, IncludeSubdomains: r.IncludeSubdomains,
+			TargetNodeID: r.TargetNodeID, TargetIP: ip,
 			Enabled: d.cfg.RouteAllowed(nid, routeRuleKey(r)),
 		}
 	}
@@ -312,9 +315,16 @@ func (d *Daemon) syncSuffixDNSServers() {
 				rt.dnsSrv.Close()
 				rt.dnsSrv = nil
 			}
+			rt.dnsErr = ""
+			rt.dnsAttempt = time.Time{}
 			continue
 		}
 		if rt.dnsSrv != nil && rt.dnsSrv.ip == ip {
+			rt.dnsErr = ""
+			rt.dnsAttempt = time.Time{}
+			continue
+		}
+		if rt.dnsErr != "" && time.Since(rt.dnsAttempt) < 10*time.Second {
 			continue
 		}
 		if rt.dnsSrv != nil {
@@ -325,10 +335,17 @@ func (d *Daemon) syncSuffixDNSServers() {
 			return d.handleSuffixDNSQuery(nid, q, tcp)
 		})
 		if err != nil {
-			log.Printf("suffix dns listen %s on %s: %v", nid, ip, err)
+			prev := rt.dnsErr
+			rt.dnsErr = err.Error()
+			rt.dnsAttempt = time.Now()
+			if prev != rt.dnsErr {
+				log.Printf("suffix dns listen %s on %s: %v", nid, ip, err)
+			}
 			continue
 		}
 		rt.dnsSrv = srv
+		rt.dnsErr = ""
+		rt.dnsAttempt = time.Time{}
 	}
 }
 
@@ -339,7 +356,7 @@ func (d *Daemon) matchSuffixRule(nid, host string) (suffixRouteTarget, bool) {
 		if !rule.Self && !rule.Enabled {
 			continue
 		}
-		if protocol.DomainRouteMatches(rule.Domain, true, host) {
+		if protocol.DomainRouteMatches(rule.Domain, rule.IncludeSubdomains, host) {
 			return rule, true
 		}
 	}
@@ -423,7 +440,8 @@ func (d *Daemon) handleSuffixDNSQuery(nid string, query []byte, tcp bool) []byte
 	}
 	resp, err := forwardDNSQuery(query, rule.TargetIP, tcp)
 	if err != nil {
-		log.Printf("suffix dns forward %s via %s node=%s (%s): %v", nid, rule.Domain, rule.TargetNodeID, rule.TargetIP, err)
+		d.logSuffixDNSFailure(nid+"|"+rule.Domain+"|"+rule.TargetNodeID,
+			"suffix dns forward %s via %s node=%s (%s) q=%s: %v", nid, rule.Domain, rule.TargetNodeID, rule.TargetIP, info.host, err)
 		return dnsFailureResponse(info, dnsmessage.RCodeServerFailure)
 	}
 	v4, v6, _ := dnsAnswerPrefixes(resp)
@@ -575,16 +593,61 @@ func forwardDNSQuery(query []byte, targetIP string, tcp bool) ([]byte, error) {
 	if tcp {
 		return doTCP()
 	}
-	resp, err := doUDP()
-	if err != nil {
-		return nil, err
+	resp, udpErr := doUDP()
+	if udpErr == nil && !(len(resp) >= 4 && resp[2]&0x02 != 0) {
+		return resp, nil
 	}
-	if len(resp) >= 4 && resp[2]&0x02 != 0 {
-		if tResp, terr := doTCP(); terr == nil {
-			return tResp, nil
+	// Some target hosts/firewalls allow TCP/53 while dropping UDP/53, and
+	// truncated UDP answers always need TCP. Try TCP before declaring the
+	// target resolver unreachable.
+	if tResp, terr := doTCP(); terr == nil {
+		return tResp, nil
+	} else if udpErr == nil {
+		udpErr = terr
+	}
+	return nil, udpErr
+}
+
+func (d *Daemon) logSuffixDNSFailure(key, format string, args ...any) {
+	now := time.Now()
+	d.suffixDNSLogMu.Lock()
+	if d.suffixDNSLogAt == nil {
+		d.suffixDNSLogAt = make(map[string]time.Time)
+	}
+	if last := d.suffixDNSLogAt[key]; !last.IsZero() && now.Sub(last) < 15*time.Second {
+		d.suffixDNSLogMu.Unlock()
+		return
+	}
+	d.suffixDNSLogAt[key] = now
+	d.suffixDNSLogMu.Unlock()
+	log.Printf(format, args...)
+}
+
+// suffixDNSHealthError reports whether this node, acting as a domain-route
+// gateway, has a usable suffix/exact DNS listener for members. Empty means no
+// listener is required or it is ready.
+func (d *Daemon) suffixDNSHealthError(nid string) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	rt := d.nets[nid]
+	nc := d.cfg.Networks[nid]
+	if rt == nil || rt.tun == nil || nc == nil || !nc.Active {
+		return ""
+	}
+	needs := false
+	for _, rule := range d.suffixRoutes[nid] {
+		if rule.Self {
+			needs = true
+			break
 		}
 	}
-	return resp, nil
+	if !needs || rt.dnsSrv != nil {
+		return ""
+	}
+	if rt.dnsErr != "" {
+		return "目标域名 DNS 服务不可用: " + rt.dnsErr
+	}
+	return "目标域名 DNS 服务尚未就绪"
 }
 
 func dnsAnswerPrefixes(resp []byte) (v4, v6 []string, minTTL uint32) {
@@ -687,9 +750,9 @@ func (d *Daemon) addDynamicRouteEgress(nid, domain string, v4, v6 []string) erro
 	}
 	d.mu.Lock()
 	nc := d.cfg.Networks[nid]
-	subnet := ""
+	subnet, localIP := "", ""
 	if nc != nil {
-		subnet = nc.Subnet
+		subnet, localIP = nc.Subnet, nc.IP
 	}
 	d.mu.Unlock()
 	if subnet == "" {
@@ -717,7 +780,7 @@ func (d *Daemon) addDynamicRouteEgress(nid, domain string, v4, v6 []string) erro
 	mergedV6 := mergePrefixes(prev.IPv6, v6)
 	d.routeEgressMu.Unlock()
 
-	v6ok, err := applyRouteEgressRules(nid, subnet, mergedV4, mergedV6)
+	v6ok, err := applyRouteEgressRules(nid, subnet, localIP, mergedV4, mergedV6)
 	if err != nil {
 		d.routeEgressMu.Lock()
 		for _, p := range v4 {

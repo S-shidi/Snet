@@ -40,6 +40,8 @@ func openWRTInputRules(entries []openWRTInputRule) string {
 		prefix := `iifname "tun*" ip saddr ` + subnet + ` ip daddr ` + ip4 + ` `
 		lines = append(lines,
 			prefix+`tcp dport { 22, 80, 443 } accept comment "snet-input-services"`,
+			prefix+`udp dport 53 accept comment "snet-input-dns"`,
+			prefix+`tcp dport 53 accept comment "snet-input-dns"`,
 			prefix+`udp dport 19433 accept comment "snet-input-probe"`,
 			prefix+`icmp type echo-request accept comment "snet-input-icmp"`,
 		)
