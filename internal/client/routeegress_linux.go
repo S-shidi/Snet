@@ -142,7 +142,12 @@ func buildRouteEgressTable(table, wan, subnet, localIP string, ipv4, ipv6 []stri
 		fmt.Fprintf(&b, "    iifname \"tun*\" oifname %s ip6 saddr %s ip6 daddr %s accept\n", wanQ, v6subnet, nftSet(ipv6))
 		fmt.Fprintf(&b, "    iifname \"tun*\" oifname %s ip6 saddr %s tcp flags syn tcp option maxseg size set 1220\n", wanQ, v6subnet)
 	}
-	fmt.Fprintf(&b, "    oifname \"tun*\" ct state established,related accept\n  }\n")
+	fmt.Fprintf(&b, "    oifname \"tun*\" ct state established,related accept\n")
+	fmt.Fprintf(&b, "    iifname \"tun*\" oifname %s ip saddr %s drop\n", wanQ, subnet)
+	if v6subnet != "" {
+		fmt.Fprintf(&b, "    iifname \"tun*\" oifname %s ip6 saddr %s drop\n", wanQ, v6subnet)
+	}
+	fmt.Fprintf(&b, "  }\n")
 	fmt.Fprintf(&b, "  chain postrouting {\n    type nat hook postrouting priority 100; policy accept;\n")
 	if len(ipv4) > 0 {
 		fmt.Fprintf(&b, "    iifname \"tun*\" oifname %s ip saddr %s ip daddr %s masquerade\n", wanQ, subnet, nftSet(ipv4))
@@ -171,6 +176,9 @@ func applyRouteEgressRules(nid, subnet, localIP string, dnsListenPort int, ipv4,
 				return v6available, fmt.Errorf("删除出口规则失败: %w (%s)", err, strings.TrimSpace(string(out)))
 			}
 		}
+		if err := reconcileOpenWRTRouteEgressFirewall(); err != nil {
+			return v6available, fmt.Errorf("同步 OpenWrt 出口转发防火墙失败: %w", err)
+		}
 		return v6available, nil
 	}
 	if _, err := exec.LookPath("nft"); err != nil {
@@ -191,6 +199,9 @@ func applyRouteEgressRules(nid, subnet, localIP string, dnsListenPort int, ipv4,
 	cmd.Stdin = strings.NewReader(script.String())
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return v6available, fmt.Errorf("应用出口规则失败: %w (%s)", err, strings.TrimSpace(string(out)))
+	}
+	if err := reconcileOpenWRTRouteEgressFirewall(); err != nil {
+		return v6available, fmt.Errorf("同步 OpenWrt 出口转发防火墙失败: %w", err)
 	}
 	return v6available, nil
 }

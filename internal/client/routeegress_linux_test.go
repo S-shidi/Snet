@@ -28,6 +28,8 @@ func TestBuildRouteEgressTableScopedV4V6(t *testing.T) {
 		`iifname "tun*" ip saddr 10.88.1.0/24 ip daddr 10.88.1.2 udp dport 15353 accept`,
 		`iifname "tun*" ip saddr 10.88.1.0/24 ip daddr 10.88.1.2 tcp dport 15353 accept`,
 		`ct state established,related accept`,
+		`iifname "tun*" oifname "br-lan" ip saddr 10.88.1.0/24 drop`,
+		`iifname "tun*" oifname "br-lan" ip6 saddr fd00:a:58:1::/64 drop`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("rules missing %q:\n%s", want, got)
@@ -40,8 +42,11 @@ func TestBuildRouteEgressTableScopedV4V6(t *testing.T) {
 
 func TestBuildRouteEgressTableOmitsV6WhenUnavailable(t *testing.T) {
 	got := buildRouteEgressTable("t", "eth0", "10.88.1.0/24", "10.88.1.2", []string{"1.1.1.1/32"}, []string{"2606:4700:4700::1111/128"}, "fd00:a:58:1::/64", false, suffixDNSPort)
-	if strings.Contains(got, "ip6 ") {
-		t.Fatalf("ipv6 rules rendered without an upstream:\n%s", got)
+	if strings.Contains(got, "ip6 daddr") || strings.Contains(got, "ip6 saddr fd00:a:58:1::/64 ip6") {
+		t.Fatalf("ipv6 forwarding rules rendered without an upstream:\n%s", got)
+	}
+	if !strings.Contains(got, `iifname "tun*" oifname "eth0" ip6 saddr fd00:a:58:1::/64 drop`) {
+		t.Fatalf("scoped IPv6 egress drop missing:\n%s", got)
 	}
 	if !strings.Contains(got, "ip daddr { 1.1.1.1 }") {
 		t.Fatalf("IPv4 rule missing:\n%s", got)
