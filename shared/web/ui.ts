@@ -3831,14 +3831,14 @@ function openSettingsModal() {
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2.2"/><path d="M2 20h20"/><path d="M8 16h8"/></svg>
           </div>
           <div class="settings-profile-copy">
-            <h2 class="settings-device-name" id="s-device-name">${esc(status?.deviceName || "未设置")}</h2>
+            <div class="settings-device-name-row">
+              <h2 class="settings-device-name" id="s-device-name">${esc(status?.deviceName || "未设置")}</h2>
+              <button type="button" id="s-rename-device" class="btn ghost sm">重命名</button>
+            </div>
             <div class="settings-device-id-row">
               <code class="settings-device-id" id="s-device-id" role="button" tabindex="0" title="点击复制设备 ID" aria-label="点击复制设备 ID">${esc(status?.deviceId ? displayDeviceID(status.deviceId) : "-")}</code>
             </div>
           </div>
-        </div>
-        <div class="settings-profile-actions">
-          <button type="button" id="s-rename-device" class="btn ghost sm">重命名</button>
         </div>
       </section>
 

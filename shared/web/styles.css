@@ -2051,7 +2051,7 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
   height: 150px; background: radial-gradient(closest-side, rgba(76,198,160,.12), transparent);
   pointer-events: none;
 }
-.settings-profile-main { display: flex; align-items: center; gap: 14px; min-width: 0; z-index: 1; }
+.settings-profile-main { display: flex; align-items: center; gap: 14px; flex: 1; min-width: 0; z-index: 1; }
 .settings-avatar {
   width: 44px; height: 44px; flex: none; display: grid; place-items: center;
   border-radius: 13px; color: #fff;
@@ -2059,18 +2059,19 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
   box-shadow: 0 9px 24px rgba(110,146,255,.26), inset 0 1px 0 rgba(255,255,255,.24);
 }
 .settings-avatar svg { width: 22px; height: 22px; }
-.settings-profile-copy { min-width: 0; }
+.settings-profile-copy { flex: 1; min-width: 0; }
+.settings-device-name-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 5px; }
 .settings-device-name {
-  margin: 0 0 5px; color: var(--text); font-size: 18px; font-weight: 650; line-height: 1.25;
+  flex: 1; min-width: 0; margin: 0; color: var(--text); font-size: 18px; font-weight: 650; line-height: 1.25;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.settings-device-name-row .btn { flex: none; }
 .settings-device-id-row { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--faint); font-size: 10.5px; }
 .settings-device-id {
   max-width: 260px; padding: 2px 6px; border: 1px solid rgba(148,163,184,.12); border-radius: 5px;
   background: rgba(5,8,14,.35); color: var(--dim); font-size: 10.5px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.settings-profile-actions { display: flex; align-items: center; gap: 6px; flex: none; z-index: 1; }
 .settings-group { display: flex; flex-direction: column; gap: 8px; }
 .settings-group-head {
   display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 0 4px;
@@ -2314,8 +2315,6 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
 .settings-shell .upgrade-error-log { border: 0; }
 
 @media (max-width: 520px) {
-  .settings-profile { align-items: flex-start; flex-direction: column; }
-  .settings-profile-actions { width: 100%; justify-content: flex-end; }
   .settings-device-id { max-width: 180px; }
   .settings-row-actions { justify-content: flex-start; }
 }
