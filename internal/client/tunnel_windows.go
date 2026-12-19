@@ -3,8 +3,12 @@
 package client
 
 import (
+	"context"
 	"fmt"
+	"log"
+	"os/exec"
 	"strings"
+	"time"
 )
 
 // tunDeviceName returns a stable, per-network wintun adapter name. Keeping the
@@ -54,6 +58,27 @@ func configureInterfaceIPv6(iface, ipv6 string) error {
 
 func ipv6Target(s string) bool { return strings.Contains(s, ":") }
 
+// deleteNetshRoute removes a route from both stores. Older clients created
+// routes with netsh's persistent default; clearing both stores prevents those
+// entries from surviving reboots or being read back as physical LAN routes.
+func deleteNetshRoute(family, prefix, iface string) error {
+	var activeErr error
+	persistentOK := false
+	for _, store := range netshRouteDeleteStores() {
+		err := runCmd("netsh", netshRouteDeleteArgs(family, prefix, iface, store)...)
+		if store == "persistent" && err == nil {
+			persistentOK = true
+		}
+		if store == "active" {
+			activeErr = err
+		}
+	}
+	if activeErr == nil || persistentOK {
+		return nil
+	}
+	return activeErr
+}
+
 // addHostRoute installs an on-link host route to a peer through the wintun
 // adapter. Delete-then-add keeps it idempotent when the adapter already
 // carries routes from a previous daemon run.
@@ -62,8 +87,8 @@ func addHostRoute(iface, ip string) error {
 	if ipv6Target(ip) {
 		family, prefix = "ipv6", ip+"/128"
 	}
-	_ = runCmd("netsh", "interface", family, "delete", "route", prefix, "interface="+iface)
-	if err := runCmd("netsh", "interface", family, "add", "route", prefix, "interface="+iface); err != nil {
+	_ = deleteNetshRoute(family, prefix, iface)
+	if err := runCmd("netsh", netshRouteAddArgs(family, prefix, iface)...); err != nil {
 		return fmt.Errorf("netsh add route: %w", err)
 	}
 	return nil
@@ -75,7 +100,7 @@ func removeHostRoute(iface, ip string) error {
 	if ipv6Target(ip) {
 		family, prefix = "ipv6", ip+"/128"
 	}
-	return runCmd("netsh", "interface", family, "delete", "route", prefix, "interface="+iface)
+	return deleteNetshRoute(family, prefix, iface)
 }
 
 // addSubnetRoute installs a subnet route through the wintun adapter.
@@ -84,8 +109,8 @@ func addSubnetRoute(iface, cidr string) error {
 	if ipv6Target(cidr) {
 		family = "ipv6"
 	}
-	_ = runCmd("netsh", "interface", family, "delete", "route", cidr, "interface="+iface)
-	if err := runCmd("netsh", "interface", family, "add", "route", cidr, "interface="+iface); err != nil {
+	_ = deleteNetshRoute(family, cidr, iface)
+	if err := runCmd("netsh", netshRouteAddArgs(family, cidr, iface)...); err != nil {
 		return fmt.Errorf("netsh add route: %w", err)
 	}
 	return nil
@@ -97,7 +122,19 @@ func removeSubnetRoute(iface, cidr string) error {
 	if ipv6Target(cidr) {
 		family = "ipv6"
 	}
-	return runCmd("netsh", "interface", family, "delete", "route", cidr, "interface="+iface)
+	return deleteNetshRoute(family, cidr, iface)
+}
+
+// cleanupLegacyPersistentRoutes removes Snet persistent routes left behind by
+// older clients on snet-* adapters. It is best-effort and never touches
+// physical adapters.
+func cleanupLegacyPersistentRoutes() {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	const script = `Get-NetRoute -PolicyStore PersistentStore -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceAlias -like 'snet-*' } | ForEach-Object { Remove-NetRoute -InputObject $_ -Confirm:$false -ErrorAction SilentlyContinue }`
+	if out, err := exec.CommandContext(ctx, "powershell", "-NoProfile", "-NonInteractive", "-Command", script).CombinedOutput(); err != nil {
+		log.Printf("windows: cleanup legacy persistent routes: %v (%s)", err, strings.TrimSpace(string(out)))
+	}
 }
 
 // enableIPForwarding enables IP forwarding on Windows (requires admin).

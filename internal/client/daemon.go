@@ -1910,6 +1910,7 @@ func (d *Daemon) Start() error {
 // runs while d.mu is held.
 func (d *Daemon) startNetworks() {
 	startedAt := time.Now()
+	cleanupLegacyPersistentRoutes()
 	d.mu.Lock()
 	d.applyRelayGatewayLocked()
 	d.applyLANNATLocked()

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -33,10 +34,14 @@ func physicalSubnets() []string {
 }
 
 // windowsRouteSubnets parses the numeric IPv4 route table columns
-// (destination, netmask, gateway, interface) so it is independent of the
-// Windows display language. Host routes and routes on Snet/Wintun adapters
-// are excluded. The subprocess output is cached briefly because the poll
-// loop asks for local subnets every tick.
+// (destination, netmask, gateway, interface, metric) so it is independent of
+// the Windows display language. Only Active Routes rows are accepted. Windows
+// prints Persistent Routes with four columns (destination, netmask, gateway,
+// metric), so the four-column check plus the numeric metric requirement keeps
+// persistent Snet routes from being mistaken for physical LAN subnets.
+// Host routes and routes on Snet/Wintun adapters are excluded. The subprocess
+// output is cached briefly because the poll loop asks for local subnets every
+// tick.
 var windowsSubnetsMu sync.Mutex
 var windowsSubnetsCache []string
 var windowsSubnetsAt time.Time
@@ -67,16 +72,33 @@ func windowsRouteSubnets() []string {
 		windowsSubnetsCache = nil
 		return nil
 	}
+	result := parseWindowsRouteSubnets(string(out), virtualIPs)
+	windowsSubnetsAt = time.Now()
+	windowsSubnetsCache = append([]string(nil), result...)
+	return result
+}
+
+// parseWindowsRouteSubnets extracts physical IPv4 LAN subnets from
+// `route print -4`. Active routes have five fields; persistent routes have
+// only four and are intentionally ignored.
+func parseWindowsRouteSubnets(output string, virtualIPs map[string]bool) []string {
 	seen := map[string]struct{}{}
 	var result []string
-	for _, line := range strings.Split(string(out), "\n") {
+	for _, line := range strings.Split(strings.ReplaceAll(output, "\r", ""), "\n") {
 		f := strings.Fields(line)
-		if len(f) < 4 {
+		if len(f) < 5 {
 			continue
 		}
 		dest := net.ParseIP(f[0]).To4()
 		maskIP := net.ParseIP(f[1]).To4()
-		if dest == nil || maskIP == nil || dest.IsUnspecified() || virtualIPs[f[3]] {
+		ifaceIP := net.ParseIP(f[3]).To4()
+		if dest == nil || maskIP == nil || ifaceIP == nil || dest.IsUnspecified() {
+			continue
+		}
+		if _, err := strconv.Atoi(f[4]); err != nil {
+			continue
+		}
+		if virtualIPs[ifaceIP.String()] {
 			continue
 		}
 		mask := net.IPMask(maskIP)
@@ -91,8 +113,6 @@ func windowsRouteSubnets() []string {
 		seen[cidr] = struct{}{}
 		result = append(result, cidr)
 	}
-	windowsSubnetsAt = time.Now()
-	windowsSubnetsCache = append([]string(nil), result...)
 	return result
 }
 
