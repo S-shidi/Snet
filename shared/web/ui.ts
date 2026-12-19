@@ -2413,7 +2413,10 @@ function nodeRouteCell(routes: RelayRoute[] | undefined, nodeID: string): string
   const mine = (routes ?? []).filter((r) => r.targetNodeId === nodeID && r.status === "active");
   if (!mine.length) return '<span class="muted">-</span>';
   return mine
-    .map((r) => `<span class="pill ok subnet-route" title="${esc(r.domain ? `域名 ${r.domain}${r.includeSubdomains ? "（含子域名）" : ""}` : r.cidr)}">${esc(r.domain ? `${r.domain}${r.includeSubdomains ? "+子域名" : ""}` : r.cidr)}</span>`)
+    .map((r) => {
+      const target = r.domain || r.cidr;
+      return `<span class="pill ok subnet-route" title="${esc(target)}">${esc(target)}</span>`;
+    })
     .join(" ");
 }
 
@@ -3911,9 +3914,10 @@ function openSettingsModal() {
           <div class="settings-row">
             <div class="settings-row-main">
               <div class="settings-row-title">诊断日志</div>
-              <div class="settings-row-desc">导出最近的 daemon 日志用于排查</div>
+              <div class="settings-row-desc">导出或上传最近的 daemon/VPN 日志用于排查</div>
             </div>
             <button id="s-logs" class="btn ghost sm" type="button">导出</button>
+            <button id="s-upload-logs" class="btn ghost sm" type="button">上传给管理员</button>
           </div>
           <div class="settings-row" id="s-daemon-row">
             <div class="settings-row-main">
@@ -4200,10 +4204,13 @@ function openSettingsModal() {
           const bridge = (globalThis as any).SnetAndroid;
           if (backend.saveLog) {
             const path = await backend.saveLog(text);
-            toast(path ? `诊断日志已保存到 ${path}` : "诊断日志已保存到下载目录");
+            toast(path
+              ? (path.includes("系统选择") ? "请在弹出的窗口中选择诊断日志保存位置" : `诊断日志已保存到 ${path}`)
+              : "诊断日志已保存");
           } else if (bridge && typeof bridge.saveDiagnosticLog === "function") {
-            if (!bridge.saveDiagnosticLog(text)) throw new Error("保存失败");
-            toast("已生成日志，请在分享面板中选择保存位置");
+            const saved = bridge.saveDiagnosticLog(text);
+            if (!saved) throw new Error("保存失败");
+            toast(typeof saved === "string" && saved ? `诊断日志已保存到 ${saved}` : "诊断日志已保存");
           } else {
             const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
             const url = URL.createObjectURL(blob);
@@ -4216,6 +4223,29 @@ function openSettingsModal() {
           }
         } catch (err) {
           toast(`导出日志失败: ${err}`, "err");
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      body.querySelector("#s-upload-logs")?.addEventListener("click", async (e) => {
+        const btn = e.currentTarget as HTMLButtonElement;
+        if (!backend.uploadDiagnostics) {
+          toast("当前客户端不支持上传诊断日志", "err");
+          return;
+        }
+        const ok = await confirmDialog(
+          "上传诊断日志",
+          "将当前 daemon/VPN 诊断日志发送到所加入网络的协调服务器，供管理员排查问题。日志会尽量隐藏令牌、密码和邀请链接，但可能包含设备/网络 ID、版本与连接错误信息。",
+        );
+        if (!ok) return;
+        btn.disabled = true;
+        try {
+          const res = await backend.uploadDiagnostics({ reason: "用户主动上传" });
+          const where = res.networkId ? `（网络 ${res.networkId}）` : "";
+          toast(`诊断日志已上传${where}，报告 ID：${res.id}`);
+        } catch (err) {
+          toast(`上传诊断日志失败: ${err}`, "err");
         } finally {
           btn.disabled = false;
         }
@@ -4623,7 +4653,7 @@ function subnetRouteSummaryHTML(n: NetInfo, r: PeersResp | undefined, routes: Re
     return `<div class="subnet-route-row${inactive ? " inactive" : ""}">
       <span class="subnet-route-node" title="${esc(nodeTitle)}">${nodeDot}${esc(nodeName)}</span>
       <span class="subnet-route-state ${state}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${icon}</span>
-      <code class="subnet-route-cidr" title="${esc(rt.domain ? `域名 ${rt.domain}${rt.includeSubdomains ? "（含子域名）" : ""}` : rt.cidr)}">${esc(rt.domain ? `${rt.includeSubdomains ? "域名+子域名 " : "域名 "}${rt.domain}` : rt.cidr)}</code>
+      <code class="subnet-route-cidr" title="${esc(rt.domain || rt.cidr)}">${esc(rt.domain || rt.cidr)}</code>
       <label class="switch subnet-route-switch" title="${localSkipped ? esc(label) : "启用 / 停用该路由"}">
         <input type="checkbox" aria-label="启用路由 ${esc(rt.domain ? `域名 ${rt.domain}` : rt.cidr)}" data-route-toggle="1" data-route-nid="${esc(n.networkId)}" data-route-cidr="${esc(relayRouteKey(rt))}" ${rt.enabled !== false ? "checked" : ""} ${state === "self" ? "disabled" : ""} />
         <span class="slider"></span>

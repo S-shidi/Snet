@@ -517,6 +517,12 @@ func (c *apiClient) SetNodeRole(nid, token, nodeID, role string) error {
 // SetRoutes replaces the network's delegated relay routes. Only the network
 // owner may call it; the server keeps every route pending until its target
 // node confirms it can act as the gateway.
+func (c *apiClient) UploadDiagnosticLog(nid, token string, req protocol.DiagnosticLogUploadReq) (protocol.DiagnosticLogUploadResp, error) {
+	var out protocol.DiagnosticLogUploadResp
+	err := c.do(http.MethodPost, "/api/v1/networks/"+url.PathEscape(nid)+"/diagnostic-logs", token, req, &out)
+	return out, err
+}
+
 func (c *apiClient) SetRoutes(nid, token string, routes []protocol.Route) error {
 	return c.do(http.MethodPut, "/api/v1/networks/"+nid+"/routes", token,
 		protocol.SetRoutesReq{Routes: routes}, nil)

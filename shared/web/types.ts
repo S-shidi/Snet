@@ -369,6 +369,8 @@ export interface Backend {
   logs(): Promise<string>;
   /** Save diagnostic logs to the local filesystem and return the path */
   saveLog?(text: string): Promise<string>;
+  /** Upload diagnostic logs to the current coordination server */
+  uploadDiagnostics?(params: { nid?: string; reason?: string }): Promise<{ id: string; networkId?: string; server?: string; receivedAt?: number }>;
   /** Ensure daemon is running (Desktop only, Web returns error) */
   ensureDaemon(): Promise<void>;
   /** Desktop supervisor state (Windows Wails only) */

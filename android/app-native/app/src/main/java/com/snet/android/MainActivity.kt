@@ -2,6 +2,7 @@ package com.snet.android
 
 import android.Manifest
 import android.app.Activity
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -9,9 +10,11 @@ import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.provider.MediaStore
 import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -47,6 +50,8 @@ class MainActivity : AppCompatActivity() {
     private val apkDownloading = AtomicBoolean(false)
     @Volatile
     private var pendingInstallApk: File? = null
+    @Volatile
+    private var pendingLogText: String? = null
     private val restartVpnRunnable = Runnable {
         // A network switch-off may have stopped the service after this rebuild
         // was queued. Do not resurrect a placeholder TUN in that case.
@@ -71,6 +76,23 @@ class MainActivity : AppCompatActivity() {
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { /* A foreground VPN can still run; the notification is best-effort. */ }
+
+    private val logSaveLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val text = pendingLogText
+        pendingLogText = null
+        val uri = result.data?.data
+        if (result.resultCode == Activity.RESULT_OK && uri != null && text != null) {
+            try {
+                contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                    ?: throw IllegalStateException("无法打开保存位置")
+                toast(getString(R.string.export_logs) + " 已保存")
+            } catch (e: Exception) {
+                toast(getString(R.string.export_failed, e.message ?: ""))
+            }
+        }
+    }
 
     private val scanLauncher = registerForActivityResult(ScanContract()) { result ->
         val contents = result.contents
@@ -142,7 +164,7 @@ class MainActivity : AppCompatActivity() {
         // VPN/notification permission or start the service again. After a
         // denial, wait for the user to toggle the network off/on instead of
         // re-opening the system VPN prompt on every poll.
-        if (SnetVpnService.isRunning || vpnPermissionDenied) return
+        if (SnetVpnService.isRunning || vpnPermissionDenied || SnetVpnService.shouldThrottleStart()) return
         requestNotificationPermissionIfNeeded()
         maybeRequestIgnoreBatteryOptimizations()
         requestVpnPermission()
@@ -432,6 +454,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun toast(message: String) {
+        Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
+    }
+
     inner class NetworkBridge {
         @JavascriptInterface
         fun setLanguage(language: String) {
@@ -459,35 +485,42 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun saveDiagnosticLog(text: String): Boolean {
-            return try {
-                val file = File(cacheDir, "snet-diagnostic.log")
-                file.writeText(text)
-                val uri = FileProvider.getUriForFile(
-                    this@MainActivity,
-                    "$packageName.fileprovider",
-                    file,
-                )
-                runOnUiThread {
-                    val share = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_STREAM, uri)
-                        putExtra(Intent.EXTRA_SUBJECT, "Snet diagnostic log")
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        fun saveDiagnosticLog(text: String): String {
+            val fileName = "snet-diagnostic-" + System.currentTimeMillis() + ".log"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                return try {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                        put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Snet")
                     }
-                    startActivity(Intent.createChooser(share, getString(R.string.export_logs)))
+                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: throw IllegalStateException("无法创建下载文件")
+                    contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                        ?: throw IllegalStateException("无法写入下载文件")
+                    val shown = "下载/Snet/" + fileName
+                    runOnUiThread { toast("诊断日志已保存到 " + shown) }
+                    shown
+                } catch (e: Exception) {
+                    runOnUiThread { toast(getString(R.string.export_failed, e.message ?: "")) }
+                    ""
                 }
-                true
-            } catch (e: Exception) {
-                runOnUiThread {
-                    Toast.makeText(
-                        this@MainActivity,
-                        getString(R.string.export_failed, e.message ?: ""),
-                        Toast.LENGTH_LONG,
-                    ).show()
-                }
-                false
             }
+            pendingLogText = text
+            runOnUiThread {
+                try {
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TITLE, fileName)
+                    }
+                    logSaveLauncher.launch(intent)
+                } catch (e: Exception) {
+                    pendingLogText = null
+                    toast(getString(R.string.export_failed, e.message ?: ""))
+                }
+            }
+            return "系统选择的保存位置"
         }
 
         @JavascriptInterface

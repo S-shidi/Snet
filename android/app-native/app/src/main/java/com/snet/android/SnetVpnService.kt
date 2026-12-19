@@ -41,6 +41,8 @@ class SnetVpnService : VpnService() {
     private var lastRouteSig = ""
     private var lastLocalV6 = ""
     private var activeDNS: Pair<String, String>? = null
+    @Volatile
+    private var lastEstablishError: String = ""
     private val watchdogRunnable = object : Runnable {
         override fun run() {
             if (!isRunning) return
@@ -50,7 +52,7 @@ class SnetVpnService : VpnService() {
                 inactiveChecks++
                 // Two consecutive misses tolerate a config write in progress.
                 if (inactiveChecks >= 2) {
-                    Log.i(TAG, "no active network; stopping VPN")
+                    diag("no active network; stopping VPN")
                     stopVpn()
                     stopSelf()
                     return
@@ -58,6 +60,7 @@ class SnetVpnService : VpnService() {
             }
             val dns = configuredDNS()
             if (dns != activeDNS) {
+                diag("DNS config changed; rebuilding VPN")
                 rebuildVpn()
                 return
             }
@@ -72,6 +75,7 @@ class SnetVpnService : VpnService() {
                 val sig = currentRouteSignature()
                 if (sig != lastRouteSig) {
                     lastRouteSig = sig
+                    diag("route/address config changed; rebuilding VPN")
                     rebuildVpn()
                     return
                 }
@@ -108,11 +112,22 @@ class SnetVpnService : VpnService() {
     }
 
     private fun startVpn(): Int {
-        startForeground(NOTIFICATION_ID, buildNotification())
+        markStartAttempt()
+        diag("startVpn requested")
+        try {
+            startForeground(NOTIFICATION_ID, buildNotification())
+        } catch (e: Throwable) {
+            diag("startForeground failed", e)
+            toast(getString(R.string.vpn_start_failed, e.message ?: e.javaClass.simpleName))
+            stopSelf()
+            return START_NOT_STICKY
+        }
 
         val pfd = establishTunnel()
         if (pfd == null) {
-            toast(getString(R.string.vpn_create_tun_failed))
+            val detail = lastEstablishError.ifBlank { "系统未返回 TUN 接口" }
+            diag("startVpn failed: $detail")
+            toast(getString(R.string.vpn_create_tun_failed) + ": " + detail)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -120,7 +135,7 @@ class SnetVpnService : VpnService() {
 
         val err = SnetCore.start(filesDir.absolutePath, pfd.fd, CTL_PORT)
         if (err.isNotEmpty()) {
-            Log.e(TAG, "SnetCore.start: $err")
+            diag("SnetCore.start failed: $err")
             toast(getString(R.string.vpn_start_failed, err))
             SnetCore.clearTun()
             pfd.close()
@@ -137,7 +152,7 @@ class SnetVpnService : VpnService() {
         updateLocalIPv6()
         watchdog.removeCallbacks(watchdogRunnable)
         watchdog.postDelayed(watchdogRunnable, 2000)
-        Log.i(TAG, "snetd started with TUN fd ${pfd.fd}")
+        diag("snetd started with TUN fd ${pfd.fd}")
         return START_STICKY
     }
 
@@ -153,14 +168,14 @@ class SnetVpnService : VpnService() {
 
         val pfd = establishTunnel()
         if (pfd == null) {
-            Log.e(TAG, "rebuild TUN failed; keeping previous interface")
+            diag("rebuild TUN failed; keeping previous interface: $lastEstablishError")
             return START_STICKY
         }
         tun = pfd
 
         val err = SnetCore.start(filesDir.absolutePath, pfd.fd, CTL_PORT)
         if (err.isNotEmpty()) {
-            Log.e(TAG, "rebuild SnetCore.start: $err")
+            diag("rebuild SnetCore.start failed: $err")
             pfd.close()
             tun = old
             return START_STICKY
@@ -175,29 +190,32 @@ class SnetVpnService : VpnService() {
         updateLocalIPv6()
         watchdog.removeCallbacks(watchdogRunnable)
         watchdog.postDelayed(watchdogRunnable, 2000)
-        Log.i(TAG, "TUN rebuilt with fd ${pfd.fd}")
+        diag("TUN rebuilt with fd ${pfd.fd}")
         return START_STICKY
     }
 
-    private fun establishTunnel(): ParcelFileDescriptor? {
+    private fun diag(message: String, error: Throwable? = null) {
+        val full = if (error != null) {
+            "$message: ${error.javaClass.simpleName}: ${error.message ?: "(no message)"}"
+        } else message
+        if (error != null) Log.e(TAG, full, error) else Log.i(TAG, full)
+        try {
+            SnetCore.appendLog("[vpn] $full")
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun baseBuilder(dns: Pair<String, String>?): Builder {
         val builder = Builder()
             .setSession("Snet")
             // 1200 keeps the outer WireGuard packet within the IPv6 minimum
             // path MTU used on mobile carriers (1280):
             //   1200 (inner) + 40 (outer IPv6) + 8 (UDP) + 32 (WireGuard) = 1280.
-            // The previous 1320 produced ~1400-byte outer packets, which are
-            // silently dropped on 1280 IPv6/CLAT paths (small control probes
-            // still pass, so the node looks online/direct while the browser
-            // stalls on full-size TCP data).
             .setMtu(1200)
             .setBlocking(false)
-            // The overlay is IPv4-only. Without allowFamily, Android blocks
-            // IPv6 for apps inside an IPv4-only VPN, so the carrier's IPv6
-            // address becomes unreachable and IPv6 direct dials always fail.
+            // Keep carrier IPv6 reachable for apps inside the IPv4 overlay and
+            // for snetd's own direct sockets.
             .allowFamily(OsConstants.AF_INET6)
-
-        val dns = configuredDNS()
-        activeDNS = dns
         if (dns != null) {
             builder.addDnsServer(dns.first)
             if (Build.VERSION.SDK_INT >= 28 && dns.second.isNotEmpty()) {
@@ -207,23 +225,79 @@ class SnetVpnService : VpnService() {
             builder.addDnsServer("1.1.1.1")
             builder.addDnsServer("8.8.8.8")
         }
-        addConfiguredNetworks(builder)
-
-        // Keep snetd's own transport sockets (relay links, direct candidates,
-        // probes) on the physical network. The ctl API is loopback-only, so
-        // excluding the app from the VPN does not affect the UI or the tunnel.
+        // Keep the app's own sockets outside the VPN so control-plane traffic
+        // and relay/direct sockets use the underlying physical network.
         try {
             builder.addDisallowedApplication(packageName)
-        } catch (e: Exception) {
-            Log.w(TAG, "cannot exclude app from VPN", e)
+        } catch (e: Throwable) {
+            diag("cannot exclude app from VPN", e)
+        }
+        return builder
+    }
+
+    private fun establishTunnel(): ParcelFileDescriptor? {
+        lastEstablishError = ""
+        try {
+            val prepare = VpnService.prepare(applicationContext)
+            if (prepare != null) {
+                lastEstablishError = "需要重新授权 VPN，或已有其他 VPN/Always-on VPN 正在占用"
+                diag("establishTunnel blocked: $lastEstablishError")
+                return null
+            }
+        } catch (e: Throwable) {
+            lastEstablishError = "检查 VPN 授权失败: ${e.message ?: e.javaClass.simpleName}"
+            diag("prepare check failed", e)
+            return null
+        }
+        val dns = configuredDNS()
+        activeDNS = dns
+        var firstErr: String? = null
+
+        // Preferred builder: base address/routes plus delegated IPv4/IPv6
+        // target-route prefixes. Every entry is validated before addAddress/
+        // addRoute so one malformed delegated prefix cannot poison the TUN.
+        try {
+            val builder = baseBuilder(dns)
+            val added = addConfiguredNetworks(builder)
+            if (added > 0) {
+                val pfd = builder.establish()
+                if (pfd != null) {
+                    diag("TUN established (full, addresses=$added, routes=${currentRouteSignature()})")
+                    return pfd
+                }
+                firstErr = "establish 返回空（可能是 VPN 权限、其他 VPN 占用或系统拒绝路由配置）"
+                diag("full TUN establish returned null")
+            } else {
+                firstErr = "没有可用的虚拟地址配置"
+                diag("full TUN establish skipped: $firstErr")
+            }
+        } catch (e: Throwable) {
+            firstErr = "完整配置建立失败: ${e.message ?: e.javaClass.simpleName}"
+            diag("full TUN establish failed", e)
         }
 
-        return try {
-            builder.establish()
-        } catch (e: Exception) {
-            Log.e(TAG, "establish TUN failed", e)
-            null
+        // Fallback: only the primary active network's virtual IPv4 + subnet.
+        // This keeps the client usable even if an optional IPv6 address or a
+        // delegated route is rejected by the device/Android version.
+        try {
+            val builder = baseBuilder(dns)
+            if (!addPrimaryNetwork(builder)) {
+                lastEstablishError = (firstErr ?: "无基础网络配置") + "；没有可回退的 IPv4 虚拟地址"
+                diag("fallback TUN skipped: $lastEstablishError")
+                return null
+            }
+            val pfd = builder.establish()
+            if (pfd != null) {
+                diag("TUN established (fallback IPv4-only)")
+                return pfd
+            }
+            lastEstablishError = (firstErr ?: "establish 返回空") + "；最小 IPv4 配置回退也失败"
+            diag("fallback TUN establish returned null")
+        } catch (e: Throwable) {
+            lastEstablishError = (firstErr ?: "establish 失败") + "；回退失败: ${e.message ?: e.javaClass.simpleName}"
+            diag("fallback TUN establish failed", e)
         }
+        return null
     }
 
     private fun configuredDNS(): Pair<String, String>? {
@@ -246,21 +320,103 @@ class SnetVpnService : VpnService() {
         }
     }
 
-    private fun addConfiguredNetworks(builder: Builder) {
+    private fun addConfiguredNetworks(builder: Builder): Int {
         val data = configuredNetworkData()
+        var added = 0
         data.first.forEach { (addr, prefix) ->
-            try {
-                builder.addAddress(InetAddress.getByName(addr), prefix)
-            } catch (e: Exception) {
-                Log.w(TAG, "cannot add address $addr/$prefix", e)
-            }
+            if (addAddressSafe(builder, addr, prefix)) added++
         }
         data.second.forEach { (route, prefix) ->
-            try {
-                builder.addRoute(InetAddress.getByName(route), prefix)
-            } catch (e: Exception) {
-                Log.w(TAG, "cannot add route $route/$prefix", e)
+            addRouteSafe(builder, route, prefix)
+        }
+        return added
+    }
+
+    private fun isIpLiteral(raw: String): Boolean {
+        val s = raw.trim()
+        if (s.isEmpty()) return false
+        if (s.contains(":")) return true
+        return Regex("^\\d{1,3}(\\.\\d{1,3}){3}$").matches(s)
+    }
+
+    private fun addAddressSafe(builder: Builder, raw: String, prefix: Int): Boolean {
+        val s = raw.trim()
+        if (!isIpLiteral(s)) {
+            diag("skip non-IP virtual address: $s")
+            return false
+        }
+        try {
+            val addr = InetAddress.getByName(s)
+            val max = if (addr is Inet6Address) 128 else 32
+            if (prefix !in 0..max) {
+                diag("skip invalid address prefix $s/$prefix")
+                return false
             }
+            if (addr.isAnyLocalAddress || addr.isLoopbackAddress || addr.isMulticastAddress) {
+                diag("skip unusable virtual address $s")
+                return false
+            }
+            builder.addAddress(addr, prefix)
+            return true
+        } catch (e: Throwable) {
+            diag("cannot add address $s/$prefix", e)
+            return false
+        }
+    }
+
+    private fun addRouteSafe(builder: Builder, raw: String, prefix: Int) {
+        val s = raw.trim()
+        if (!isIpLiteral(s)) {
+            diag("skip non-IP route: $s")
+            return
+        }
+        try {
+            val addr = InetAddress.getByName(s)
+            val max = if (addr is Inet6Address) 128 else 32
+            if (prefix !in 0..max) {
+                diag("skip invalid route prefix $s/$prefix")
+                return
+            }
+            if (addr.isAnyLocalAddress || addr.isMulticastAddress) {
+                diag("skip unusable route $s/$prefix")
+                return
+            }
+            // Never install a default route via VpnService.Builder: Snet is a
+            // split tunnel controlled by explicit virtual/delegated prefixes.
+            if (prefix == 0) {
+                diag("skip default route $s/$prefix")
+                return
+            }
+            builder.addRoute(addr, prefix)
+        } catch (e: Throwable) {
+            diag("cannot add route $s/$prefix", e)
+        }
+    }
+
+    private fun addPrimaryNetwork(builder: Builder): Boolean {
+        val config = File(filesDir, "config.json")
+        if (!config.exists()) return false
+        return try {
+            val networks = JSONObject(config.readText()).optJSONObject("networks") ?: return false
+            val keys = networks.keys()
+            while (keys.hasNext()) {
+                val network = networks.optJSONObject(keys.next()) ?: continue
+                if (!network.optBoolean("active", true)) continue
+                val ip = network.optString("ip", "").trim()
+                if (ip.isEmpty() || !isIpLiteral(ip)) continue
+                if (!addAddressSafe(builder, ip, 32)) continue
+                val subnet = network.optString("subnet", "").trim()
+                if (subnet.isNotEmpty()) {
+                    val parts = subnet.split("/", limit = 2)
+                    val prefix = parts.getOrNull(1)?.toIntOrNull() ?: 24
+                    parts.getOrNull(0)?.takeIf { it.isNotBlank() }?.let { addRouteSafe(builder, it, prefix) }
+                }
+                return true
+            }
+            false
+        } catch (e: Throwable) {
+            diag("cannot read primary network config", e)
+            false
         }
     }
 
@@ -310,7 +466,7 @@ class SnetVpnService : VpnService() {
                         val parts = cidr.split("/", limit = 2)
                         val prefix = parts.getOrNull(1)?.toIntOrNull() ?: continue
                         val host = parts.getOrNull(0)?.trim().orEmpty()
-                        if (host.isNotEmpty() && (prefix in 0..32 || host.contains(":"))) {
+                        if (host.isNotEmpty() && prefix in 1..128) {
                             routes.add(host to prefix)
                         }
                     }
@@ -388,6 +544,7 @@ class SnetVpnService : VpnService() {
     }
 
     private fun stopVpn() {
+        diag("stopVpn")
         watchdog.removeCallbacks(watchdogRunnable)
         inactiveChecks = 0
         v6Ticks = 0
@@ -453,11 +610,18 @@ class SnetVpnService : VpnService() {
         var isRunning: Boolean = false
             private set
 
+        @Volatile
+        private var lastStartAttemptAt: Long = 0L
+
+        fun markStartAttempt() { lastStartAttemptAt = System.currentTimeMillis() }
+
+        fun shouldThrottleStart(): Boolean = System.currentTimeMillis() - lastStartAttemptAt < 8_000L
+
         fun start(context: Context) {
             // Never create a placeholder TUN on cold start or after the last
             // network was switched off. The status refresh starts the service
             // only when the daemon has an active network with a real address.
-            if (isRunning || !hasActiveNetwork(context)) return
+            if (isRunning || shouldThrottleStart() || !hasActiveNetwork(context)) return
             ContextCompat.startForegroundService(
                 context,
                 Intent(context, SnetVpnService::class.java)
@@ -491,6 +655,7 @@ class SnetVpnService : VpnService() {
         }
 
         fun stop(context: Context) {
+            lastStartAttemptAt = 0L
             context.stopService(Intent(context, SnetVpnService::class.java))
         }
     }

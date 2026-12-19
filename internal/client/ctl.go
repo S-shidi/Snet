@@ -627,6 +627,25 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		w.WriteHeader(204)
 	})
 
+	mux.HandleFunc("POST /ctl/diagnostics/upload", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Nid        string `json:"nid"`
+			Reason     string `json:"reason"`
+			Platform   string `json:"platform"`
+			OSVersion  string `json:"osVersion"`
+			AppVersion string `json:"appVersion"`
+		}
+		if r.Body != nil {
+			_ = json.NewDecoder(r.Body).Decode(&req)
+		}
+		res, err := d.UploadDiagnostics(r.Context(), req.Nid, req.Reason, req.Platform, req.OSVersion, req.AppVersion)
+		if err != nil {
+			writeCtlErr(w, 502, err)
+			return
+		}
+		writeCtlJSON(w, 200, res)
+	})
+
 	mux.HandleFunc("GET /ctl/logs", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="snet-diagnostic.log"`)

@@ -612,6 +612,10 @@ func (d *Daemon) SetAndroidTunFD(fd int) {
 			d.stopAllNetworksLocked()
 		case d.started:
 			d.swapAndroidTunLocked(fd)
+			// If an earlier attempt ran before the VPN service supplied an fd,
+			// there may be no tunnel in d.nets to swap. Bring those networks up
+			// now instead of waiting for a retry timer.
+			d.bringUpAllLocked()
 		}
 	}
 	d.mu.Unlock()

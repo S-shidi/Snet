@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -208,6 +209,19 @@ func Stop() string {
 // can miss it while a VPN is active.
 func SetLocalIPv6(addr string) {
 	client.SetAdvertisedIPv6(addr)
+}
+
+// AppendLog writes a native-platform diagnostic line into the daemon log
+// ring, so Kotlin VPN/TUN errors are included in /ctl/logs, export and upload.
+func AppendLog(message string) {
+	message = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(message, "\r", " "), "\n", " "))
+	if message == "" {
+		return
+	}
+	if len(message) > 2048 {
+		message = message[:2048]
+	}
+	log.Printf("android: %s", message)
 }
 
 func GetStatus() string {

@@ -2303,12 +2303,12 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
 .settings-shell .settings-firmware-update .settings-manual-body { padding: 0; }
 
 .settings-shell .upgrade-docker-box {
-  margin-top: 10px; padding: 0 0 0 12px; border: 0;
-  border-left: 2px solid var(--accent); border-radius: 0; background: transparent;
+  margin-top: 10px; padding: 0; border: 0;
+  border-left: 0; border-radius: 0; background: transparent;
 }
 .settings-shell .upgrade-progress-box {
-  margin-top: 10px; padding: 0 0 0 12px; border: 0;
-  border-left: 2px solid var(--border2); border-radius: 0; background: transparent;
+  margin-top: 10px; padding: 0; border: 0;
+  border-left: 0; border-radius: 0; background: transparent;
 }
 .settings-shell .upgrade-docker-cmd { border: 0; }
 .settings-shell .upgrade-error-log { border: 0; }
@@ -2431,8 +2431,9 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
   border-color: rgba(217,161,58,.4);
   background: rgba(217,161,58,.08);
 }
-.detail-card.ingress-exposed .detail-card-title h3,
-.detail-card.services-unavailable .detail-card-title h3 { color: var(--warn); }
+.detail-card.ingress-exposed .detail-card-title,
+.detail-card.services-unavailable .detail-card-title { color: var(--warn); }
+.detail-card-title h3 { color: inherit; }
 .ingress-exposure-note {
   display: flex; align-items: flex-start; gap: 7px;
   margin: 0 0 9px; color: var(--warn); font-size: 11.5px; line-height: 1.5;
@@ -2555,7 +2556,7 @@ body.app-booting #header-more { visibility: hidden !important; pointer-events: n
 .detail-card-title .hint { font-size: 11px; color: var(--dim); }
 .detail-card-icon {
   display: inline-flex; align-items: center; justify-content: center;
-  flex: none; color: var(--dim);
+  flex: none; color: inherit;
 }
 .detail-card-icon svg { width: 15px; height: 15px; display: block; }
 .detail-count-tag {

@@ -19,4 +19,6 @@ object SnetCore {
     fun getStatus(): String = Snetbind.getStatus()
 
     fun setLocalIPv6(addr: String) = Snetbind.setLocalIPv6(addr)
+
+    fun appendLog(message: String) = Snetbind.appendLog(message)
 }

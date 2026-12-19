@@ -23,6 +23,7 @@ function requestTimeoutMs(path: string, method = "GET"): number {
     return 3500;
   }
   if (method === "GET") return 6000;
+  if (path === "/diagnostics/upload") return 30000;
   return 15000;
 }
 
@@ -394,6 +395,17 @@ const backend: Backend = {
   },
 
   async saveLog(text: string): Promise<string> {
+    if (isAndroidWebView()) {
+      // Android WebView does not have a usable browser download directory.
+      // Use the native MediaStore/document-save bridge and show its real path.
+      const bridge = (globalThis as any).SnetAndroid;
+      if (!bridge || typeof bridge.saveDiagnosticLog !== "function") {
+        throw new Error("当前 Android 客户端不支持保存诊断日志");
+      }
+      const saved = bridge.saveDiagnosticLog(text);
+      if (!saved) throw new Error("保存诊断日志失败");
+      return typeof saved === "string" ? String(saved) : "下载/Snet/snet-diagnostic.log";
+    }
     if (!isWailsDesktop()) {
       // Docker/browser web: hand the log to the browser as a file download.
       const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
@@ -417,6 +429,15 @@ const backend: Backend = {
     } catch {
       return "";
     }
+  },
+
+  async uploadDiagnostics(params: { nid?: string; reason?: string }): Promise<{ id: string; networkId?: string; server?: string; receivedAt?: number }> {
+    return api("/diagnostics/upload", jsonPost("/diagnostics/upload", {
+      nid: params.nid || "",
+      reason: params.reason || "",
+      platform: isAndroidWebView() ? "android" : "web",
+      osVersion: typeof navigator !== "undefined" ? navigator.userAgent : "",
+    }));
   },
 
   async ensureDaemon(): Promise<void> {
