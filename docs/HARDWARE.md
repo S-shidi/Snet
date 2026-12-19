@@ -118,6 +118,13 @@ http://snet.lan
 - 阿里云 OSS：`https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable/Snet-v1.5.3-wankecloud-overlay.tar.gz`；校验：`https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable/SHA256SUMS-firmware-v1.5.3.txt`。
 - 正式版包含 v1.5.3-test4 的 OpenWrt 受限入站防火墙放行与 v1.5.3-test5 的 IPv6 源门控/NAT 诊断修正；升级入口为玩客云 Web 控制台设置页一键升级，保留 `/etc/snet` 设备身份与网络配置。
 
+### 玩客云 v1.5.5 正式版
+
+- Release：`https://github.com/S-shidi/Snet/releases/tag/v1.5.5`，包含 `Snet-v1.5.5-wankecloud-overlay.tar.gz`、`Snet-v1.5.5-wankecloud-s805.burn.img.xz` 与 `SHA256SUMS-firmware-v1.5.5.txt`。
+- 在线升级包：`Snet-v1.5.5-wankecloud-overlay.tar.gz`（6,531,201 字节，SHA-256 `72e86dffb528a1529588b28244fde69643d017becded6bc37a682fb8e048efdd`）。
+- 阿里云 OSS：`https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable/Snet-v1.5.5-wankecloud-overlay.tar.gz`；校验：`https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable/SHA256SUMS-firmware-v1.5.5.txt`。
+- 正式版汇总 v1.5.5 诊断日志上传/管理台查看、Android TUN 稳定性与日志导出修复、设置面板重命名按钮同行右对齐、升级进度区域对齐、首页卡片图标高亮色与目标路由卡片文案清理；升级保留 `/etc/snet` 设备身份与网络配置。
+
 ### 玩客云 v1.5.4 正式版
 
 - Release：`https://github.com/S-shidi/Snet/releases/tag/v1.5.4`，包含 `Snet-v1.5.4-wankecloud-overlay.tar.gz`、`Snet-v1.5.4-wankecloud-s805.burn.img.xz` 与 `SHA256SUMS-firmware-v1.5.4.txt`。
