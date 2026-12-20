@@ -118,6 +118,13 @@ http://snet.lan
 - 阿里云 OSS：`https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable/Snet-v1.5.3-wankecloud-overlay.tar.gz`；校验：`https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable/SHA256SUMS-firmware-v1.5.3.txt`。
 - 正式版包含 v1.5.3-test4 的 OpenWrt 受限入站防火墙放行与 v1.5.3-test5 的 IPv6 源门控/NAT 诊断修正；升级入口为玩客云 Web 控制台设置页一键升级，保留 `/etc/snet` 设备身份与网络配置。
 
+### 玩客云 v1.5.6 正式版
+
+- Release：`https://github.com/S-shidi/Snet/releases/tag/v1.5.6`，包含 `Snet-v1.5.6-wankecloud-overlay.tar.gz`、`Snet-v1.5.6-wankecloud-s805.burn.img.xz` 与 `SHA256SUMS-firmware-v1.5.6.txt`。
+- 在线升级包：`Snet-v1.5.6-wankecloud-overlay.tar.gz`（6,574,819 字节，SHA-256 `db0d8286affe923c62566d82add3bae1ce926b67e8f7e6e17ae233fc3b1e2bce`）。
+- 阿里云 OSS：`https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable/Snet-v1.5.6-wankecloud-overlay.tar.gz`；校验：`https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable/SHA256SUMS-firmware-v1.5.6.txt`。
+- 正式版汇总 v1.5.6 目标路由持久记录清理、URL/精确域名目标路由 DNS 接管、目标端 53 端口冲突回退内部 `15353` 与 scoped DNAT、fw4 forward include/scoped drop、普通 Linux/NAS/Docker 目标出口的 nftables/iptables 回退与宿主机防火墙自动协调；升级保留 `/etc/snet` 设备身份与网络配置。
+
 ### 玩客云 v1.5.5 正式版
 
 - Release：`https://github.com/S-shidi/Snet/releases/tag/v1.5.5`，包含 `Snet-v1.5.5-wankecloud-overlay.tar.gz`、`Snet-v1.5.5-wankecloud-s805.burn.img.xz` 与 `SHA256SUMS-firmware-v1.5.5.txt`。
