@@ -163,6 +163,8 @@ export type DaemonStatus = {
   allowRelay?: boolean;
   /** Whether the current platform supports the delegated relay gateway. */
   relayGatewaySupported?: boolean;
+  /** Whether this host can act as a target-route egress gateway. */
+  routeEgressSupported?: boolean;
   /** Whether this device honours the network's delegated relay routes. */
   useRelay?: boolean;
   /** Why the local relay gateway setup failed (empty when healthy). */

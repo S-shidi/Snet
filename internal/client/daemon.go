@@ -6385,6 +6385,7 @@ func (d *Daemon) Status() (map[string]any, error) {
 		// network, and whether it honours the network's delegated routes.
 		"allowRelay":            d.cfg.RelayAllowed() && relayGatewaySupported(),
 		"relayGatewaySupported": relayGatewaySupported(),
+		"routeEgressSupported":  routeEgressAvailable(),
 		"useRelay":              d.cfg.RelayUsed(),
 		"relayError":            d.relayErr,
 		"notice": map[string]any{

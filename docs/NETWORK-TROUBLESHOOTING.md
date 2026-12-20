@@ -83,6 +83,15 @@ Relay v2 模式下 `probeLoop` 会跳过公网 IP 探测，`d.selfPub` / `Networ
 - 公网出口仍只接受单个 `/32`；`0.0.0.0/0` 全局出口暂不支持。
 - 与本地局域网冲突时沿用现有规则：默认跳过，桌面/Linux 可强制覆盖；覆盖协调服务器或中继地址会被拒绝。
 
+## 目标路由出口（Linux / NAS / Docker）
+
+普通 Linux 服务器、NAS 与 Docker 宿主作为目标路由出口时：
+
+- 优先使用独立 `snet_egress_<hash>` nftables 表；内核不支持 nftables 时自动切换为按网络创建 `SNETE_<hash>_*` iptables/ip6tables 链，仍只放行/伪装已委派和动态解析的前缀。
+- 主机存在 ufw、firewalld、Docker `FORWARD` / `DOCKER-USER` 或原生 nftables forward-drop 时，客户端会自动把按目标子网限定的 `tun* ↔ WAN` 规则插入对应链；Docker 容器通过 host 网络与 `NET_ADMIN` 直接管理宿主机内核规则，不需要额外挂载防火墙配置。
+- 防火墙或 Docker 重载后规则会自动恢复；关闭目标出口或移除最后一个目标网络时自动清理。若所有可用规则栈都无法识别或写入失败，路由报告会显示错误原因。
+- 旧 NAS（仅 legacy iptables、内核不支持 nftables）使用 iptables 后端，不再要求 nftables 内核能力。
+
 ## 本地 LAN NAT
 
 Linux / Docker / NAS / macOS 客户端可在网络详情「更多 → LAN NAT」中，把本机作为家庭局域网的出口网关。macOS 使用 PF，Linux / OpenWrt 使用 iptables/fw4。

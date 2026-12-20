@@ -54,6 +54,11 @@ func reconcileOpenWRTRouteEgressFirewall() error {
 	if !isOpenWRTFirmware() {
 		return nil
 	}
+	// OpenWrt fw3/iptables-only images use the iptables egress backend and have
+	// no fw4 include to maintain.
+	if !nftEgressUsable() {
+		return nil
+	}
 	want := ""
 	wan := ""
 	if routeEgressTablesPresent() {

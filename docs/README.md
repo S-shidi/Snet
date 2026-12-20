@@ -37,6 +37,7 @@
 | [`release-notes-v1.6.0-test2.md`](release-notes-v1.6.0-test2.md) | v1.6.0-test2 发布说明（测试版） |
 | [`release-notes-v1.5.4-test1.md`](release-notes-v1.5.4-test1.md) | v1.5.4-test1 发布说明（测试版） |
 | [`release-notes-v1.5.4-test2.md`](release-notes-v1.5.4-test2.md) | v1.5.4-test2 发布说明（测试版） |
+| [`release-notes-v1.5.6-test5.md`](release-notes-v1.5.6-test5.md) | v1.5.6-test5 发布说明（Linux/Docker 目标出口测试版） |
 | [`release-notes-v1.5.6-test4.md`](release-notes-v1.5.6-test4.md) | v1.5.6-test4 发布说明（玩客云测试版） |
 | [`release-notes-v1.5.6-test3.md`](release-notes-v1.5.6-test3.md) | v1.5.6-test3 发布说明（玩客云测试版） |
 | [`release-notes-v1.5.6-test2.md`](release-notes-v1.5.6-test2.md) | v1.5.6-test2 发布说明（Windows 测试版） |

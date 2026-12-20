@@ -351,6 +351,18 @@ func (d *Daemon) syncRouteEgress(nid string, api *apiClient, st protocol.PeersRe
 		d.routeEgressApplyMu.Unlock()
 	}
 
+	// Restore host firewall rules if Docker or a host firewall reloaded and
+	// flushed them. Forced reconciliation already happens whenever a table or
+	// rule set changes; this periodic pass is rate-limited inside the manager.
+	d.routeEgressApplyMu.Lock()
+	if err := reconcileRouteEgressHostFirewall(false); err != nil {
+		if applyErr == nil {
+			applyErr = fmt.Errorf("同步主机出口防火墙失败: %w", err)
+		}
+		log.Printf("route egress host firewall %s: %v", nid, err)
+	}
+	d.routeEgressApplyMu.Unlock()
+
 	if len(domainRoutes) == 0 {
 		return
 	}

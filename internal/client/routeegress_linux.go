@@ -19,7 +19,16 @@ func nftEgressAvailable() bool {
 	return err == nil
 }
 
-func routeEgressAvailable() bool { return nftEgressAvailable() }
+func nftEgressUsable() bool {
+	if !nftEgressAvailable() {
+		return false
+	}
+	return exec.Command("nft", "list", "ruleset").Run() == nil
+}
+
+func routeEgressAvailable() bool {
+	return nftEgressAvailable() || iptablesEgressBinariesPresent()
+}
 
 func routeEgressTableName(nid string) string {
 	sum := sha256.Sum256([]byte(strings.TrimSpace(nid)))
@@ -163,88 +172,120 @@ func nftTableExists(table string) bool {
 	return exec.Command("nft", "list", "table", "inet", table).Run() == nil
 }
 
-// applyRouteEgressRules atomically replaces this network's scoped egress
-// table. With no prefixes it deletes the table. It returns whether an IPv6
-// upstream interface is available so callers can report the IPv6 family
-// accurately.
-func applyRouteEgressRules(nid, subnet, localIP string, dnsListenPort int, ipv4, ipv6 []string) (bool, error) {
-	v6available := routeEgressIPv6Available()
-	if len(ipv4) == 0 && len(ipv6) == 0 {
-		table := routeEgressTableName(nid)
-		if nftTableExists(table) {
-			if out, err := exec.Command("nft", "delete", "table", "inet", table).CombinedOutput(); err != nil {
-				return v6available, fmt.Errorf("删除出口规则失败: %w (%s)", err, strings.TrimSpace(string(out)))
-			}
-		}
-		if err := reconcileOpenWRTRouteEgressFirewall(); err != nil {
-			return v6available, fmt.Errorf("同步 OpenWrt 出口转发防火墙失败: %w", err)
-		}
-		return v6available, nil
-	}
-	if _, err := exec.LookPath("nft"); err != nil {
-		return v6available, errors.New("未找到 nft，当前系统不支持出口网关")
-	}
-	ensureSuffixDNSInputFirewall(subnet, localIP, dnsListenPort)
-	wan, ok := defaultRouteDev("ipv4")
-	if !ok {
-		return v6available, errors.New("未找到可用的 IPv4 物理出口接口")
-	}
+// applyNftRouteEgressTable atomically replaces this network's scoped egress
+// table through the nftables backend.
+func applyNftRouteEgressTable(nid, wan, subnet, localIP string, ipv4, ipv6 []string, v6subnet string, v6available bool, dnsListenPort int) error {
 	table := routeEgressTableName(nid)
 	var script strings.Builder
 	if nftTableExists(table) {
 		fmt.Fprintf(&script, "delete table inet %s\n", table)
 	}
-	script.WriteString(buildRouteEgressTable(table, wan, subnet, localIP, ipv4, ipv6, virtualIPv6Subnet(subnet), v6available, dnsListenPort))
+	script.WriteString(buildRouteEgressTable(table, wan, subnet, localIP, ipv4, ipv6, v6subnet, v6available, dnsListenPort))
 	cmd := exec.Command("nft", "-f", "-")
 	cmd.Stdin = strings.NewReader(script.String())
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return v6available, fmt.Errorf("应用出口规则失败: %w (%s)", err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("应用 nft 出口规则失败: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
+	return nil
+}
+
+// applyRouteEgressRules replaces this network's scoped egress rules. It uses
+// nftables when the kernel supports it and falls back to an equivalent
+// iptables/ip6tables rule set on legacy/Linux NAS kernels. With no prefixes it
+// deletes both forms and reconciles the host firewall. It returns whether an
+// IPv6 upstream interface is configured so callers can report IPv6 status.
+func applyRouteEgressRules(nid, subnet, localIP string, dnsListenPort int, ipv4, ipv6 []string) (bool, error) {
+	v6available := routeEgressIPv6Available()
+	if len(ipv4) == 0 && len(ipv6) == 0 {
+		removeRouteEgressHostSpec(nid)
+		var firstErr error
+		table := routeEgressTableName(nid)
+		if nftEgressAvailable() && nftTableExists(table) {
+			if out, err := exec.Command("nft", "delete", "table", "inet", table).CombinedOutput(); err != nil {
+				firstErr = fmt.Errorf("删除出口规则失败: %w (%s)", err, strings.TrimSpace(string(out)))
+			}
+		}
+		cleanupIPTablesEgressNetwork(nid)
+		if err := reconcileOpenWRTRouteEgressFirewall(); err != nil {
+			return v6available, fmt.Errorf("同步 OpenWrt 出口转发防火墙失败: %w", err)
+		}
+		if err := reconcileRouteEgressHostFirewall(true); err != nil && firstErr == nil {
+			firstErr = fmt.Errorf("同步主机出口防火墙失败: %w", err)
+		}
+		return v6available, firstErr
+	}
+	if err := ensureIPForwarding(); err != nil {
+		return v6available, fmt.Errorf("开启 IP 转发失败: %w", err)
+	}
+	wan, ok := defaultRouteDev("ipv4")
+	if !ok {
+		return v6available, errors.New("未找到可用的 IPv4 物理出口接口")
+	}
+	if v6available && len(ipv6) > 0 {
+		if err := ensureRouteEgressIPv6Forwarding(); err != nil {
+			return v6available, err
+		}
+	}
+	v6subnet := virtualIPv6Subnet(subnet)
+	baseSpec := routeEgressHostSpec{
+		NID: nid, Subnet: subnet, LocalIP: localIP, DNSPort: dnsListenPort,
+		WAN: wan, IPv4: append([]string(nil), ipv4...), IPv6: append([]string(nil), ipv6...),
+		V6Subnet: v6subnet,
+	}
+
+	var nftErr error
+	if nftEgressUsable() {
+		nftErr = applyNftRouteEgressTable(nid, wan, subnet, localIP, ipv4, ipv6, v6subnet, v6available, dnsListenPort)
+		if nftErr == nil {
+			cleanupIPTablesEgressNetwork(nid)
+			spec := baseSpec
+			spec.Engine = "nft"
+			spec.IPv6Enabled = v6available && len(ipv6) > 0
+			setRouteEgressHostSpec(spec)
+			if err := reconcileOpenWRTRouteEgressFirewall(); err != nil {
+				return v6available, fmt.Errorf("同步 OpenWrt 出口转发防火墙失败: %w", err)
+			}
+			if err := reconcileRouteEgressHostFirewall(true); err != nil {
+				return v6available, fmt.Errorf("同步主机出口防火墙失败: %w", err)
+			}
+			return v6available, nil
+		}
+	}
+
+	backends := findIPTablesEgressBackends()
+	if len(backends) == 0 {
+		if nftErr != nil {
+			return v6available, nftErr
+		}
+		return v6available, errors.New("未找到可用的 nftables 或 iptables，当前系统不支持出口网关")
+	}
+	if nftEgressAvailable() && nftTableExists(routeEgressTableName(nid)) {
+		_ = exec.Command("nft", "delete", "table", "inet", routeEgressTableName(nid)).Run()
+	}
+	spec := baseSpec
+	spec.Engine = "iptables"
+	spec.Backend = backends[0].Name
+	v6Applied := false
+	for _, backend := range backends {
+		applied, err := applyIPTablesEgressNetwork(spec, backend, true)
+		if err != nil {
+			cleanupIPTablesEgressNetwork(nid)
+			if nftErr != nil {
+				return v6available, fmt.Errorf("%v；回退 iptables 也失败: %w", nftErr, err)
+			}
+			return v6available, err
+		}
+		v6Applied = v6Applied || applied
+	}
+	spec.IPv6Enabled = v6Applied
+	setRouteEgressHostSpec(spec)
 	if err := reconcileOpenWRTRouteEgressFirewall(); err != nil {
 		return v6available, fmt.Errorf("同步 OpenWrt 出口转发防火墙失败: %w", err)
+	}
+	if err := reconcileRouteEgressHostFirewall(true); err != nil {
+		return v6available, fmt.Errorf("同步主机出口防火墙失败: %w", err)
 	}
 	return v6available, nil
 }
 
 func routeEgressIPv6Ready() bool { return routeEgressIPv6Available() }
-
-// ensureSuffixDNSInputFirewall is a best-effort allowance for the target-host
-// DNS listener used by include-subdomain routes. It only opens port 53 from
-// the Snet network subnet to this node's virtual IP, and only when a supported
-// host firewall (firewalld or ufw) is active. Hosts with a default-accept
-// INPUT policy already accept this traffic; hosts using the nftables table
-// rendered above get an equivalent scoped rule there.
-func ensureSuffixDNSInputFirewall(subnet, localIP string, dnsListenPort int) {
-	ip := net.ParseIP(strings.TrimSpace(localIP)).To4()
-	if ip == nil || dnsListenPort <= 0 {
-		return
-	}
-	ip4 := ip.String()
-	subnet = strings.TrimSpace(subnet)
-	if subnet == "" {
-		return
-	}
-	ports := []int{suffixDNSPort}
-	if dnsListenPort != suffixDNSPort {
-		ports = append(ports, dnsListenPort)
-	}
-	if _, err := exec.LookPath("firewall-cmd"); err == nil {
-		if exec.Command("firewall-cmd", "--state").Run() == nil {
-			for _, proto := range []string{"udp", "tcp"} {
-				for _, port := range ports {
-					rule := fmt.Sprintf(`rule family="ipv4" source address="%s" destination address="%s" port port="%d" protocol="%s" accept`, subnet, ip4, port, proto)
-					_ = exec.Command("firewall-cmd", "--add-rich-rule="+rule).Run()
-				}
-			}
-		}
-	}
-	if _, err := exec.LookPath("ufw"); err == nil {
-		if out, err := exec.Command("ufw", "status").CombinedOutput(); err == nil && strings.Contains(string(out), "Status: active") {
-			for _, proto := range []string{"udp", "tcp"} {
-				for _, port := range ports {
-					_ = exec.Command("ufw", "allow", "from", subnet, "to", ip4, "port", fmt.Sprint(port), "proto", proto).Run()
-				}
-			}
-		}
-	}
-}

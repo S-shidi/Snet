@@ -145,7 +145,7 @@ docker run -d \
 | 参数 | 原因 |
 |---|---|
 | `--network host` | Nginx 监听宿主机 `8081`，`snetd` 监听本机 `19432` 和 WireGuard UDP 端口 |
-| `--cap-add NET_ADMIN` | 创建 TUN、配置路由、NAT 和中继转发 |
+| `--cap-add NET_ADMIN` | 创建 TUN、配置路由、NAT、中继转发，以及自动适配宿主机 ufw/firewalld/Docker 防火墙 |
 | `--device /dev/net/tun` | WireGuard 虚拟网卡 |
 | `-v ...:/etc/snet` | 持久化设备身份、配置和令牌 |
 
