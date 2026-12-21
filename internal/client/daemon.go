@@ -6170,7 +6170,6 @@ func (d *Daemon) Claim(nid string) error {
 func (d *Daemon) Close() {
 	d.cancel()
 	d.mu.Lock()
-	defer d.mu.Unlock()
 	if d.retryStop != nil {
 		close(d.retryStop)
 		d.retryStop = nil
@@ -6186,6 +6185,8 @@ func (d *Daemon) Close() {
 	for nid := range d.nets {
 		d.leaveLocked(nid)
 	}
+	d.mu.Unlock()
+	restoreLinuxDNS()
 }
 
 // HaltTunnels tears down every tunnel but keeps the daemon and the configured

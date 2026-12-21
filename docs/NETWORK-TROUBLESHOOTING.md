@@ -144,3 +144,29 @@ Linux / Docker / NAS / macOS 客户端可在网络详情「更多 → LAN NAT」
 - 发起端从本机虚拟 IP 向目标成员发送 5 个探测包（间隔 90ms），按回复计算平均 RTT 与丢包率；
 - 若对端是旧版本没有回显监听器，则自动回退到一次短时 ICMP 测试；
 - 因此容器内没有 `CAP_NET_RAW`、或系统防火墙拦截 ICMP 时，只要两端都是当前版本，测试仍可正常返回结果。
+
+## `.snet` 域名无法解析
+
+### 现象
+
+- 网络详情已开启 `.snet` 并显示成员域名，但浏览器或 `nslookup` 访问 `<设备名>.<子域>.snet` 失败。
+- 成员直连/中继正常，改用虚拟 IP 访问正常。
+
+### 排查与实现约束
+
+- 域名格式必须是 `<dnsName>.<dnsDomain>`（例如 `sd-box.sd.snet`），不能只写设备名或子域。
+- 服务端 Hub DNS 监听 `53/udp`，权威解析本网络 `.snet` 域名；需要网络开启中继 HUB 与 `.snet`。
+- 客户端根据网络配置中的 `dnsDomain` / `dnsIp` 应用客户端拆分 DNS：
+  - macOS 写入 `/etc/resolver/<dnsDomain>`，更新后刷新系统 DNS 缓存；
+  - Windows 写入带 `Snet - ` 前缀的 NRPT 规则；
+  - Android 在 VPN 建立/配置变化时重建 TUN 并设置 Hub DNS 与搜索域；
+  - Linux 优先使用 `resolvectl`。当系统没有可用的 `systemd-resolved`（例如容器或精简 Debian）时，`snetd` 在 `127.0.0.153:53` 启动本地拆分 DNS 代理，只把匹配的 `.snet`/后缀域名转发给对应 Hub 或目标节点，其余域名转发原 `/etc/resolv.conf` 中的上游 DNS；退出时恢复原 `/etc/resolv.conf`。
+- Docker 客户端修改的是容器内 `/etc/resolv.conf`。若在 Docker 宿主机浏览器直接访问 `.snet`，宿主机需使用可用的拆分 DNS（systemd-resolved 或自行将 DNS 指向共享主机网络命名空间内的 `127.0.0.153`）；其他成员设备不受影响。
+
+### 快速验证
+
+```bash
+nslookup sd-box.sd.snet 10.88.88.254
+```
+
+返回 `10.88.88.1`（A）与 `fd00:a:58:58::1`（AAAA）即 Hub DNS 正常；若指定服务器正常而默认查询失败，问题在客户端系统 DNS 配置。

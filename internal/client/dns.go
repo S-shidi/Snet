@@ -210,7 +210,15 @@ func applyDNSDarwin(settings []dnsSetting) error {
 			_ = os.Remove(path)
 		}
 	}
+	flushDarwinDNSCache()
 	return nil
+}
+
+func flushDarwinDNSCache() {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_ = exec.CommandContext(ctx, "dscacheutil", "-flushcache").Run()
+	_ = exec.CommandContext(ctx, "killall", "-HUP", "mDNSResponder").Run()
 }
 
 func applyDNSWindows(settings []dnsSetting) error {
@@ -230,52 +238,4 @@ func applyDNSWindows(settings []dnsSetting) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return exec.CommandContext(ctx, "powershell", "-NoProfile", "-NonInteractive", "-Command", ps).Run()
-}
-
-func applyDNSLinux(settings []dnsSetting) error {
-	// Group settings per interface: resolvectl replaces the complete DNS
-	// server and routing-domain list on each call, so multiple suffix domains
-	// must be applied together.
-	byIface := make(map[string][]dnsSetting)
-	newIfaces := make(map[string]bool)
-	for _, s := range settings {
-		if s.Exact {
-			continue
-		}
-		if !validDNSDomain(s.Domain) || s.IP == "" || s.Iface == "" {
-			continue
-		}
-		byIface[s.Iface] = append(byIface[s.Iface], s)
-		newIfaces[s.Iface] = true
-	}
-	for _, old := range dnsApplied {
-		if old.Iface != "" && !newIfaces[old.Iface] {
-			_ = exec.Command("resolvectl", "revert", old.Iface).Run()
-		}
-	}
-	for iface, list := range byIface {
-		seenIP := map[string]bool{}
-		var ips []string
-		seenDomain := map[string]bool{}
-		var domains []string
-		for _, s := range list {
-			if !seenIP[s.IP] {
-				seenIP[s.IP] = true
-				ips = append(ips, s.IP)
-			}
-			d := "~" + s.Domain
-			if !seenDomain[d] {
-				seenDomain[d] = true
-				domains = append(domains, d)
-			}
-		}
-		sort.Strings(ips)
-		sort.Strings(domains)
-		args := append([]string{"dns", iface}, ips...)
-		_ = exec.Command("resolvectl", args...).Run()
-		args = append([]string{"domain", iface}, domains...)
-		_ = exec.Command("resolvectl", args...).Run()
-	}
-	dnsApplied = append([]dnsSetting(nil), settings...)
-	return nil
 }
