@@ -220,3 +220,7 @@ macOS / Windows 的完整打包流程见 [`docs/MAC-DEV-NOTES.md`](docs/MAC-DEV-
 ## 许可证
 
 客户端组件使用 BSD 3-Clause。服务端（`snetserv`、`relay`、`snet-edge`）与管理台为独立私有组件，不在本仓库中，不适用本仓库的 BSD 许可证。如需商业使用或私有化部署，见 [`COMMERCIAL.md`](COMMERCIAL.md)。
+
+## Android 屏幕共享（测试版）
+
+Android 发起、成员在线观看的屏幕共享说明与隐私边界见 [`docs/SCREEN-SHARING.md`](docs/SCREEN-SHARING.md)。
