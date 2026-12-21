@@ -33,3 +33,4 @@
 - 发布资产：Windows 安装包/Setup ZIP/便携包、macOS DMG、Android APK、客户端 Linux/macOS binaries、玩客云 overlay 与完整 burn 镜像及校验文件。
 - Docker 镜像：`snet-client:v1.5.6`、`snet-snetserv:v1.5.6`、`snet-relay:v1.5.6`、`snet-edge:v1.5.6`、`snet-admin-server:v1.5.6`（GHCR 与 ACR，同步 `latest`）。
 - 本版本兼容玩客云 OpenWrt fw4 目标端；WankeCloud 与 Windows 成员端无需额外操作，玩客云在线升级保留 `/etc/snet` 设备身份与网络配置。
+- 2026-12-21 同版本替换玩客云线刷固件：首次启动默认启用 NTP，修复无 RTC 设备时钟停留在构建时间导致 TLS 证书校验失败；版本号保持 `v1.5.6`。

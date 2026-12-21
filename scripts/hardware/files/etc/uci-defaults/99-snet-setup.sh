@@ -28,10 +28,28 @@ if command -v uci >/dev/null 2>&1; then
 		fi
 		uci commit nginx
 	fi
+
+	# WankeCloud has no battery-backed RTC. Enable NTP on first boot so the
+	# system clock is correct and TLS certificate checks succeed.
+	uci set system.ntp=timeserver
+	uci set system.ntp.enabled='1'
+	uci set system.ntp.enable_server='0'
+	uci set system.ntp.use_dhcp='0'
+	if ! uci -q show system.ntp.server >/dev/null 2>&1; then
+		uci add_list system.ntp.server='ntp.aliyun.com'
+		uci add_list system.ntp.server='cn.pool.ntp.org'
+		uci add_list system.ntp.server='pool.ntp.org'
+	fi
+	uci commit system
 fi
 
 /etc/init.d/dnsmasq reload >/dev/null 2>&1 || /etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
 /etc/init.d/nginx reload >/dev/null 2>&1 || /etc/init.d/nginx restart >/dev/null 2>&1 || true
+
+if [ -x /etc/init.d/sysntpd ]; then
+	/etc/init.d/sysntpd enable >/dev/null 2>&1 || true
+	/etc/init.d/sysntpd restart >/dev/null 2>&1 || true
+fi
 
 if command -v nft >/dev/null 2>&1 && nft list table inet fw4 >/dev/null 2>&1; then
 	nft list chain inet fw4 forward >/dev/null 2>&1 || exit 0

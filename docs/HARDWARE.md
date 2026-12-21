@@ -121,8 +121,10 @@ http://snet.lan
 ### 玩客云 v1.5.6 正式版
 
 - Release：`https://github.com/S-shidi/Snet/releases/tag/v1.5.6`，包含 `Snet-v1.5.6-wankecloud-overlay.tar.gz`、`Snet-v1.5.6-wankecloud-s805.burn.img.xz` 与 `SHA256SUMS-firmware-v1.5.6.txt`。
-- 在线升级包：`Snet-v1.5.6-wankecloud-overlay.tar.gz`（6,574,819 字节，SHA-256 `db0d8286affe923c62566d82add3bae1ce926b67e8f7e6e17ae233fc3b1e2bce`）。
+- 在线升级包：`Snet-v1.5.6-wankecloud-overlay.tar.gz`（6,540,237 字节，SHA-256 `1002b97398692787475c14e5a1c5fd6eb60201f7638e0e7bc07e797dae5119ce`）。
+- 线刷镜像：`Snet-v1.5.6-wankecloud-s805.burn.img.xz`（119,682,912 字节，SHA-256 `91c166650b60ea41d68d7815591d00c8fcabd23b60f10436657688dabf62fc57`）。
 - 阿里云 OSS：`https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable/Snet-v1.5.6-wankecloud-overlay.tar.gz`；校验：`https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable/SHA256SUMS-firmware-v1.5.6.txt`。
+- 2026-12-21 同版本更新线刷固件：首次启动默认配置并启用 NTP（`ntp.aliyun.com`、`cn.pool.ntp.org`、`pool.ntp.org`），修复玩客云无 RTC 时系统时间停留在构建时间、导致 HTTPS 证书校验失败的问题；Release 与 OSS `stable` 资产已替换，版本号保持 `v1.5.6`。
 - 正式版汇总 v1.5.6 目标路由持久记录清理、URL/精确域名目标路由 DNS 接管、目标端 53 端口冲突回退内部 `15353` 与 scoped DNAT、fw4 forward include/scoped drop、普通 Linux/NAS/Docker 目标出口的 nftables/iptables 回退与宿主机防火墙自动协调；升级保留 `/etc/snet` 设备身份与网络配置。
 
 ### 玩客云 v1.5.5 正式版

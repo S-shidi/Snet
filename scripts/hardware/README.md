@@ -67,7 +67,7 @@ dist/hardware/<device>/
 - `/etc/init.d/snetd` procd 服务
 - `/etc/config/uhttpd` 与 `/etc/config/nginx` 默认首页与 `snet.lan` 域名支持
 - `/etc/config/dhcp` 与 `/etc/dnsmasq.conf` 预置 `snet.lan` 静态解析
-- `/etc/uci-defaults/99-snet-setup.sh` 首次启动初始化
+- `/etc/uci-defaults/99-snet-setup.sh` 首次启动初始化（含默认 NTP 服务器、`sysntpd` 启用与时间同步，适配无 RTC 设备）
 
 ## 访问控制台
 
