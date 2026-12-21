@@ -1,7 +1,7 @@
 /* ── Web adapter: fetch HTTP → shared UI ────────────────────────
  * Thin adapter: provides Backend + auth flow, delegates UI to shared/ui.ts.
  */
-import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq, NetworkCreationPolicy, NetworkService } from "../../../shared/web/types.js";
+import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq, NetworkCreationPolicy, NetworkService, ScreenShareStateResp, ScreenShareStartResp, ScreenShareICEResp, ScreenShareJoinResp, ScreenShareEvent, ScreenShareSignalReq } from "../../../shared/web/types.js";
 import { init, showFirstRunGate } from "../../../shared/web/ui.js";
 import { LEGAL_VERSION, writeLocalLegalAcceptance, clearLocalLegalAcceptance } from "../../../shared/web/legal.js";
 import { initI18n } from "../../../shared/web/i18n.js";
@@ -16,6 +16,8 @@ function requestTimeoutMs(path: string, method = "GET"): number {
   if (path === "/create" || path === "/join" || path === "/inspect-invite" ||
       path === "/create-policy" || path === "/verify-create-code" ||
       path.startsWith("/upgrade/")) return 60000;
+  if (path.startsWith("/screen-share/events")) return 15000;
+  if (path.startsWith("/screen-share")) return 15000;
   if (method === "GET" &&
       (path.startsWith("/netinfo") || path.startsWith("/peers") ||
        path.startsWith("/ingress") || path.startsWith("/services") ||
@@ -223,6 +225,38 @@ const backend: Backend = {
       nid: params.nid, name: params.name, subnet: params.subnet, approvalRequired: params.approvalRequired,
       dnsLabel: params.dnsLabel ?? "", dnsEnabled: params.dnsEnabled ?? null,
     }));
+  },
+
+  async screenShareState(nid: string): Promise<ScreenShareStateResp> {
+    return api("/screen-share?nid=" + encodeURIComponent(nid));
+  },
+  async screenShareStart(nid: string): Promise<ScreenShareStartResp> {
+    return api("/screen-share/start", jsonPost("/screen-share/start", { nid }));
+  },
+  async screenShareStop(nid: string): Promise<void> {
+    await api("/screen-share/stop", jsonPost("/screen-share/stop", { nid }));
+  },
+  async screenShareHeartbeat(nid: string): Promise<void> {
+    await api("/screen-share/heartbeat", jsonPost("/screen-share/heartbeat", { nid }));
+  },
+  async screenShareICE(nid: string): Promise<ScreenShareICEResp> {
+    return api("/screen-share/ice?nid=" + encodeURIComponent(nid));
+  },
+  async screenShareJoin(nid: string): Promise<ScreenShareJoinResp> {
+    return api("/screen-share/join", jsonPost("/screen-share/join", { nid }));
+  },
+  async screenShareLeave(params: { nid: string; nodeId?: string }): Promise<void> {
+    await api("/screen-share/leave", jsonPost("/screen-share/leave", params));
+  },
+  async screenShareSignal(params: ScreenShareSignalReq): Promise<void> {
+    await api("/screen-share/signal", jsonPost("/screen-share/signal", params));
+  },
+  async screenShareEvents(nid: string, after: number, wait = 6, signal?: AbortSignal): Promise<ScreenShareEvent[]> {
+    const path = "/screen-share/events?nid=" + encodeURIComponent(nid) + "&after=" + encodeURIComponent(String(after)) + "&wait=" + encodeURIComponent(String(wait));
+    return api(path, { signal });
+  },
+  async setScreenShareEnabled(params: { nid: string; enabled: boolean }): Promise<void> {
+    await api("/screen-share/settings", jsonPost("/screen-share/settings", params));
   },
 
   async enableHub(nid: string): Promise<void> {

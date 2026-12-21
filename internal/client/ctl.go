@@ -188,6 +188,10 @@ type CtlReq struct {
 	Description *string   `json:"description"`
 	Tags        *[]string `json:"tags"`
 	Visibility  *string   `json:"visibility"`
+	// Screen-sharing signaling fields.
+	To      string `json:"to,omitempty"`
+	Kind    string `json:"kind,omitempty"`
+	Payload string `json:"payload,omitempty"`
 }
 
 // CtlJoinReq is the request body of the join endpoint. An invite link is the
@@ -1152,6 +1156,153 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 			return
 		}
 		writeCtlJSON(w, 200, services)
+	})
+
+	mux.HandleFunc("GET /ctl/screen-share", func(w http.ResponseWriter, r *http.Request) {
+		nid := r.URL.Query().Get("nid")
+		state, err := d.ScreenShareState(nid)
+		if err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		writeCtlJSON(w, 200, state)
+	})
+
+	mux.HandleFunc("POST /ctl/screen-share/start", func(w http.ResponseWriter, r *http.Request) {
+		var req CtlReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		resp, err := d.StartScreenShare(req.Nid)
+		if err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		writeCtlJSON(w, 200, resp)
+	})
+
+	mux.HandleFunc("POST /ctl/screen-share/stop", func(w http.ResponseWriter, r *http.Request) {
+		var req CtlReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.StopScreenShare(req.Nid); err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		w.WriteHeader(204)
+	})
+
+	mux.HandleFunc("POST /ctl/screen-share/heartbeat", func(w http.ResponseWriter, r *http.Request) {
+		var req CtlReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.HeartbeatScreenShare(req.Nid); err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		w.WriteHeader(204)
+	})
+
+	mux.HandleFunc("GET /ctl/screen-share/ice", func(w http.ResponseWriter, r *http.Request) {
+		resp, err := d.ScreenShareICE(r.URL.Query().Get("nid"))
+		if err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		writeCtlJSON(w, 200, resp)
+	})
+
+	mux.HandleFunc("POST /ctl/screen-share/join", func(w http.ResponseWriter, r *http.Request) {
+		var req CtlReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		resp, err := d.JoinScreenShare(req.Nid)
+		if err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		writeCtlJSON(w, 200, resp)
+	})
+
+	mux.HandleFunc("POST /ctl/screen-share/leave", func(w http.ResponseWriter, r *http.Request) {
+		var req CtlReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.LeaveScreenShare(req.Nid, req.NodeID); err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		w.WriteHeader(204)
+	})
+
+	mux.HandleFunc("POST /ctl/screen-share/signal", func(w http.ResponseWriter, r *http.Request) {
+		var req CtlReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.ScreenShareSignal(req.Nid, protocol.ScreenShareSignalReq{To: req.To, Kind: req.Kind, Payload: req.Payload}); err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		w.WriteHeader(204)
+	})
+
+	mux.HandleFunc("GET /ctl/screen-share/events", func(w http.ResponseWriter, r *http.Request) {
+		nid := r.URL.Query().Get("nid")
+		var after int64
+		if raw := strings.TrimSpace(r.URL.Query().Get("after")); raw != "" {
+			v, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil || v < 0 {
+				writeCtlErr(w, 400, errors.New("invalid after"))
+				return
+			}
+			after = v
+		}
+		wait := 6
+		if raw := strings.TrimSpace(r.URL.Query().Get("wait")); raw != "" {
+			if v, err := strconv.Atoi(raw); err == nil && v > 0 {
+				wait = v
+			}
+		}
+		events, err := d.ScreenShareEventsContext(r.Context(), nid, after, wait)
+		if err != nil {
+			// Client disconnect/cancel is normal for long polling.
+			if r.Context().Err() == nil {
+				writeCtlErr(w, 500, err)
+			}
+			return
+		}
+		if events == nil {
+			events = []protocol.ScreenShareEvent{}
+		}
+		writeCtlJSON(w, 200, events)
+	})
+
+	mux.HandleFunc("POST /ctl/screen-share/settings", func(w http.ResponseWriter, r *http.Request) {
+		var req CtlReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if req.Enabled == nil {
+			writeCtlErr(w, 400, errors.New("缺少 enabled"))
+			return
+		}
+		if err := d.SetScreenShareEnabled(req.Nid, *req.Enabled); err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		w.WriteHeader(204)
 	})
 
 	mux.HandleFunc("GET /ctl/gateways", func(w http.ResponseWriter, r *http.Request) {

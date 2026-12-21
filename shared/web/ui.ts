@@ -4,7 +4,7 @@
  * Platform adapters (Desktop/Web/Android) provide a Backend implementation
  * and call init() to wire everything up.
  */
-import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo, type WireGuardExport, type NetInfoDetail, type PeersResp, type CreateResp, type JoinResp, type PeerDirect, type NetInfo, type NetNode, type RelayRoute, type IngressRoute, type CreateIngressReq, type NetworkCreationPolicy, type NetworkService } from "./types.js";
+import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo, type WireGuardExport, type NetInfoDetail, type PeersResp, type CreateResp, type JoinResp, type PeerDirect, type NetInfo, type NetNode, type RelayRoute, type IngressRoute, type CreateIngressReq, type NetworkCreationPolicy, type NetworkService, type ICEServer, type ScreenShareInfo, type ScreenShareEvent } from "./types.js";
 import { $, esc, SPIN, fmtBytes, onlineCount, toast, copyText, renderQR, loadQR, openModal, closeModal, confirmDialog, initTabs, displayDeviceID } from "./utils.js";
 import { domainRouteCheck, routeCheck, subnetCheck, subnetWidgetHTML, subnetWidgetInit } from "./subnet.js";
 import { getLocalePreference, setLocale } from "./i18n.js";
@@ -1431,6 +1431,7 @@ const ICON_TRANSFER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor
 const ICON_HUB = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M17.5 19a4.5 4.5 0 0 0 .5-8.97A6.5 6.5 0 0 0 5.2 12.2 3.5 3.5 0 0 0 6.5 19h11Z"/></svg>';
 const ICON_DNS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>';
 const ICON_LAN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4"/><path d="M6 16v-2h12v2"/></svg>';
+const ICON_SCREEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/><path d="m10 8 5 2.5-5 2.5Z"/></svg>';
 const ICON_LEAVE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/><path d="M21 3v18"/></svg>';
 const ICON_DELETE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m6 6 1 15h10l1-15"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>';
 
@@ -2739,7 +2740,9 @@ async function openNetworkFeatureModal(nid: string, kind: string) {
     ? !!(detail?.useHubNode ?? net.useHubNode)
     : kind === "dns"
       ? !!(net.dnsDomain || detail?.dnsEnabled || detail?.dnsDomain)
-      : !!net.lanNat;
+      : kind === "screen-share"
+        ? !net.screenShareDisabled
+        : !!net.lanNat;
   const meta = kind === "hub"
     ? {
         title: "中继HUB",
@@ -2756,13 +2759,21 @@ async function openNetworkFeatureModal(nid: string, kind: string) {
           switchTitle: "启用 .snet 域名",
           switchDesc: "启用时会自动开启中继HUB；当前套餐不允许 Hub 路由时可能失败。",
         }
-      : {
-          title: "LAN NAT",
-          icon: ICON_LAN,
-          desc: "把本机作为本地局域网的 NAT 出口，让未安装 Snet 的设备通过本机访问当前网络的委派路由。",
-          switchTitle: "启用 LAN NAT",
-          switchDesc: "按 LAN 接口转发并 NAT；macOS 使用 PF，Linux/OpenWrt 使用 iptables/fw4，需要本机管理员权限。",
-        };
+      : kind === "screen-share"
+        ? {
+            title: "屏幕共享",
+            icon: ICON_SCREEN,
+            desc: "允许网络成员的 Android 设备共享屏幕；首期仅画面、不支持录制与远程控制。",
+            switchTitle: "启用屏幕共享",
+            switchDesc: "关闭后会立即停止当前所有共享，并拒绝新的共享与观看请求。",
+          }
+        : {
+            title: "LAN NAT",
+            icon: ICON_LAN,
+            desc: "把本机作为本地局域网的 NAT 出口，让未安装 Snet 的设备通过本机访问当前网络的委派路由。",
+            switchTitle: "启用 LAN NAT",
+            switchDesc: "按 LAN 接口转发并 NAT；macOS 使用 PF，Linux/OpenWrt 使用 iptables/fw4，需要本机管理员权限。",
+          };
   const dnsLabel = String(detail?.dnsLabel || "");
   openModal({
     title: meta.title,
@@ -2819,6 +2830,8 @@ async function openNetworkFeatureModal(nid: string, kind: string) {
             else await backend.disableHub?.(nid);
           } else if (kind === "dns") {
             await backend.updateSettings({ nid, name: "", subnet: "", approvalRequired: null, dnsLabel: label || undefined, dnsEnabled: want });
+          } else if (kind === "screen-share") {
+            await backend.setScreenShareEnabled?.({ nid, enabled: want });
           } else {
             await backend.setLANNAT?.({ nid, enabled: want });
           }
@@ -4700,6 +4713,400 @@ function sortMemberList(list: NetNode[], self: NetNode | undefined, connected: b
   });
 }
 
+function screenShareButtonsHTML(n: NetInfo, r: PeersResp | undefined, nd: NetNode, isSelf: boolean): string {
+  const share = r?.screenShare;
+  const isSharer = !!share && share.sharerNodeId === nd.id;
+  const nid = n.networkId;
+  let html = "";
+  if (isSelf) {
+    if (isAndroidClient() && !r?.screenShareDisabled && (isSharer || !share)) {
+      html += isSharer
+        ? `<button type="button" class="btn ghost sm member-share-btn" data-stop-share="${esc(nid)}" data-share-self="1">停止共享</button>`
+        : `<button type="button" class="btn ghost sm member-share-btn" data-start-share="${esc(nid)}">共享屏幕</button>`;
+    }
+  } else if (isSharer && backend.screenShareJoin) {
+    html += `<button type="button" class="btn primary sm member-share-btn" data-watch-share="${esc(nid)}" data-share-node="${esc(nd.id)}">观看</button>`;
+  }
+  return html ? `<span class="member-share-actions">${html}</span>` : "";
+}
+
+function screenShareControlsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolean): string {
+  const share = r?.screenShare;
+  if (!share) return "";
+  const selfId = r?.self?.id || "";
+  const isSelfSharer = !!selfId && selfId === share.sharerNodeId;
+  const viewers = share.viewers ?? [];
+  const stopBtn = canManage || isSelfSharer
+    ? `<button type="button" class="btn danger ghost sm" data-stop-share="${esc(n.networkId)}"${isSelfSharer && isAndroidClient() ? ' data-share-self="1"' : ""}>停止共享</button>`
+    : "";
+  const viewerList = viewers.map((v) => {
+    const kick = canManage && v.nodeId !== selfId
+      ? `<button type="button" class="btn ghost sm" data-kick-viewer="${esc(n.networkId)}" data-viewer-node="${esc(v.nodeId)}">移出</button>`
+      : "";
+    return `<span class="screen-share-viewer"><span class="status-dot ok"></span><span>${esc(v.deviceName || v.nodeId)}</span>${kick}</span>`;
+  }).join("");
+  return `<div class="screen-share-panel">
+    <div class="screen-share-panel-head">
+      <span class="screen-share-live-dot"></span>
+      <b>${esc(share.sharerName || share.sharerNodeId)} 正在共享屏幕</b>
+      <span class="pill accent">${share.viewerCount}/${share.maxViewers} 观看</span>
+      <span class="screen-share-panel-actions">${stopBtn}</span>
+    </div>
+    ${viewerList ? `<div class="screen-share-viewers">${viewerList}</div>` : ""}
+  </div>`;
+}
+
+type ScreenViewerState = {
+  nid: string;
+  nodeId: string;
+  overlay: HTMLElement;
+  video: HTMLVideoElement;
+  statusEl: HTMLElement;
+  titleEl: HTMLElement;
+  countEl: HTMLElement;
+  pc: RTCPeerConnection | null;
+  abort: AbortController | null;
+  pollPromise: Promise<void> | null;
+  after: number;
+  closed: boolean;
+  ended: boolean;
+  joined: boolean;
+  remoteSet: boolean;
+  pendingCandidates: RTCIceCandidateInit[];
+  iceServers: RTCIceServer[];
+  qualityTimer: number | null;
+};
+
+let screenViewer: ScreenViewerState | null = null;
+
+function normalizeIceServers(raw: ICEServer[] | undefined): RTCIceServer[] {
+  return (raw ?? []).map((s) => ({
+    urls: s.urls,
+    username: s.username,
+    credential: s.credential,
+  })).filter((s) => !!s.urls && (!Array.isArray(s.urls) || s.urls.length > 0));
+}
+
+function screenShareSignal(nid: string, kind: string, payload: unknown, to?: string): Promise<void> {
+  if (!backend.screenShareSignal) return Promise.resolve();
+  return backend.screenShareSignal({
+    nid,
+    to,
+    kind,
+    payload: typeof payload === "string" ? payload : JSON.stringify(payload),
+  });
+}
+
+function setScreenViewerStatus(st: ScreenViewerState, text: string): void {
+  st.statusEl.textContent = text;
+}
+
+function updateScreenViewerCount(st: ScreenViewerState, viewers: number, max = 4): void {
+  st.countEl.textContent = `${viewers}/${max} 观看`;
+}
+
+function closeScreenShareViewer(callLeave = true): void {
+  const st = screenViewer;
+  if (!st) return;
+  screenViewer = null;
+  st.closed = true;
+  st.abort?.abort();
+  if (st.qualityTimer !== null) window.clearInterval(st.qualityTimer);
+  if (st.pc) {
+    try {
+      st.pc.onicecandidate = null;
+      st.pc.ontrack = null;
+      st.pc.onconnectionstatechange = null;
+      st.pc.close();
+    } catch { /* ignore */ }
+    st.pc = null;
+  }
+  try { st.video.pause(); st.video.srcObject = null; } catch { /* ignore */ }
+  try { st.overlay.dispatchEvent(new Event("screen-viewer-closed")); } catch { /* ignore */ }
+  try { st.overlay.remove(); } catch { /* ignore */ }
+  if (document.fullscreenElement === st.overlay) {
+    void document.exitFullscreen?.().catch(() => {});
+  }
+  if (callLeave && st.joined && backend.screenShareLeave) {
+    void backend.screenShareLeave({ nid: st.nid }).catch(() => {});
+  }
+}
+
+async function refreshScreenViewerQuality(st: ScreenViewerState): Promise<void> {
+  if (st.closed || !st.pc) return;
+  try {
+    const stats = await st.pc.getStats();
+    let selectedPairId = "";
+    stats.forEach((report) => {
+      const r = report as unknown as Record<string, unknown>;
+      if (r.type === "transport" && r.selectedCandidatePairId) selectedPairId = String(r.selectedCandidatePairId);
+    });
+    let relay = false;
+    stats.forEach((report) => {
+      const r = report as unknown as Record<string, unknown>;
+      if (r.type !== "candidate-pair") return;
+      const id = String(r.id || "");
+      if (selectedPairId ? id !== selectedPairId : !(r.nominated && r.state === "succeeded")) return;
+      const localId = String(r.localCandidateId || "");
+      const remoteId = String(r.remoteCandidateId || "");
+      stats.forEach((other) => {
+        const o = other as unknown as Record<string, unknown>;
+        if ((String(o.id || "") === localId || String(o.id || "") === remoteId) && o.candidateType === "relay") relay = true;
+      });
+    });
+    if (st.pc?.connectionState === "connected") {
+      setScreenViewerStatus(st, relay ? "已连接 · 中继" : "已连接 · 直连");
+    }
+  } catch { /* stats are best-effort */ }
+}
+
+async function flushViewerCandidates(st: ScreenViewerState): Promise<void> {
+  if (!st.pc || !st.remoteSet) return;
+  const pending = st.pendingCandidates.splice(0);
+  for (const cand of pending) {
+    try { await st.pc.addIceCandidate(cand); } catch { /* ignore stale candidate */ }
+  }
+}
+
+async function sendViewerOffer(st: ScreenViewerState): Promise<void> {
+  if (st.closed || !st.pc) return;
+  const offer = await st.pc.createOffer({ offerToReceiveVideo: true, offerToReceiveAudio: false });
+  await st.pc.setLocalDescription(offer);
+  await screenShareSignal(st.nid, "offer", { type: offer.type, sdp: offer.sdp });
+}
+
+async function createViewerPeer(st: ScreenViewerState): Promise<void> {
+  if (st.pc) {
+    try { st.pc.close(); } catch { /* ignore */ }
+  }
+  st.remoteSet = false;
+  st.pendingCandidates = [];
+  const pc = new RTCPeerConnection({ iceServers: st.iceServers, bundlePolicy: "max-bundle" });
+  st.pc = pc;
+  st.video.muted = true;
+  st.video.autoplay = true;
+  st.video.playsInline = true;
+  try {
+    pc.addTransceiver("video", { direction: "recvonly" });
+  } catch { /* older WebView: createOffer fallback */ }
+  pc.onicecandidate = (ev) => {
+    if (ev.candidate) {
+      void screenShareSignal(st.nid, "candidate", ev.candidate.toJSON()).catch(() => {});
+    }
+  };
+  pc.ontrack = (ev) => {
+    const stream = ev.streams?.[0] ?? new MediaStream([ev.track]);
+    st.video.srcObject = stream;
+    void st.video.play().catch(() => {});
+    setScreenViewerStatus(st, "视频已到达，正在建立媒体连接…");
+  };
+  pc.onconnectionstatechange = () => {
+    if (st.closed || st.pc !== pc) return;
+    const state = pc.connectionState;
+    if (state === "connected") {
+      void refreshScreenViewerQuality(st);
+    } else if (state === "connecting" || state === "new") {
+      setScreenViewerStatus(st, "正在连接（直连优先）…");
+    } else if (state === "disconnected") {
+      setScreenViewerStatus(st, "连接中断，正在恢复…");
+    } else if (state === "failed") {
+      setScreenViewerStatus(st, "媒体连接失败，请退出后重试");
+    }
+  };
+  await sendViewerOffer(st);
+}
+
+async function handleScreenViewerEvent(st: ScreenViewerState, ev: ScreenShareEvent): Promise<void> {
+  if (st.closed) return;
+  if (ev.seq > st.after) st.after = ev.seq;
+  if (ev.kind === "ended") {
+    st.ended = true;
+    setScreenViewerStatus(st, ev.reason === "network-disabled" ? "创建者已关闭屏幕共享" : "屏幕共享已结束");
+    st.video.pause();
+    return;
+  }
+  if (ev.kind === "kicked") {
+    st.ended = true;
+    setScreenViewerStatus(st, "你已被创建者移出观看");
+    st.video.pause();
+    return;
+  }
+  if (ev.kind !== "signal" || !st.pc) return;
+  if (ev.signalKind === "answer" && ev.payload) {
+    try {
+      const answer = JSON.parse(ev.payload) as RTCSessionDescriptionInit;
+      if (st.pc.signalingState === "have-local-offer") {
+        await st.pc.setRemoteDescription(answer);
+        st.remoteSet = true;
+        await flushViewerCandidates(st);
+      }
+    } catch {
+      setScreenViewerStatus(st, "协商失败，正在重试…");
+    }
+    return;
+  }
+  if (ev.signalKind === "candidate" && ev.payload) {
+    try {
+      const cand = JSON.parse(ev.payload) as RTCIceCandidateInit;
+      if (st.remoteSet && st.pc) {
+        await st.pc.addIceCandidate(cand);
+      } else {
+        st.pendingCandidates.push(cand);
+      }
+    } catch { /* ignore malformed candidate */ }
+  }
+}
+
+async function pollScreenViewerEvents(st: ScreenViewerState): Promise<void> {
+  if (!backend.screenShareEvents) return;
+  let failures = 0;
+  while (!st.closed) {
+    let events: ScreenShareEvent[] = [];
+    try {
+      events = (await backend.screenShareEvents(st.nid, st.after, 6, st.abort?.signal)) || [];
+      failures = 0;
+    } catch (e) {
+      if (st.closed) return;
+      if (st.abort?.signal.aborted) return;
+      failures++;
+      if (!st.ended) setScreenViewerStatus(st, "信令连接中断，重试中…");
+      await sleep(Math.min(5000, 800 * failures));
+      continue;
+    }
+    for (const ev of events) {
+      if (st.closed) return;
+      await handleScreenViewerEvent(st, ev);
+    }
+  }
+}
+
+async function openScreenShareViewer(nid: string, nodeId: string): Promise<void> {
+  if (!backend.screenShareJoin || !backend.screenShareSignal || !backend.screenShareEvents) {
+    toast("当前版本不支持观看屏幕共享，请更新客户端", "err");
+    return;
+  }
+  if (typeof RTCPeerConnection === "undefined") {
+    toast("当前 WebView 不支持 WebRTC，请更新系统 WebView", "err");
+    return;
+  }
+  closeScreenShareViewer();
+  const overlay = document.createElement("div");
+  overlay.className = "screen-viewer-overlay";
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
+  overlay.innerHTML = `<div class="screen-viewer-bar">
+      <button type="button" class="btn ghost sm" data-screen-exit>← 返回</button>
+      <div class="screen-viewer-title" data-screen-title>屏幕共享</div>
+      <span class="screen-viewer-status" data-screen-status>请求加入观看…</span>
+      <span class="pill accent" data-screen-count></span>
+    </div>
+    <div class="screen-viewer-stage">
+      <video class="screen-viewer-video" playsinline autoplay muted></video>
+      <div class="screen-viewer-placeholder" data-screen-placeholder>正在等待屏幕画面…</div>
+    </div>`;
+  document.body.appendChild(overlay);
+  const video = overlay.querySelector<HTMLVideoElement>(".screen-viewer-video")!;
+  const statusEl = overlay.querySelector<HTMLElement>("[data-screen-status]")!;
+  const titleEl = overlay.querySelector<HTMLElement>("[data-screen-title]")!;
+  const countEl = overlay.querySelector<HTMLElement>("[data-screen-count]")!;
+  const placeholder = overlay.querySelector<HTMLElement>("[data-screen-placeholder]")!;
+  const exit = () => closeScreenShareViewer();
+  overlay.querySelector<HTMLButtonElement>("[data-screen-exit]")?.addEventListener("click", exit);
+  const keyHandler = (e: KeyboardEvent) => { if (e.key === "Escape") closeScreenShareViewer(); };
+  window.addEventListener("keydown", keyHandler, { once: false });
+  overlay.addEventListener("screen-viewer-closed", () => window.removeEventListener("keydown", keyHandler));
+  try { void overlay.requestFullscreen?.().catch(() => {}); } catch { /* fullscreen optional */ }
+  const st: ScreenViewerState = {
+    nid, nodeId, overlay, video, statusEl, titleEl, countEl,
+    pc: null, abort: null, pollPromise: null, after: 0, closed: false, ended: false,
+    joined: false, remoteSet: false, pendingCandidates: [], iceServers: [], qualityTimer: null,
+  };
+  screenViewer = st;
+  const cleanupKey = () => window.removeEventListener("keydown", keyHandler);
+  overlay.querySelector<HTMLButtonElement>("[data-screen-exit]")?.addEventListener("click", cleanupKey);
+  // Remove key listener when overlay goes away via any close path.
+  const observer = new MutationObserver(() => {
+    if (!document.body.contains(overlay)) { cleanupKey(); observer.disconnect(); }
+  });
+  observer.observe(document.body, { childList: true });
+  video.addEventListener("loadeddata", () => { placeholder.hidden = true; });
+
+  let join: Awaited<ReturnType<NonNullable<Backend["screenShareJoin"]>>>;
+  try {
+    join = await backend.screenShareJoin(nid);
+  } catch (e) {
+    setScreenViewerStatus(st, `加入失败：${String(e).replace(/^Error:\s*/, "")}`);
+    placeholder.textContent = "无法观看该屏幕共享";
+    return;
+  }
+  if (st.closed) return;
+  st.joined = true;
+  st.titleEl.textContent = `${join.session.sharerName || "成员"} 的屏幕共享`;
+  updateScreenViewerCount(st, join.session.viewerCount, join.session.maxViewers || 4);
+  st.iceServers = normalizeIceServers(join.iceServers);
+  st.abort = new AbortController();
+  st.pollPromise = pollScreenViewerEvents(st);
+  try {
+    await createViewerPeer(st);
+    setScreenViewerStatus(st, "正在连接（直连优先，必要时自动回退中继）…");
+  } catch (e) {
+    setScreenViewerStatus(st, `建立连接失败：${String(e).replace(/^Error:\s*/, "")}`);
+    return;
+  }
+  st.qualityTimer = window.setInterval(() => { void refreshScreenViewerQuality(st); }, 2500);
+  // Ensure any close path removes the Escape listener.
+  const pollClose = window.setInterval(() => {
+    if (st.closed || !document.body.contains(overlay)) {
+      cleanupKey();
+      window.clearInterval(pollClose);
+    }
+  }, 1000);
+}
+
+async function startScreenShareFromUI(nid: string): Promise<void> {
+  const bridge = (window as any).SnetAndroid;
+  if (!isAndroidClient() || !bridge || typeof bridge.startScreenShare !== "function") {
+    toast("仅 Android 客户端支持发起屏幕共享", "err");
+    return;
+  }
+  try {
+    bridge.startScreenShare(nid);
+    toast("请在系统弹窗中允许录制屏幕");
+    window.setTimeout(() => { void refresh(true); }, 1200);
+  } catch (e) {
+    toast(`启动屏幕共享失败：${String(e)}`, "err");
+  }
+}
+
+async function stopScreenShareFromUI(nid: string, self: boolean): Promise<void> {
+  const bridge = (window as any).SnetAndroid;
+  try {
+    if (self && isAndroidClient() && bridge && typeof bridge.stopScreenShare === "function") {
+      bridge.stopScreenShare();
+    } else if (backend.screenShareStop) {
+      await backend.screenShareStop(nid);
+      toast("已停止屏幕共享");
+      await refresh(true);
+    } else {
+      toast("当前版本不支持停止屏幕共享", "err");
+    }
+  } catch (e) {
+    toast(`停止屏幕共享失败：${String(e).replace(/^Error:\s*/, "")}`, "err");
+  }
+}
+
+async function kickScreenShareViewerFromUI(nid: string, nodeId: string): Promise<void> {
+  if (!backend.screenShareLeave) return;
+  if (!(await confirmDialog("移出观看者", "确定将该观看者移出当前屏幕共享？", true))) return;
+  try {
+    await backend.screenShareLeave({ nid, nodeId });
+    toast("已移出观看者");
+    await refresh(true);
+  } catch (e) {
+    toast(`移出失败：${String(e).replace(/^Error:\s*/, "")}`, "err");
+  }
+}
+
 function memberSummaryHTML(n: NetInfo, r: PeersResp | undefined, selfRole: string): string {
   if (!r) return detailCardHTML({ card: "members", title: "成员", hint: "加载中…", body: `<p class="hint member-empty">${peerErrors[n.networkId] ? "该网络已失效或加载失败" : "正在获取成员信息…"}</p>` });
   const self = r.self;
@@ -4754,10 +5161,12 @@ function memberSummaryHTML(n: NetInfo, r: PeersResp | undefined, selfRole: strin
       : `<span class="member-summary-state ${state}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${icon}</span>`;
     const dotOnline = isSelf ? connected : online;
     const nodeDot = `<span class="status-dot ${dotOnline ? "ok" : "off"}" title="${dotOnline ? "在线" : "离线"}"></span>`;
+    const shareButtons = connected ? screenShareButtonsHTML(n, r, nd, isSelf) : "";
     return `<div class="member-summary-row${isSelf ? " self" : ""}${online ? "" : " offline"}${fqdn ? " has-dns" : ""}">
       <span class="member-summary-name" title="${esc(name)}"><span class="member-summary-name-text">${nodeDot}${crown}${esc(name)}</span></span>
       ${stateHTML}
       <div class="member-summary-right">
+        ${shareButtons}
         <button type="button" class="member-summary-ip-btn" data-copy-ip="${esc(nd.ip || "")}" title="${nd.ip ? "点击复制虚拟 IP" : "无虚拟 IP"}" ${nd.ip ? "" : "disabled"}><code class="member-summary-ip">${esc(nd.ip || "-")}</code></button>
         ${fqdn ? `<button type="button" class="member-summary-dns" data-copy-dns="${esc(dnsUrl)}" title="点击复制 ${esc(dnsUrl)}">${esc(fqdn)}</button>` : ""}
       </div>
@@ -5022,9 +5431,10 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
     const editIP = canManage && !nd.isHub
       ? `<button type="button" class="btn ghost sm" data-detail-edit-ip="${esc(nd.id)}" data-edit-ip-nid="${esc(n.networkId)}" data-current-ip="${esc(nd.ip || "")}" title="修改虚拟 IP">修改IP</button>`
       : "";
+    const shareButtons = connected ? screenShareButtonsHTML(n, r, nd, isSelf) : "";
     const foot = `<div class="member-card-foot">
       <span class="member-card-last">${esc(last)}</span>
-      <span class="member-card-actions">${editIP}${wgConfig}${diag}${kick}</span>
+      <span class="member-card-actions">${shareButtons}${editIP}${wgConfig}${diag}${kick}</span>
     </div>`;
     const hubRole = nd.isHub
       ? `<div class="member-hub-role">
@@ -5078,7 +5488,7 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
       ${foot}
     </article>`;
   }).join("");
-  return detailCardHTML({ card: "members", title: "成员", hint: `${list.length} 位`, actions: `<div class="detail-head-actions">${invite}</div>`, body: `<div class="member-grid">${cards}</div>`, className: "member-section" });
+  return detailCardHTML({ card: "members", title: "成员", hint: `${list.length} 位`, actions: `<div class="detail-head-actions">${invite}</div>`, body: `<div class="member-grid">${cards}</div>${screenShareControlsHTML(n, r, canManage)}`, className: "member-section" });
 }
 
 function openRenameDeviceModal(current: string, target?: { nid: string; nodeId: string }) {
@@ -5755,6 +6165,7 @@ function networkDetailHTML(n: NetInfo): string {
       ${canManage ? `<button type="button" data-detail-act="transfer">${ICON_TRANSFER}<span>移交网络</span></button>` : ""}
       ${canManage ? detailFeatureRow("hub", "中继HUB", hubOn, ICON_HUB) : ""}
       ${canManage ? detailFeatureRow("dns", ".snet 域名", dnsOn, ICON_DNS) : ""}
+      ${canManage && backend.setScreenShareEnabled ? detailFeatureRow("screen-share", "屏幕共享", !n.screenShareDisabled, ICON_SCREEN) : ""}
       ${status?.lanNatSupported && backend.setLANNAT ? detailFeatureRow("lan-nat", "LAN NAT", !!n.lanNat, ICON_LAN, n.lanNatError) : ""}
       ${canManage ? "" : `<button type="button" data-detail-act="leave">${ICON_LEAVE}<span>退出网络</span></button>`}
       ${canManage ? `<button type="button" class="danger" data-detail-act="delete">${ICON_DELETE}<span>删除网络</span></button>` : ""}
@@ -6033,6 +6444,32 @@ function bindNetworkDetailEvents() {
         pendingAction.disabled = false;
         pendingAction.innerHTML = original;
       }
+      return;
+    }
+    const watchShareEl = target.closest<HTMLButtonElement>("[data-watch-share]");
+    if (watchShareEl) {
+      const nid = watchShareEl.dataset.watchShare || detailNid || "";
+      const nodeId = watchShareEl.dataset.shareNode || "";
+      if (nid) void openScreenShareViewer(nid, nodeId);
+      return;
+    }
+    const startShareEl = target.closest<HTMLButtonElement>("[data-start-share]");
+    if (startShareEl) {
+      const nid = startShareEl.dataset.startShare || detailNid || "";
+      if (nid) void startScreenShareFromUI(nid);
+      return;
+    }
+    const stopShareEl = target.closest<HTMLButtonElement>("[data-stop-share]");
+    if (stopShareEl) {
+      const nid = stopShareEl.dataset.stopShare || detailNid || "";
+      if (nid) void stopScreenShareFromUI(nid, stopShareEl.dataset.shareSelf === "1");
+      return;
+    }
+    const kickViewerEl = target.closest<HTMLButtonElement>("[data-kick-viewer]");
+    if (kickViewerEl) {
+      const nid = kickViewerEl.dataset.kickViewer || detailNid || "";
+      const nodeId = kickViewerEl.dataset.viewerNode || "";
+      if (nid && nodeId) void kickScreenShareViewerFromUI(nid, nodeId);
       return;
     }
     const copyIPEl = target.closest<HTMLButtonElement>("[data-copy-ip]");

@@ -118,6 +118,9 @@ type Network struct {
 	// DNSEnabled reports whether the network publishes .snet names. DNS is
 	// served by the embedded Hub, so enabling it also requires the Hub.
 	DNSEnabled bool `json:"dnsEnabled,omitempty"`
+	// ScreenShareDisabled disables Android screen sharing for this network.
+	// Zero value keeps screen sharing enabled for existing networks.
+	ScreenShareDisabled bool `json:"screenShareDisabled,omitempty"`
 	// PlanID is the network plan (套餐) that bounds this network's routes,
 	// devices, public ingress and relay traffic. Empty on legacy records,
 	// where the server falls back to the default plan.
@@ -429,6 +432,86 @@ type PeersResp struct {
 	// resolver address. Empty when DNS is disabled or the Hub is unavailable.
 	DNSDomain string `json:"dnsDomain,omitempty"`
 	DNSIP     string `json:"dnsIp,omitempty"`
+	// ScreenShareDisabled reports the network-level Android screen-sharing
+	// switch. ScreenShare is the currently active ephemeral session, if any.
+	ScreenShareDisabled bool             `json:"screenShareDisabled,omitempty"`
+	ScreenShare         *ScreenShareInfo `json:"screenShare,omitempty"`
+}
+
+// ScreenShareMaxViewers is the hard per-session viewer ceiling (the sharer is
+// not counted). One active session per network is allowed in phase one.
+const ScreenShareMaxViewers = 4
+
+// ICEServer is the standard WebRTC RTCIceServer shape returned to clients.
+type ICEServer struct {
+	URLs       []string `json:"urls"`
+	Username   string   `json:"username,omitempty"`
+	Credential string   `json:"credential,omitempty"`
+}
+
+// ScreenShareViewer describes one viewer slot of an active screen share.
+type ScreenShareViewer struct {
+	NodeID     string `json:"nodeId"`
+	DeviceName string `json:"deviceName,omitempty"`
+	JoinedAt   int64  `json:"joinedAt"`
+}
+
+// ScreenShareInfo describes the active ephemeral screen-share session.
+type ScreenShareInfo struct {
+	ID           string              `json:"id"`
+	NetworkID    string              `json:"networkId"`
+	SharerNodeID string              `json:"sharerNodeId"`
+	SharerName   string              `json:"sharerName,omitempty"`
+	StartedAt    int64               `json:"startedAt"`
+	ViewerCount  int                 `json:"viewerCount"`
+	MaxViewers   int                 `json:"maxViewers"`
+	Viewers      []ScreenShareViewer `json:"viewers,omitempty"`
+}
+
+// ScreenShareStartResp is returned when an Android sharer starts a session.
+type ScreenShareStartResp struct {
+	Session   ScreenShareInfo `json:"session"`
+	ICEServer []ICEServer     `json:"iceServers"`
+	ICETTL    int             `json:"iceTtl"`
+}
+
+// ScreenShareJoinResp is returned when a member joins as a viewer.
+type ScreenShareJoinResp struct {
+	Session   ScreenShareInfo `json:"session"`
+	ICEServer []ICEServer     `json:"iceServers"`
+	ICETTL    int             `json:"iceTtl"`
+}
+
+// ScreenShareStateResp is returned by the current-session query.
+type ScreenShareStateResp struct {
+	Disabled bool             `json:"disabled"`
+	Share    *ScreenShareInfo `json:"share,omitempty"`
+}
+
+// ScreenShareICEResp returns fresh STUN/TURN settings for an active session.
+type ScreenShareICEResp struct {
+	ICEServer []ICEServer `json:"iceServers"`
+	ICETTL    int         `json:"iceTtl"`
+}
+
+// ScreenShareSignalReq is a WebRTC offer/answer/candidate relayed between the
+// sharer and one viewer. Payload is opaque JSON and never interpreted server
+// side.
+type ScreenShareSignalReq struct {
+	To      string `json:"to,omitempty"`
+	Kind    string `json:"kind"`
+	Payload string `json:"payload"`
+}
+
+// ScreenShareEvent is one queued signaling or lifecycle event delivered by
+// the long-poll endpoint. Seq is monotonically increasing per session.
+type ScreenShareEvent struct {
+	Seq        int64  `json:"seq"`
+	Kind       string `json:"kind"`
+	ViewerID   string `json:"viewerId,omitempty"`
+	SignalKind string `json:"signalKind,omitempty"`
+	Payload    string `json:"payload,omitempty"`
+	Reason     string `json:"reason,omitempty"`
 }
 
 // ClaimReq claims ownership of a legacy network. Requires the calling device
@@ -454,6 +537,8 @@ type NetworkSettingsReq struct {
 	DNSLabel *string `json:"dnsLabel,omitempty"`
 	// DNSEnabled toggles .snet publication. Enabling requires the Hub.
 	DNSEnabled *bool `json:"dnsEnabled,omitempty"`
+	// ScreenShareDisabled toggles Android screen sharing (nil keeps it).
+	ScreenShareDisabled *bool `json:"screenShareDisabled,omitempty"`
 }
 
 // SetRoutesReq replaces the network's delegated relay routes. Only the

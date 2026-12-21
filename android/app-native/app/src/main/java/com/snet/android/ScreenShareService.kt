@@ -1,0 +1,547 @@
+package com.snet.android
+
+import android.app.Activity
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.media.projection.MediaProjection
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import org.json.JSONArray
+import org.json.JSONObject
+import org.webrtc.DefaultVideoDecoderFactory
+import org.webrtc.DefaultVideoEncoderFactory
+import org.webrtc.EglBase
+import org.webrtc.IceCandidate
+import org.webrtc.MediaConstraints
+import org.webrtc.PeerConnection
+import org.webrtc.PeerConnectionFactory
+import org.webrtc.ScreenCapturerAndroid
+import org.webrtc.SdpObserver
+import org.webrtc.SessionDescription
+import org.webrtc.SurfaceTextureHelper
+import org.webrtc.VideoSource
+import org.webrtc.VideoTrack
+import java.io.BufferedReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Android MediaProjection -> WebRTC mesh screen sharer.
+ *
+ * The service talks only to the local snetd control proxy on 127.0.0.1:8081
+ * (never directly to a coordination server), so network tokens stay inside
+ * the Go daemon. Media travels end-to-end encrypted over WebRTC direct paths
+ * with a TURN relay fallback; no media or recording touches the server.
+ */
+class ScreenShareService : Service() {
+    companion object {
+        private const val TAG = "SnetScreenShare"
+        private const val CHANNEL_ID = "snet_screen_share"
+        private const val NOTIFICATION_ID = 0x51A7
+        const val ACTION_STOP = "com.snet.android.action.SCREEN_SHARE_STOP"
+        const val EXTRA_NID = "nid"
+        const val EXTRA_RESULT_CODE = "resultCode"
+        const val EXTRA_RESULT_DATA = "resultData"
+
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
+        fun start(context: Context, nid: String, resultCode: Int, data: Intent) {
+            val intent = Intent(context, ScreenShareService::class.java).apply {
+                putExtra(EXTRA_NID, nid)
+                putExtra(EXTRA_RESULT_CODE, resultCode)
+                putExtra(EXTRA_RESULT_DATA, data)
+            }
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun stop(context: Context) {
+            try {
+                context.stopService(Intent(context, ScreenShareService::class.java))
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val stopping = AtomicBoolean(false)
+    private val peers = ConcurrentHashMap<String, PeerConnection>()
+    private val remoteSet = ConcurrentHashMap.newKeySet<String>()
+    private val pendingCandidates = ConcurrentHashMap<String, MutableList<IceCandidate>>()
+    private var iceServers: List<PeerConnection.IceServer> = emptyList()
+    private var nid = ""
+
+    private var eglBase: EglBase? = null
+    private var factory: PeerConnectionFactory? = null
+    private var videoSource: VideoSource? = null
+    private var videoTrack: VideoTrack? = null
+    private var capturer: ScreenCapturerAndroid? = null
+    private var surfaceHelper: SurfaceTextureHelper? = null
+    private var projectionCallback: MediaProjection.Callback? = null
+    private var eventsThread: Thread? = null
+    private var heartbeatThread: Thread? = null
+    @Volatile private var eventsAfter = 0L
+    private var adaptiveThread: Thread? = null
+    private var screenOffReceiver: BroadcastReceiver? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            shutdown(true)
+            return START_NOT_STICKY
+        }
+        if (isRunning) return START_STICKY
+        val shareNid = intent?.getStringExtra(EXTRA_NID)?.trim().orEmpty()
+        val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED) ?: Activity.RESULT_CANCELED
+        val resultData: Intent? = if (Build.VERSION.SDK_INT >= 33) {
+            intent?.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent?.getParcelableExtra(EXTRA_RESULT_DATA)
+        }
+        if (shareNid.isEmpty() || resultCode != Activity.RESULT_OK || resultData == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        nid = shareNid
+        startForegroundNotification()
+        isRunning = true
+        registerScreenOffReceiver()
+        Thread {
+            try {
+                startSharing(resultData)
+            } catch (t: Throwable) {
+                Log.e(TAG, "start sharing failed", t)
+                SnetCore.appendLog("[screen-share] start failed: ${t.javaClass.simpleName}: ${t.message}")
+                mainHandler.post { shutdown(true) }
+            }
+        }.start()
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        shutdown(true)
+        super.onDestroy()
+    }
+
+    private fun registerScreenOffReceiver() {
+        try {
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                        mainHandler.post { shutdown(true) }
+                    }
+                }
+            }
+            screenOffReceiver = receiver
+            val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
+            ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        } catch (t: Throwable) {
+            Log.w(TAG, "screen-off receiver: ${t.message}")
+        }
+    }
+
+    private fun startForegroundNotification() {
+        val nm = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val ch = NotificationChannel(CHANNEL_ID, "屏幕共享", NotificationManager.IMPORTANCE_LOW)
+            ch.description = "Snet 屏幕共享进行中"
+            nm.createNotificationChannel(ch)
+        }
+        val stopIntent = Intent(this, ScreenShareService::class.java).setAction(ACTION_STOP)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+        val stopPi = PendingIntent.getService(this, 1, stopIntent, flags)
+        val openIntent = packageManager.getLaunchIntentForPackage(packageName)
+        val openPi = if (openIntent != null) PendingIntent.getActivity(this, 2, openIntent, flags) else null
+        val notif = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("Snet 正在共享屏幕")
+            .setContentText("仅画面共享，可随时点击停止")
+            .setOngoing(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .addAction(0, "停止共享", stopPi)
+            .apply { if (openPi != null) setContentIntent(openPi) }
+            .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        } else {
+            startForeground(NOTIFICATION_ID, notif)
+        }
+    }
+
+    private fun startSharing(resultData: Intent) {
+        PeerConnectionFactory.initialize(
+            PeerConnectionFactory.InitializationOptions.builder(applicationContext)
+                .setEnableInternalTracer(false)
+                .createInitializationOptions()
+        )
+        val egl = EglBase.create()
+        eglBase = egl
+        val encoderFactory = DefaultVideoEncoderFactory(egl.eglBaseContext, true, true)
+        val decoderFactory = DefaultVideoDecoderFactory(egl.eglBaseContext)
+        val pcFactory = PeerConnectionFactory.builder()
+            .setVideoEncoderFactory(encoderFactory)
+            .setVideoDecoderFactory(decoderFactory)
+            .createPeerConnectionFactory()
+        factory = pcFactory
+
+        val source = pcFactory.createVideoSource(true)
+        videoSource = source
+        val track = pcFactory.createVideoTrack("snet-screen", source)
+        videoTrack = track
+        source.setIsScreencast(true)
+        adaptOutput(1280, 720, 30)
+
+        val helper = SurfaceTextureHelper.create("SnetScreenShare", egl.eglBaseContext)
+        surfaceHelper = helper
+        val cb = object : MediaProjection.Callback() {
+            override fun onStop() {
+                if (!stopping.get()) mainHandler.post { shutdown(true) }
+            }
+        }
+        projectionCallback = cb
+        val cap = ScreenCapturerAndroid(resultData, cb)
+        capturer = cap
+        cap.initialize(helper, applicationContext, source.capturerObserver)
+        // Capture a full-HD surface and let the WebRTC VideoSource/encoder
+        // downscale to the negotiated 720p default / bandwidth budget.
+        cap.startCapture(1920, 1080, 30)
+
+        val startResp = JSONObject(ctlText("POST", "/ctl/screen-share/start", JSONObject().put("nid", nid)))
+        val session = startResp.optJSONObject("session") ?: JSONObject()
+        SnetCore.appendLog("[screen-share] started session=${session.optString("id")} nid=$nid")
+        iceServers = parseIceServers(startResp.optJSONArray("iceServers"))
+        eventsThread = Thread({ eventLoop() }, "snet-screen-events").also { it.isDaemon = true; it.start() }
+        heartbeatThread = Thread({ heartbeatLoop() }, "snet-screen-hb").also { it.isDaemon = true; it.start() }
+        adaptiveThread = Thread({ adaptiveLoop() }, "snet-screen-adapt").also { it.isDaemon = true; it.start() }
+    }
+
+    private fun adaptOutput(width: Int, height: Int, fps: Int) {
+        try {
+            videoSource?.adaptOutputFormat(width, height, fps)
+        } catch (t: Throwable) {
+            Log.w(TAG, "adaptOutputFormat: ${t.message}")
+        }
+    }
+
+    private fun parseIceServers(arr: JSONArray?): List<PeerConnection.IceServer> {
+        if (arr == null) return emptyList()
+        val out = ArrayList<PeerConnection.IceServer>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val urls = ArrayList<String>()
+            val raw = obj.opt("urls")
+            when (raw) {
+                is JSONArray -> for (j in 0 until raw.length()) {
+                    val u = raw.optString(j, "").trim()
+                    if (u.isNotEmpty()) urls.add(u)
+                }
+                is String -> if (raw.isNotBlank()) urls.add(raw.trim())
+            }
+            if (urls.isEmpty()) continue
+            val b = PeerConnection.IceServer.builder(urls)
+            val user = obj.optString("username", "")
+            val pass = obj.optString("credential", "")
+            if (user.isNotEmpty()) b.setUsername(user)
+            if (pass.isNotEmpty()) b.setPassword(pass)
+            out.add(b.createIceServer())
+        }
+        return out
+    }
+
+    private fun eventLoop() {
+        var failures = 0
+        while (!stopping.get()) {
+            try {
+                val raw = ctlText("GET", "/ctl/screen-share/events?nid=${urlEnc(nid)}&after=$eventsAfter&wait=6", null)
+                val arr = JSONArray(raw)
+                failures = 0
+                for (i in 0 until arr.length()) {
+                    val ev = arr.optJSONObject(i) ?: continue
+                    val seq = ev.optLong("seq", 0L)
+                    if (seq > eventsAfter) eventsAfter = seq
+                    when (ev.optString("kind")) {
+                        "signal" -> handleSignal(ev.optString("viewerId"), ev.optString("signalKind"), ev.optString("payload"))
+                        "viewer-left" -> removePeer(ev.optString("viewerId"))
+                        "ended" -> {
+                            SnetCore.appendLog("[screen-share] ended: ${ev.optString("reason")}")
+                            mainHandler.post { shutdown(true) }
+                            return
+                        }
+                    }
+                }
+            } catch (t: Throwable) {
+                if (stopping.get()) return
+                failures++
+                Log.w(TAG, "events failure $failures: ${t.message}")
+                if (failures >= 5) {
+                    SnetCore.appendLog("[screen-share] signaling lost: ${t.message}")
+                    mainHandler.post { shutdown(true) }
+                    return
+                }
+                try { Thread.sleep(minOf(3000L, 500L * failures)) } catch (_: InterruptedException) { return }
+            }
+        }
+    }
+
+    private fun heartbeatLoop() {
+        var failures = 0
+        while (!stopping.get()) {
+            try {
+                val status = try { JSONObject(SnetCore.getStatus()) } catch (_: Throwable) { null }
+                var active = true
+                if (status != null) {
+                    active = false
+                    val nets = status.optJSONArray("networks")
+                    if (nets != null) {
+                        for (i in 0 until nets.length()) {
+                            val n = nets.optJSONObject(i) ?: continue
+                            if (n.optString("networkId") == nid) {
+                                active = n.optBoolean("active", false) && n.optString("serverState") != "gone"
+                                break
+                            }
+                        }
+                    }
+                }
+                if (!active) {
+                    SnetCore.appendLog("[screen-share] network inactive; stopping")
+                    mainHandler.post { shutdown(true) }
+                    return
+                }
+                ctlText("POST", "/ctl/screen-share/heartbeat", JSONObject().put("nid", nid))
+                failures = 0
+            } catch (t: Throwable) {
+                if (stopping.get()) return
+                failures++
+                if (failures >= 3) {
+                    SnetCore.appendLog("[screen-share] heartbeat lost: ${t.message}")
+                    mainHandler.post { shutdown(true) }
+                    return
+                }
+            }
+            try { Thread.sleep(6000) } catch (_: InterruptedException) { return }
+        }
+    }
+
+    private fun adaptiveLoop() {
+        // Start at 720p/30. Only promote to 1080p/30 after every viewer has a
+        // stable connected PeerConnection; WebRTC's own bandwidth estimation
+        // scales resolution/fps down when the network degrades.
+        var ticks = 0
+        while (!stopping.get()) {
+            try { Thread.sleep(3000) } catch (_: InterruptedException) { return }
+            ticks++
+            val current = peers.values.toList()
+            if (current.isEmpty()) continue
+            val allConnected = current.all { it.connectionState() == PeerConnection.PeerConnectionState.CONNECTED }
+            if (ticks >= 4 && allConnected) adaptOutput(1920, 1080, 30)
+            else if (!allConnected && ticks % 2 == 0) adaptOutput(1280, 720, 30)
+        }
+    }
+
+    private fun handleSignal(viewerId: String, kind: String, payload: String) {
+        if (viewerId.isEmpty() || payload.isEmpty()) return
+        try {
+            when (kind) {
+                "offer" -> {
+                    val obj = JSONObject(payload)
+                    val sdp = obj.optString("sdp", "")
+                    if (sdp.isEmpty()) return
+                    val pc = getOrCreatePeer(viewerId)
+                    remoteSet.remove(viewerId)
+                    val desc = SessionDescription(SessionDescription.Type.OFFER, sdp)
+                    pc.setRemoteDescription(object : SdpObserver {
+                        override fun onCreateSuccess(sdp: SessionDescription?) {}
+                        override fun onSetSuccess() {
+                            remoteSet.add(viewerId)
+                            flushPendingCandidates(viewerId)
+                            val constraints = MediaConstraints()
+                            pc.createAnswer(object : SdpObserver {
+                                override fun onCreateSuccess(answer: SessionDescription?) {
+                                    if (answer == null) return
+                                    pc.setLocalDescription(object : SdpObserver {
+                                        override fun onCreateSuccess(sdp: SessionDescription?) {}
+                                        override fun onSetSuccess() {
+                                            try {
+                                                val out = JSONObject()
+                                                    .put("type", "answer")
+                                                    .put("sdp", answer.description)
+                                                sendSignal(viewerId, "answer", out.toString())
+                                            } catch (t: Throwable) { Log.w(TAG, "send answer: ${t.message}") }
+                                        }
+                                        override fun onCreateFailure(error: String?) { Log.w(TAG, "setLocal fail: $error") }
+                                        override fun onSetFailure(error: String?) { Log.w(TAG, "setLocal fail: $error") }
+                                    }, answer)
+                                }
+                                override fun onSetSuccess() {}
+                                override fun onCreateFailure(error: String?) { Log.w(TAG, "createAnswer fail: $error") }
+                                override fun onSetFailure(error: String?) {}
+                            }, constraints)
+                        }
+                        override fun onCreateFailure(error: String?) {}
+                        override fun onSetFailure(error: String?) { Log.w(TAG, "setRemote fail: $error") }
+                    }, desc)
+                }
+                "candidate" -> {
+                    val obj = JSONObject(payload)
+                    val candidate = IceCandidate(
+                        obj.optString("sdpMid", "0"),
+                        obj.optInt("sdpMLineIndex", 0),
+                        obj.optString("candidate", "")
+                    )
+                    if (candidate.sdp.isEmpty()) return
+                    val list = pendingCandidates.getOrPut(viewerId) { ArrayList() }
+                    synchronized(list) {
+                        if (!remoteSet.contains(viewerId) || !peers.containsKey(viewerId)) {
+                            list.add(candidate)
+                        } else {
+                            peers[viewerId]?.addIceCandidate(candidate)
+                        }
+                    }
+                }
+                "bye" -> removePeer(viewerId)
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "signal $kind from $viewerId: ${t.message}")
+        }
+    }
+
+    private fun flushPendingCandidates(viewerId: String) {
+        val list = pendingCandidates.remove(viewerId) ?: return
+        val pc = peers[viewerId] ?: return
+        synchronized(list) {
+            for (c in list) pc.addIceCandidate(c)
+        }
+    }
+
+    private fun getOrCreatePeer(viewerId: String): PeerConnection {
+        peers[viewerId]?.let { return it }
+        val cfg = PeerConnection.RTCConfiguration(iceServers)
+        cfg.sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+        cfg.bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
+        cfg.continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
+        val pc = factory?.createPeerConnection(cfg, object : PeerConnection.Observer {
+            override fun onSignalingChange(state: PeerConnection.SignalingState?) {}
+            override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
+                if (state == PeerConnection.IceConnectionState.FAILED) {
+                    Log.w(TAG, "viewer $viewerId ICE failed")
+                }
+            }
+            override fun onIceConnectionReceivingChange(receiving: Boolean) {}
+            override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) {}
+            override fun onIceCandidate(candidate: IceCandidate?) {
+                if (candidate == null || candidate.sdp.isNullOrEmpty()) return
+                try {
+                    val out = JSONObject()
+                        .put("candidate", candidate.sdp)
+                        .put("sdpMid", candidate.sdpMid ?: "0")
+                        .put("sdpMLineIndex", candidate.sdpMLineIndex)
+                    sendSignal(viewerId, "candidate", out.toString())
+                } catch (t: Throwable) { Log.w(TAG, "send candidate: ${t.message}") }
+            }
+            override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>?) {}
+            override fun onAddStream(stream: org.webrtc.MediaStream?) {}
+            override fun onRemoveStream(stream: org.webrtc.MediaStream?) {}
+            override fun onDataChannel(channel: org.webrtc.DataChannel?) {}
+            override fun onRenegotiationNeeded() {}
+        }) ?: throw IllegalStateException("PeerConnection creation failed")
+        videoTrack?.let { track ->
+            try { pc.addTrack(track, listOf("snet-screen")) } catch (t: Throwable) { Log.w(TAG, "addTrack: ${t.message}") }
+        }
+        peers[viewerId] = pc
+        return pc
+    }
+
+    private fun removePeer(viewerId: String) {
+        pendingCandidates.remove(viewerId)
+        remoteSet.remove(viewerId)
+        val pc = peers.remove(viewerId) ?: return
+        try { pc.close() } catch (_: Throwable) {}
+        try { pc.dispose() } catch (_: Throwable) {}
+    }
+
+    private fun sendSignal(viewerId: String, kind: String, payload: String) {
+        try {
+            val body = JSONObject()
+                .put("nid", nid)
+                .put("to", viewerId)
+                .put("kind", kind)
+                .put("payload", payload)
+            ctlText("POST", "/ctl/screen-share/signal", body)
+        } catch (t: Throwable) {
+            Log.w(TAG, "sendSignal $kind to $viewerId: ${t.message}")
+        }
+    }
+
+    private fun shutdown(sendStop: Boolean) {
+        if (!stopping.compareAndSet(false, true)) return
+        isRunning = false
+        try { screenOffReceiver?.let { unregisterReceiver(it) } } catch (_: Throwable) {}
+        screenOffReceiver = null
+        eventsThread?.interrupt()
+        heartbeatThread?.interrupt()
+        adaptiveThread?.interrupt()
+        if (sendStop && nid.isNotEmpty()) {
+            val stopNid = nid
+            Thread({
+                try {
+                    ctlText("POST", "/ctl/screen-share/stop", JSONObject().put("nid", stopNid))
+                } catch (_: Throwable) {
+                }
+            }, "snet-screen-stop").start()
+        }
+        for (id in peers.keys.toList()) removePeer(id)
+        try { capturer?.stopCapture() } catch (_: Throwable) {}
+        try { capturer?.getMediaProjection()?.stop() } catch (_: Throwable) {}
+        try { capturer?.dispose() } catch (_: Throwable) {}
+        try { videoTrack?.dispose() } catch (_: Throwable) {}
+        try { videoSource?.dispose() } catch (_: Throwable) {}
+        try { surfaceHelper?.dispose() } catch (_: Throwable) {}
+        try { factory?.dispose() } catch (_: Throwable) {}
+        try { eglBase?.release() } catch (_: Throwable) {}
+        capturer = null; videoTrack = null; videoSource = null; surfaceHelper = null; factory = null; eglBase = null
+        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Throwable) {}
+        if (sendStop) stopSelf()
+    }
+
+    private fun ctlText(method: String, path: String, body: JSONObject?): String {
+        val conn = URL("http://127.0.0.1:8081$path").openConnection() as HttpURLConnection
+        conn.requestMethod = method
+        conn.connectTimeout = 5000
+        conn.readTimeout = 15000
+        conn.useCaches = false
+        try {
+            if (body != null) {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) throw IllegalStateException("HTTP $code: $text")
+            return text
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun urlEnc(v: String): String = URLEncoder.encode(v, "UTF-8")
+}

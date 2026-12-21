@@ -86,6 +86,7 @@ export type NetInfo = {
   relayPath?: RelayPath;
   hubNodeId?: string;
   useHubNode?: boolean;
+  screenShareDisabled?: boolean;
 };
 export type InviteInfo = { networkId: string; name?: string; server: string };
 export type PendingJoin = {
@@ -197,6 +198,7 @@ export type NetInfoDetail = {
   usage?: PlanUsage;
   hubNodeId?: string;
   useHubNode?: boolean;
+  screenShareDisabled?: boolean;
   routes?: RelayRoute[];
   pending?: Array<{ id: string; publicKey: string; deviceId?: string; createdAt?: string; deviceName?: string }>;
   nodes?: Array<{ id: string; ip: string; deviceId?: string; deviceName?: string; dnsName?: string; online?: boolean; role?: string; publicKey?: string; allowRelay?: boolean; relayError?: string; allowIngress?: boolean; isHub?: boolean }>;
@@ -223,7 +225,43 @@ export type NetNode = { id: string; ip: string; publicKey?: string; deviceId?: s
 export type GatewayInfo = { id: string; name: string; canBeGateway: boolean; reason?: string; joined: boolean; online?: boolean; isHub?: boolean };
 export type WireGuardExport = { nodeId: string; networkId: string; gatewayNodeId?: string; gatewayName?: string; config: string; createdAt: string };
 export type WireGuardConfigResp = { nodeId: string; config: string };
-export type PeersResp = { peers?: NetNode[]; self?: NetNode; subnet?: string; approvalRequired?: boolean; routes?: RelayRoute[]; dnsDomain?: string; dnsIp?: string };
+export type PeersResp = {
+  peers?: NetNode[];
+  self?: NetNode;
+  subnet?: string;
+  approvalRequired?: boolean;
+  routes?: RelayRoute[];
+  dnsDomain?: string;
+  dnsIp?: string;
+  screenShareDisabled?: boolean;
+  screenShare?: ScreenShareInfo;
+};
+
+export type ICEServer = { urls: string | string[]; username?: string; credential?: string };
+export type ScreenShareViewer = { nodeId: string; deviceName?: string; joinedAt: number };
+export type ScreenShareInfo = {
+  id: string;
+  networkId: string;
+  sharerNodeId: string;
+  sharerName?: string;
+  startedAt: number;
+  viewerCount: number;
+  maxViewers: number;
+  viewers?: ScreenShareViewer[];
+};
+export type ScreenShareStateResp = { disabled?: boolean; share?: ScreenShareInfo };
+export type ScreenShareStartResp = { session: ScreenShareInfo; iceServers?: ICEServer[]; iceTtl?: number };
+export type ScreenShareJoinResp = { session: ScreenShareInfo; iceServers?: ICEServer[]; iceTtl?: number };
+export type ScreenShareICEResp = { iceServers?: ICEServer[]; iceTtl?: number };
+export type ScreenShareEvent = {
+  seq: number;
+  kind: string;
+  viewerId?: string;
+  signalKind?: string;
+  payload?: string;
+  reason?: string;
+};
+export type ScreenShareSignalReq = { nid: string; to?: string; kind: string; payload: string };
 export type CreateResp = { networkId: string; ip: string; pairingCode: string; link: string };
 
 /** Public network-creation policy fetched before showing the create form. */
@@ -325,6 +363,17 @@ export interface Backend {
   wireguardExports(nid: string): Promise<WireGuardExport[]>;
   /** Update network settings (owner only) */
   updateSettings(params: { nid: string; name: string; subnet: string; approvalRequired: boolean | null; dnsLabel?: string; dnsEnabled?: boolean | null }): Promise<void>;
+  /** Android screen sharing (ephemeral WebRTC mesh, max 4 viewers). */
+  screenShareState?(nid: string): Promise<ScreenShareStateResp>;
+  screenShareStart?(nid: string): Promise<ScreenShareStartResp>;
+  screenShareStop?(nid: string): Promise<void>;
+  screenShareHeartbeat?(nid: string): Promise<void>;
+  screenShareICE?(nid: string): Promise<ScreenShareICEResp>;
+  screenShareJoin?(nid: string): Promise<ScreenShareJoinResp>;
+  screenShareLeave?(params: { nid: string; nodeId?: string }): Promise<void>;
+  screenShareSignal?(params: ScreenShareSignalReq): Promise<void>;
+  screenShareEvents?(nid: string, after: number, wait?: number, signal?: AbortSignal): Promise<ScreenShareEvent[]>;
+  setScreenShareEnabled?(params: { nid: string; enabled: boolean }): Promise<void>;
   /** Enable or disable automatic inbound NAT mapping for this device */
   setNATMapping(enabled: boolean): Promise<void>;
   /** Pin the official server's dial IP (empty clears); optional per backend */

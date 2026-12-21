@@ -6,6 +6,7 @@ import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
@@ -52,6 +53,21 @@ class MainActivity : AppCompatActivity() {
     private var pendingInstallApk: File? = null
     @Volatile
     private var pendingLogText: String? = null
+    private var pendingShareNid: String = ""
+    private val screenCaptureLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val nid = pendingShareNid
+        pendingShareNid = ""
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null && nid.isNotBlank()) {
+            try {
+                ScreenShareService.start(this, nid, result.resultCode, data)
+            } catch (e: Throwable) {
+                Toast.makeText(this, "启动屏幕共享失败: ${e.message ?: e.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+            }
+        } else if (nid.isNotBlank()) {
+            Toast.makeText(this, "已取消屏幕录制授权", Toast.LENGTH_SHORT).show()
+        }
+    }
     private val restartVpnRunnable = Runnable {
         // A network switch-off may have stopped the service after this rebuild
         // was queued. Do not resurrect a placeholder TUN in that case.
@@ -485,6 +501,37 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun startScreenShare(nid: String) {
+            runOnUiThread {
+                val target = nid.trim()
+                if (target.isEmpty()) {
+                    toast("缺少网络 ID")
+                    return@runOnUiThread
+                }
+                if (ScreenShareService.isRunning) {
+                    toast("屏幕共享已在进行中")
+                    return@runOnUiThread
+                }
+                pendingShareNid = target
+                try {
+                    val mgr = getSystemService(MediaProjectionManager::class.java)
+                    screenCaptureLauncher.launch(mgr.createScreenCaptureIntent())
+                } catch (e: Throwable) {
+                    pendingShareNid = ""
+                    toast("无法请求屏幕录制权限: ${e.message ?: e.javaClass.simpleName}")
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun stopScreenShare() {
+            runOnUiThread {
+                ScreenShareService.stop(this@MainActivity)
+                mainHandler.postDelayed({ webView.evaluateJavascript("window.snetRefresh && window.snetRefresh()", null) }, 400)
+            }
+        }
+
+        @JavascriptInterface
         fun saveDiagnosticLog(text: String): String {
             val fileName = "snet-diagnostic-" + System.currentTimeMillis() + ".log"
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -604,6 +651,13 @@ class MainActivity : AppCompatActivity() {
                     apkDownloading.set(false)
                 }
             }.start()
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations && ScreenShareService.isRunning) {
+            ScreenShareService.stop(this)
         }
     }
 

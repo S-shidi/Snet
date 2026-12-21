@@ -1,0 +1,94 @@
+package client
+
+import (
+	"context"
+
+	"github.com/S-shidi/snet/shared/protocol"
+)
+
+func (d *Daemon) ScreenShareState(nid string) (protocol.ScreenShareStateResp, error) {
+	snap, err := d.networkAPISnapshotContext(nil, nid)
+	if err != nil {
+		return protocol.ScreenShareStateResp{}, err
+	}
+	return snap.api.ScreenShareState(nid, snap.token)
+}
+
+func (d *Daemon) StartScreenShare(nid string) (protocol.ScreenShareStartResp, error) {
+	snap, err := d.networkAPISnapshotContext(nil, nid)
+	if err != nil {
+		return protocol.ScreenShareStartResp{}, err
+	}
+	return snap.api.StartScreenShare(nid, snap.token)
+}
+
+func (d *Daemon) StopScreenShare(nid string) error {
+	snap, err := d.networkAPISnapshotContext(nil, nid)
+	if err != nil {
+		return err
+	}
+	return snap.api.StopScreenShare(nid, snap.token)
+}
+
+func (d *Daemon) HeartbeatScreenShare(nid string) error {
+	snap, err := d.networkAPISnapshotContext(nil, nid)
+	if err != nil {
+		return err
+	}
+	return snap.api.HeartbeatScreenShare(nid, snap.token)
+}
+
+func (d *Daemon) ScreenShareICE(nid string) (protocol.ScreenShareICEResp, error) {
+	snap, err := d.networkAPISnapshotContext(nil, nid)
+	if err != nil {
+		return protocol.ScreenShareICEResp{}, err
+	}
+	return snap.api.ScreenShareICE(nid, snap.token)
+}
+
+func (d *Daemon) JoinScreenShare(nid string) (protocol.ScreenShareJoinResp, error) {
+	snap, err := d.networkAPISnapshotContext(nil, nid)
+	if err != nil {
+		return protocol.ScreenShareJoinResp{}, err
+	}
+	return snap.api.JoinScreenShare(nid, snap.token)
+}
+
+func (d *Daemon) LeaveScreenShare(nid, targetNodeID string) error {
+	snap, err := d.networkAPISnapshotContext(nil, nid)
+	if err != nil {
+		return err
+	}
+	return snap.api.LeaveScreenShare(nid, snap.token, targetNodeID)
+}
+
+func (d *Daemon) ScreenShareSignal(nid string, req protocol.ScreenShareSignalReq) error {
+	snap, err := d.networkAPISnapshotContext(nil, nid)
+	if err != nil {
+		return err
+	}
+	return snap.api.ScreenShareSignal(nid, snap.token, req)
+}
+
+func (d *Daemon) ScreenShareEvents(nid string, after int64, wait int) ([]protocol.ScreenShareEvent, error) {
+	return d.ScreenShareEventsContext(context.Background(), nid, after, wait)
+}
+
+func (d *Daemon) ScreenShareEventsContext(ctx context.Context, nid string, after int64, wait int) ([]protocol.ScreenShareEvent, error) {
+	if wait <= 0 || wait > 8 {
+		wait = 6
+	}
+	snap, err := d.networkAPISnapshotContext(ctx, nid)
+	if err != nil {
+		return nil, err
+	}
+	return snap.api.ScreenShareEvents(nid, snap.token, after, wait)
+}
+
+func (d *Daemon) SetScreenShareEnabled(nid string, enabled bool) error {
+	snap, err := d.networkAPISnapshotContext(nil, nid)
+	if err != nil {
+		return err
+	}
+	return snap.api.SetScreenShareDisabled(nid, snap.token, !enabled)
+}

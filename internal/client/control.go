@@ -552,6 +552,61 @@ func (c *apiClient) SetServices(nid, token string, services []NetworkService) ([
 // SetRelayCapability reports whether this node is able to act as a relay
 // gateway for the network. relayErr carries the reason when the local
 // gateway setup failed.
+func (c *apiClient) ScreenShareState(nid, token string) (protocol.ScreenShareStateResp, error) {
+	var out protocol.ScreenShareStateResp
+	err := c.do(http.MethodGet, "/api/v1/networks/"+nid+"/screen-share", token, nil, &out)
+	return out, err
+}
+
+func (c *apiClient) StartScreenShare(nid, token string) (protocol.ScreenShareStartResp, error) {
+	var out protocol.ScreenShareStartResp
+	err := c.do(http.MethodPost, "/api/v1/networks/"+nid+"/screen-share", token, nil, &out)
+	return out, err
+}
+
+func (c *apiClient) StopScreenShare(nid, token string) error {
+	return c.do(http.MethodDelete, "/api/v1/networks/"+nid+"/screen-share", token, nil, nil)
+}
+
+func (c *apiClient) HeartbeatScreenShare(nid, token string) error {
+	return c.do(http.MethodPost, "/api/v1/networks/"+nid+"/screen-share/heartbeat", token, nil, nil)
+}
+
+func (c *apiClient) ScreenShareICE(nid, token string) (protocol.ScreenShareICEResp, error) {
+	var out protocol.ScreenShareICEResp
+	err := c.do(http.MethodGet, "/api/v1/networks/"+nid+"/screen-share/ice", token, nil, &out)
+	return out, err
+}
+
+func (c *apiClient) JoinScreenShare(nid, token string) (protocol.ScreenShareJoinResp, error) {
+	var out protocol.ScreenShareJoinResp
+	err := c.do(http.MethodPost, "/api/v1/networks/"+nid+"/screen-share/viewers", token, nil, &out)
+	return out, err
+}
+
+func (c *apiClient) LeaveScreenShare(nid, token, targetNodeID string) error {
+	path := "/api/v1/networks/" + nid + "/screen-share/viewers/" + targetNodeID
+	return c.do(http.MethodDelete, path, token, nil, nil)
+}
+
+func (c *apiClient) ScreenShareSignal(nid, token string, req protocol.ScreenShareSignalReq) error {
+	return c.do(http.MethodPost, "/api/v1/networks/"+nid+"/screen-share/signal", token, req, nil)
+}
+
+func (c *apiClient) ScreenShareEvents(nid, token string, after int64, wait int) ([]protocol.ScreenShareEvent, error) {
+	if wait <= 0 || wait > 12 {
+		wait = 12
+	}
+	path := fmt.Sprintf("/api/v1/networks/%s/screen-share/events?after=%d&wait=%d", nid, after, wait)
+	var out []protocol.ScreenShareEvent
+	err := c.do(http.MethodGet, path, token, nil, &out)
+	return out, err
+}
+
+func (c *apiClient) SetScreenShareDisabled(nid, token string, disabled bool) error {
+	return c.do(http.MethodPatch, "/api/v1/networks/"+nid, token, protocol.NetworkSettingsReq{ScreenShareDisabled: &disabled}, nil)
+}
+
 func (c *apiClient) SetRelayCapability(nid, token string, allowRelay bool, relayErr string) error {
 	return c.do(http.MethodPut, "/api/v1/networks/"+nid+"/relay-capability", token,
 		protocol.UpdateRelayCapabilityReq{AllowRelay: allowRelay, RelayError: relayErr}, nil)

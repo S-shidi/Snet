@@ -62,4 +62,6 @@ dependencies {
     implementation 'androidx.appcompat:appcompat:1.7.0'
     implementation 'androidx.webkit:webkit:1.12.1'
     implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
+    // Prebuilt WebRTC (BSD-3-Clause), used only for MediaProjection screen capture/encode.
+    implementation 'io.github.webrtc-sdk:android:144.7559.09'
 }
