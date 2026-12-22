@@ -246,7 +246,7 @@ const backend: Backend = {
     return api("/screen-share/join", jsonPost("/screen-share/join", { nid }));
   },
   async screenShareLeave(params: { nid: string; nodeId?: string }): Promise<void> {
-    await api("/screen-share/leave", jsonPost("/screen-share/leave", params));
+    await api("/screen-share/leave", { ...jsonPost("/screen-share/leave", params), keepalive: true });
   },
   async screenShareApproveViewer(params: { nid: string; nodeId: string }): Promise<void> {
     await api("/screen-share/approve-viewer", jsonPost("/screen-share/approve-viewer", params));

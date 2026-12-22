@@ -2,6 +2,8 @@ package client
 
 import (
 	"context"
+	"fmt"
+	"strings"
 
 	"github.com/S-shidi/snet/shared/protocol"
 )
@@ -74,6 +76,13 @@ func (d *Daemon) LeaveScreenShare(nid, targetNodeID string) error {
 	snap, err := d.networkAPISnapshotContext(nil, nid)
 	if err != nil {
 		return err
+	}
+	targetNodeID = strings.TrimSpace(targetNodeID)
+	if targetNodeID == "" {
+		targetNodeID = snap.nodeID
+	}
+	if targetNodeID == "" {
+		return fmt.Errorf("网络 %s 缺少节点 ID，无法离开屏幕共享", nid)
 	}
 	return snap.api.LeaveScreenShare(nid, snap.token, targetNodeID)
 }

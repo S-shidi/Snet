@@ -586,6 +586,10 @@ func (c *apiClient) JoinScreenShare(nid, token string) (protocol.ScreenShareJoin
 }
 
 func (c *apiClient) LeaveScreenShare(nid, token, targetNodeID string) error {
+	targetNodeID = strings.TrimSpace(targetNodeID)
+	if targetNodeID == "" {
+		return errors.New("缺少观看节点 ID")
+	}
 	path := "/api/v1/networks/" + nid + "/screen-share/viewers/" + targetNodeID
 	return c.do(http.MethodDelete, path, token, nil, nil)
 }
