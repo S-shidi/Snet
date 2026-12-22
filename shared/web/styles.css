@@ -2786,3 +2786,56 @@ html.wails-macos.screen-viewer-route .screen-viewer-title {
   min-width: 0;
 }
 .screen-share-approval-banner { margin-bottom: 8px; }
+
+/* ── Top screen-share banners and quick-service share row ──────── */
+.screen-share-active-bar,
+.screen-share-approval-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 16px;
+  font-size: 13px;
+}
+.screen-share-active-bar[hidden],
+.screen-share-approval-bar[hidden] { display: none !important; }
+.screen-share-active-bar {
+  background: #b45309;
+  color: #fff7ed;
+  border-bottom: 1px solid rgba(0, 0, 0, .2);
+}
+.screen-share-active-text { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.screen-share-active-bar .screen-share-live-dot { background: #fff7ed; box-shadow: 0 0 0 3px rgba(255, 247, 237, .25); }
+.screen-share-active-stop {
+  flex: 0 0 auto;
+  background: rgba(0, 0, 0, .22);
+  border-color: rgba(255, 255, 255, .35);
+  color: #fff;
+}
+.screen-share-active-stop:hover { background: rgba(0, 0, 0, .34); }
+.screen-share-approval-bar {
+  background: rgba(245, 158, 11, .12);
+  border-bottom: 1px solid rgba(245, 158, 11, .3);
+}
+.screen-share-approval-list { display: grid; gap: 6px; width: 100%; max-width: 860px; }
+.screen-share-approval-bar .pending-request-banner { margin: 0; }
+.feature-approval-hint { margin: -4px 0 0; }
+.subnet-route-row.screen-share-service-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+.screen-share-service-link {
+  border: 0;
+  background: transparent;
+  color: var(--accent2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 2px 0;
+  white-space: nowrap;
+}
+.screen-share-service-link:hover { text-decoration: underline; }

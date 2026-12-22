@@ -491,6 +491,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun getScreenShareState(): String = ScreenShareService.stateJson()
+
+        @JavascriptInterface
         fun onNetworksChanged() {
             runOnUiThread {
                 // Route refresh only. If the user has not started the VPN,
@@ -683,6 +686,24 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        ScreenShareService.setEventListener { payload ->
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    webView.evaluateJavascript(
+                        "window.snetOnScreenShareEvent && window.snetOnScreenShareEvent(" + JSONObject.quote(payload) + ")",
+                        null
+                    )
+                }
+            }
+        }
+        mainHandler.post {
+            if (!isFinishing && !isDestroyed) {
+                webView.evaluateJavascript(
+                    "window.snetOnScreenShareEvent && window.snetOnScreenShareEvent('{\"kind\":\"state-changed\"}')",
+                    null
+                )
+            }
+        }
         // The user may have granted VPN access from system settings after the
         // permission dialog was dismissed. Let the next status refresh retry.
         if (vpnPermissionDenied && VpnService.prepare(this) == null) {
@@ -695,7 +716,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onPause() {
+        ScreenShareService.setEventListener(null)
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        ScreenShareService.setEventListener(null)
         mainHandler.removeCallbacks(restartVpnRunnable)
         webView.destroy()
         super.onDestroy()

@@ -63,6 +63,7 @@
         <service
             android:name=".ScreenShareService"
             android:exported="false"
+            android:stopWithTask="false"
             android:foregroundServiceType="mediaProjection" />
 
         <activity

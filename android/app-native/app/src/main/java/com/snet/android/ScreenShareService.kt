@@ -74,6 +74,34 @@ class ScreenShareService : Service() {
         var isRunning: Boolean = false
             private set
 
+        @Volatile
+        private var currentInstance: ScreenShareService? = null
+
+        @Volatile
+        private var eventListener: ((String) -> Unit)? = null
+
+        fun setEventListener(listener: ((String) -> Unit)?) {
+            eventListener = listener
+        }
+
+        fun stateJson(): String {
+            val svc = currentInstance
+            if (svc == null || !isRunning) {
+                return JSONObject()
+                    .put("running", false)
+                    .put("nid", "")
+                    .put("requireApproval", true)
+                    .put("pending", JSONArray())
+                    .toString()
+            }
+            return svc.snapshotJson()
+        }
+
+        private fun dispatchEvent(payload: String) {
+            val listener = eventListener ?: return
+            Handler(Looper.getMainLooper()).post { eventListener?.invoke(payload) }
+        }
+
         fun start(context: Context, nid: String, resultCode: Int, data: Intent, requireApproval: Boolean = true) {
             val intent = Intent(context, ScreenShareService::class.java).apply {
                 putExtra(EXTRA_NID, nid)
@@ -118,7 +146,6 @@ class ScreenShareService : Service() {
     private var heartbeatThread: Thread? = null
     @Volatile private var eventsAfter = 0L
     private var adaptiveThread: Thread? = null
-    private var screenOffReceiver: BroadcastReceiver? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -140,6 +167,7 @@ class ScreenShareService : Service() {
                     ctlText("POST", path, JSONObject().put("nid", nid).put("nodeId", viewerId))
                     pendingRequests.remove(viewerId)
                     cancelViewerRequestNotification(viewerId)
+                    notifyEvent("viewer-request-resolved", viewerId)
                 } catch (t: Throwable) {
                     Log.w(TAG, "approval action failed: ${t.message}")
                     SnetCore.appendLog("[screen-share] approval failed: ${t.message}")
@@ -162,9 +190,10 @@ class ScreenShareService : Service() {
         }
         nid = shareNid
         requireApproval = intent?.getBooleanExtra(EXTRA_REQUIRE_APPROVAL, true) ?: true
+        currentInstance = this
         startForegroundNotification()
         isRunning = true
-        registerScreenOffReceiver()
+        notifyEvent("state-changed")
         Thread {
             try {
                 startSharing(resultData)
@@ -182,21 +211,29 @@ class ScreenShareService : Service() {
         super.onDestroy()
     }
 
-    private fun registerScreenOffReceiver() {
-        try {
-            val receiver = object : BroadcastReceiver() {
-                override fun onReceive(context: Context?, intent: Intent?) {
-                    if (intent?.action == Intent.ACTION_SCREEN_OFF) {
-                        mainHandler.post { shutdown(true) }
-                    }
-                }
-            }
-            screenOffReceiver = receiver
-            val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
-            ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-        } catch (t: Throwable) {
-            Log.w(TAG, "screen-off receiver: ${t.message}")
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Keep the foreground share alive when the task is swiped away; the
+        // user stops it explicitly from the notification or in-app switch.
+    }
+
+    private fun snapshotJson(): String {
+        val pending = JSONArray()
+        for ((id, name) in pendingRequests) {
+            pending.put(JSONObject().put("nodeId", id).put("deviceName", name))
         }
+        return JSONObject()
+            .put("running", isRunning)
+            .put("nid", nid)
+            .put("requireApproval", requireApproval)
+            .put("pending", pending)
+            .toString()
+    }
+
+    private fun notifyEvent(kind: String, viewerId: String = "", deviceName: String = "") {
+        val obj = JSONObject().put("kind", kind)
+        if (viewerId.isNotEmpty()) obj.put("viewerId", viewerId)
+        if (deviceName.isNotEmpty()) obj.put("deviceName", deviceName)
+        dispatchEvent(obj.toString())
     }
 
     private fun startForegroundNotification() {
@@ -275,6 +312,7 @@ class ScreenShareService : Service() {
             JSONObject().put("nid", nid).put("requireApproval", requireApproval)))
         val session = startResp.optJSONObject("session") ?: JSONObject()
         SnetCore.appendLog("[screen-share] started session=${session.optString("id")} nid=$nid approval=$requireApproval")
+        notifyEvent("state-changed")
         iceServers = parseIceServers(startResp.optJSONArray("iceServers"))
         eventsThread = Thread({ eventLoop() }, "snet-screen-events").also { it.isDaemon = true; it.start() }
         heartbeatThread = Thread({ heartbeatLoop() }, "snet-screen-hb").also { it.isDaemon = true; it.start() }
@@ -477,6 +515,7 @@ class ScreenShareService : Service() {
                             if (viewerId.isNotEmpty()) {
                                 pendingRequests[viewerId] = name
                                 postViewerRequestNotification(viewerId, name)
+                                notifyEvent("viewer-request", viewerId, name)
                             }
                         }
                         "viewer-request-resolved" -> {
@@ -484,6 +523,7 @@ class ScreenShareService : Service() {
                             if (viewerId.isNotEmpty()) {
                                 pendingRequests.remove(viewerId)
                                 cancelViewerRequestNotification(viewerId)
+                                notifyEvent("viewer-request-resolved", viewerId)
                             }
                         }
                         "viewer-left" -> removePeer(ev.optString("viewerId"))
@@ -498,12 +538,10 @@ class ScreenShareService : Service() {
                 if (stopping.get()) return
                 failures++
                 Log.w(TAG, "events failure $failures: ${t.message}")
-                if (failures >= 5) {
-                    SnetCore.appendLog("[screen-share] signaling lost: ${t.message}")
-                    mainHandler.post { shutdown(true) }
-                    return
+                if (failures == 1 || failures % 10 == 0) {
+                    SnetCore.appendLog("[screen-share] signaling retry ($failures): ${t.message}")
                 }
-                try { Thread.sleep(minOf(3000L, 500L * failures)) } catch (_: InterruptedException) { return }
+                try { Thread.sleep(minOf(5000L, 500L * failures)) } catch (_: InterruptedException) { return }
             }
         }
     }
@@ -512,35 +550,13 @@ class ScreenShareService : Service() {
         var failures = 0
         while (!stopping.get()) {
             try {
-                val status = try { JSONObject(SnetCore.getStatus()) } catch (_: Throwable) { null }
-                var active = true
-                if (status != null) {
-                    active = false
-                    val nets = status.optJSONArray("networks")
-                    if (nets != null) {
-                        for (i in 0 until nets.length()) {
-                            val n = nets.optJSONObject(i) ?: continue
-                            if (n.optString("networkId") == nid) {
-                                active = n.optBoolean("active", false) && n.optString("serverState") != "gone"
-                                break
-                            }
-                        }
-                    }
-                }
-                if (!active) {
-                    SnetCore.appendLog("[screen-share] network inactive; stopping")
-                    mainHandler.post { shutdown(true) }
-                    return
-                }
                 ctlText("POST", "/ctl/screen-share/heartbeat", JSONObject().put("nid", nid))
                 failures = 0
             } catch (t: Throwable) {
                 if (stopping.get()) return
                 failures++
-                if (failures >= 3) {
-                    SnetCore.appendLog("[screen-share] heartbeat lost: ${t.message}")
-                    mainHandler.post { shutdown(true) }
-                    return
+                if (failures == 1 || failures % 10 == 0) {
+                    SnetCore.appendLog("[screen-share] heartbeat retry ($failures): ${t.message}")
                 }
             }
             try { Thread.sleep(6000) } catch (_: InterruptedException) { return }
@@ -705,8 +721,7 @@ class ScreenShareService : Service() {
     private fun shutdown(sendStop: Boolean) {
         if (!stopping.compareAndSet(false, true)) return
         isRunning = false
-        try { screenOffReceiver?.let { unregisterReceiver(it) } } catch (_: Throwable) {}
-        screenOffReceiver = null
+        if (currentInstance === this) currentInstance = null
         eventsThread?.interrupt()
         heartbeatThread?.interrupt()
         adaptiveThread?.interrupt()
@@ -733,6 +748,7 @@ class ScreenShareService : Service() {
         try { eglBase?.release() } catch (_: Throwable) {}
         capturer = null; videoTrack = null; videoSource = null; surfaceHelper = null; factory = null; eglBase = null
         try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Throwable) {}
+        notifyEvent("state-changed")
         if (sendStop) stopSelf()
     }
 
