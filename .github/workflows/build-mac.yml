@@ -253,6 +253,29 @@ jobs:
             hdiutil create -volname "Snet Installer" -srcfolder "$STAGE" -ov -format UDZO "$DMG_NAME"
           fi
 
+      - name: Optimize DMG compression
+        working-directory: ./desktop-mac-v3/build
+        run: |
+          set -euo pipefail
+          DMG_NAME="Snet-v${{ steps.vars.outputs.VERSION }}-mac.dmg"
+          test -f "$DMG_NAME"
+          ORIG_SIZE=$(stat -f%z "$DMG_NAME")
+          # Try LZFSE/LZMA-compressed read-only UDIF images and keep whichever
+          # verifies and is smaller than the original UDZO image.
+          for fmt in ULFO ULMO; do
+            OUT="/tmp/snet-dmg-$fmt.dmg"
+            rm -f "$OUT"
+            if hdiutil convert "$DMG_NAME" -format "$fmt" -o "$OUT" >/dev/null 2>&1 && hdiutil verify "$OUT" >/dev/null 2>&1; then
+              NEW_SIZE=$(stat -f%z "$OUT")
+              if [ "$NEW_SIZE" -lt "$ORIG_SIZE" ]; then
+                cp "$OUT" "$DMG_NAME"
+                ORIG_SIZE="$NEW_SIZE"
+                echo "DMG compression: $fmt ($NEW_SIZE bytes)"
+              fi
+            fi
+            rm -f "$OUT"
+          done
+
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:

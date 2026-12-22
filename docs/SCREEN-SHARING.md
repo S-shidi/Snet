@@ -54,3 +54,9 @@
 - “立即停止”点击后提示条立即进入“关闭中…”状态；原生服务立即标记停止并异步完成采集/信令/通知清理与服务端停止，提示条快速消失且不被成员缓存重新显示。
 - Android 14 单应用共享：处理 `onCapturedContentResize` / `onCapturedContentVisibilityChanged`，按被共享应用实际内容尺寸调整虚拟显示与输出比例。
 - 共享提示条显示当前观看信息：无观看时显示“暂无成员观看”，有观看时显示人数与设备名，并随加入/离开即时更新。
+
+## v1.6.0-test8 打包优化
+
+- Android 仅保留 arm64-v8a WebRTC 原生库，Go 库裁剪调试符号，APK 原生库压缩存储。
+- macOS DMG 在签名与校验保持完整的前提下尝试更小压缩格式；不拆分架构。
+- Windows NSIS 安装包启用 solid LZMA 配置（本轮不发布 Windows 包）。
