@@ -133,6 +133,10 @@ class ScreenShareService : Service() {
     private var displayListener: DisplayManager.DisplayListener? = null
     @Volatile private var targetShortEdge = 720
     @Volatile private var lastDisplaySpecKey = ""
+    @Volatile private var lastCaptureKey = ""
+    private val displayChangeRunnable = Runnable {
+        Thread({ applyDisplayFormat(targetShortEdge) }, "snet-screen-display").start()
+    }
     private data class DisplaySpec(val captureW: Int, val captureH: Int, val outW: Int, val outH: Int)
 
     private var eglBase: EglBase? = null
@@ -290,12 +294,14 @@ class ScreenShareService : Service() {
         source.setIsScreencast(true)
         val spec = computeDisplaySpec(targetShortEdge)
         lastDisplaySpecKey = specKey(spec)
+        lastCaptureKey = "${spec.captureW}x${spec.captureH}"
         adaptOutput(spec.outW, spec.outH, 30)
 
         val helper = SurfaceTextureHelper.create("SnetScreenShare", egl.eglBaseContext)
         surfaceHelper = helper
         val cb = object : MediaProjection.Callback() {
             override fun onStop() {
+                SnetCore.appendLog("[screen-share] projection stopped by system")
                 if (!stopping.get()) mainHandler.post { shutdown(true) }
             }
         }
@@ -325,14 +331,6 @@ class ScreenShareService : Service() {
 
     private fun rawDisplaySize(): Pair<Int, Int> {
         try {
-            val wm = getSystemService(WindowManager::class.java)
-            if (wm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val bounds = wm.currentWindowMetrics.bounds
-                if (bounds.width() > 0 && bounds.height() > 0) return Pair(bounds.width(), bounds.height())
-            }
-        } catch (_: Throwable) {
-        }
-        try {
             val dm = getSystemService(DisplayManager::class.java)
             val display = dm?.getDisplay(Display.DEFAULT_DISPLAY)
             if (display != null) {
@@ -342,6 +340,14 @@ class ScreenShareService : Service() {
                 if (metrics.widthPixels > 0 && metrics.heightPixels > 0) {
                     return Pair(metrics.widthPixels, metrics.heightPixels)
                 }
+            }
+        } catch (_: Throwable) {
+        }
+        try {
+            val wm = getSystemService(WindowManager::class.java)
+            if (wm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val bounds = wm.currentWindowMetrics.bounds
+                if (bounds.width() > 0 && bounds.height() > 0) return Pair(bounds.width(), bounds.height())
             }
         } catch (_: Throwable) {
         }
@@ -377,18 +383,28 @@ class ScreenShareService : Service() {
         return DisplaySpec(capW, capH, outW, outH)
     }
 
+    @Synchronized
     private fun applyDisplayFormat(shortEdge: Int) {
         if (stopping.get()) return
         try {
             val spec = computeDisplaySpec(shortEdge)
             val key = specKey(spec)
-            if (key == lastDisplaySpecKey) return
+            val captureKey = "${spec.captureW}x${spec.captureH}"
+            if (key == lastDisplaySpecKey && captureKey == lastCaptureKey) return
+            val rotateCapture = captureKey != lastCaptureKey
             lastDisplaySpecKey = key
-            capturer?.changeCaptureFormat(spec.captureW, spec.captureH, 30)
+            lastCaptureKey = captureKey
             adaptOutput(spec.outW, spec.outH, 30)
-            SnetCore.appendLog("[screen-share] display format -> ${spec.outW}x${spec.outH} (capture ${spec.captureW}x${spec.captureH})")
+            if (rotateCapture) {
+                // Only recreate the VirtualDisplay when the real display's
+                // orientation/size changed. Output-only changes (720p -> 1080p)
+                // must not tear down capture.
+                capturer?.changeCaptureFormat(spec.captureW, spec.captureH, 30)
+            }
+            SnetCore.appendLog("[screen-share] display format -> ${spec.outW}x${spec.outH} (capture ${spec.captureW}x${spec.captureH}, rotate=$rotateCapture)")
         } catch (t: Throwable) {
             Log.w(TAG, "apply display format: ${t.message}")
+            SnetCore.appendLog("[screen-share] display format failed: ${t.message}")
         }
     }
 
@@ -401,7 +417,10 @@ class ScreenShareService : Service() {
                 override fun onDisplayRemoved(displayId: Int) {}
                 override fun onDisplayChanged(displayId: Int) {
                     if (displayId == Display.DEFAULT_DISPLAY && !stopping.get()) {
-                        Thread({ applyDisplayFormat(targetShortEdge) }, "snet-screen-display").start()
+                        // Coalesce bursty mode/refresh/orientation callbacks from
+                        // app switches before touching the VirtualDisplay.
+                        mainHandler.removeCallbacks(displayChangeRunnable)
+                        mainHandler.postDelayed(displayChangeRunnable, 200)
                     }
                 }
             }
@@ -417,6 +436,7 @@ class ScreenShareService : Service() {
             displayListener?.let { displayManager?.unregisterDisplayListener(it) }
         } catch (_: Throwable) {
         }
+        mainHandler.removeCallbacks(displayChangeRunnable)
         displayListener = null
         displayManager = null
     }

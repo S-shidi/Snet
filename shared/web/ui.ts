@@ -1237,8 +1237,6 @@ function isWailsWindows(): boolean {
 
 function renderHeader() {
   refreshNativeScreenShareState();
-  renderScreenShareApprovalBar();
-  renderScreenShareActiveBar();
   const dot = $("#daemon-state") as HTMLElement;
   const ver = $("#app-version") as HTMLElement | null;
   if (ver) {
@@ -4816,10 +4814,11 @@ let nativeScreenShareState: NativeScreenShareState = {
 };
 
 function refreshNativeScreenShareState(): boolean {
+  const before = JSON.stringify(nativeScreenShareState);
   const bridge = (globalThis as any).SnetAndroid;
   if (!isAndroidClient() || !bridge || typeof bridge.getScreenShareState !== "function") {
     nativeScreenShareState = { available: false, running: false, nid: "", requireApproval: true, pending: [] };
-    return false;
+    return JSON.stringify(nativeScreenShareState) !== before;
   }
   try {
     const raw = bridge.getScreenShareState();
@@ -4839,10 +4838,10 @@ function refreshNativeScreenShareState(): boolean {
       requireApproval: obj?.requireApproval !== false,
       pending,
     };
-    return true;
+    return JSON.stringify(nativeScreenShareState) !== before;
   } catch {
     nativeScreenShareState = { available: false, running: false, nid: "", requireApproval: true, pending: [] };
-    return false;
+    return JSON.stringify(nativeScreenShareState) !== before;
   }
 }
 
@@ -4880,52 +4879,38 @@ function pendingScreenShareApproval(): { nid: string; pending: NativeScreenShare
   return null;
 }
 
-function renderScreenShareApprovalBar(): void {
-  const bar = $("#screen-share-approval-bar") as HTMLElement | null;
-  if (!bar) return;
+function screenShareApprovalBannerHTML(nid: string, r: PeersResp | undefined): string {
   const data = pendingScreenShareApproval();
-  if (!data || !data.pending.length) {
-    bar.hidden = true;
-    bar.innerHTML = "";
-    return;
-  }
-  bar.innerHTML = `<div class="screen-share-approval-list">${data.pending.map((p) => {
+  if (!data || data.nid !== nid || !data.pending.length) return "";
+  return data.pending.map((p) => {
     const label = p.deviceName || p.nodeId;
     return `<div class="pending-request-banner screen-share-approval-banner">
       <span class="pending-request-mark">!</span>
       <span class="pending-request-text"><b>${esc(label)}</b> 请求观看你的屏幕，等待你的批准</span>
       <span class="pending-request-actions">
-        <button type="button" class="btn ghost sm" data-share-deny="${esc(data.nid)}" data-viewer-node="${esc(p.nodeId)}">拒绝</button>
-        <button type="button" class="btn sm" data-share-approve="${esc(data.nid)}" data-viewer-node="${esc(p.nodeId)}">同意</button>
+        <button type="button" class="btn ghost sm" data-share-deny="${esc(nid)}" data-viewer-node="${esc(p.nodeId)}">拒绝</button>
+        <button type="button" class="btn sm" data-share-approve="${esc(nid)}" data-viewer-node="${esc(p.nodeId)}">同意</button>
       </span>
     </div>`;
-  }).join("")}</div>`;
-  bar.hidden = false;
+  }).join("");
 }
 
-function renderScreenShareActiveBar(): void {
-  const bar = $("#screen-share-active-bar") as HTMLElement | null;
-  if (!bar) return;
-  if (!isAndroidClient()) {
-    bar.hidden = true;
-    bar.innerHTML = "";
-    return;
-  }
+function screenShareActiveBannerHTML(nid: string, n: NetInfo, _r: PeersResp | undefined): string {
+  if (!isAndroidClient()) return "";
   const active = activeLocalScreenShare();
-  if (!active) {
-    bar.hidden = true;
-    bar.innerHTML = "";
-    return;
-  }
-  bar.innerHTML = `<span class="screen-share-active-text"><span class="screen-share-live-dot"></span>正在共享屏幕：<b>${esc(active.deviceName)}</b>${active.networkName ? ` · ${esc(active.networkName)}` : ""}</span>
-    <button type="button" class="btn sm screen-share-active-stop" data-screen-share-stop="${esc(active.nid)}">停止共享</button>`;
-  bar.hidden = false;
+  if (!active || active.nid !== nid) return "";
+  const netName = n.name || active.networkName || nid;
+  return `<div class="pending-request-banner screen-share-active-banner">
+    <span class="pending-request-mark screen-share-active-mark">●</span>
+    <span class="pending-request-text">正在共享屏幕：<b>${esc(active.deviceName)}</b>${netName ? ` · ${esc(netName)}` : ""}</span>
+    <span class="pending-request-actions">
+      <button type="button" class="btn sm" data-stop-share="${esc(nid)}" data-share-self="1">停止共享</button>
+    </span>
+  </div>`;
 }
 
 function handleNativeScreenShareEvent(_payload?: unknown): void {
   refreshNativeScreenShareState();
-  renderScreenShareApprovalBar();
-  renderScreenShareActiveBar();
   if (detailNid) renderNetworkDetail();
 }
 (globalThis as any).snetOnScreenShareEvent = handleNativeScreenShareEvent;
@@ -5365,9 +5350,7 @@ async function decideScreenShareViewerFromUI(nid: string, nodeId: string, approv
     if (approve) await backend.screenShareApproveViewer?.({ nid, nodeId });
     else await backend.screenShareDenyViewer?.({ nid, nodeId });
     nativeScreenShareState.pending = nativeScreenShareState.pending.filter((p) => p.nodeId !== nodeId);
-    renderScreenShareApprovalBar();
-    renderScreenShareActiveBar();
-    if (detailNid === nid) renderNetworkDetail();
+    if (detailNid) renderNetworkDetail();
     toast(approve ? "已同意观看" : "已拒绝观看");
     await refresh(true);
   } catch (e) {
@@ -5615,9 +5598,15 @@ function serviceSummaryHTML(n: NetInfo, services: NetworkService[] | undefined, 
   if (showShare && share) {
     const shareNode = [...(r?.peers ?? []), ...(r?.self ? [r.self] : [])].find((nd) => nd.id === share.sharerNodeId);
     const shareName = share.sharerName || shareNode?.deviceName || shareNode?.dnsName || share.sharerNodeId;
-    shareRow = `<div class="subnet-route-row screen-share-service-row">
+    const pd = n.relayPath?.peerDirect?.[share.sharerNodeId];
+    const relayReady = (n.relayPath?.relayReady ?? 0) > 0;
+    const directView = effectivePath(pd, relayReady) === "direct";
+    const shareState = directView ? "direct" : "relay";
+    const shareStateLabel = directView ? "直连查看" : "中继查看";
+    shareRow = `<div class="subnet-route-row service-row screen-share-service-row">
       <span class="subnet-route-node service-name" title="${esc(shareName)}">${esc(shareName)}</span>
-      <button type="button" class="screen-share-service-link" data-watch-share="${esc(n.networkId)}" data-share-node="${esc(share.sharerNodeId)}">查看共享屏幕</button>
+      <span class="subnet-route-state ${shareState}" role="img" aria-label="${shareStateLabel}" title="${shareStateLabel}">${arrow}</span>
+      <button type="button" class="subnet-route-cidr service-url screen-share-service-link" data-watch-share="${esc(n.networkId)}" data-share-node="${esc(share.sharerNodeId)}">查看共享屏幕</button>
     </div>`;
   }
   let empty = "";
@@ -6489,6 +6478,8 @@ function networkDetailHTML(n: NetInfo): string {
       </div>
     </div>
   </div>
+  ${screenShareActiveBannerHTML(n.networkId, n, r)}
+  ${screenShareApprovalBannerHTML(n.networkId, r)}
   ${canManage ? pendingBannersHTML(n.networkId, ownerInfo[n.networkId]?.pending) : ""}
   ${cgnatCompactHTML()}
   ${backend.ingressRoutes ? ingressSummaryHTML(n, ingressInfo[n.networkId], canManage, self) : ""}
@@ -6513,6 +6504,7 @@ function pendingDetailHTML(p: NonNullable<DaemonStatus["pendingJoins"]>[number])
 }
 
 function renderNetworkDetail() {
+  refreshNativeScreenShareState();
   const box = $("#net-detail");
   if (!box) return;
   if (detailPendingId) {
@@ -7282,33 +7274,6 @@ function maybeShowOnboarding(): void {
 
 /* ── Event bindings ───────────────────────────────────────────── */
 function bindEvents() {
-  $("#screen-share-approval-bar")?.addEventListener("click", (e) => {
-    const target = e.target as HTMLElement;
-    const approve = target.closest<HTMLButtonElement>("[data-share-approve]");
-    if (approve) {
-      const nid = approve.dataset.shareApprove || "";
-      const nodeId = approve.dataset.viewerNode || "";
-      if (nid && nodeId) void decideScreenShareViewerFromUI(nid, nodeId, true);
-      return;
-    }
-    const deny = target.closest<HTMLButtonElement>("[data-share-deny]");
-    if (deny) {
-      const nid = deny.dataset.shareDeny || "";
-      const nodeId = deny.dataset.viewerNode || "";
-      if (nid && nodeId) void decideScreenShareViewerFromUI(nid, nodeId, false);
-    }
-  });
-  $("#screen-share-active-bar")?.addEventListener("click", (e) => {
-    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-screen-share-stop]");
-    if (!btn) return;
-    const nid = btn.dataset.screenShareStop || "";
-    refreshNativeScreenShareState();
-    if (nativeScreenShareState.running) {
-      void stopScreenShareFromUI(nativeScreenShareState.nid || nid, true);
-    } else if (nid) {
-      void stopScreenShareFromUI(nid, true);
-    }
-  });
   $("#btn-info")?.addEventListener("click", openSettingsModal);
   $("#update-banner-link")?.addEventListener("click", (e) => {
     e.preventDefault();
@@ -7387,13 +7352,9 @@ export async function init(b: Backend) {
   startDesktopDaemonWatch();
   if (isAndroidClient()) {
     refreshNativeScreenShareState();
-    renderScreenShareApprovalBar();
-    renderScreenShareActiveBar();
     setInterval(() => {
       if (document.hidden) return;
-      refreshNativeScreenShareState();
-      renderScreenShareApprovalBar();
-      renderScreenShareActiveBar();
+      if (refreshNativeScreenShareState() && detailNid) renderNetworkDetail();
     }, 1500);
   }
   showStartupState("正在启动 Snet", "正在连接后台服务，请稍候…");

@@ -2822,20 +2822,34 @@ html.wails-macos.screen-viewer-route .screen-viewer-title {
 .screen-share-approval-list { display: grid; gap: 6px; width: 100%; max-width: 860px; }
 .screen-share-approval-bar .pending-request-banner { margin: 0; }
 .feature-approval-hint { margin: -4px 0 0; }
-.subnet-route-row.screen-share-service-row {
+.subnet-route-row.service-row.screen-share-service-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr);
   align-items: center;
-  gap: 12px;
+  gap: 0;
 }
-.screen-share-service-link {
-  border: 0;
-  background: transparent;
-  color: var(--accent2);
-  font: inherit;
+.screen-share-service-row .screen-share-service-link {
+  padding-right: 0;
+  font-family: inherit;
   font-size: 12px;
-  cursor: pointer;
-  padding: 2px 0;
-  white-space: nowrap;
+  color: var(--accent2);
 }
 .screen-share-service-link:hover { text-decoration: underline; }
+.pending-request-banner.screen-share-active-banner {
+  border-color: rgba(245, 158, 11, .5);
+  background: rgba(245, 158, 11, .14);
+  color: #f59e0b;
+}
+.screen-share-active-mark {
+  background: #f59e0b;
+  color: #1b1408;
+  font-size: 9px;
+}
+.screen-share-active-banner .pending-request-text { color: var(--text); }
+.screen-share-active-banner .pending-request-actions .btn {
+  background: rgba(245, 158, 11, .2);
+  border-color: rgba(245, 158, 11, .45);
+  color: #fff7ed;
+}
+.screen-share-approval-banner { margin-bottom: 8px; }
+.screen-share-approval-banner:last-of-type { margin-bottom: 12px; }
