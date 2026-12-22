@@ -189,9 +189,10 @@ type CtlReq struct {
 	Tags        *[]string `json:"tags"`
 	Visibility  *string   `json:"visibility"`
 	// Screen-sharing signaling fields.
-	To      string `json:"to,omitempty"`
-	Kind    string `json:"kind,omitempty"`
-	Payload string `json:"payload,omitempty"`
+	To              string `json:"to,omitempty"`
+	Kind            string `json:"kind,omitempty"`
+	Payload         string `json:"payload,omitempty"`
+	RequireApproval bool   `json:"requireApproval,omitempty"`
 }
 
 // CtlJoinReq is the request body of the join endpoint. An invite link is the
@@ -1174,7 +1175,7 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 			writeCtlErr(w, 400, err)
 			return
 		}
-		resp, err := d.StartScreenShare(req.Nid)
+		resp, err := d.StartScreenShare(req.Nid, req.RequireApproval)
 		if err != nil {
 			writeCtlErr(w, 500, err)
 			return
@@ -1229,6 +1230,32 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 			return
 		}
 		writeCtlJSON(w, 200, resp)
+	})
+
+	mux.HandleFunc("POST /ctl/screen-share/approve-viewer", func(w http.ResponseWriter, r *http.Request) {
+		var req CtlReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.ApproveScreenShareViewer(req.Nid, req.NodeID); err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		w.WriteHeader(204)
+	})
+
+	mux.HandleFunc("POST /ctl/screen-share/deny-viewer", func(w http.ResponseWriter, r *http.Request) {
+		var req CtlReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.DenyScreenShareViewer(req.Nid, req.NodeID); err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		w.WriteHeader(204)
 	})
 
 	mux.HandleFunc("POST /ctl/screen-share/leave", func(w http.ResponseWriter, r *http.Request) {

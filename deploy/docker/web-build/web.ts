@@ -230,8 +230,8 @@ const backend: Backend = {
   async screenShareState(nid: string): Promise<ScreenShareStateResp> {
     return api("/screen-share?nid=" + encodeURIComponent(nid));
   },
-  async screenShareStart(nid: string): Promise<ScreenShareStartResp> {
-    return api("/screen-share/start", jsonPost("/screen-share/start", { nid }));
+  async screenShareStart(nid: string, requireApproval = false): Promise<ScreenShareStartResp> {
+    return api("/screen-share/start", jsonPost("/screen-share/start", { nid, requireApproval: !!requireApproval }));
   },
   async screenShareStop(nid: string): Promise<void> {
     await api("/screen-share/stop", jsonPost("/screen-share/stop", { nid }));
@@ -247,6 +247,45 @@ const backend: Backend = {
   },
   async screenShareLeave(params: { nid: string; nodeId?: string }): Promise<void> {
     await api("/screen-share/leave", jsonPost("/screen-share/leave", params));
+  },
+  async screenShareApproveViewer(params: { nid: string; nodeId: string }): Promise<void> {
+    await api("/screen-share/approve-viewer", jsonPost("/screen-share/approve-viewer", params));
+  },
+  async screenShareDenyViewer(params: { nid: string; nodeId: string }): Promise<void> {
+    await api("/screen-share/deny-viewer", jsonPost("/screen-share/deny-viewer", params));
+  },
+  async openScreenShareViewer(params: { nid: string; nodeId: string }): Promise<void> {
+    if (isAndroidWebView()) {
+      const bridge = (globalThis as any).SnetAndroid;
+      if (bridge && typeof bridge.openScreenShareViewer === "function") {
+        bridge.openScreenShareViewer(params.nid, params.nodeId);
+        return;
+      }
+      throw new Error("当前 Android 客户端不支持独立观看窗口，请更新客户端");
+    }
+    if (isWailsDesktop()) {
+      const res = await fetch("/desktop/screen-share/open", jsonPost("/desktop/screen-share/open", params));
+      if (!res.ok) throw new Error((await res.text()) || "无法打开观看窗口");
+      return;
+    }
+    const url = "/?viewer=screen-share&nid=" + encodeURIComponent(params.nid) + "&sharer=" + encodeURIComponent(params.nodeId);
+    const viewer = window.open(url, "_blank", "popup=yes,width=1100,height=820");
+    if (!viewer) throw new Error("浏览器拦截了新窗口，请允许弹出窗口后重试");
+    try { viewer.focus(); } catch { /* ignore */ }
+  },
+  async closeScreenShareViewer(): Promise<void> {
+    if (isAndroidWebView()) {
+      const bridge = (globalThis as any).SnetAndroid;
+      if (bridge && typeof bridge.closeScreenShareViewer === "function") {
+        bridge.closeScreenShareViewer();
+        return;
+      }
+    }
+    if (isWailsDesktop()) {
+      try { await fetch("/desktop/screen-share/close", { method: "POST" }); } catch { /* ignore */ }
+      return;
+    }
+    try { window.close(); } catch { /* ignore */ }
   },
   async screenShareSignal(params: ScreenShareSignalReq): Promise<void> {
     await api("/screen-share/signal", jsonPost("/screen-share/signal", params));

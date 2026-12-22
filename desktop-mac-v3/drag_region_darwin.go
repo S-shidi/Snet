@@ -74,3 +74,12 @@ func installMacDragRegion(window unsafe.Pointer) {
 	}
 	C.snetInstallDragRegion(window, C.double(96), C.double(200), C.double(48))
 }
+
+// installMacViewerDragRegion keeps the viewer's back button clear of the
+// traffic lights and leaves the right-side status/count controls interactive.
+func installMacViewerDragRegion(window unsafe.Pointer) {
+	if window == nil {
+		return
+	}
+	C.snetInstallDragRegion(window, C.double(176), C.double(260), C.double(48))
+}

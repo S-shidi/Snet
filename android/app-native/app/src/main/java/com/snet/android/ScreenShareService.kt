@@ -10,12 +10,16 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.hardware.display.DisplayManager
 import android.media.projection.MediaProjection
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.util.DisplayMetrics
 import android.util.Log
+import android.view.Display
+import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import org.json.JSONArray
@@ -39,6 +43,8 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Android MediaProjection -> WebRTC mesh screen sharer.
@@ -52,21 +58,28 @@ class ScreenShareService : Service() {
     companion object {
         private const val TAG = "SnetScreenShare"
         private const val CHANNEL_ID = "snet_screen_share"
+        private const val CHANNEL_REQUEST_ID = "snet_screen_share_requests"
         private const val NOTIFICATION_ID = 0x51A7
+        private const val NOTIFICATION_REQUEST_BASE = 0x5200
         const val ACTION_STOP = "com.snet.android.action.SCREEN_SHARE_STOP"
+        const val ACTION_APPROVE_VIEWER = "com.snet.android.action.SCREEN_SHARE_APPROVE_VIEWER"
+        const val ACTION_DENY_VIEWER = "com.snet.android.action.SCREEN_SHARE_DENY_VIEWER"
         const val EXTRA_NID = "nid"
         const val EXTRA_RESULT_CODE = "resultCode"
         const val EXTRA_RESULT_DATA = "resultData"
+        const val EXTRA_REQUIRE_APPROVAL = "requireApproval"
+        const val EXTRA_VIEWER_ID = "viewerId"
 
         @Volatile
         var isRunning: Boolean = false
             private set
 
-        fun start(context: Context, nid: String, resultCode: Int, data: Intent) {
+        fun start(context: Context, nid: String, resultCode: Int, data: Intent, requireApproval: Boolean = true) {
             val intent = Intent(context, ScreenShareService::class.java).apply {
                 putExtra(EXTRA_NID, nid)
                 putExtra(EXTRA_RESULT_CODE, resultCode)
                 putExtra(EXTRA_RESULT_DATA, data)
+                putExtra(EXTRA_REQUIRE_APPROVAL, requireApproval)
             }
             ContextCompat.startForegroundService(context, intent)
         }
@@ -86,6 +99,13 @@ class ScreenShareService : Service() {
     private val pendingCandidates = ConcurrentHashMap<String, MutableList<IceCandidate>>()
     private var iceServers: List<PeerConnection.IceServer> = emptyList()
     private var nid = ""
+    private var requireApproval = true
+    private val pendingRequests = ConcurrentHashMap<String, String>()
+    private var displayManager: DisplayManager? = null
+    private var displayListener: DisplayManager.DisplayListener? = null
+    @Volatile private var targetShortEdge = 720
+    @Volatile private var lastDisplaySpecKey = ""
+    private data class DisplaySpec(val captureW: Int, val captureH: Int, val outW: Int, val outH: Int)
 
     private var eglBase: EglBase? = null
     private var factory: PeerConnectionFactory? = null
@@ -107,6 +127,26 @@ class ScreenShareService : Service() {
             shutdown(true)
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_APPROVE_VIEWER || intent?.action == ACTION_DENY_VIEWER) {
+            val viewerId = intent.getStringExtra(EXTRA_VIEWER_ID).orEmpty().trim()
+            if (!isRunning || nid.isEmpty() || viewerId.isEmpty()) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            val approve = intent.action == ACTION_APPROVE_VIEWER
+            Thread({
+                try {
+                    val path = if (approve) "/ctl/screen-share/approve-viewer" else "/ctl/screen-share/deny-viewer"
+                    ctlText("POST", path, JSONObject().put("nid", nid).put("nodeId", viewerId))
+                    pendingRequests.remove(viewerId)
+                    cancelViewerRequestNotification(viewerId)
+                } catch (t: Throwable) {
+                    Log.w(TAG, "approval action failed: ${t.message}")
+                    SnetCore.appendLog("[screen-share] approval failed: ${t.message}")
+                }
+            }, "snet-screen-approval").start()
+            return START_STICKY
+        }
         if (isRunning) return START_STICKY
         val shareNid = intent?.getStringExtra(EXTRA_NID)?.trim().orEmpty()
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED) ?: Activity.RESULT_CANCELED
@@ -121,6 +161,7 @@ class ScreenShareService : Service() {
             return START_NOT_STICKY
         }
         nid = shareNid
+        requireApproval = intent?.getBooleanExtra(EXTRA_REQUIRE_APPROVAL, true) ?: true
         startForegroundNotification()
         isRunning = true
         registerScreenOffReceiver()
@@ -164,6 +205,9 @@ class ScreenShareService : Service() {
             val ch = NotificationChannel(CHANNEL_ID, "屏幕共享", NotificationManager.IMPORTANCE_LOW)
             ch.description = "Snet 屏幕共享进行中"
             nm.createNotificationChannel(ch)
+            val req = NotificationChannel(CHANNEL_REQUEST_ID, "屏幕观看审批请求", NotificationManager.IMPORTANCE_HIGH)
+            req.description = "成员请求观看你的屏幕时提醒审批"
+            nm.createNotificationChannel(req)
         }
         val stopIntent = Intent(this, ScreenShareService::class.java).setAction(ACTION_STOP)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
@@ -207,7 +251,9 @@ class ScreenShareService : Service() {
         val track = pcFactory.createVideoTrack("snet-screen", source)
         videoTrack = track
         source.setIsScreencast(true)
-        adaptOutput(1280, 720, 30)
+        val spec = computeDisplaySpec(targetShortEdge)
+        lastDisplaySpecKey = specKey(spec)
+        adaptOutput(spec.outW, spec.outH, 30)
 
         val helper = SurfaceTextureHelper.create("SnetScreenShare", egl.eglBaseContext)
         surfaceHelper = helper
@@ -220,17 +266,163 @@ class ScreenShareService : Service() {
         val cap = ScreenCapturerAndroid(resultData, cb)
         capturer = cap
         cap.initialize(helper, applicationContext, source.capturerObserver)
-        // Capture a full-HD surface and let the WebRTC VideoSource/encoder
-        // downscale to the negotiated 720p default / bandwidth budget.
-        cap.startCapture(1920, 1080, 30)
+        // Match the virtual display to the device's real orientation/aspect
+        // ratio so portrait phones are not letterboxed into a 16:9 stream.
+        cap.startCapture(spec.captureW, spec.captureH, 30)
+        registerDisplayListener()
 
-        val startResp = JSONObject(ctlText("POST", "/ctl/screen-share/start", JSONObject().put("nid", nid)))
+        val startResp = JSONObject(ctlText("POST", "/ctl/screen-share/start",
+            JSONObject().put("nid", nid).put("requireApproval", requireApproval)))
         val session = startResp.optJSONObject("session") ?: JSONObject()
-        SnetCore.appendLog("[screen-share] started session=${session.optString("id")} nid=$nid")
+        SnetCore.appendLog("[screen-share] started session=${session.optString("id")} nid=$nid approval=$requireApproval")
         iceServers = parseIceServers(startResp.optJSONArray("iceServers"))
         eventsThread = Thread({ eventLoop() }, "snet-screen-events").also { it.isDaemon = true; it.start() }
         heartbeatThread = Thread({ heartbeatLoop() }, "snet-screen-hb").also { it.isDaemon = true; it.start() }
         adaptiveThread = Thread({ adaptiveLoop() }, "snet-screen-adapt").also { it.isDaemon = true; it.start() }
+    }
+
+    private fun specKey(s: DisplaySpec): String = "${s.captureW}x${s.captureH}/${s.outW}x${s.outH}"
+
+    private fun round16(v: Int): Int = max(16, ((v + 8) / 16) * 16)
+
+    private fun rawDisplaySize(): Pair<Int, Int> {
+        try {
+            val wm = getSystemService(WindowManager::class.java)
+            if (wm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val bounds = wm.currentWindowMetrics.bounds
+                if (bounds.width() > 0 && bounds.height() > 0) return Pair(bounds.width(), bounds.height())
+            }
+        } catch (_: Throwable) {
+        }
+        try {
+            val dm = getSystemService(DisplayManager::class.java)
+            val display = dm?.getDisplay(Display.DEFAULT_DISPLAY)
+            if (display != null) {
+                val metrics = DisplayMetrics()
+                @Suppress("DEPRECATION")
+                display.getRealMetrics(metrics)
+                if (metrics.widthPixels > 0 && metrics.heightPixels > 0) {
+                    return Pair(metrics.widthPixels, metrics.heightPixels)
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        return Pair(1080, 2400)
+    }
+
+    private fun fitShortEdge(width: Int, height: Int, shortEdge: Int): Pair<Int, Int> {
+        val shortSide = min(width, height).toDouble()
+        if (shortSide <= 0.0) return Pair(720, 1280)
+        val scale = shortEdge / shortSide
+        var ow = width * scale
+        var oh = height * scale
+        val longSide = max(ow, oh)
+        if (longSide > 1920.0) {
+            val shrink = 1920.0 / longSide
+            ow *= shrink
+            oh *= shrink
+        }
+        return Pair(round16(ow.toInt()), round16(oh.toInt()))
+    }
+
+    private fun fitCapture(width: Int, height: Int, maxLong: Int = 1920): Pair<Int, Int> {
+        val longSide = max(width, height).toDouble()
+        if (longSide <= 0.0) return Pair(1080, 1920)
+        val scale = min(1.0, maxLong / longSide)
+        return Pair(round16((width * scale).toInt()), round16((height * scale).toInt()))
+    }
+
+    private fun computeDisplaySpec(shortEdge: Int): DisplaySpec {
+        val (w, h) = rawDisplaySize()
+        val (outW, outH) = fitShortEdge(w, h, shortEdge)
+        val (capW, capH) = fitCapture(w, h)
+        return DisplaySpec(capW, capH, outW, outH)
+    }
+
+    private fun applyDisplayFormat(shortEdge: Int) {
+        if (stopping.get()) return
+        try {
+            val spec = computeDisplaySpec(shortEdge)
+            val key = specKey(spec)
+            if (key == lastDisplaySpecKey) return
+            lastDisplaySpecKey = key
+            capturer?.changeCaptureFormat(spec.captureW, spec.captureH, 30)
+            adaptOutput(spec.outW, spec.outH, 30)
+            SnetCore.appendLog("[screen-share] display format -> ${spec.outW}x${spec.outH} (capture ${spec.captureW}x${spec.captureH})")
+        } catch (t: Throwable) {
+            Log.w(TAG, "apply display format: ${t.message}")
+        }
+    }
+
+    private fun registerDisplayListener() {
+        try {
+            val dm = getSystemService(DisplayManager::class.java) ?: return
+            displayManager = dm
+            val listener = object : DisplayManager.DisplayListener {
+                override fun onDisplayAdded(displayId: Int) {}
+                override fun onDisplayRemoved(displayId: Int) {}
+                override fun onDisplayChanged(displayId: Int) {
+                    if (displayId == Display.DEFAULT_DISPLAY && !stopping.get()) {
+                        Thread({ applyDisplayFormat(targetShortEdge) }, "snet-screen-display").start()
+                    }
+                }
+            }
+            displayListener = listener
+            dm.registerDisplayListener(listener, mainHandler)
+        } catch (t: Throwable) {
+            Log.w(TAG, "display listener: ${t.message}")
+        }
+    }
+
+    private fun unregisterDisplayListener() {
+        try {
+            displayListener?.let { displayManager?.unregisterDisplayListener(it) }
+        } catch (_: Throwable) {
+        }
+        displayListener = null
+        displayManager = null
+    }
+
+    private fun requestNotificationId(viewerId: String): Int {
+        return NOTIFICATION_REQUEST_BASE + (viewerId.hashCode() and 0x0FFF)
+    }
+
+    private fun postViewerRequestNotification(viewerId: String, name: String) {
+        try {
+            val nm = getSystemService(NotificationManager::class.java)
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+            val approveIntent = Intent(this, ScreenShareService::class.java)
+                .setAction(ACTION_APPROVE_VIEWER)
+                .putExtra(EXTRA_VIEWER_ID, viewerId)
+            val denyIntent = Intent(this, ScreenShareService::class.java)
+                .setAction(ACTION_DENY_VIEWER)
+                .putExtra(EXTRA_VIEWER_ID, viewerId)
+            val approvePi = PendingIntent.getService(this, 100 + requestNotificationId(viewerId), approveIntent, flags)
+            val denyPi = PendingIntent.getService(this, 200 + requestNotificationId(viewerId), denyIntent, flags)
+            val openIntent = packageManager.getLaunchIntentForPackage(packageName)
+            val openPi = if (openIntent != null) PendingIntent.getActivity(this, 300 + requestNotificationId(viewerId), openIntent, flags) else null
+            val notif = NotificationCompat.Builder(this, CHANNEL_REQUEST_ID)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("屏幕观看请求")
+                .setContentText("${name.ifEmpty { viewerId }} 请求观看你的屏幕")
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_EVENT)
+                .setAutoCancel(true)
+                .addAction(0, "拒绝", denyPi)
+                .addAction(0, "同意", approvePi)
+                .apply { if (openPi != null) setContentIntent(openPi) }
+                .build()
+            nm.notify(requestNotificationId(viewerId), notif)
+        } catch (t: Throwable) {
+            Log.w(TAG, "viewer request notification: ${t.message}")
+        }
+    }
+
+    private fun cancelViewerRequestNotification(viewerId: String) {
+        try {
+            getSystemService(NotificationManager::class.java)?.cancel(requestNotificationId(viewerId))
+        } catch (_: Throwable) {
+        }
     }
 
     private fun adaptOutput(width: Int, height: Int, fps: Int) {
@@ -279,6 +471,21 @@ class ScreenShareService : Service() {
                     if (seq > eventsAfter) eventsAfter = seq
                     when (ev.optString("kind")) {
                         "signal" -> handleSignal(ev.optString("viewerId"), ev.optString("signalKind"), ev.optString("payload"))
+                        "viewer-request" -> {
+                            val viewerId = ev.optString("viewerId")
+                            val name = ev.optString("deviceName")
+                            if (viewerId.isNotEmpty()) {
+                                pendingRequests[viewerId] = name
+                                postViewerRequestNotification(viewerId, name)
+                            }
+                        }
+                        "viewer-request-resolved" -> {
+                            val viewerId = ev.optString("viewerId")
+                            if (viewerId.isNotEmpty()) {
+                                pendingRequests.remove(viewerId)
+                                cancelViewerRequestNotification(viewerId)
+                            }
+                        }
                         "viewer-left" -> removePeer(ev.optString("viewerId"))
                         "ended" -> {
                             SnetCore.appendLog("[screen-share] ended: ${ev.optString("reason")}")
@@ -351,8 +558,13 @@ class ScreenShareService : Service() {
             val current = peers.values.toList()
             if (current.isEmpty()) continue
             val allConnected = current.all { it.connectionState() == PeerConnection.PeerConnectionState.CONNECTED }
-            if (ticks >= 4 && allConnected) adaptOutput(1920, 1080, 30)
-            else if (!allConnected && ticks % 2 == 0) adaptOutput(1280, 720, 30)
+            if (ticks >= 4 && allConnected && targetShortEdge != 1080) {
+                targetShortEdge = 1080
+                applyDisplayFormat(1080)
+            } else if (!allConnected && ticks % 2 == 0 && targetShortEdge != 720) {
+                targetShortEdge = 720
+                applyDisplayFormat(720)
+            }
         }
     }
 
@@ -498,6 +710,9 @@ class ScreenShareService : Service() {
         eventsThread?.interrupt()
         heartbeatThread?.interrupt()
         adaptiveThread?.interrupt()
+        unregisterDisplayListener()
+        for (viewerId in pendingRequests.keys.toList()) cancelViewerRequestNotification(viewerId)
+        pendingRequests.clear()
         if (sendStop && nid.isNotEmpty()) {
             val stopNid = nid
             Thread({

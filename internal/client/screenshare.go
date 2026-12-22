@@ -14,12 +14,12 @@ func (d *Daemon) ScreenShareState(nid string) (protocol.ScreenShareStateResp, er
 	return snap.api.ScreenShareState(nid, snap.token)
 }
 
-func (d *Daemon) StartScreenShare(nid string) (protocol.ScreenShareStartResp, error) {
+func (d *Daemon) StartScreenShare(nid string, requireApproval bool) (protocol.ScreenShareStartResp, error) {
 	snap, err := d.networkAPISnapshotContext(nil, nid)
 	if err != nil {
 		return protocol.ScreenShareStartResp{}, err
 	}
-	return snap.api.StartScreenShare(nid, snap.token)
+	return snap.api.StartScreenShare(nid, snap.token, requireApproval)
 }
 
 func (d *Daemon) StopScreenShare(nid string) error {
@@ -52,6 +52,22 @@ func (d *Daemon) JoinScreenShare(nid string) (protocol.ScreenShareJoinResp, erro
 		return protocol.ScreenShareJoinResp{}, err
 	}
 	return snap.api.JoinScreenShare(nid, snap.token)
+}
+
+func (d *Daemon) ApproveScreenShareViewer(nid, viewerNodeID string) error {
+	snap, err := d.networkAPISnapshotContext(nil, nid)
+	if err != nil {
+		return err
+	}
+	return snap.api.ApproveScreenShareViewer(nid, snap.token, viewerNodeID)
+}
+
+func (d *Daemon) DenyScreenShareViewer(nid, viewerNodeID string) error {
+	snap, err := d.networkAPISnapshotContext(nil, nid)
+	if err != nil {
+		return err
+	}
+	return snap.api.DenyScreenShareViewer(nid, snap.token, viewerNodeID)
 }
 
 func (d *Daemon) LeaveScreenShare(nid, targetNodeID string) error {

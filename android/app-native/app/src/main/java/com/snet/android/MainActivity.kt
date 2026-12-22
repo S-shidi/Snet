@@ -54,13 +54,16 @@ class MainActivity : AppCompatActivity() {
     @Volatile
     private var pendingLogText: String? = null
     private var pendingShareNid: String = ""
+    private var pendingShareApproval: Boolean = true
     private val screenCaptureLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val nid = pendingShareNid
+        val requireApproval = pendingShareApproval
         pendingShareNid = ""
+        pendingShareApproval = true
         val data = result.data
         if (result.resultCode == Activity.RESULT_OK && data != null && nid.isNotBlank()) {
             try {
-                ScreenShareService.start(this, nid, result.resultCode, data)
+                ScreenShareService.start(this, nid, result.resultCode, data, requireApproval)
             } catch (e: Throwable) {
                 Toast.makeText(this, "启动屏幕共享失败: ${e.message ?: e.javaClass.simpleName}", Toast.LENGTH_LONG).show()
             }
@@ -502,7 +505,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun startScreenShare(nid: String) {
+        fun startScreenShare(nid: String, requireApproval: Boolean) {
             runOnUiThread {
                 val target = nid.trim()
                 if (target.isEmpty()) {
@@ -514,11 +517,13 @@ class MainActivity : AppCompatActivity() {
                     return@runOnUiThread
                 }
                 pendingShareNid = target
+                pendingShareApproval = requireApproval
                 try {
                     val mgr = getSystemService(MediaProjectionManager::class.java)
                     screenCaptureLauncher.launch(mgr.createScreenCaptureIntent())
                 } catch (e: Throwable) {
                     pendingShareNid = ""
+                    pendingShareApproval = true
                     toast("无法请求屏幕录制权限: ${e.message ?: e.javaClass.simpleName}")
                 }
             }
@@ -529,6 +534,27 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 ScreenShareService.stop(this@MainActivity)
                 mainHandler.postDelayed({ webView.evaluateJavascript("window.snetRefresh && window.snetRefresh()", null) }, 400)
+            }
+        }
+
+        @JavascriptInterface
+        fun openScreenShareViewer(nid: String, nodeId: String) {
+            runOnUiThread {
+                val targetNid = nid.trim()
+                val sharer = nodeId.trim()
+                if (targetNid.isEmpty() || sharer.isEmpty()) {
+                    toast("缺少屏幕共享参数")
+                    return@runOnUiThread
+                }
+                try {
+                    val intent = Intent(this@MainActivity, ScreenShareViewerActivity::class.java).apply {
+                        putExtra(ScreenShareViewerActivity.EXTRA_NID, targetNid)
+                        putExtra(ScreenShareViewerActivity.EXTRA_SHARER, sharer)
+                    }
+                    startActivity(intent)
+                } catch (e: Throwable) {
+                    toast("无法打开观看窗口: ${e.message ?: e.javaClass.simpleName}")
+                }
             }
         }
 
@@ -652,13 +678,6 @@ class MainActivity : AppCompatActivity() {
                     apkDownloading.set(false)
                 }
             }.start()
-        }
-    }
-
-    override fun onStop() {
-        super.onStop()
-        if (!isChangingConfigurations && ScreenShareService.isRunning) {
-            ScreenShareService.stop(this)
         }
     }
 

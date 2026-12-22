@@ -247,16 +247,19 @@ export type ScreenShareInfo = {
   startedAt: number;
   viewerCount: number;
   maxViewers: number;
+  requireApproval?: boolean;
   viewers?: ScreenShareViewer[];
+  pendingViewers?: ScreenShareViewer[];
 };
 export type ScreenShareStateResp = { disabled?: boolean; share?: ScreenShareInfo };
 export type ScreenShareStartResp = { session: ScreenShareInfo; iceServers?: ICEServer[]; iceTtl?: number };
-export type ScreenShareJoinResp = { session: ScreenShareInfo; iceServers?: ICEServer[]; iceTtl?: number };
+export type ScreenShareJoinResp = { status?: string; session: ScreenShareInfo; iceServers?: ICEServer[]; iceTtl?: number };
 export type ScreenShareICEResp = { iceServers?: ICEServer[]; iceTtl?: number };
 export type ScreenShareEvent = {
   seq: number;
   kind: string;
   viewerId?: string;
+  deviceName?: string;
   signalKind?: string;
   payload?: string;
   reason?: string;
@@ -365,12 +368,16 @@ export interface Backend {
   updateSettings(params: { nid: string; name: string; subnet: string; approvalRequired: boolean | null; dnsLabel?: string; dnsEnabled?: boolean | null }): Promise<void>;
   /** Android screen sharing (ephemeral WebRTC mesh, max 4 viewers). */
   screenShareState?(nid: string): Promise<ScreenShareStateResp>;
-  screenShareStart?(nid: string): Promise<ScreenShareStartResp>;
+  screenShareStart?(nid: string, requireApproval?: boolean): Promise<ScreenShareStartResp>;
   screenShareStop?(nid: string): Promise<void>;
   screenShareHeartbeat?(nid: string): Promise<void>;
   screenShareICE?(nid: string): Promise<ScreenShareICEResp>;
   screenShareJoin?(nid: string): Promise<ScreenShareJoinResp>;
   screenShareLeave?(params: { nid: string; nodeId?: string }): Promise<void>;
+  screenShareApproveViewer?(params: { nid: string; nodeId: string }): Promise<void>;
+  screenShareDenyViewer?(params: { nid: string; nodeId: string }): Promise<void>;
+  openScreenShareViewer?(params: { nid: string; nodeId: string }): Promise<void>;
+  closeScreenShareViewer?(): Promise<void>;
   screenShareSignal?(params: ScreenShareSignalReq): Promise<void>;
   screenShareEvents?(nid: string, after: number, wait?: number, signal?: AbortSignal): Promise<ScreenShareEvent[]>;
   setScreenShareEnabled?(params: { nid: string; enabled: boolean }): Promise<void>;

@@ -558,9 +558,10 @@ func (c *apiClient) ScreenShareState(nid, token string) (protocol.ScreenShareSta
 	return out, err
 }
 
-func (c *apiClient) StartScreenShare(nid, token string) (protocol.ScreenShareStartResp, error) {
+func (c *apiClient) StartScreenShare(nid, token string, requireApproval bool) (protocol.ScreenShareStartResp, error) {
 	var out protocol.ScreenShareStartResp
-	err := c.do(http.MethodPost, "/api/v1/networks/"+nid+"/screen-share", token, nil, &out)
+	err := c.do(http.MethodPost, "/api/v1/networks/"+nid+"/screen-share", token,
+		protocol.ScreenShareStartReq{RequireApproval: requireApproval}, &out)
 	return out, err
 }
 
@@ -587,6 +588,16 @@ func (c *apiClient) JoinScreenShare(nid, token string) (protocol.ScreenShareJoin
 func (c *apiClient) LeaveScreenShare(nid, token, targetNodeID string) error {
 	path := "/api/v1/networks/" + nid + "/screen-share/viewers/" + targetNodeID
 	return c.do(http.MethodDelete, path, token, nil, nil)
+}
+
+func (c *apiClient) ApproveScreenShareViewer(nid, token, targetNodeID string) error {
+	path := "/api/v1/networks/" + nid + "/screen-share/viewers/" + targetNodeID + "/approve"
+	return c.do(http.MethodPost, path, token, nil, nil)
+}
+
+func (c *apiClient) DenyScreenShareViewer(nid, token, targetNodeID string) error {
+	path := "/api/v1/networks/" + nid + "/screen-share/viewers/" + targetNodeID + "/deny"
+	return c.do(http.MethodPost, path, token, nil, nil)
 }
 
 func (c *apiClient) ScreenShareSignal(nid, token string, req protocol.ScreenShareSignalReq) error {

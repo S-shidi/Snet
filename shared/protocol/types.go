@@ -442,6 +442,9 @@ type PeersResp struct {
 // not counted). One active session per network is allowed in phase one.
 const ScreenShareMaxViewers = 4
 
+// ScreenShareMaxPendingViewers bounds the approval queue for one session.
+const ScreenShareMaxPendingViewers = 8
+
 // ICEServer is the standard WebRTC RTCIceServer shape returned to clients.
 type ICEServer struct {
 	URLs       []string `json:"urls"`
@@ -458,14 +461,22 @@ type ScreenShareViewer struct {
 
 // ScreenShareInfo describes the active ephemeral screen-share session.
 type ScreenShareInfo struct {
-	ID           string              `json:"id"`
-	NetworkID    string              `json:"networkId"`
-	SharerNodeID string              `json:"sharerNodeId"`
-	SharerName   string              `json:"sharerName,omitempty"`
-	StartedAt    int64               `json:"startedAt"`
-	ViewerCount  int                 `json:"viewerCount"`
-	MaxViewers   int                 `json:"maxViewers"`
-	Viewers      []ScreenShareViewer `json:"viewers,omitempty"`
+	ID              string              `json:"id"`
+	NetworkID       string              `json:"networkId"`
+	SharerNodeID    string              `json:"sharerNodeId"`
+	SharerName      string              `json:"sharerName,omitempty"`
+	StartedAt       int64               `json:"startedAt"`
+	ViewerCount     int                 `json:"viewerCount"`
+	MaxViewers      int                 `json:"maxViewers"`
+	RequireApproval bool                `json:"requireApproval,omitempty"`
+	Viewers         []ScreenShareViewer `json:"viewers,omitempty"`
+	// PendingViewers is only populated for the sharer device.
+	PendingViewers []ScreenShareViewer `json:"pendingViewers,omitempty"`
+}
+
+// ScreenShareStartReq controls how an Android sharer starts a session.
+type ScreenShareStartReq struct {
+	RequireApproval bool `json:"requireApproval,omitempty"`
 }
 
 // ScreenShareStartResp is returned when an Android sharer starts a session.
@@ -476,10 +487,14 @@ type ScreenShareStartResp struct {
 }
 
 // ScreenShareJoinResp is returned when a member joins as a viewer.
+// Status is "approved" for an immediate viewer slot (or an already-approved
+// viewer) and "pending" while waiting for the sharer's approval; pending
+// responses carry no ICE servers.
 type ScreenShareJoinResp struct {
+	Status    string          `json:"status,omitempty"`
 	Session   ScreenShareInfo `json:"session"`
-	ICEServer []ICEServer     `json:"iceServers"`
-	ICETTL    int             `json:"iceTtl"`
+	ICEServer []ICEServer     `json:"iceServers,omitempty"`
+	ICETTL    int             `json:"iceTtl,omitempty"`
 }
 
 // ScreenShareStateResp is returned by the current-session query.
@@ -509,6 +524,7 @@ type ScreenShareEvent struct {
 	Seq        int64  `json:"seq"`
 	Kind       string `json:"kind"`
 	ViewerID   string `json:"viewerId,omitempty"`
+	DeviceName string `json:"deviceName,omitempty"`
 	SignalKind string `json:"signalKind,omitempty"`
 	Payload    string `json:"payload,omitempty"`
 	Reason     string `json:"reason,omitempty"`

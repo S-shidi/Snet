@@ -317,6 +317,27 @@ func (p *ctlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
+	if r.URL.Path == "/desktop/screen-share/open" && r.Method == http.MethodPost {
+		var req struct {
+			NID    string `json:"nid"`
+			NodeID string `json:"nodeId"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "请求格式错误", http.StatusBadRequest)
+			return
+		}
+		if err := p.service.OpenScreenShareWindow(req.NID, req.NodeID); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if r.URL.Path == "/desktop/screen-share/close" && r.Method == http.MethodPost {
+		p.service.CloseScreenShareWindow()
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if r.URL.Path == "/desktop/upgrade-status" {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(p.service.UpgradeStatus())

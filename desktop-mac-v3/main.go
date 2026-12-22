@@ -71,6 +71,7 @@ func main() {
 			Appearance: application.NSAppearanceNameDarkAqua,
 		},
 	})
+	installScreenShareWindow(app, window)
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		log.Printf("Snet: window closing, hiding instead")
 		e.Cancel()
