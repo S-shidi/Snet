@@ -19,10 +19,16 @@ import android.util.Log
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.Inet6Address
+import java.net.URL
+import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Owns the Android TUN interface and hands its fd to the gomobile daemon.
@@ -38,6 +44,8 @@ class SnetVpnService : VpnService() {
     private var inactiveChecks = 0
     private var v6Ticks = 0
     private var routeTicks = 0
+    private var requestTicks = 0
+    private val requestPolling = AtomicBoolean(false)
     private var lastRouteSig = ""
     private var lastLocalV6 = ""
     private var activeDNS: Pair<String, String>? = null
@@ -80,12 +88,31 @@ class SnetVpnService : VpnService() {
                     return
                 }
             }
+            requestTicks++
+            if (requestTicks >= 2) {
+                requestTicks = 0
+                if (!activityForeground) pollScreenShareRequests()
+            }
             watchdog.postDelayed(this, 2000)
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
+            ACTION_DENY_SCREEN_REQUEST -> {
+                val nid = intent.getStringExtra(EXTRA_SCREEN_REQUEST_NID).orEmpty().trim()
+                val requestId = intent.getStringExtra(EXTRA_SCREEN_REQUEST_ID).orEmpty().trim()
+                if (nid.isNotEmpty() && requestId.isNotEmpty()) {
+                    cancelScreenRequestNotification(requestId)
+                    Thread({
+                        try {
+                            ctlPost("/ctl/screen-share/requests/deny", JSONObject().put("nid", nid).put("requestId", requestId))
+                        } catch (_: Throwable) {
+                        }
+                    }, "snet-screen-request-deny").start()
+                }
+                return START_STICKY
+            }
             ACTION_DISCONNECT -> {
                 stopVpn()
                 stopSelf()
@@ -550,6 +577,138 @@ class SnetVpnService : VpnService() {
         }
     }
 
+    private fun pollScreenShareRequests() {
+        if (!isRunning || !requestPolling.compareAndSet(false, true)) return
+        Thread({
+            try {
+                val config = File(filesDir, "config.json")
+                if (!config.exists()) return@Thread
+                val networks = JSONObject(config.readText()).optJSONObject("networks") ?: return@Thread
+                val activeNids = ArrayList<String>()
+                val keys = networks.keys()
+                while (keys.hasNext()) {
+                    val nid = keys.next()
+                    val net = networks.optJSONObject(nid) ?: continue
+                    if (net.optBoolean("active", true) && net.optString("ip", "").isNotBlank()) activeNids.add(nid)
+                }
+                val current = HashSet<String>()
+                for (nid in activeNids) {
+                    try {
+                        val raw = ctlGet("/ctl/screen-share/requests?nid=" + URLEncoder.encode(nid, "UTF-8"))
+                        val obj = JSONObject(raw)
+                        val incoming = obj.optJSONArray("incoming") ?: JSONArray()
+                        for (i in 0 until incoming.length()) {
+                            val req = incoming.optJSONObject(i) ?: continue
+                            val id = req.optString("id").trim()
+                            if (id.isEmpty()) continue
+                            current.add(id)
+                            if (!shownRequestNotifications.containsKey(id)) {
+                                shownRequestNotifications[id] = nid
+                                postScreenRequestNotification(nid, id, req.optString("requesterName").ifEmpty { req.optString("requesterNodeId") })
+                            }
+                        }
+                    } catch (_: Throwable) {
+                    }
+                }
+                for ((id, _) in shownRequestNotifications) {
+                    if (!current.contains(id)) {
+                        cancelScreenRequestNotification(id)
+                    }
+                }
+            } finally {
+                requestPolling.set(false)
+            }
+        }, "snet-screen-request-poll").start()
+    }
+
+    private fun channelIdForRequests(): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = getSystemService(NotificationManager::class.java)
+            val channel = NotificationChannel(CHANNEL_SCREEN_REQUEST, "查看屏幕请求", NotificationManager.IMPORTANCE_HIGH)
+            channel.description = "成员请求查看你的屏幕"
+            manager.createNotificationChannel(channel)
+        }
+        return CHANNEL_SCREEN_REQUEST
+    }
+
+    private fun requestNotificationId(requestId: String): Int = NOTIFICATION_SCREEN_REQUEST_BASE + (requestId.hashCode() and 0x0FFF)
+
+    private fun postScreenRequestNotification(nid: String, requestId: String, name: String) {
+        try {
+            val manager = getSystemService(NotificationManager::class.java)
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+            val open = PendingIntent.getActivity(
+                this,
+                400 + requestNotificationId(requestId),
+                Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                flags
+            )
+            val deny = PendingIntent.getService(
+                this,
+                500 + requestNotificationId(requestId),
+                Intent(this, SnetVpnService::class.java)
+                    .setAction(ACTION_DENY_SCREEN_REQUEST)
+                    .putExtra(EXTRA_SCREEN_REQUEST_NID, nid)
+                    .putExtra(EXTRA_SCREEN_REQUEST_ID, requestId),
+                flags
+            )
+            val display = name.ifEmpty { "某成员" }
+            val notif = NotificationCompat.Builder(this, channelIdForRequests())
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("查看屏幕请求")
+                .setContentText("$display 请求查看你的屏幕")
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_EVENT)
+                .setAutoCancel(true)
+                .setContentIntent(open)
+                .addAction(0, "拒绝", deny)
+                .addAction(0, "打开", open)
+                .build()
+            manager.notify(requestNotificationId(requestId), notif)
+        } catch (t: Throwable) {
+            Log.w(TAG, "screen request notification: ${t.message}")
+        }
+    }
+
+    private fun cancelScreenRequestNotification(requestId: String) {
+        shownRequestNotifications.remove(requestId)
+        try {
+            getSystemService(NotificationManager::class.java)?.cancel(requestNotificationId(requestId))
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun ctlGet(path: String): String {
+        val conn = URL("http://127.0.0.1:8081$path").openConnection() as HttpURLConnection
+        conn.requestMethod = "GET"
+        conn.connectTimeout = 2500
+        conn.readTimeout = 4000
+        return try {
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) throw IllegalStateException("HTTP $code: $text")
+            text
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun ctlPost(path: String, body: JSONObject) {
+        val conn = URL("http://127.0.0.1:8081$path").openConnection() as HttpURLConnection
+        conn.requestMethod = "POST"
+        conn.connectTimeout = 2500
+        conn.readTimeout = 4000
+        conn.doOutput = true
+        conn.setRequestProperty("Content-Type", "application/json")
+        try {
+            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            if (conn.responseCode !in 200..299) throw IllegalStateException("HTTP ${conn.responseCode}")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     private fun stopVpn() {
         diag("stopVpn")
         watchdog.removeCallbacks(watchdogRunnable)
@@ -612,6 +771,31 @@ class SnetVpnService : VpnService() {
         private const val CTL_PORT = 8081
         private const val ACTION_DISCONNECT = "com.snet.android.action.DISCONNECT"
         private const val ACTION_RESTART = "com.snet.android.action.RESTART"
+        private const val ACTION_DENY_SCREEN_REQUEST = "com.snet.android.action.DENY_SCREEN_REQUEST"
+        private const val EXTRA_SCREEN_REQUEST_NID = "screenRequestNid"
+        private const val EXTRA_SCREEN_REQUEST_ID = "screenRequestId"
+        private const val CHANNEL_SCREEN_REQUEST = "snet_screen_share_requests"
+        private const val NOTIFICATION_SCREEN_REQUEST_BASE = 0x5600
+
+        @Volatile
+        var activityForeground: Boolean = false
+            private set
+
+        private val shownRequestNotifications = ConcurrentHashMap<String, String>()
+
+        fun setActivityForeground(foreground: Boolean, context: Context? = null) {
+            activityForeground = foreground
+            if (foreground && context != null) {
+                try {
+                    val manager = context.getSystemService(NotificationManager::class.java)
+                    for (id in shownRequestNotifications.keys.toList()) {
+                        manager?.cancel(NOTIFICATION_SCREEN_REQUEST_BASE + (id.hashCode() and 0x0FFF))
+                    }
+                    shownRequestNotifications.clear()
+                } catch (_: Throwable) {
+                }
+            }
+        }
 
         @Volatile
         var isRunning: Boolean = false

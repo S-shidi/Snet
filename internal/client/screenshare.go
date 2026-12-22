@@ -56,6 +56,46 @@ func (d *Daemon) JoinScreenShare(nid string) (protocol.ScreenShareJoinResp, erro
 	return snap.api.JoinScreenShare(nid, snap.token)
 }
 
+func (d *Daemon) ScreenShareRequests(nid string) (protocol.ScreenShareRequestsResp, error) {
+	snap, err := d.networkAPISnapshotContext(nil, nid)
+	if err != nil {
+		return protocol.ScreenShareRequestsResp{}, err
+	}
+	return snap.api.ScreenShareRequests(nid, snap.token)
+}
+
+func (d *Daemon) CreateScreenShareRequest(nid, targetNodeID string) (protocol.ScreenShareRequest, error) {
+	snap, err := d.networkAPISnapshotContext(nil, nid)
+	if err != nil {
+		return protocol.ScreenShareRequest{}, err
+	}
+	return snap.api.CreateScreenShareRequest(nid, snap.token, strings.TrimSpace(targetNodeID))
+}
+
+func (d *Daemon) ApproveScreenShareRequest(nid, requestID string) (protocol.ScreenShareStartResp, error) {
+	snap, err := d.networkAPISnapshotContext(nil, nid)
+	if err != nil {
+		return protocol.ScreenShareStartResp{}, err
+	}
+	return snap.api.ApproveScreenShareRequest(nid, snap.token, strings.TrimSpace(requestID))
+}
+
+func (d *Daemon) DenyScreenShareRequest(nid, requestID string) error {
+	snap, err := d.networkAPISnapshotContext(nil, nid)
+	if err != nil {
+		return err
+	}
+	return snap.api.DenyScreenShareRequest(nid, snap.token, strings.TrimSpace(requestID))
+}
+
+func (d *Daemon) CancelScreenShareRequest(nid, requestID string) error {
+	snap, err := d.networkAPISnapshotContext(nil, nid)
+	if err != nil {
+		return err
+	}
+	return snap.api.CancelScreenShareRequest(nid, snap.token, strings.TrimSpace(requestID))
+}
+
 func (d *Daemon) ApproveScreenShareViewer(nid, viewerNodeID string) error {
 	snap, err := d.networkAPISnapshotContext(nil, nid)
 	if err != nil {

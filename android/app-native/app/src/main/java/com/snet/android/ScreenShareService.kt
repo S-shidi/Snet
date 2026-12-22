@@ -68,6 +68,7 @@ class ScreenShareService : Service() {
         const val EXTRA_RESULT_CODE = "resultCode"
         const val EXTRA_RESULT_DATA = "resultData"
         const val EXTRA_REQUIRE_APPROVAL = "requireApproval"
+        const val EXTRA_REQUEST_ID = "requestId"
         const val EXTRA_VIEWER_ID = "viewerId"
 
         @Volatile
@@ -107,13 +108,14 @@ class ScreenShareService : Service() {
             Handler(Looper.getMainLooper()).post { eventListener?.invoke(payload) }
         }
 
-        fun start(context: Context, nid: String, resultCode: Int, data: Intent, requireApproval: Boolean = false) {
+        fun start(context: Context, nid: String, resultCode: Int, data: Intent, requireApproval: Boolean = false, requestId: String = "") {
             lastStartError = ""
             val intent = Intent(context, ScreenShareService::class.java).apply {
                 putExtra(EXTRA_NID, nid)
                 putExtra(EXTRA_RESULT_CODE, resultCode)
                 putExtra(EXTRA_RESULT_DATA, data)
                 putExtra(EXTRA_REQUIRE_APPROVAL, requireApproval)
+                putExtra(EXTRA_REQUEST_ID, requestId)
             }
             ContextCompat.startForegroundService(context, intent)
         }
@@ -144,6 +146,7 @@ class ScreenShareService : Service() {
     private val pendingCandidates = ConcurrentHashMap<String, MutableList<IceCandidate>>()
     private var iceServers: List<PeerConnection.IceServer> = emptyList()
     private var nid = ""
+    private var requestId = ""
     private var requireApproval = false
     private val pendingRequests = ConcurrentHashMap<String, String>()
     private val activeViewers = ConcurrentHashMap<String, String>()
@@ -214,6 +217,7 @@ class ScreenShareService : Service() {
             return START_NOT_STICKY
         }
         nid = shareNid
+        requestId = intent?.getStringExtra(EXTRA_REQUEST_ID)?.trim().orEmpty()
         requireApproval = intent?.getBooleanExtra(EXTRA_REQUIRE_APPROVAL, false) ?: false
         activeViewers.clear()
         pendingRequests.clear()
@@ -223,7 +227,7 @@ class ScreenShareService : Service() {
         notifyEvent("state-changed")
         Thread {
             try {
-                startSharing(resultData)
+                startSharing(resultData, requestId)
             } catch (t: Throwable) {
                 val reason = "启动屏幕共享失败：${t.message ?: t.javaClass.simpleName}"
                 lastStartError = reason
@@ -304,7 +308,7 @@ class ScreenShareService : Service() {
         }
     }
 
-    private fun startSharing(resultData: Intent) {
+    private fun startSharing(resultData: Intent, shareRequestId: String) {
         PeerConnectionFactory.initialize(
             PeerConnectionFactory.InitializationOptions.builder(applicationContext)
                 .setEnableInternalTracer(false)
@@ -360,11 +364,16 @@ class ScreenShareService : Service() {
         cap.startCapture(spec.captureW, spec.captureH, 30)
         registerDisplayListener()
 
-        val startResp = JSONObject(ctlText("POST", "/ctl/screen-share/start",
-            JSONObject().put("nid", nid).put("requireApproval", requireApproval)))
+        val startResp = if (shareRequestId.isNotEmpty()) {
+            JSONObject(ctlText("POST", "/ctl/screen-share/requests/approve",
+                JSONObject().put("nid", nid).put("requestId", shareRequestId)))
+        } else {
+            JSONObject(ctlText("POST", "/ctl/screen-share/start",
+                JSONObject().put("nid", nid).put("requireApproval", requireApproval)))
+        }
         val session = startResp.optJSONObject("session") ?: JSONObject()
         sessionStarted.set(true)
-        SnetCore.appendLog("[screen-share] started session=${session.optString("id")} nid=$nid approval=$requireApproval")
+        SnetCore.appendLog("[screen-share] started session=${session.optString("id")} nid=$nid approval=$requireApproval request=$shareRequestId")
         notifyEvent("state-changed")
         iceServers = parseIceServers(startResp.optJSONArray("iceServers"))
         eventsThread = Thread({ eventLoop() }, "snet-screen-events").also { it.isDaemon = true; it.start() }

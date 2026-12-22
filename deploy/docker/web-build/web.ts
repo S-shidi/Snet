@@ -1,7 +1,7 @@
 /* ── Web adapter: fetch HTTP → shared UI ────────────────────────
  * Thin adapter: provides Backend + auth flow, delegates UI to shared/ui.ts.
  */
-import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq, NetworkCreationPolicy, NetworkService, ScreenShareStateResp, ScreenShareStartResp, ScreenShareICEResp, ScreenShareJoinResp, ScreenShareEvent, ScreenShareSignalReq } from "../../../shared/web/types.js";
+import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq, NetworkCreationPolicy, NetworkService, ScreenShareStateResp, ScreenShareStartResp, ScreenShareICEResp, ScreenShareJoinResp, ScreenShareEvent, ScreenShareSignalReq, ScreenShareRequest, ScreenShareRequestsResp } from "../../../shared/web/types.js";
 import { init, showFirstRunGate } from "../../../shared/web/ui.js";
 import { LEGAL_VERSION, writeLocalLegalAcceptance, clearLocalLegalAcceptance } from "../../../shared/web/legal.js";
 import { initI18n } from "../../../shared/web/i18n.js";
@@ -247,6 +247,28 @@ const backend: Backend = {
   },
   async screenShareLeave(params: { nid: string; nodeId?: string }): Promise<void> {
     await api("/screen-share/leave", { ...jsonPost("/screen-share/leave", params), keepalive: true });
+  },
+  async screenShareRequests(nid: string): Promise<ScreenShareRequestsResp> {
+    return api("/screen-share/requests?nid=" + encodeURIComponent(nid));
+  },
+  async createScreenShareRequest(params: { nid: string; targetNodeId: string }): Promise<ScreenShareRequest> {
+    return api("/screen-share/requests", jsonPost("/screen-share/requests", params));
+  },
+  async approveScreenShareRequest(params: { nid: string; requestId: string }): Promise<ScreenShareStartResp> {
+    if (isAndroidWebView()) {
+      const bridge = (globalThis as any).SnetAndroid;
+      if (bridge && typeof bridge.approveScreenShareRequest === "function") {
+        bridge.approveScreenShareRequest(params.nid, params.requestId);
+        return {} as ScreenShareStartResp;
+      }
+    }
+    return api("/screen-share/requests/approve", jsonPost("/screen-share/requests/approve", params));
+  },
+  async denyScreenShareRequest(params: { nid: string; requestId: string }): Promise<void> {
+    await api("/screen-share/requests/deny", jsonPost("/screen-share/requests/deny", params));
+  },
+  async cancelScreenShareRequest(params: { nid: string; requestId: string }): Promise<void> {
+    await api("/screen-share/requests/cancel", jsonPost("/screen-share/requests/cancel", params));
   },
   async screenShareApproveViewer(params: { nid: string; nodeId: string }): Promise<void> {
     await api("/screen-share/approve-viewer", jsonPost("/screen-share/approve-viewer", params));

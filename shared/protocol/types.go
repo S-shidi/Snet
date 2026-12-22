@@ -232,6 +232,11 @@ type Node struct {
 	// DeviceName is the display name of the bound device (admin views only;
 	// empty when the device never reported a name).
 	DeviceName string `json:"deviceName,omitempty"`
+	// Platform is the client OS kind reported by the device (android,
+	// windows, darwin, linux, ...). Capabilities lists optional interactions
+	// the device supports, e.g. ["screen-share"].
+	Platform     string   `json:"platform,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
 	// DNSName is the node's unique label under the network's .snet domain.
 	// It follows the device name; collisions get a short node-ID suffix.
 	DNSName string `json:"dnsName,omitempty"`
@@ -518,6 +523,43 @@ type ScreenShareSignalReq struct {
 	Payload string `json:"payload"`
 }
 
+// ScreenShareRequest is a pending/terminal request from one member to view an
+// Android member's screen. The sharer only starts after approving the request.
+type ScreenShareRequest struct {
+	ID              string `json:"id"`
+	NetworkID       string `json:"networkId"`
+	TargetNodeID    string `json:"targetNodeId"`
+	TargetName      string `json:"targetName,omitempty"`
+	RequesterNodeID string `json:"requesterNodeId"`
+	RequesterName   string `json:"requesterName,omitempty"`
+	CreatedAt       int64  `json:"createdAt"`
+	ExpiresAt       int64  `json:"expiresAt"`
+	Status          string `json:"status"`
+	Reason          string `json:"reason,omitempty"`
+}
+
+const (
+	ScreenShareRequestPending   = "pending"
+	ScreenShareRequestApproved  = "approved"
+	ScreenShareRequestDenied    = "denied"
+	ScreenShareRequestExpired   = "expired"
+	ScreenShareRequestCancelled = "cancelled"
+	ScreenShareRequestFailed    = "failed"
+	ScreenShareRequestTimeout   = 60 // seconds
+)
+
+// ScreenShareRequestReq asks an Android member to share its screen.
+type ScreenShareRequestReq struct {
+	TargetNodeID string `json:"targetNodeId"`
+}
+
+// ScreenShareRequestsResp lists the caller's incoming pending requests and
+// outgoing requests (including short-lived terminal results).
+type ScreenShareRequestsResp struct {
+	Incoming []ScreenShareRequest `json:"incoming"`
+	Outgoing []ScreenShareRequest `json:"outgoing"`
+}
+
 // ScreenShareEvent is one queued signaling or lifecycle event delivered by
 // the long-poll endpoint. Seq is monotonically increasing per session.
 type ScreenShareEvent struct {
@@ -791,9 +833,11 @@ type DeviceNetwork struct {
 }
 
 type RegisterDeviceReq struct {
-	DeviceID  string `json:"deviceId"`
-	PublicKey string `json:"publicKey"`
-	Name      string `json:"name,omitempty"`
+	DeviceID     string   `json:"deviceId"`
+	PublicKey    string   `json:"publicKey"`
+	Name         string   `json:"name,omitempty"`
+	Platform     string   `json:"platform,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
 	// Fresh asks the server to reject the registration if this deviceId is
 	// already known. Clients set it only immediately after generating a new
 	// random identity, so a (very unlikely) collision is surfaced instead of
@@ -810,7 +854,9 @@ type RecoveryTokenResp struct {
 
 // DeviceNameReq updates the display name of the calling device.
 type DeviceNameReq struct {
-	Name string `json:"name"`
+	Name         string   `json:"name"`
+	Platform     string   `json:"platform,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
 }
 
 // CancelPendingReq identifies the device that wants to withdraw a pending join.

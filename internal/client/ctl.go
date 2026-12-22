@@ -193,6 +193,8 @@ type CtlReq struct {
 	Kind            string `json:"kind,omitempty"`
 	Payload         string `json:"payload,omitempty"`
 	RequireApproval bool   `json:"requireApproval,omitempty"`
+	RequestID       string `json:"requestId,omitempty"`
+	TargetNodeID    string `json:"targetNodeId,omitempty"`
 }
 
 // CtlJoinReq is the request body of the join endpoint. An invite link is the
@@ -1216,6 +1218,70 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 			return
 		}
 		writeCtlJSON(w, 200, resp)
+	})
+
+	mux.HandleFunc("GET /ctl/screen-share/requests", func(w http.ResponseWriter, r *http.Request) {
+		nid := strings.TrimSpace(r.URL.Query().Get("nid"))
+		resp, err := d.ScreenShareRequests(nid)
+		if err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		writeCtlJSON(w, 200, resp)
+	})
+
+	mux.HandleFunc("POST /ctl/screen-share/requests", func(w http.ResponseWriter, r *http.Request) {
+		var req CtlReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		resp, err := d.CreateScreenShareRequest(req.Nid, req.TargetNodeID)
+		if err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		writeCtlJSON(w, 200, resp)
+	})
+
+	mux.HandleFunc("POST /ctl/screen-share/requests/approve", func(w http.ResponseWriter, r *http.Request) {
+		var req CtlReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		resp, err := d.ApproveScreenShareRequest(req.Nid, req.RequestID)
+		if err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		writeCtlJSON(w, 200, resp)
+	})
+
+	mux.HandleFunc("POST /ctl/screen-share/requests/deny", func(w http.ResponseWriter, r *http.Request) {
+		var req CtlReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.DenyScreenShareRequest(req.Nid, req.RequestID); err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		w.WriteHeader(204)
+	})
+
+	mux.HandleFunc("POST /ctl/screen-share/requests/cancel", func(w http.ResponseWriter, r *http.Request) {
+		var req CtlReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.CancelScreenShareRequest(req.Nid, req.RequestID); err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		w.WriteHeader(204)
 	})
 
 	mux.HandleFunc("POST /ctl/screen-share/join", func(w http.ResponseWriter, r *http.Request) {

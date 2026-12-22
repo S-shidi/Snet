@@ -55,15 +55,18 @@ class MainActivity : AppCompatActivity() {
     private var pendingLogText: String? = null
     private var pendingShareNid: String = ""
     private var pendingShareApproval: Boolean = false
+    private var pendingShareRequestId: String = ""
     private val screenCaptureLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val nid = pendingShareNid
         val requireApproval = pendingShareApproval
+        val requestId = pendingShareRequestId
         pendingShareNid = ""
         pendingShareApproval = false
+        pendingShareRequestId = ""
         val data = result.data
         if (result.resultCode == Activity.RESULT_OK && data != null && nid.isNotBlank()) {
             try {
-                ScreenShareService.start(this, nid, result.resultCode, data, requireApproval)
+                ScreenShareService.start(this, nid, result.resultCode, data, requireApproval, requestId)
             } catch (e: Throwable) {
                 Toast.makeText(this, "启动屏幕共享失败: ${e.message ?: e.javaClass.simpleName}", Toast.LENGTH_LONG).show()
             }
@@ -533,6 +536,55 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun approveScreenShareRequest(nid: String, requestId: String) {
+            runOnUiThread {
+                val targetNid = nid.trim()
+                val targetRequest = requestId.trim()
+                if (targetNid.isEmpty() || targetRequest.isEmpty()) {
+                    toast("缺少查看屏幕请求参数")
+                    return@runOnUiThread
+                }
+                if (ScreenShareService.isRunning) {
+                    Thread({
+                        try {
+                            val conn = URL("http://127.0.0.1:8081/ctl/screen-share/requests/approve").openConnection() as HttpURLConnection
+                            conn.requestMethod = "POST"
+                            conn.connectTimeout = 3000
+                            conn.readTimeout = 8000
+                            conn.doOutput = true
+                            conn.setRequestProperty("Content-Type", "application/json")
+                            conn.outputStream.use {
+                                it.write(JSONObject().put("nid", targetNid).put("requestId", targetRequest).toString().toByteArray(Charsets.UTF_8))
+                            }
+                            if (conn.responseCode !in 200..299) {
+                                throw IllegalStateException("HTTP ${conn.responseCode}")
+                            }
+                            conn.disconnect()
+                            runOnUiThread {
+                                toast("已同意查看屏幕请求")
+                                webView.evaluateJavascript("window.snetRefresh && window.snetRefresh()", null)
+                            }
+                        } catch (e: Throwable) {
+                            runOnUiThread { toast("同意查看屏幕请求失败: ${e.message ?: e.javaClass.simpleName}") }
+                        }
+                    }, "snet-share-approve").start()
+                    return@runOnUiThread
+                }
+                pendingShareNid = targetNid
+                pendingShareApproval = false
+                pendingShareRequestId = targetRequest
+                try {
+                    val mgr = getSystemService(MediaProjectionManager::class.java)
+                    screenCaptureLauncher.launch(mgr.createScreenCaptureIntent())
+                } catch (e: Throwable) {
+                    pendingShareNid = ""
+                    pendingShareRequestId = ""
+                    toast("无法请求屏幕录制权限: ${e.message ?: e.javaClass.simpleName}")
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun stopScreenShare() {
             runOnUiThread {
                 ScreenShareService.stop(this@MainActivity)
@@ -686,6 +738,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        SnetVpnService.setActivityForeground(true, this)
         ScreenShareService.setEventListener { payload ->
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
@@ -717,6 +770,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        SnetVpnService.setActivityForeground(false)
         ScreenShareService.setEventListener(null)
         super.onPause()
     }

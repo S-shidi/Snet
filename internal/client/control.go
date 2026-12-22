@@ -352,14 +352,14 @@ func (c *apiClient) Join(nid, code, publicKey, deviceID string) (protocol.JoinRe
 // RegisterDevice records (or refreshes) this device on the server.
 func (c *apiClient) RegisterDevice(deviceID, publicKey, name string) error {
 	return c.do(http.MethodPost, "/api/v1/devices", "",
-		protocol.RegisterDeviceReq{DeviceID: deviceID, PublicKey: publicKey, Name: name}, nil)
+		protocol.RegisterDeviceReq{DeviceID: deviceID, PublicKey: publicKey, Name: name, Platform: PlatformKind(), Capabilities: ClientCapabilities()}, nil)
 }
 
 // RegisterDeviceFresh registers a just-generated identity and asks the server
 // to reject it if the ID is already in use.
 func (c *apiClient) RegisterDeviceFresh(deviceID, publicKey, name string) error {
 	return c.do(http.MethodPost, "/api/v1/devices", "",
-		protocol.RegisterDeviceReq{DeviceID: deviceID, PublicKey: publicKey, Name: name, Fresh: true}, nil)
+		protocol.RegisterDeviceReq{DeviceID: deviceID, PublicKey: publicKey, Name: name, Fresh: true, Platform: PlatformKind(), Capabilities: ClientCapabilities()}, nil)
 }
 
 // EnsureRecoveryToken asks the server for the device-scoped recovery token.
@@ -416,7 +416,7 @@ func (c *apiClient) CancelPending(pendingID, deviceID string) error {
 
 func (c *apiClient) RenameDevice(nid, token, name string) error {
 	return c.do(http.MethodPatch, "/api/v1/networks/"+nid+"/device-name", token,
-		protocol.DeviceNameReq{Name: name}, nil)
+		protocol.DeviceNameReq{Name: name, Platform: PlatformKind(), Capabilities: ClientCapabilities()}, nil)
 }
 
 func (c *apiClient) RenameNetworkDevice(nid, nodeID, token, name string) error {
@@ -592,6 +592,33 @@ func (c *apiClient) LeaveScreenShare(nid, token, targetNodeID string) error {
 	}
 	path := "/api/v1/networks/" + nid + "/screen-share/viewers/" + targetNodeID
 	return c.do(http.MethodDelete, path, token, nil, nil)
+}
+
+func (c *apiClient) ScreenShareRequests(nid, token string) (protocol.ScreenShareRequestsResp, error) {
+	var out protocol.ScreenShareRequestsResp
+	err := c.do(http.MethodGet, "/api/v1/networks/"+nid+"/screen-share/requests", token, nil, &out)
+	return out, err
+}
+
+func (c *apiClient) CreateScreenShareRequest(nid, token, targetNodeID string) (protocol.ScreenShareRequest, error) {
+	var out protocol.ScreenShareRequest
+	err := c.do(http.MethodPost, "/api/v1/networks/"+nid+"/screen-share/requests", token,
+		protocol.ScreenShareRequestReq{TargetNodeID: targetNodeID}, &out)
+	return out, err
+}
+
+func (c *apiClient) ApproveScreenShareRequest(nid, token, requestID string) (protocol.ScreenShareStartResp, error) {
+	var out protocol.ScreenShareStartResp
+	err := c.do(http.MethodPost, "/api/v1/networks/"+nid+"/screen-share/requests/"+requestID+"/approve", token, nil, &out)
+	return out, err
+}
+
+func (c *apiClient) DenyScreenShareRequest(nid, token, requestID string) error {
+	return c.do(http.MethodPost, "/api/v1/networks/"+nid+"/screen-share/requests/"+requestID+"/deny", token, nil, nil)
+}
+
+func (c *apiClient) CancelScreenShareRequest(nid, token, requestID string) error {
+	return c.do(http.MethodDelete, "/api/v1/networks/"+nid+"/screen-share/requests/"+requestID, token, nil, nil)
 }
 
 func (c *apiClient) ApproveScreenShareViewer(nid, token, targetNodeID string) error {

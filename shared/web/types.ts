@@ -221,7 +221,7 @@ export type CreateIngressReq = { targetNodeId: string; domain: string; scheme?: 
 export type NetworkService = { name: string; label: string; targetIp: string; targetNodeId?: string; port?: number; scheme?: "http" | "https"; domain?: string };
 export type IngressEdgeRoute = { id: string; domain: string; upstream: string; scheme: string; port: number };
 
-export type NetNode = { id: string; ip: string; publicKey?: string; deviceId?: string; deviceName?: string; dnsName?: string; online?: boolean; role?: string; natType?: string; allowRelay?: boolean; relayError?: string; endpoint?: string; endpointV6?: string; publicIPv4?: string; publicIPv6?: string; isHub?: boolean; allowIngress?: boolean };
+export type NetNode = { id: string; ip: string; publicKey?: string; deviceId?: string; deviceName?: string; platform?: string; capabilities?: string[]; dnsName?: string; online?: boolean; role?: string; natType?: string; allowRelay?: boolean; relayError?: string; endpoint?: string; endpointV6?: string; publicIPv4?: string; publicIPv6?: string; isHub?: boolean; allowIngress?: boolean };
 export type GatewayInfo = { id: string; name: string; canBeGateway: boolean; reason?: string; joined: boolean; online?: boolean; isHub?: boolean };
 export type WireGuardExport = { nodeId: string; networkId: string; gatewayNodeId?: string; gatewayName?: string; config: string; createdAt: string };
 export type WireGuardConfigResp = { nodeId: string; config: string };
@@ -265,6 +265,19 @@ export type ScreenShareEvent = {
   reason?: string;
 };
 export type ScreenShareSignalReq = { nid: string; to?: string; kind: string; payload: string };
+export type ScreenShareRequest = {
+  id: string;
+  networkId: string;
+  targetNodeId: string;
+  targetName?: string;
+  requesterNodeId: string;
+  requesterName?: string;
+  createdAt: number;
+  expiresAt: number;
+  status: string;
+  reason?: string;
+};
+export type ScreenShareRequestsResp = { incoming?: ScreenShareRequest[]; outgoing?: ScreenShareRequest[] };
 export type CreateResp = { networkId: string; ip: string; pairingCode: string; link: string };
 
 /** Public network-creation policy fetched before showing the create form. */
@@ -374,6 +387,11 @@ export interface Backend {
   screenShareICE?(nid: string): Promise<ScreenShareICEResp>;
   screenShareJoin?(nid: string): Promise<ScreenShareJoinResp>;
   screenShareLeave?(params: { nid: string; nodeId?: string }): Promise<void>;
+  screenShareRequests?(nid: string): Promise<ScreenShareRequestsResp>;
+  createScreenShareRequest?(params: { nid: string; targetNodeId: string }): Promise<ScreenShareRequest>;
+  approveScreenShareRequest?(params: { nid: string; requestId: string }): Promise<ScreenShareStartResp>;
+  denyScreenShareRequest?(params: { nid: string; requestId: string }): Promise<void>;
+  cancelScreenShareRequest?(params: { nid: string; requestId: string }): Promise<void>;
   screenShareApproveViewer?(params: { nid: string; nodeId: string }): Promise<void>;
   screenShareDenyViewer?(params: { nid: string; nodeId: string }): Promise<void>;
   openScreenShareViewer?(params: { nid: string; nodeId: string }): Promise<void>;

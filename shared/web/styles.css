@@ -2853,3 +2853,13 @@ html.wails-macos.screen-viewer-route .screen-viewer-title {
 }
 .screen-share-approval-banner { margin-bottom: 8px; }
 .screen-share-approval-banner:last-of-type { margin-bottom: 12px; }
+
+/* Member interaction actions (screen sharing; extendable for file transfer). */
+.member-card-interactions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 2px;
+}
+.member-interact-btn { display: inline-flex; align-items: center; gap: 5px; }
+.screen-share-request-banner { margin-bottom: 8px; }

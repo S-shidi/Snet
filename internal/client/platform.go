@@ -41,6 +41,16 @@ func PlatformKind() string {
 	return runtime.GOOS
 }
 
+// ClientCapabilities returns the optional member interactions supported by
+// this client build. The server stores and advertises these capabilities so
+// peers can decide which member actions to show.
+func ClientCapabilities() []string {
+	if PlatformKind() == "android" {
+		return []string{"screen-share"}
+	}
+	return nil
+}
+
 // TargetKind returns the hardware target ID embedded at build time, e.g.
 // "wankecloud-s805". It is empty on generic desktop/container builds.
 func TargetKind() string {
