@@ -54,12 +54,12 @@ class MainActivity : AppCompatActivity() {
     @Volatile
     private var pendingLogText: String? = null
     private var pendingShareNid: String = ""
-    private var pendingShareApproval: Boolean = true
+    private var pendingShareApproval: Boolean = false
     private val screenCaptureLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val nid = pendingShareNid
         val requireApproval = pendingShareApproval
         pendingShareNid = ""
-        pendingShareApproval = true
+        pendingShareApproval = false
         val data = result.data
         if (result.resultCode == Activity.RESULT_OK && data != null && nid.isNotBlank()) {
             try {
@@ -526,7 +526,7 @@ class MainActivity : AppCompatActivity() {
                     screenCaptureLauncher.launch(mgr.createScreenCaptureIntent())
                 } catch (e: Throwable) {
                     pendingShareNid = ""
-                    pendingShareApproval = true
+                    pendingShareApproval = false
                     toast("无法请求屏幕录制权限: ${e.message ?: e.javaClass.simpleName}")
                 }
             }

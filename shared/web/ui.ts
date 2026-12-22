@@ -2818,7 +2818,7 @@ async function openNetworkFeatureModal(nid: string, kind: string) {
             <div class="settings-row-title">观看需要审批</div>
             <div class="settings-row-desc">开启后所有观看者（包括 Owner）都需本机同意；同一轮共享内已同意的观看者重新进入观看窗口免重复审批。</div>
           </div>
-          <label class="switch"><input id="feature-require-approval" type="checkbox" ${current ? (activeApproval ? "checked" : "") : "checked"} ${current ? "disabled" : ""} /><span class="slider"></span></label>
+          <label class="switch"><input id="feature-require-approval" type="checkbox" ${current ? (activeApproval ? "checked" : "") : ""} ${current ? "disabled" : ""} /><span class="slider"></span></label>
       </div>${current ? `<p class="hint feature-approval-hint">共享进行中，如需更改审批方式请先停止共享再重新开启。</p>` : ""}` : ""}
       ${kind === "lan-nat" ? `<div class="feature-field">
         <p class="hint">仅转发当前网络已生效的委派路由：<code>${esc((net.lanNatRoutes ?? []).join(", ") || "正在等待委派路由")}</code></p>
@@ -2863,7 +2863,7 @@ async function openNetworkFeatureModal(nid: string, kind: string) {
               closeModal();
               return;
             }
-            const approval = approvalInput?.checked ?? true;
+            const approval = approvalInput?.checked ?? false;
             const bridge = (window as any).SnetAndroid;
             if (want) {
               if (isAndroidClient() && bridge && typeof bridge.startScreenShare === "function") {
@@ -4797,27 +4797,34 @@ function screenShareControlsHTML(n: NetInfo, r: PeersResp | undefined, canManage
 }
 
 type NativeScreenSharePending = { nodeId: string; deviceName?: string };
+type NativeScreenShareViewer = { nodeId: string; deviceName?: string };
 type NativeScreenShareState = {
   available: boolean;
   running: boolean;
   nid: string;
   requireApproval: boolean;
   pending: NativeScreenSharePending[];
+  viewers: NativeScreenShareViewer[];
 };
 
 let nativeScreenShareState: NativeScreenShareState = {
   available: false,
   running: false,
   nid: "",
-  requireApproval: true,
+  requireApproval: false,
   pending: [],
+  viewers: [],
 };
+let screenShareClosingNid = "";
+let screenShareHideNid = "";
+let screenShareHideUntil = 0;
 
 function refreshNativeScreenShareState(): boolean {
   const before = JSON.stringify(nativeScreenShareState);
+  const prev = nativeScreenShareState;
   const bridge = (globalThis as any).SnetAndroid;
   if (!isAndroidClient() || !bridge || typeof bridge.getScreenShareState !== "function") {
-    nativeScreenShareState = { available: false, running: false, nid: "", requireApproval: true, pending: [] };
+    nativeScreenShareState = { available: false, running: false, nid: "", requireApproval: false, pending: [], viewers: [] };
     return JSON.stringify(nativeScreenShareState) !== before;
   }
   try {
@@ -4831,16 +4838,36 @@ function refreshNativeScreenShareState(): boolean {
         pending.push({ nodeId, deviceName: String(item?.deviceName || "") });
       }
     }
-    nativeScreenShareState = {
+    const viewers: NativeScreenShareViewer[] = [];
+    if (Array.isArray(obj?.viewers)) {
+      for (const item of obj.viewers) {
+        const nodeId = String(item?.nodeId || item?.viewerId || "").trim();
+        if (!nodeId) continue;
+        viewers.push({ nodeId, deviceName: String(item?.deviceName || "") });
+      }
+    }
+    const next: NativeScreenShareState = {
       available: true,
       running: !!obj?.running,
       nid: String(obj?.nid || ""),
-      requireApproval: obj?.requireApproval !== false,
+      requireApproval: !!obj?.requireApproval,
       pending,
+      viewers,
     };
-    return JSON.stringify(nativeScreenShareState) !== before;
+    if (next.running) {
+      if (screenShareHideNid && screenShareHideNid === next.nid) screenShareHideNid = "";
+      if (!prev.running && screenShareClosingNid && screenShareClosingNid === next.nid) screenShareClosingNid = "";
+    } else if (prev.running && prev.nid) {
+      // Transition to stopped: keep a short local suppression so stale peers
+      // snapshots cannot make the banner reappear while the stop propagates.
+      screenShareHideNid = prev.nid;
+      screenShareHideUntil = Date.now() + 8000;
+      if (screenShareClosingNid === prev.nid) screenShareClosingNid = "";
+    }
+    nativeScreenShareState = next;
+    return JSON.stringify(next) !== before;
   } catch {
-    nativeScreenShareState = { available: false, running: false, nid: "", requireApproval: true, pending: [] };
+    nativeScreenShareState = { available: false, running: false, nid: "", requireApproval: false, pending: [], viewers: [] };
     return JSON.stringify(nativeScreenShareState) !== before;
   }
 }
@@ -4895,16 +4922,39 @@ function screenShareApprovalBannerHTML(nid: string, r: PeersResp | undefined): s
   }).join("");
 }
 
-function screenShareActiveBannerHTML(nid: string, n: NetInfo, _r: PeersResp | undefined): string {
+function screenShareActiveBannerHTML(nid: string, n: NetInfo, r: PeersResp | undefined): string {
   if (!isAndroidClient()) return "";
+  if (screenShareClosingNid === nid) {
+    return `<div class="pending-request-banner screen-share-active-banner is-closing">
+      <span class="pending-request-mark screen-share-active-mark">●</span>
+      <span class="pending-request-text">正在关闭屏幕共享…</span>
+      <span class="pending-request-actions">
+        <button type="button" class="btn sm" disabled>关闭中…</button>
+      </span>
+    </div>`;
+  }
+  if (screenShareHideNid === nid) {
+    if (Date.now() < screenShareHideUntil) return "";
+    screenShareHideNid = "";
+  }
   const active = activeLocalScreenShare();
   if (!active || active.nid !== nid) return "";
   const netName = n.name || active.networkName || nid;
+  let viewers: NativeScreenShareViewer[] = [];
+  if (nativeScreenShareState.available && nativeScreenShareState.running && nativeScreenShareState.nid === nid) {
+    viewers = nativeScreenShareState.viewers;
+  } else if (r?.screenShare) {
+    viewers = (r.screenShare.viewers ?? []).map((v) => ({ nodeId: v.nodeId, deviceName: v.deviceName || "" }));
+  }
+  const viewerNames = viewers.map((v) => v.deviceName || v.nodeId).filter(Boolean);
+  const watchingText = viewerNames.length
+    ? ` · 当前观看 ${viewerNames.length} 人：${viewerNames.join("、")}`
+    : " · 暂无成员观看";
   return `<div class="pending-request-banner screen-share-active-banner">
     <span class="pending-request-mark screen-share-active-mark">●</span>
-    <span class="pending-request-text">正在共享屏幕：<b>${esc(active.deviceName)}</b>${netName ? ` · ${esc(netName)}` : ""}</span>
+    <span class="pending-request-text">正在共享屏幕：<b>${esc(active.deviceName)}</b>${netName ? ` · ${esc(netName)}` : ""}${esc(watchingText)}</span>
     <span class="pending-request-actions">
-      <button type="button" class="btn sm" data-stop-share="${esc(nid)}" data-share-self="1">停止共享</button>
+      <button type="button" class="btn sm" data-stop-share="${esc(nid)}" data-share-self="1">立即停止</button>
     </span>
   </div>`;
 }
@@ -5332,7 +5382,15 @@ async function stopScreenShareFromUI(nid: string, self: boolean): Promise<void> 
   const bridge = (window as any).SnetAndroid;
   try {
     if (self && isAndroidClient() && bridge && typeof bridge.stopScreenShare === "function") {
+      screenShareClosingNid = nid;
+      screenShareHideNid = "";
+      if (detailNid) renderNetworkDetail();
       bridge.stopScreenShare();
+      window.setTimeout(() => {
+        refreshNativeScreenShareState();
+        if (detailNid) renderNetworkDetail();
+      }, 600);
+      return;
     } else if (backend.screenShareStop) {
       await backend.screenShareStop(nid);
       toast("已停止屏幕共享");

@@ -90,8 +90,9 @@ class ScreenShareService : Service() {
                 return JSONObject()
                     .put("running", false)
                     .put("nid", "")
-                    .put("requireApproval", true)
+                    .put("requireApproval", false)
                     .put("pending", JSONArray())
+                    .put("viewers", JSONArray())
                     .toString()
             }
             return svc.snapshotJson()
@@ -102,7 +103,7 @@ class ScreenShareService : Service() {
             Handler(Looper.getMainLooper()).post { eventListener?.invoke(payload) }
         }
 
-        fun start(context: Context, nid: String, resultCode: Int, data: Intent, requireApproval: Boolean = true) {
+        fun start(context: Context, nid: String, resultCode: Int, data: Intent, requireApproval: Boolean = false) {
             val intent = Intent(context, ScreenShareService::class.java).apply {
                 putExtra(EXTRA_NID, nid)
                 putExtra(EXTRA_RESULT_CODE, resultCode)
@@ -113,9 +114,19 @@ class ScreenShareService : Service() {
         }
 
         fun stop(context: Context) {
+            if (!isRunning) {
+                try { context.stopService(Intent(context, ScreenShareService::class.java)) } catch (_: Throwable) {}
+                return
+            }
+            val intent = Intent(context, ScreenShareService::class.java).setAction(ACTION_STOP)
             try {
-                context.stopService(Intent(context, ScreenShareService::class.java))
+                context.startService(intent)
             } catch (_: Throwable) {
+                try {
+                    ContextCompat.startForegroundService(context, intent)
+                } catch (_: Throwable) {
+                    try { context.stopService(Intent(context, ScreenShareService::class.java)) } catch (_: Throwable) {}
+                }
             }
         }
     }
@@ -127,8 +138,12 @@ class ScreenShareService : Service() {
     private val pendingCandidates = ConcurrentHashMap<String, MutableList<IceCandidate>>()
     private var iceServers: List<PeerConnection.IceServer> = emptyList()
     private var nid = ""
-    private var requireApproval = true
+    private var requireApproval = false
     private val pendingRequests = ConcurrentHashMap<String, String>()
+    private val activeViewers = ConcurrentHashMap<String, String>()
+    @Volatile private var capturedContentW = 0
+    @Volatile private var capturedContentH = 0
+    @Volatile private var capturedContentVisible = true
     private var displayManager: DisplayManager? = null
     private var displayListener: DisplayManager.DisplayListener? = null
     @Volatile private var targetShortEdge = 720
@@ -155,7 +170,7 @@ class ScreenShareService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            shutdown(true)
+            shutdown(true, asyncCleanup = true)
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_APPROVE_VIEWER || intent?.action == ACTION_DENY_VIEWER) {
@@ -193,7 +208,9 @@ class ScreenShareService : Service() {
             return START_NOT_STICKY
         }
         nid = shareNid
-        requireApproval = intent?.getBooleanExtra(EXTRA_REQUIRE_APPROVAL, true) ?: true
+        requireApproval = intent?.getBooleanExtra(EXTRA_REQUIRE_APPROVAL, false) ?: false
+        activeViewers.clear()
+        pendingRequests.clear()
         currentInstance = this
         startForegroundNotification()
         isRunning = true
@@ -225,11 +242,16 @@ class ScreenShareService : Service() {
         for ((id, name) in pendingRequests) {
             pending.put(JSONObject().put("nodeId", id).put("deviceName", name))
         }
+        val viewers = JSONArray()
+        for ((id, name) in activeViewers) {
+            viewers.put(JSONObject().put("nodeId", id).put("deviceName", name))
+        }
         return JSONObject()
             .put("running", isRunning)
             .put("nid", nid)
             .put("requireApproval", requireApproval)
             .put("pending", pending)
+            .put("viewers", viewers)
             .toString()
     }
 
@@ -304,6 +326,19 @@ class ScreenShareService : Service() {
                 SnetCore.appendLog("[screen-share] projection stopped by system")
                 if (!stopping.get()) mainHandler.post { shutdown(true) }
             }
+            override fun onCapturedContentResize(width: Int, height: Int) {
+                if (width <= 0 || height <= 0) return
+                capturedContentW = width
+                capturedContentH = height
+                SnetCore.appendLog("[screen-share] captured content resized ${width}x${height}")
+                mainHandler.removeCallbacks(displayChangeRunnable)
+                mainHandler.postDelayed(displayChangeRunnable, 150)
+            }
+            override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
+                capturedContentVisible = isVisible
+                SnetCore.appendLog("[screen-share] captured content visible=$isVisible")
+                notifyEvent("state-changed")
+            }
         }
         projectionCallback = cb
         val cap = ScreenCapturerAndroid(resultData, cb)
@@ -377,7 +412,9 @@ class ScreenShareService : Service() {
     }
 
     private fun computeDisplaySpec(shortEdge: Int): DisplaySpec {
-        val (w, h) = rawDisplaySize()
+        val cw = capturedContentW
+        val ch = capturedContentH
+        val (w, h) = if (cw > 0 && ch > 0) Pair(cw, ch) else rawDisplaySize()
         val (outW, outH) = fitShortEdge(w, h, shortEdge)
         val (capW, capH) = fitCapture(w, h)
         return DisplaySpec(capW, capH, outW, outH)
@@ -546,7 +583,20 @@ class ScreenShareService : Service() {
                                 notifyEvent("viewer-request-resolved", viewerId)
                             }
                         }
-                        "viewer-left" -> removePeer(ev.optString("viewerId"))
+                        "viewer-joined" -> {
+                            val viewerId = ev.optString("viewerId")
+                            if (viewerId.isNotEmpty()) {
+                                activeViewers[viewerId] = ev.optString("deviceName").ifEmpty { viewerId }
+                                notifyEvent("state-changed")
+                            }
+                        }
+                        "viewer-left" -> {
+                            val viewerId = ev.optString("viewerId")
+                            removePeer(viewerId)
+                            if (viewerId.isNotEmpty() && activeViewers.remove(viewerId) != null) {
+                                notifyEvent("state-changed")
+                            }
+                        }
                         "ended" -> {
                             SnetCore.appendLog("[screen-share] ended: ${ev.optString("reason")}")
                             mainHandler.post { shutdown(true) }
@@ -738,9 +788,23 @@ class ScreenShareService : Service() {
         }
     }
 
-    private fun shutdown(sendStop: Boolean) {
+    private fun shutdown(sendStop: Boolean, asyncCleanup: Boolean = false) {
         if (!stopping.compareAndSet(false, true)) return
         isRunning = false
+        notifyEvent("stopping")
+        if (asyncCleanup) {
+            try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Throwable) {}
+            Thread({
+                finishShutdown(sendStop)
+                stopSelf()
+            }, "snet-screen-stop").start()
+            return
+        }
+        finishShutdown(sendStop)
+        if (sendStop) stopSelf()
+    }
+
+    private fun finishShutdown(sendStop: Boolean) {
         if (currentInstance === this) currentInstance = null
         eventsThread?.interrupt()
         heartbeatThread?.interrupt()
@@ -748,6 +812,7 @@ class ScreenShareService : Service() {
         unregisterDisplayListener()
         for (viewerId in pendingRequests.keys.toList()) cancelViewerRequestNotification(viewerId)
         pendingRequests.clear()
+        activeViewers.clear()
         if (sendStop && nid.isNotEmpty()) {
             val stopNid = nid
             Thread({
@@ -755,7 +820,7 @@ class ScreenShareService : Service() {
                     ctlText("POST", "/ctl/screen-share/stop", JSONObject().put("nid", stopNid))
                 } catch (_: Throwable) {
                 }
-            }, "snet-screen-stop").start()
+            }, "snet-screen-stop-api").start()
         }
         for (id in peers.keys.toList()) removePeer(id)
         try { capturer?.stopCapture() } catch (_: Throwable) {}
@@ -769,7 +834,6 @@ class ScreenShareService : Service() {
         capturer = null; videoTrack = null; videoSource = null; surfaceHelper = null; factory = null; eglBase = null
         try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Throwable) {}
         notifyEvent("state-changed")
-        if (sendStop) stopSelf()
     }
 
     private fun ctlText(method: String, path: String, body: JSONObject?): String {
