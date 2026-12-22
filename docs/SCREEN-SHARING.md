@@ -25,3 +25,10 @@
 - 服务端使用 `SNET_TURN_SHARED_SECRET`、`SNET_TURN_URLS`、`SNET_TURN_TTL`（默认 3600 秒）。
 - Cell 部署模板中的 coturn 仅使用 `3478/udp+tcp`、`5349/tcp`（TLS）与 `49160-49200/udp` 中继端口段；443 端口仍由协调服务端 ingress 使用。
 - 若直连被防火墙完全阻断，媒体带宽将受 TURN 单会话与并发配额限制，请确保 VPS 上行足以承载共享。
+
+## v1.6.0-test4 更新
+
+- 观看共享改为独立窗口：macOS/Windows 使用独立 Wails 窗口，Web 使用新浏览器窗口，Android 使用独立 `ScreenShareViewerActivity`；不再覆盖原 Snet 主界面。macOS 观看窗口顶部栏增加红绿灯安全区。
+- Android 返回桌面或切到其他 App 时共享继续运行；锁屏/熄屏自动停止。采集尺寸跟随真实屏幕方向与纵横比，竖屏 Android 画面可直接撑满观看窗口高度。
+- Android “更多 → 共享我的屏幕”以开关弹窗交互发起共享，开启共享时默认勾选“观看需要审批”；所有观看者（包括 Owner）都需目标 Android 同意，同一轮共享内已同意的观看者重新进入免重复审批。
+- 目标 Android 在前台显示审批提示条，后台通过系统通知同意/拒绝；被拒绝或超时在观看窗口提示。
