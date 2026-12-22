@@ -68,9 +68,11 @@ class MainActivity : AppCompatActivity() {
             try {
                 ScreenShareService.start(this, nid, result.resultCode, data, requireApproval, requestId)
             } catch (e: Throwable) {
+                notifyScreenShareRequestEvent("request-approval-failed", nid, requestId, "启动屏幕共享失败: ${e.message ?: e.javaClass.simpleName}")
                 Toast.makeText(this, "启动屏幕共享失败: ${e.message ?: e.javaClass.simpleName}", Toast.LENGTH_LONG).show()
             }
         } else if (nid.isNotBlank()) {
+            notifyScreenShareRequestEvent("request-approval-cancelled", nid, requestId)
             Toast.makeText(this, "已取消屏幕录制授权", Toast.LENGTH_SHORT).show()
         }
     }
@@ -240,6 +242,22 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton(R.string.later, null)
             .show()
+    }
+
+    private fun notifyScreenShareRequestEvent(kind: String, nid: String, requestId: String, reason: String = "") {
+        try {
+            val payload = JSONObject().apply {
+                put("kind", kind)
+                if (nid.isNotBlank()) put("nid", nid)
+                if (requestId.isNotBlank()) put("requestId", requestId)
+                if (reason.isNotBlank()) put("reason", reason)
+            }.toString()
+            webView.evaluateJavascript(
+                "window.snetOnScreenShareEvent && window.snetOnScreenShareEvent(" + JSONObject.quote(payload) + ")",
+                null
+            )
+        } catch (_: Throwable) {
+        }
     }
 
     private fun configureWebView() {
@@ -562,10 +580,14 @@ class MainActivity : AppCompatActivity() {
                             conn.disconnect()
                             runOnUiThread {
                                 toast("已同意查看屏幕请求")
+                                notifyScreenShareRequestEvent("request-approved", targetNid, targetRequest)
                                 webView.evaluateJavascript("window.snetRefresh && window.snetRefresh()", null)
                             }
                         } catch (e: Throwable) {
-                            runOnUiThread { toast("同意查看屏幕请求失败: ${e.message ?: e.javaClass.simpleName}") }
+                            runOnUiThread {
+                                notifyScreenShareRequestEvent("request-approval-failed", targetNid, targetRequest, "同意查看屏幕请求失败: ${e.message ?: e.javaClass.simpleName}")
+                                toast("同意查看屏幕请求失败: ${e.message ?: e.javaClass.simpleName}")
+                            }
                         }
                     }, "snet-share-approve").start()
                     return@runOnUiThread
@@ -579,6 +601,7 @@ class MainActivity : AppCompatActivity() {
                 } catch (e: Throwable) {
                     pendingShareNid = ""
                     pendingShareRequestId = ""
+                    notifyScreenShareRequestEvent("request-approval-failed", targetNid, targetRequest, "无法请求屏幕录制权限: ${e.message ?: e.javaClass.simpleName}")
                     toast("无法请求屏幕录制权限: ${e.message ?: e.javaClass.simpleName}")
                 }
             }

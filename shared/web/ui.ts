@@ -4772,34 +4772,6 @@ function screenShareButtonsHTML(_n: NetInfo, _r: PeersResp | undefined, _nd: Net
   return "";
 }
 
-function screenShareControlsHTML(n: NetInfo, r: PeersResp | undefined, _canManage: boolean): string {
-  const share = r?.screenShare;
-  if (!share) return "";
-  const selfId = r?.self?.id || "";
-  const isSelfSharer = !!selfId && selfId === share.sharerNodeId;
-  // The owner view only manages the local device's own share. Another
-  // member's active share is intentionally not surfaced here with a stop
-  // action; network-wide sharing can still be disabled from network settings.
-  if (!isSelfSharer) return "";
-  const viewers = share.viewers ?? [];
-  const stopBtn = `<button type="button" class="btn danger ghost sm" data-stop-share="${esc(n.networkId)}"${isAndroidClient() ? ' data-share-self="1"' : ""}>停止共享</button>`;
-  const viewerList = viewers.map((v) => {
-    const kick = _canManage && v.nodeId !== selfId
-      ? `<button type="button" class="btn ghost sm" data-kick-viewer="${esc(n.networkId)}" data-viewer-node="${esc(v.nodeId)}">移出</button>`
-      : "";
-    return `<span class="screen-share-viewer"><span class="status-dot ok"></span><span>${esc(v.deviceName || v.nodeId)}</span>${kick}</span>`;
-  }).join("");
-  return `<div class="screen-share-panel">
-    <div class="screen-share-panel-head">
-      <span class="screen-share-live-dot"></span>
-      <b>${esc(share.sharerName || share.sharerNodeId)} 正在共享屏幕</b>
-      <span class="pill accent">${share.viewerCount}/${share.maxViewers} 观看</span>
-      <span class="screen-share-panel-actions">${stopBtn}</span>
-    </div>
-    ${viewerList ? `<div class="screen-share-viewers">${viewerList}</div>` : ""}
-  </div>`;
-}
-
 type NativeScreenSharePending = { nodeId: string; deviceName?: string };
 type NativeScreenShareViewer = { nodeId: string; deviceName?: string };
 type NativeScreenShareState = {
@@ -4824,18 +4796,73 @@ let screenShareHideNid = "";
 let screenShareHideUntil = 0;
 let screenShareRequestsByNid: Record<string, ScreenShareRequestsResp> = {};
 let screenShareRequestPolling = false;
+const screenShareRequestSeq: Record<string, number> = {};
+const screenShareRequestProcessing = new Map<string, number>();
+const SCREEN_SHARE_REQUEST_PROCESSING_TTL = 60_000;
+
+function requestProcessingKey(nid: string, requestId: string): string {
+  return `${nid}|${requestId}`;
+}
+
+function markScreenShareRequestProcessing(nid: string, requestId: string): void {
+  screenShareRequestProcessing.set(requestProcessingKey(nid, requestId), Date.now());
+}
+
+function clearScreenShareRequestProcessing(nid: string, requestId?: string): void {
+  if (requestId) {
+    screenShareRequestProcessing.delete(requestProcessingKey(nid, requestId));
+    return;
+  }
+  const prefix = `${nid}|`;
+  for (const key of Array.from(screenShareRequestProcessing.keys())) {
+    if (key.startsWith(prefix)) screenShareRequestProcessing.delete(key);
+  }
+}
+
+function isScreenShareRequestProcessing(nid: string, requestId: string): boolean {
+  const key = requestProcessingKey(nid, requestId);
+  const at = screenShareRequestProcessing.get(key);
+  if (at === undefined) return false;
+  if (Date.now() - at > SCREEN_SHARE_REQUEST_PROCESSING_TTL) {
+    screenShareRequestProcessing.delete(key);
+    return false;
+  }
+  return true;
+}
+
+function removeIncomingScreenShareRequest(nid: string, requestId: string): void {
+  const cur = screenShareRequestsByNid[nid];
+  if (cur) {
+    screenShareRequestsByNid[nid] = { ...cur, incoming: (cur.incoming ?? []).filter((r) => r.id !== requestId) };
+  }
+}
 
 function refreshScreenShareRequests(): void {
-  if (!isAndroidClient() || !backend.screenShareRequests || !status || screenShareRequestPolling) return;
+  if (!isAndroidClient() || !backend.screenShareRequests || !status) return;
   const nets = (status.networks ?? []).filter((n) => n.active !== false && n.serverState !== "gone");
   if (!nets.length) return;
+  if (screenShareRequestPolling) return;
   screenShareRequestPolling = true;
   void Promise.all(nets.map(async (net) => {
+    const seq = (screenShareRequestSeq[net.networkId] || 0) + 1;
+    screenShareRequestSeq[net.networkId] = seq;
     try {
       const resp = await backend.screenShareRequests!(net.networkId);
+      if (screenShareRequestSeq[net.networkId] !== seq) return;
+      const incoming = (resp.incoming ?? []).filter((r) => !isScreenShareRequestProcessing(net.networkId, r.id));
+      // Once the target no longer reports an incoming request, the approval
+      // (or denial/cancel) reached the server; release its local processing
+      // guard so a later retry can show the request again if needed.
+      const incomingIds = new Set((resp.incoming ?? []).map((r) => r.id));
+      for (const key of Array.from(screenShareRequestProcessing.keys())) {
+        if (!key.startsWith(`${net.networkId}|`)) continue;
+        const reqId = key.slice(net.networkId.length + 1);
+        if (!incomingIds.has(reqId)) screenShareRequestProcessing.delete(key);
+      }
       const before = JSON.stringify(screenShareRequestsByNid[net.networkId] ?? null);
-      screenShareRequestsByNid[net.networkId] = resp;
-      if (JSON.stringify(resp) !== before && detailNid === net.networkId) {
+      const next: ScreenShareRequestsResp = { ...resp, incoming };
+      screenShareRequestsByNid[net.networkId] = next;
+      if (JSON.stringify(next) !== before && detailNid === net.networkId) {
         renderNetworkDetail();
       }
     } catch { /* transient daemon/network error */ }
@@ -4843,7 +4870,8 @@ function refreshScreenShareRequests(): void {
 }
 
 function screenShareRequestBannerHTML(nid: string): string {
-  const incoming = screenShareRequestsByNid[nid]?.incoming ?? [];
+  const incoming = (screenShareRequestsByNid[nid]?.incoming ?? [])
+    .filter((req) => !isScreenShareRequestProcessing(nid, req.id));
   if (!incoming.length) return "";
   return incoming.map((req) => `<div class="pending-request-banner screen-share-request-banner">
     <span class="pending-request-mark">!</span>
@@ -5002,7 +5030,17 @@ function handleNativeScreenShareEvent(payload?: unknown): void {
   }
   refreshNativeScreenShareState();
   if (ev?.kind === "start-failed" && ev.reason) {
+    clearScreenShareRequestProcessing(ev.nid || detailNid || "");
+    refreshScreenShareRequests();
     toast(String(ev.reason), "err");
+  }
+  if (ev?.kind === "request-approval-cancelled" || ev?.kind === "request-approval-failed") {
+    clearScreenShareRequestProcessing(String(ev.nid || detailNid || ""), String(ev.requestId || ""));
+    refreshScreenShareRequests();
+    if (ev.reason) toast(String(ev.reason), "err");
+  }
+  if (ev?.kind === "request-approved") {
+    refreshScreenShareRequests();
   }
   if (detailNid) renderNetworkDetail();
 }
@@ -5964,7 +6002,7 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
       ${foot}
     </article>`;
   }).join("");
-  return detailCardHTML({ card: "members", title: "成员", hint: `${list.length} 位`, actions: `<div class="detail-head-actions">${invite}</div>`, body: `<div class="member-grid">${cards}</div>${screenShareControlsHTML(n, r, canManage)}`, className: "member-section" });
+  return detailCardHTML({ card: "members", title: "成员", hint: `${list.length} 位`, actions: `<div class="detail-head-actions">${invite}</div>`, body: `<div class="member-grid">${cards}</div>`, className: "member-section" });
 }
 
 function openRenameDeviceModal(current: string, target?: { nid: string; nodeId: string }) {
@@ -6941,12 +6979,16 @@ function bindNetworkDetailEvents() {
       const requestId = approveRequestEl.dataset.shareRequestApprove || "";
       if (nid && requestId) {
         approveRequestEl.disabled = true;
+        markScreenShareRequestProcessing(nid, requestId);
+        removeIncomingScreenShareRequest(nid, requestId);
+        detailNid && renderNetworkDetail();
         try {
           await backend.approveScreenShareRequest?.({ nid, requestId });
           toast("已同意查看屏幕请求");
           detailNid && renderNetworkDetail();
         } catch (e) {
-          approveRequestEl.disabled = false;
+          clearScreenShareRequestProcessing(nid, requestId);
+          refreshScreenShareRequests();
           toast(`同意失败：${String(e).replace(/^Error:\s*/, "")}`, "err");
         }
       }
@@ -6958,14 +7000,16 @@ function bindNetworkDetailEvents() {
       const requestId = denyRequestEl.dataset.shareRequestDeny || "";
       if (nid && requestId) {
         denyRequestEl.disabled = true;
+        markScreenShareRequestProcessing(nid, requestId);
+        removeIncomingScreenShareRequest(nid, requestId);
+        detailNid && renderNetworkDetail();
         try {
           await backend.denyScreenShareRequest?.({ nid, requestId });
-          const cur = screenShareRequestsByNid[nid];
-          if (cur) screenShareRequestsByNid[nid] = { ...cur, incoming: (cur.incoming ?? []).filter((r) => r.id !== requestId) };
           toast("已拒绝查看屏幕请求");
-          detailNid && renderNetworkDetail();
+          refreshScreenShareRequests();
         } catch (e) {
-          denyRequestEl.disabled = false;
+          clearScreenShareRequestProcessing(nid, requestId);
+          refreshScreenShareRequests();
           toast(`拒绝失败：${String(e).replace(/^Error:\s*/, "")}`, "err");
         }
       }

@@ -2721,13 +2721,6 @@ body.app-booting #header-more { visibility: hidden !important; pointer-events: n
 /* ── Android screen sharing ──────────────────────────────────── */
 .member-share-actions { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px; }
 .member-share-btn { height: 26px; padding: 0 9px; font-size: 12px; }
-.screen-share-panel { margin-top: 12px; padding: 10px 12px; border: 1px solid rgba(245, 158, 11, .35); background: rgba(245, 158, 11, .08); border-radius: 10px; }
-.screen-share-panel-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
-.screen-share-panel-actions { margin-left: auto; }
-.screen-share-live-dot { width: 8px; height: 8px; border-radius: 50%; background: #f59e0b; box-shadow: 0 0 0 3px rgba(245, 158, 11, .2); }
-.screen-share-viewers { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.screen-share-viewer { display: inline-flex; align-items: center; gap: 5px; padding: 3px 6px 3px 8px; border-radius: 8px; background: rgba(255,255,255,.06); font-size: 12px; }
-.screen-share-viewer .btn { height: 22px; padding: 0 7px; font-size: 11px; }
 .screen-viewer-overlay { position: fixed; inset: 0; z-index: 2147483000; display: flex; flex-direction: column; background: #000; color: #fff; }
 .screen-viewer-bar { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: rgba(13, 16, 23, .94); border-bottom: 1px solid rgba(255,255,255,.08); flex: 0 0 auto; }
 .screen-viewer-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
