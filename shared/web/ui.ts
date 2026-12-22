@@ -4770,17 +4770,19 @@ function screenShareButtonsHTML(_n: NetInfo, _r: PeersResp | undefined, _nd: Net
   return "";
 }
 
-function screenShareControlsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolean): string {
+function screenShareControlsHTML(n: NetInfo, r: PeersResp | undefined, _canManage: boolean): string {
   const share = r?.screenShare;
   if (!share) return "";
   const selfId = r?.self?.id || "";
   const isSelfSharer = !!selfId && selfId === share.sharerNodeId;
+  // The owner view only manages the local device's own share. Another
+  // member's active share is intentionally not surfaced here with a stop
+  // action; network-wide sharing can still be disabled from network settings.
+  if (!isSelfSharer) return "";
   const viewers = share.viewers ?? [];
-  const stopBtn = canManage || isSelfSharer
-    ? `<button type="button" class="btn danger ghost sm" data-stop-share="${esc(n.networkId)}"${isSelfSharer && isAndroidClient() ? ' data-share-self="1"' : ""}>停止共享</button>`
-    : "";
+  const stopBtn = `<button type="button" class="btn danger ghost sm" data-stop-share="${esc(n.networkId)}"${isAndroidClient() ? ' data-share-self="1"' : ""}>停止共享</button>`;
   const viewerList = viewers.map((v) => {
-    const kick = canManage && v.nodeId !== selfId
+    const kick = _canManage && v.nodeId !== selfId
       ? `<button type="button" class="btn ghost sm" data-kick-viewer="${esc(n.networkId)}" data-viewer-node="${esc(v.nodeId)}">移出</button>`
       : "";
     return `<span class="screen-share-viewer"><span class="status-dot ok"></span><span>${esc(v.deviceName || v.nodeId)}</span>${kick}</span>`;
@@ -4959,8 +4961,15 @@ function screenShareActiveBannerHTML(nid: string, n: NetInfo, r: PeersResp | und
   </div>`;
 }
 
-function handleNativeScreenShareEvent(_payload?: unknown): void {
+function handleNativeScreenShareEvent(payload?: unknown): void {
+  let ev: any = payload;
+  if (typeof payload === "string") {
+    try { ev = JSON.parse(payload); } catch { ev = null; }
+  }
   refreshNativeScreenShareState();
+  if (ev?.kind === "start-failed" && ev.reason) {
+    toast(String(ev.reason), "err");
+  }
   if (detailNid) renderNetworkDetail();
 }
 (globalThis as any).snetOnScreenShareEvent = handleNativeScreenShareEvent;

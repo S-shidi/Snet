@@ -3,6 +3,8 @@ plugins {
     id 'org.jetbrains.kotlin.android'
 }
 
+def snetVersionName = rootProject.file('../../VERSION').text.trim()
+
 android {
     namespace 'com.snet.android'
     compileSdk 34
@@ -11,8 +13,8 @@ android {
         applicationId 'com.snet.android'
         minSdk 26
         targetSdk 34
-        versionCode 38
-        versionName '1.5.6'
+        versionCode 39
+        versionName snetVersionName
         ndk {
             // The Go AAR is arm64-only; keep WebRTC's other ABI libs out of
             // the APK (saves ~35 MB of unused native code).

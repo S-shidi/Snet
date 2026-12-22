@@ -319,6 +319,12 @@ func (pm *PathManager) UpdatePeersWithContext(peers []protocol.Node, localSubnet
 			// cleared on the next peer refresh.
 			dp.lanAddr = cloneUDPAddr(dp.directAddr)
 		}
+		if dp.lanAddr == nil && dp.directAddr != nil && dp.ready && dp.kind == "lan" &&
+			dp.addr != nil && sameUDPAddr(dp.addr, dp.directAddr) {
+			// Keep an already-confirmed LAN path when local-subnet detection is
+			// unavailable (notably Android behind VpnService).
+			dp.lanAddr = cloneUDPAddr(dp.directAddr)
+		}
 		dp.v6Addr = peerV6Addr(p.DirectEndpointV6)
 		sig := p.DirectEndpoint + "|" + p.DirectEndpointV6 + "|" + strconv.FormatBool(p.Online)
 		if pm.peerSig[key] != sig {
@@ -1772,6 +1778,12 @@ func (pm *PathManager) matchCandidateLocked(dp *directPeer, addr *net.UDPAddr) s
 	}
 	if dp.lanAddr != nil && addr.IP.Equal(dp.lanAddr.IP) {
 		return ""
+	}
+	if dp.lanAddr == nil && dp.directAddr != nil && sameUDPAddr(dp.directAddr, addr) {
+		// Local-subnet enumeration can be unavailable on Android; an exact
+		// match for the peer's advertised direct endpoint is still proof that
+		// the frame arrived over the LAN and must not be dropped as unmatched.
+		return "lan"
 	}
 	if dp.hintIP != nil && addr.IP.Equal(dp.hintIP) {
 		return "public"

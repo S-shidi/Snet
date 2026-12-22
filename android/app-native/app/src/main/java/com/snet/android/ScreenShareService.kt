@@ -75,6 +75,9 @@ class ScreenShareService : Service() {
             private set
 
         @Volatile
+        private var lastStartError: String = ""
+
+        @Volatile
         private var currentInstance: ScreenShareService? = null
 
         @Volatile
@@ -93,6 +96,7 @@ class ScreenShareService : Service() {
                     .put("requireApproval", false)
                     .put("pending", JSONArray())
                     .put("viewers", JSONArray())
+                    .put("error", lastStartError)
                     .toString()
             }
             return svc.snapshotJson()
@@ -104,6 +108,7 @@ class ScreenShareService : Service() {
         }
 
         fun start(context: Context, nid: String, resultCode: Int, data: Intent, requireApproval: Boolean = false) {
+            lastStartError = ""
             val intent = Intent(context, ScreenShareService::class.java).apply {
                 putExtra(EXTRA_NID, nid)
                 putExtra(EXTRA_RESULT_CODE, resultCode)
@@ -133,6 +138,7 @@ class ScreenShareService : Service() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val stopping = AtomicBoolean(false)
+    private val sessionStarted = AtomicBoolean(false)
     private val peers = ConcurrentHashMap<String, PeerConnection>()
     private val remoteSet = ConcurrentHashMap.newKeySet<String>()
     private val pendingCandidates = ConcurrentHashMap<String, MutableList<IceCandidate>>()
@@ -219,8 +225,11 @@ class ScreenShareService : Service() {
             try {
                 startSharing(resultData)
             } catch (t: Throwable) {
+                val reason = "启动屏幕共享失败：${t.message ?: t.javaClass.simpleName}"
+                lastStartError = reason
                 Log.e(TAG, "start sharing failed", t)
                 SnetCore.appendLog("[screen-share] start failed: ${t.javaClass.simpleName}: ${t.message}")
+                notifyEvent("start-failed", reason = reason)
                 mainHandler.post { shutdown(true) }
             }
         }.start()
@@ -252,13 +261,15 @@ class ScreenShareService : Service() {
             .put("requireApproval", requireApproval)
             .put("pending", pending)
             .put("viewers", viewers)
+            .put("error", lastStartError)
             .toString()
     }
 
-    private fun notifyEvent(kind: String, viewerId: String = "", deviceName: String = "") {
+    private fun notifyEvent(kind: String, viewerId: String = "", deviceName: String = "", reason: String = "") {
         val obj = JSONObject().put("kind", kind)
         if (viewerId.isNotEmpty()) obj.put("viewerId", viewerId)
         if (deviceName.isNotEmpty()) obj.put("deviceName", deviceName)
+        if (reason.isNotEmpty()) obj.put("reason", reason)
         dispatchEvent(obj.toString())
     }
 
@@ -352,6 +363,7 @@ class ScreenShareService : Service() {
         val startResp = JSONObject(ctlText("POST", "/ctl/screen-share/start",
             JSONObject().put("nid", nid).put("requireApproval", requireApproval)))
         val session = startResp.optJSONObject("session") ?: JSONObject()
+        sessionStarted.set(true)
         SnetCore.appendLog("[screen-share] started session=${session.optString("id")} nid=$nid approval=$requireApproval")
         notifyEvent("state-changed")
         iceServers = parseIceServers(startResp.optJSONArray("iceServers"))
@@ -813,7 +825,7 @@ class ScreenShareService : Service() {
         for (viewerId in pendingRequests.keys.toList()) cancelViewerRequestNotification(viewerId)
         pendingRequests.clear()
         activeViewers.clear()
-        if (sendStop && nid.isNotEmpty()) {
+        if (sendStop && nid.isNotEmpty() && sessionStarted.getAndSet(false)) {
             val stopNid = nid
             Thread({
                 try {
@@ -824,7 +836,12 @@ class ScreenShareService : Service() {
         }
         for (id in peers.keys.toList()) removePeer(id)
         try { capturer?.stopCapture() } catch (_: Throwable) {}
+        val cb = projectionCallback
+        if (cb != null) {
+            try { capturer?.getMediaProjection()?.unregisterCallback(cb) } catch (_: Throwable) {}
+        }
         try { capturer?.getMediaProjection()?.stop() } catch (_: Throwable) {}
+        projectionCallback = null
         try { capturer?.dispose() } catch (_: Throwable) {}
         try { videoTrack?.dispose() } catch (_: Throwable) {}
         try { videoSource?.dispose() } catch (_: Throwable) {}

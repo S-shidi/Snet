@@ -74,9 +74,9 @@ class SnetVpnService : VpnService() {
                 routeTicks = 0
                 val sig = currentRouteSignature()
                 if (sig != lastRouteSig) {
+                    diag("route/address config changed; rebuilding VPN\nold=${lastRouteSig}\nnew=$sig")
                     lastRouteSig = sig
-                    diag("route/address config changed; rebuilding VPN")
-                    rebuildVpn()
+                    rebuildVpn(sig)
                     return
                 }
             }
@@ -114,6 +114,7 @@ class SnetVpnService : VpnService() {
     private fun startVpn(): Int {
         markStartAttempt()
         diag("startVpn requested")
+        val desiredSig = currentRouteSignature()
         try {
             startForeground(NOTIFICATION_ID, buildNotification())
         } catch (e: Throwable) {
@@ -148,7 +149,10 @@ class SnetVpnService : VpnService() {
         inactiveChecks = 0
         v6Ticks = 0
         routeTicks = 0
-        lastRouteSig = currentRouteSignature()
+        // Keep the signature that triggered this build. Reading the daemon
+        // status immediately after swapping the TUN can transiently miss
+        // peerSubnets and would otherwise trigger an endless rebuild loop.
+        lastRouteSig = desiredSig
         updateLocalIPv6()
         watchdog.removeCallbacks(watchdogRunnable)
         watchdog.postDelayed(watchdogRunnable, 2000)
@@ -162,7 +166,7 @@ class SnetVpnService : VpnService() {
      * rebuilds tunnels; an in-flight /ctl/create or /ctl/join request is not
      * interrupted.
      */
-    private fun rebuildVpn(): Int {
+    private fun rebuildVpn(desiredSig: String = currentRouteSignature()): Int {
         val old = tun ?: return startVpn()
         startForeground(NOTIFICATION_ID, buildNotification())
 
@@ -186,7 +190,7 @@ class SnetVpnService : VpnService() {
         inactiveChecks = 0
         v6Ticks = 0
         routeTicks = 0
-        lastRouteSig = currentRouteSignature()
+        lastRouteSig = desiredSig
         updateLocalIPv6()
         watchdog.removeCallbacks(watchdogRunnable)
         watchdog.postDelayed(watchdogRunnable, 2000)
@@ -252,51 +256,46 @@ class SnetVpnService : VpnService() {
         val dns = configuredDNS()
         activeDNS = dns
         var firstErr: String? = null
-
-        // Preferred builder: base address/routes plus delegated IPv4/IPv6
-        // target-route prefixes. Every entry is validated before addAddress/
-        // addRoute so one malformed delegated prefix cannot poison the TUN.
-        try {
-            val builder = baseBuilder(dns)
-            val added = addConfiguredNetworks(builder)
-            if (added > 0) {
+        val data = configuredNetworkData()
+        // Try the richest configuration first, then progressively drop optional
+        // IPv6/delegated parts. Some Android devices reject an IPv6 address on
+        // a VpnService.Builder with "Cannot set address"; the IPv4 config must
+        // remain fully functional instead of repeatedly rebuilding the TUN.
+        val attempts = listOf(
+            "full" to { b: Builder -> addConfiguredNetworks(b, data, includeV6Addresses = true, includeV6Routes = true) },
+            "ipv4-addresses+all-routes" to { b: Builder -> addConfiguredNetworks(b, data, includeV6Addresses = false, includeV6Routes = true) },
+            "ipv4-only" to { b: Builder -> addConfiguredNetworks(b, data, includeV6Addresses = false, includeV6Routes = false) },
+            "primary-ipv4" to { b: Builder -> if (addPrimaryNetwork(b)) 1 else 0 },
+        )
+        for ((mode, configure) in attempts) {
+            try {
+                val builder = baseBuilder(dns)
+                val added = configure(builder)
+                if (added <= 0) {
+                    diag("TUN establish skipped mode=$mode: no usable addresses")
+                    continue
+                }
                 val pfd = builder.establish()
                 if (pfd != null) {
-                    diag("TUN established (full, addresses=$added, routes=${currentRouteSignature()})")
+                    if (mode == "full") {
+                        diag("TUN established (full, addresses=$added, routes=${currentRouteSignature()})")
+                    } else {
+                        // Log a concise summary, not the full periodic signature.
+                        diag("TUN established ($mode, addresses=$added, routes=${data.second.size})")
+                    }
                     return pfd
                 }
-                firstErr = "establish 返回空（可能是 VPN 权限、其他 VPN 占用或系统拒绝路由配置）"
-                diag("full TUN establish returned null")
-            } else {
-                firstErr = "没有可用的虚拟地址配置"
-                diag("full TUN establish skipped: $firstErr")
+                val msg = "establish 返回空（可能是 VPN 权限、其他 VPN 占用或系统拒绝路由配置）"
+                if (firstErr == null) firstErr = msg
+                diag("TUN establish mode=$mode returned null")
+            } catch (e: Throwable) {
+                val msg = "mode=$mode: ${e.message ?: e.javaClass.simpleName}"
+                if (firstErr == null) firstErr = msg
+                diag("TUN establish mode=$mode failed", e)
             }
-        } catch (e: Throwable) {
-            firstErr = "完整配置建立失败: ${e.message ?: e.javaClass.simpleName}"
-            diag("full TUN establish failed", e)
         }
-
-        // Fallback: only the primary active network's virtual IPv4 + subnet.
-        // This keeps the client usable even if an optional IPv6 address or a
-        // delegated route is rejected by the device/Android version.
-        try {
-            val builder = baseBuilder(dns)
-            if (!addPrimaryNetwork(builder)) {
-                lastEstablishError = (firstErr ?: "无基础网络配置") + "；没有可回退的 IPv4 虚拟地址"
-                diag("fallback TUN skipped: $lastEstablishError")
-                return null
-            }
-            val pfd = builder.establish()
-            if (pfd != null) {
-                diag("TUN established (fallback IPv4-only)")
-                return pfd
-            }
-            lastEstablishError = (firstErr ?: "establish 返回空") + "；最小 IPv4 配置回退也失败"
-            diag("fallback TUN establish returned null")
-        } catch (e: Throwable) {
-            lastEstablishError = (firstErr ?: "establish 失败") + "；回退失败: ${e.message ?: e.javaClass.simpleName}"
-            diag("fallback TUN establish failed", e)
-        }
+        lastEstablishError = (firstErr ?: "没有可用的虚拟地址配置") + "；所有 TUN 回退配置均失败"
+        diag("TUN establish failed: $lastEstablishError")
         return null
     }
 
@@ -320,14 +319,22 @@ class SnetVpnService : VpnService() {
         }
     }
 
-    private fun addConfiguredNetworks(builder: Builder): Int {
-        val data = configuredNetworkData()
+    private fun addConfiguredNetworks(
+        builder: Builder,
+        data: Pair<Set<Pair<String, Int>>, Set<Pair<String, Int>>>,
+        includeV6Addresses: Boolean,
+        includeV6Routes: Boolean,
+    ): Int {
         var added = 0
         data.first.forEach { (addr, prefix) ->
-            if (addAddressSafe(builder, addr, prefix)) added++
+            if ((includeV6Addresses || !addr.contains(":")) && addAddressSafe(builder, addr, prefix)) {
+                added++
+            }
         }
         data.second.forEach { (route, prefix) ->
-            addRouteSafe(builder, route, prefix)
+            if (includeV6Routes || !route.contains(":")) {
+                addRouteSafe(builder, route, prefix)
+            }
         }
         return added
     }

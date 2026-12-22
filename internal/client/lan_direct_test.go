@@ -56,6 +56,48 @@ func TestPathManagerCandidatesUseLANForPublicCodedSubnet(t *testing.T) {
 	}
 }
 
+func TestLocalIPv4Subnet24(t *testing.T) {
+	if got := localIPv4Subnet24("192.168.5.9"); got != "192.168.5.0/24" {
+		t.Fatalf("localIPv4Subnet24 = %q, want 192.168.5.0/24", got)
+	}
+	if got := localIPv4Subnet24("240a:42a8:1000:40d9::9"); got != "" {
+		t.Fatalf("IPv6 input derived %q, want empty", got)
+	}
+	if got := localIPv4Subnet24("127.0.0.1"); got != "" {
+		t.Fatalf("loopback derived %q, want empty", got)
+	}
+}
+
+func TestPathManagerAcceptsPeerDirectEndpointWithoutLocalSubnets(t *testing.T) {
+	pm := NewPathManager(context.Background(), "net-1", &NetworkCfg{NodeID: "node-a", Token: "tok-a", Port: 45000}, "127.0.0.1:9")
+	defer pm.Close()
+	peer := protocol.Node{ID: "node-b", PublicKey: "pk-b", IP: "10.88.0.2", DirectEndpoint: "192.168.5.15:51824", Online: true}
+	// Simulate Android failing to enumerate its Wi-Fi prefix.
+	pm.UpdatePeersWithContext([]protocol.Node{peer}, nil, "203.0.113.50")
+	key := protocol.RelayNodeKey("node-b")
+	addr := mustPathAddr(t, "192.168.5.15:51824")
+	if !pm.noteDirectPeer(key, addr, time.Now(), true) {
+		t.Fatal("peer's advertised LAN source was rejected without local subnets")
+	}
+	pm.mu.RLock()
+	dp := pm.directPeers[key]
+	ready, kind, lanAddr := dp.ready, dp.kind, dp.lanAddr
+	pm.mu.RUnlock()
+	if !ready || kind != "lan" || lanAddr == nil || !sameUDPAddr(lanAddr, addr) {
+		t.Fatalf("direct peer state ready=%v kind=%q lanAddr=%v", ready, kind, lanAddr)
+	}
+	// The learned LAN endpoint must survive the next peer refresh even when
+	// local subnet enumeration still returns no prefixes.
+	pm.UpdatePeersWithContext([]protocol.Node{peer}, nil, "203.0.113.50")
+	pm.mu.RLock()
+	dp = pm.directPeers[key]
+	ready, kind, lanAddr = dp.ready, dp.kind, dp.lanAddr
+	pm.mu.RUnlock()
+	if !ready || kind != "lan" || lanAddr == nil || !sameUDPAddr(lanAddr, addr) {
+		t.Fatalf("LAN path lost after peer refresh ready=%v kind=%q lanAddr=%v", ready, kind, lanAddr)
+	}
+}
+
 func TestPathManagerSendToPeerFallsBackToRelay(t *testing.T) {
 	relay, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {

@@ -635,6 +635,13 @@ func (d *Daemon) swapAndroidTunLocked(fd int) {
 			continue
 		}
 		old := rt.tun
+		old.mu.Lock()
+		oldPeers := make([]protocol.Node, 0, len(old.peers))
+		for _, peer := range old.peers {
+			oldPeers = append(oldPeers, peer)
+		}
+		oldSubnet := old.subnet
+		old.mu.Unlock()
 		rt.tun = nil
 		old.Close()
 		t, err := createTunnelForPlatform(fd, d.cfg.PrivateKey, nc.IP, nc.Port, protocol.DefaultMTU, nid)
@@ -648,6 +655,11 @@ func (d *Daemon) swapAndroidTunLocked(fd int) {
 			continue
 		}
 		rt.tun = t
+		if len(oldPeers) > 0 {
+			if err := t.ApplyPeers(oldPeers, oldSubnet, ""); err != nil {
+				log.Printf("android tun swap %s: reapply peers: %v", nid, err)
+			}
+		}
 		log.Printf("android tun swapped for %s (direct path preserved)", nid)
 	}
 }
@@ -5688,79 +5700,90 @@ func (d *Daemon) DetectLocalSubnets() []string {
 }
 
 func (d *Daemon) DetectLocalSubnetsForServer(serverAddr string) []string {
-	ifaces, err := net.Interfaces()
-	if err != nil {
-		return nil
-	}
 	seen := map[string]struct{}{}
 	var result []string
-	for _, iface := range ifaces {
-		if iface.Flags&net.FlagUp == 0 {
-			continue
-		}
-		if iface.Flags&net.FlagLoopback != 0 {
-			continue
-		}
-		if iface.Flags&net.FlagPointToPoint != 0 {
-			continue
-		}
-		if isVirtualIface(iface.Name) {
-			continue
-		}
-		addrs, err := iface.Addrs()
-		if err != nil {
-			continue
-		}
-		for _, addr := range addrs {
-			ipNet, ok := addr.(*net.IPNet)
-			if !ok || ipNet.IP.To4() == nil {
+	ifaces, err := net.Interfaces()
+	if err == nil {
+		for _, iface := range ifaces {
+			if iface.Flags&net.FlagUp == 0 {
 				continue
 			}
-			ip := ipNet.IP.To4()
-			if ip[0] == 127 || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
+			if iface.Flags&net.FlagLoopback != 0 {
 				continue
 			}
-			// LAN detection must not depend on RFC1918: organizations sometimes
-			// use globally-scoped-looking ranges (e.g. 172.168.x.x) on a private
-			// LAN. Containment in an actual local interface subnet is what makes
-			// a peer local; the daemon excludes virtual/tunnel interfaces above.
-			cidr := ipNetCIDR(ipNet)
-			if cidr == "" {
+			if iface.Flags&net.FlagPointToPoint != 0 {
 				continue
 			}
-			if _, dup := seen[cidr]; dup {
+			if isVirtualIface(iface.Name) {
 				continue
 			}
-			seen[cidr] = struct{}{}
-			result = append(result, cidr)
+			addrs, err := iface.Addrs()
+			if err != nil {
+				continue
+			}
+			for _, addr := range addrs {
+				ipNet, ok := addr.(*net.IPNet)
+				if !ok || ipNet.IP.To4() == nil {
+					continue
+				}
+				ip := ipNet.IP.To4()
+				if ip[0] == 127 || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
+					continue
+				}
+				// LAN detection must not depend on RFC1918: organizations sometimes
+				// use globally-scoped-looking ranges (e.g. 172.168.x.x) on a private
+				// LAN. Containment in an actual local interface subnet is what makes
+				// a peer local; the daemon excludes virtual/tunnel interfaces above.
+				cidr := ipNetCIDR(ipNet)
+				if cidr == "" {
+					continue
+				}
+				if _, dup := seen[cidr]; dup {
+					continue
+				}
+				seen[cidr] = struct{}{}
+				result = append(result, cidr)
+			}
 		}
 	}
 	// Android's Wi-Fi interface is not always visible through net.Interfaces
-	// once VpnService owns the default route. Derive the physical LAN prefix
-	// from the source address used to reach the coordination server so LAN
-	// peers are still classified correctly.
+	// once VpnService owns the default route. Even if enumeration fails, derive
+	// the physical LAN prefix from the source address used to reach the
+	// coordination server so same-LAN peers are still classified correctly.
 	if runtime.GOOS == "windows" {
 		result = mergeCIDRs(result, windowsRouteSubnets())
 	}
-	if d.singleActiveNetwork {
+	if d.singleActiveNetwork || runtime.GOOS == "android" {
 		if ip, err := LocalIPForServer(serverAddr); err == nil {
-			if parsed := net.ParseIP(ip); parsed != nil {
-				if v4 := parsed.To4(); v4 != nil && v4[0] != 127 && !v4.IsLinkLocalUnicast() && !v4.IsUnspecified() && !v4.IsMulticast() {
-					covered := false
-					for _, cidr := range result {
-						if _, n, err := net.ParseCIDR(cidr); err == nil && n.Contains(v4) {
+			if cidr := localIPv4Subnet24(ip); cidr != "" {
+				covered := false
+				for _, existing := range result {
+					if _, n, err := net.ParseCIDR(existing); err == nil {
+						if parsed := net.ParseIP(ip); parsed != nil && n.Contains(parsed.To4()) {
 							covered = true
 							break
 						}
 					}
-					if !covered {
-						result = append(result, fmt.Sprintf("%d.%d.%d.0/24", v4[0], v4[1], v4[2]))
-					}
+				}
+				if !covered {
+					result = append(result, cidr)
 				}
 			}
 		}
 	}
 	return result
+}
+
+func localIPv4Subnet24(raw string) string {
+	parsed := net.ParseIP(strings.TrimSpace(raw))
+	if parsed == nil {
+		return ""
+	}
+	v4 := parsed.To4()
+	if v4 == nil || v4[0] == 127 || v4.IsLinkLocalUnicast() || v4.IsLinkLocalMulticast() || v4.IsUnspecified() || v4.IsMulticast() {
+		return ""
+	}
+	return fmt.Sprintf("%d.%d.%d.0/24", v4[0], v4[1], v4[2])
 }
 
 // isVirtualIface returns true for names known to be VPN tunnels or virtual
