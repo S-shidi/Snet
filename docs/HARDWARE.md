@@ -123,7 +123,7 @@ http://snet.lan
 - Release：`https://github.com/S-shidi/Snet/releases/tag/v1.6.0`，包含 `Snet-v1.6.0-wankecloud-overlay.tar.gz`、`Snet-v1.6.0-wankecloud-s805.burn.img.xz` 与 `SHA256SUMS-firmware-v1.6.0.txt`。
 - 在线升级包：`Snet-v1.6.0-wankecloud-overlay.tar.gz`（6,607,565 字节，SHA-256 `041d7d77dc5ed898928066c090921e8ce5e0191d03ddd8e1b33417fc35ff8f0d`）。
 - 线刷镜像：`Snet-v1.6.0-wankecloud-s805.burn.img.xz`（119,743,164 字节，SHA-256 `1d0ce28b4b2484817cdcf7b948dfa5ada93f89dc15999f9f73cd30a50bc4ec84`）。
-- 阿里云 OSS：`https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable/Snet-v1.6.0-wankecloud-overlay.tar.gz`；校验：`https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable/SHA256SUMS-firmware-v1.6.0.txt`。
+- 阿里云 CDN：`https://dl.snet.ink/stable/Snet-v1.6.0-wankecloud-overlay.tar.gz`；校验：`https://dl.snet.ink/stable/SHA256SUMS-firmware-v1.6.0.txt`（OSS 默认域名回退仍可用）。
 - 正式版汇总 v1.6.0 Android 屏幕共享查看/审批/独立观看窗口与全屏、成员列表单行展示与成员信息弹窗；升级保留 `/etc/snet` 设备身份与网络配置。
 
 ### 玩客云 v1.5.6 正式版

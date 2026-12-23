@@ -1,0 +1,10 @@
+[Unit]
+Description=Renew SNET wildcard TLS certificate and deploy to Aliyun CDN
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/snet-acme/renew.sh
+TimeoutStartSec=15min
+Nice=10

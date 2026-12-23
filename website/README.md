@@ -57,19 +57,21 @@ Snet 官网的静态单页：介绍 Snet 的作用，并提供各平台客户端
 
 | 平台 | 链接 |
 |---|---|
-| macOS / Windows / Android | `https://github.com/S-shidi/Snet/releases/latest` |
+| macOS | `https://dl.snet.ink/stable/Snet-latest-mac.dmg` |
+| Windows | `https://dl.snet.ink/stable/Snet-latest-win.exe` |
+| Android | `https://dl.snet.ink/stable/Snet-latest-android.apk` |
 | NAS / Linux | `deploy-prod/docker-client/README.md` |
 
-所有客户端都从 GitHub Releases 获取，本页不托管二进制。
-Android 二维码编码的是 Releases 最新版地址：
-`https://github.com/S-shidi/Snet/releases/latest`。
+下载按钮使用阿里云 CDN 上的稳定 latest 直链，本页不托管二进制。
+Android 二维码编码的是 APK 稳定直链：
+`https://dl.snet.ink/stable/Snet-latest-android.apk`。
 
 ### 重新生成二维码
 
 ```bash
 python3 - <<'PY'
 import qrcode
-url = "https://github.com/S-shidi/Snet/releases/latest"
+url = "https://dl.snet.ink/stable/Snet-latest-android.apk"
 qr = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M,
                    box_size=12, border=3)
 qr.add_data(url); qr.make(fit=True)
@@ -86,14 +88,11 @@ python3 -m http.server 8080
 # 打开 http://localhost:8080
 ```
 
-## 部署（GitHub Pages）
+## 部署（阿里云 OSS + CDN）
 
-已提供 `.github/workflows/website-pages.yml`：推送 `website/**` 到 `master` 即自动发布。
+`.github/workflows/website-oss.yml` 在推送 `website/**` 到 `master`（或手动触发）时，把站点文件同步到 OSS `snet-ink` 桶。
 
-首次启用：仓库 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**。
-随后每次推送 `website/` 改动会自动部署，站点地址见 Actions 的 `github-pages` 环境。
-
-> 也可用 Cloudflare Pages / Vercel 直接指向 `website/` 目录，无需构建。
+线上入口：`https://www.snet.ink`（CDN 自定义域，HTTPS，HTTP 自动 301 到 HTTPS）。
 
 ## 素材来源
 
@@ -104,7 +103,7 @@ python3 -m http.server 8080
 
 ## 更新检查清单
 
-- 版本号：下载按钮不写死版本，统一指向 `releases/latest`。
+- 版本号：下载按钮不写死版本，统一指向 `https://dl.snet.ink/stable/Snet-latest-*`，由 `mirror-downloads` 在发版后更新。
 - 平台变动：如新增/移除平台，更新「下载区」卡片与 `README` 映射表。
 - 文案改动后，在 320 / 375 / 768 / 1440 各看一遍，确认无横向溢出、双语齐全、扫码可跳转。
 
@@ -116,23 +115,24 @@ python3 -m http.server 8080
 4. **客户端下载**：各平台卡 + Android 扫码 + Docker 部署（站内，不跳 GitHub）。
 > 普通分区滚动，不做整屏吸附。
 
-## 下载直链（当前为占位）
+## 下载直链（已上线）
 
-下载按钮与二维码已改为**稳定 latest 直链**（Tailscale 式），当前占位域名 `dl.snet.ink`：
+下载按钮与二维码使用阿里云 CDN 上的**稳定 latest 直链**（Tailscale 式），域名 `dl.snet.ink` 已启用 HTTPS，并将 HTTP 请求 301 跳转到 HTTPS：
 
 - `https://dl.snet.ink/stable/Snet-latest-mac.dmg`
 - `https://dl.snet.ink/stable/Snet-latest-win.exe`
 - `https://dl.snet.ink/stable/Snet-latest-android.apk`（二维码也指向它）
 
-正式上线前替换为阿里云 OSS/CDN 的稳定地址（如 `https://dl.<域名>/stable/...`），并用发布流水线把产物写成这些固定键。二维码可用 `build-standalone.py` 里的方式重新生成（指向 APK 直链）。
+Release 发布后由 `mirror-downloads` 流水线把产物写成这些固定键，并生成 `version.json` / `SHA256SUMS`。二维码可用 `build-standalone.py` 里的方式重新生成（指向 APK 直链）。
 
-## 阿里云 OSS + CDN 规划
+## 阿里云 OSS + CDN 现状
 
-- 对象存储：阿里云 OSS（标准存储 + 本地冗余）；区域与 CDN 同区。
-- Bucket：一个桶两个前缀即可（`/site/`、`/stable/`），或拆 `snet-site` / `snet-downloads`。
-- 站点：OSS 静态网站托管 + CDN 自定义域 `www.<域名>`（HTTPS，内地 CDN 自定义域通常需 ICP）。
-- 下载：OSS 私有 + CDN 回源 `dl.<域名>`，或先用 OSS 默认域名过渡。
-- 发布：GitHub Actions 在 release 时把 `Snet-*` 产物上传为 `/stable/Snet-latest-*` 固定键，并生成 `version.json` / `SHA256SUMS`（待接入账号与 Secrets 后启用）。
+- 对象存储：阿里云 OSS（标准存储 + 本地冗余），华东1（杭州）。
+- Bucket：官网静态站 `snet-ink`，下载桶 `snet-ink-dl`（公共读 + CORS）。
+- 站点：OSS 静态网站托管 + CDN 自定义域 `www.snet.ink`（HTTPS）。
+- 下载：CDN 自定义域 `dl.snet.ink` 回源 `snet-ink-dl`，HTTPS，`/stable/` 不缓存；Android APK 也通过 CDN 正常下载。
+- 证书：VPS 上用 `acme.sh` + Let's Encrypt DNS-01 签发 `snet.ink` / `*.snet.ink` 通配符证书，通过 `ali_cdn` deploy hook 自动部署到 `www.snet.ink` 与 `dl.snet.ink`，systemd timer 每日检查续期。
+- 发布：GitHub Actions 在 release 时把 `Snet-*` 产物上传为 `/stable/Snet-latest-*` 固定键，并生成 `version.json` / `SHA256SUMS`。
 - Linux/NAS：站内 Docker 部署说明（compose 片段），不依赖 GitHub。
 
 ---
@@ -165,16 +165,16 @@ python3 -m http.server 8080
 
 客户端会按以下顺序获取版本与安装包：
 
-1. `https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable/version.json`（备案前，OSS 默认域名）
-2. `https://dl.snet.ink/stable/version.json`（备案后 CDN）
+1. `https://dl.snet.ink/stable/version.json`（阿里云 CDN，HTTPS 主源）
+2. `https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable/version.json`（OSS 默认域名回退）
 3. GitHub Releases API / 资产（`ghproxy.net` 兜底）
 
 `version.json` 由 `scripts/oss/gen-version.py` 生成，含 `version` 与 `files.{macOS,Windows,Android}.{file,sha256,size}`。客户端下载后按其中的 `sha256` 校验（Windows/macOS/Android 均已接入）。
 
 - **CORS**：给 `DL_BUCKET` 配置跨域规则，允许 `GET/HEAD`、`Origin: *`（Android/Docker Web 端在浏览器里 fetch `version.json`）。
-- **缓存**：`/stable/*` 全部 `Cache-Control: no-cache`（固定文件名，发布即更新）；`mirror-downloads` 已写入该头。
-- **顺序切换**：备案前保持 OSS 默认域名为第一优先；`dl.snet.ink` 生效后，把 `internal/upgradeurl` 里的两个 base 调换顺序即可（客户端也会自动回退，不切换也能用）。
-- **首次升级仍需 GitHub**：已安装的旧客户端只认识 GitHub，所以包含本逻辑的那个版本要先经 GitHub 发布；之后的新版本会自动优先走阿里云。
+- **缓存**：对象本身带 `Cache-Control: no-cache`（固定文件名，发布即更新），`mirror-downloads` 已写入该头；CDN 的 `/stable/` 目录规则需保持过期 `0` 秒、高权重、不强制缓存，确保发布即时生效。
+- **顺序切换**：自 `v1.6.1` 起客户端优先请求 `dl.snet.ink`，失败时回退 OSS 默认域名，再回退 GitHub Releases；旧客户端即使仍以 OSS 优先也能正常升级。
+- **首次升级仍需 GitHub**：早期未内置阿里云源的客户端只认识 GitHub，所以包含本逻辑的版本先经 GitHub 发布；之后的新版本会自动优先走阿里云 CDN。
 
 ### 4. GitHub 配置（仓库 Settings）
 
@@ -195,13 +195,21 @@ python3 -m http.server 8080
 - `.github/workflows/mirror-downloads.yml`：release `published`（或手动指定 tag）→ 等待 mac/win/android 资产 → 重命名为 stable 名 → `scripts/oss/gen-version.py` 生成 `SHA256SUMS`/`version.json` → 上传到 `oss://$DL_BUCKET/stable/`（带 `Content-Disposition: attachment`）。
   - 资产匹配：`Snet-v*-mac.dmg`、`Snet-Setup-v*.exe`、`Snet-v*-android.apk`。
 
-### 6. CDN + DNS + 证书
+### 6. CDN + DNS + 证书（当前配置）
 
-- CDN 新增加速域名（中国内地，需备案）：
-  - `www.snet.ink` → 源站 `SITE_BUCKET`（静态网站 endpoint），开 HTTPS（免费证书）。
-  - `dl.snet.ink` → 源站 `DL_BUCKET`（公共读桶），开 HTTPS；`/stable/*` 缓存设为不缓存。
-- 云解析：`www` / `dl` 的 CNAME 指向 CDN 分配的 CNAME；apex `snet.ink` 可 301 → `www`。
-- 缓存建议：站点 HTML 短缓存（如 60s），`assets/`、`vendor/` 长缓存；`/stable/*` 不缓存或极短，保证发布即更新。
+- CDN 加速域名（中国内地，需备案）：
+  - `www.snet.ink` → 源站 `snet-ink` 桶静态网站 endpoint，HTTPS 已开启，`https_force` 301。
+  - `dl.snet.ink` → 源站 `snet-ink-dl` 桶（公共读），HTTPS 已开启，`https_force` 301；`/stable/` 目录缓存规则应为 0 秒、权重 90、不强制缓存，响应带 `Cache-Control: no-cache`。
+- 云解析：
+  - `www` CNAME → `www.snet.ink.w.kunlunea.com`
+  - `dl` CNAME → `dl.snet.ink.w.kunlunea.com`
+  - apex `snet.ink` 保持现有 A 记录，后续可再配置 301 → `www`。
+- 证书自动化（脚本与模板见 [`scripts/aliyun-cert/`](../scripts/aliyun-cert/)）：
+  - `acme.sh` 使用 Let's Encrypt DNS-01 签发 `snet.ink` + `*.snet.ink`（EC-384）。
+  - RAM 子账号 `snet-acme-robot` 仅授予 DNS 记录管理和 CDN 证书/配置接口权限；凭据只保存 VPS `/etc/snet-acme/aliyun.env`（`0600`）。
+  - `ali_cdn` deploy hook 自动部署到 `www.snet.ink`、`dl.snet.ink`；VPS `snet-acme.timer` 每日检查续期。
+  - 首次签发与强制 HTTPS 跳转已完成，证书到期日 2027-03-23，续期后自动重新部署。
+- 缓存建议：站点 HTML 短缓存（如 60s），`assets/`、`vendor/` 长缓存；下载 `/stable/` 保持 0 秒，保证发布即更新。
 
 ### 7. 首次手动上传（可选，验证连通）
 
@@ -216,14 +224,15 @@ ossutil cp dist/Snet-latest-mac.dmg oss://DL_BUCKET/stable/Snet-latest-mac.dmg -
 
 ### 8. 上线检查清单
 
-- [ ] ICP 通过，`www.snet.ink`、`dl.snet.ink` 已备案
-- [ ] 两个 OSS 桶 + 静态托管配置完成；`DL_BUCKET` 已设公共读并配 CORS
-- [ ] CDN 域名 + 免费证书 + DNS CNAME 生效
-- [ ] Secrets/Variables 已配置
-- [ ] 推送一次 `website/` 或手动跑 `website-oss`，`https://www.snet.ink` 正常渲染
-- [ ] 跑一次 `mirror-downloads`（或发版），`https://dl.snet.ink/stable/Snet-latest-*` 点击即下
-- [ ] 扫码二维码（指向 APK 直链）可下载
-- [ ] `version.json` / `SHA256SUMS` 可访问，且客户端检查更新命中阿里云（不再是 GitHub 直连）
+- [x] ICP 通过，`www.snet.ink`、`dl.snet.ink` 已备案
+- [x] 两个 OSS 桶 + 静态托管配置完成；`DL_BUCKET` 已设公共读并配 CORS
+- [x] CDN 域名 + 通配符证书 + DNS CNAME 生效，HTTP 自动 301 到 HTTPS
+- [x] Secrets/Variables 已配置
+- [x] 推送一次 `website/` 或手动跑 `website-oss`，`https://www.snet.ink` 正常渲染
+- [x] 跑一次 `mirror-downloads`（或发版），`https://dl.snet.ink/stable/Snet-latest-*` 点击即下（含 Android APK）
+- [x] 扫码二维码（指向 APK 直链）可下载
+- [x] `version.json` / `SHA256SUMS` 可访问，且 `v1.6.1+` 客户端检查更新优先命中 `dl.snet.ink`
+- [x] VPS `snet-acme.timer` 已启用，通配符证书自动续期并部署到 CDN
 
 ### 附录：RAM 最小权限策略（示例）
 
@@ -273,4 +282,4 @@ gh secret set ALIYUN_OSS_AK_ID
 gh secret set ALIYUN_OSS_AK_SECRET
 ```
 
-首次验证：Actions → **Deploy website to Aliyun OSS** → Run workflow；再 **Mirror release binaries to Aliyun OSS** → Run workflow（填 tag，如 `v1.4.6`），检查 OSS 两个桶与 `https://dl.snet.ink/stable/*`。
+首次验证：Actions → **Deploy website to Aliyun OSS** → Run workflow；再 **Mirror release binaries to Aliyun OSS** → Run workflow（填 tag，如 `v1.6.1`），检查 OSS 两个桶与 `https://dl.snet.ink/stable/` 下的版本清单与安装包。
