@@ -2457,30 +2457,33 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
 .member-section .member-grid {
   display: flex; flex-direction: column; gap: 0;
   align-items: stretch;
-  margin: 0 -14px;
+  margin: 0;
 }
 .member-section .member-card {
-  padding: 12px 14px;
+  padding: 0;
   border: 0;
   border-top: 1px solid rgba(154,170,197,.1);
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+  transition: none;
 }
 .member-section .member-card:first-child { border-top: 0; }
+.member-section .member-card-head { min-height: 32px; padding: 7px 0; }
 .member-section .member-card-foot {
   margin-top: 0;
   padding-top: 0;
   border-top: 0;
 }
-.member-section .member-card.self {
+.member-section .member-card.self,
+.member-section .member-card.self:hover {
   border-color: transparent;
   background: rgba(79,140,255,.06);
   box-shadow: none;
 }
 .member-section .member-card:hover {
   border-color: transparent;
-  background: rgba(255,255,255,.02);
+  background: transparent;
   box-shadow: none;
 }
 
@@ -2732,15 +2735,23 @@ body.app-booting #header-more { visibility: hidden !important; pointer-events: n
 .member-share-actions { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px; }
 .member-share-btn { height: 26px; padding: 0 9px; font-size: 12px; }
 .screen-viewer-overlay { position: fixed; inset: 0; z-index: 2147483000; display: flex; flex-direction: column; background: #000; color: #fff; }
-.screen-viewer-bar { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: rgba(13, 16, 23, .94); border-bottom: 1px solid rgba(255,255,255,.08); flex: 0 0 auto; min-width: 0; }
+.screen-viewer-bar { display: flex; align-items: center; gap: 8px; padding: 10px 104px 10px 14px; background: rgba(13, 16, 23, .94); border-bottom: 1px solid rgba(255,255,255,.08); flex: 0 0 auto; min-width: 0; }
 .screen-viewer-title { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .screen-viewer-status { flex: 0 1 auto; min-width: 0; font-size: 12px; color: #cbd5e1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .screen-viewer-count { flex: 0 0 auto; }
 .screen-viewer-fullscreen {
+  position: absolute; top: 9px; right: 14px; z-index: 2;
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   height: 30px; padding: 0 9px; flex: 0 0 auto; border: 1px solid rgba(255,255,255,.16); border-radius: 8px;
   background: rgba(255,255,255,.06); color: #e2e8f0; font: inherit; font-size: 12px; cursor: pointer;
   white-space: nowrap;
+}
+.screen-viewer-overlay.is-viewer-fullscreen .screen-viewer-bar { display: none; }
+.screen-viewer-overlay.is-viewer-fullscreen .screen-viewer-fullscreen {
+  position: fixed; top: max(10px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right));
+  height: 36px; padding: 0 12px;
+  border-color: rgba(255,255,255,.24); background: rgba(13,16,23,.72);
+  box-shadow: 0 4px 16px rgba(0,0,0,.35); backdrop-filter: blur(8px);
 }
 .screen-viewer-fullscreen:hover { background: rgba(255,255,255,.12); }
 .screen-viewer-fullscreen:focus-visible { outline: 2px solid rgba(79,140,255,.7); outline-offset: 2px; }
@@ -2806,8 +2817,8 @@ body.screen-viewer-route > *:not(.screen-viewer-overlay) { display: none !import
   background: #000;
 }
 @media (max-width: 420px) {
-  .screen-viewer-bar { padding: 8px 10px; gap: 6px; }
-  .screen-viewer-fullscreen { padding: 0 7px; }
+  .screen-viewer-bar { padding: 8px 76px 8px 10px; gap: 6px; }
+  .screen-viewer-fullscreen { top: 8px; right: 10px; padding: 0 7px; }
   .screen-viewer-status { display: none; }
 }
 /* macOS Wails hidden-inset titlebar: keep the back button clear of traffic lights. */
