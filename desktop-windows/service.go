@@ -338,6 +338,37 @@ func (p *ctlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
+	if r.URL.Path == "/desktop/screen-share/fullscreen" {
+		if r.Method == http.MethodGet {
+			fullscreen, err := p.service.ScreenShareFullscreen()
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]bool{"fullscreen": fullscreen})
+			return
+		}
+		if r.Method == http.MethodPost {
+			var req struct {
+				Enabled *bool `json:"enabled"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				http.Error(w, "请求格式错误", http.StatusBadRequest)
+				return
+			}
+			fullscreen, err := p.service.SetScreenShareFullscreen(req.Enabled)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]bool{"fullscreen": fullscreen})
+			return
+		}
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	if r.URL.Path == "/desktop/upgrade-status" {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(p.service.UpgradeStatus())

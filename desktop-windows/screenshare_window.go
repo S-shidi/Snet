@@ -16,9 +16,11 @@ import (
 )
 
 var (
-	screenShareHandlerMu sync.Mutex
-	screenShareOpenFn    func(nid, sharer string) error
-	screenShareCloseFn   func()
+	screenShareHandlerMu       sync.Mutex
+	screenShareOpenFn          func(nid, sharer string) error
+	screenShareCloseFn         func()
+	screenShareFullscreenGetFn func() (bool, error)
+	screenShareFullscreenSetFn func(enabled *bool) (bool, error)
 )
 
 func (s *SnetService) OpenScreenShareWindow(nid, sharer string) error {
@@ -38,6 +40,26 @@ func (s *SnetService) CloseScreenShareWindow() {
 	if fn != nil {
 		fn()
 	}
+}
+
+func (s *SnetService) ScreenShareFullscreen() (bool, error) {
+	screenShareHandlerMu.Lock()
+	fn := screenShareFullscreenGetFn
+	screenShareHandlerMu.Unlock()
+	if fn == nil {
+		return false, errors.New("观看窗口尚未初始化")
+	}
+	return fn()
+}
+
+func (s *SnetService) SetScreenShareFullscreen(enabled *bool) (bool, error) {
+	screenShareHandlerMu.Lock()
+	fn := screenShareFullscreenSetFn
+	screenShareHandlerMu.Unlock()
+	if fn == nil {
+		return false, errors.New("观看窗口尚未初始化")
+	}
+	return fn(enabled)
 }
 
 func validScreenShareID(v string) bool {
@@ -88,6 +110,44 @@ func installScreenShareWindow(app *application.App, mainWindow *application.Webv
 		if err == nil {
 			_ = resp.Body.Close()
 		}
+	}
+
+	getFullscreen := func() (bool, error) {
+		mu.Lock()
+		w := viewer
+		mu.Unlock()
+		if w == nil {
+			return false, errors.New("观看窗口未打开")
+		}
+		return application.InvokeSyncWithResult(func() bool { return w.IsFullscreen() }), nil
+	}
+
+	setFullscreen := func(enabled *bool) (bool, error) {
+		mu.Lock()
+		w := viewer
+		mu.Unlock()
+		if w == nil {
+			return false, errors.New("观看窗口未打开")
+		}
+		current := application.InvokeSyncWithResult(func() bool { return w.IsFullscreen() })
+		want := !current
+		if enabled != nil {
+			want = *enabled
+		}
+		if want == current {
+			return current, nil
+		}
+		if err := application.InvokeSyncWithError(func() error {
+			if want {
+				w.Fullscreen()
+			} else {
+				w.UnFullscreen()
+			}
+			return nil
+		}); err != nil {
+			return current, err
+		}
+		return want, nil
 	}
 
 	openFn := func(nid, sharer string) error {
@@ -166,5 +226,7 @@ func installScreenShareWindow(app *application.App, mainWindow *application.Webv
 	screenShareHandlerMu.Lock()
 	screenShareOpenFn = openFn
 	screenShareCloseFn = closeViewer
+	screenShareFullscreenGetFn = getFullscreen
+	screenShareFullscreenSetFn = setFullscreen
 	screenShareHandlerMu.Unlock()
 }
