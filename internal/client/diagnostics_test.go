@@ -47,7 +47,7 @@ func TestUploadDiagnosticsUsesAuthenticatedNetwork(t *testing.T) {
 	}}
 	d := NewDaemonAt(cfg, "")
 	_, _ = LogWriter().Write([]byte("recent diagnostic line\n"))
-	res, err := d.UploadDiagnostics(context.Background(), "", "user clicked", "android", "Android 15", "1.6.0")
+	res, err := d.UploadDiagnostics(context.Background(), "", "user clicked", "android", "Android 15", "1.6.1")
 	if err != nil {
 		t.Fatalf("UploadDiagnostics: %v", err)
 	}
