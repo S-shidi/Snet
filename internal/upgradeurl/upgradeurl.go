@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 //
 // Package upgradeurl centralises download URL construction for client
-// updates. The Aliyun OSS mirror is the primary source; GitHub releases remain
-// the last-resort fallback.
+// updates. The dl.snet.ink CDN is the primary source, the Aliyun OSS default
+// endpoint is the fallback, and GitHub releases remain the last-resort fallback.
 package upgradeurl
 
 import (
@@ -12,11 +12,11 @@ import (
 
 // stableBases lists the stable download roots in preference order.
 //
-// The OSS default endpoint works before ICP filing; the CDN domain becomes
-// usable once dl.snet.ink is bound and filed. Keep OSS first until then.
+// dl.snet.ink is the primary HTTPS CDN endpoint; the OSS default endpoint is
+// kept as a fallback in case the CDN domain is unavailable.
 var stableBases = []string{
-	"https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable",
 	"https://dl.snet.ink/stable",
+	"https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable",
 }
 
 const githubReleaseBase = "https://github.com/S-shidi/Snet/releases/download"

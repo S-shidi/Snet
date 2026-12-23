@@ -78,8 +78,8 @@ function compareClientVersions(a: string, b: string): number {
 }
 
 const STABLE_BASES = [
-  "https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable",
   "https://dl.snet.ink/stable",
+  "https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable",
 ];
 const GITHUB_RELEASE_BASE = "https://github.com/S-shidi/Snet/releases/download";
 

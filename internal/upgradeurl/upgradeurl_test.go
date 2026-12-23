@@ -9,8 +9,8 @@ import (
 func TestCandidatesOrder(t *testing.T) {
 	got := Candidates("1.4.10", "windows", "")
 	want := []string{
-		"https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable/Snet-latest-win.exe",
 		"https://dl.snet.ink/stable/Snet-latest-win.exe",
+		"https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable/Snet-latest-win.exe",
 		"https://github.com/S-shidi/Snet/releases/download/v1.4.10/Snet-Setup-v1.4.10.exe",
 	}
 	if !reflect.DeepEqual(got, want) {

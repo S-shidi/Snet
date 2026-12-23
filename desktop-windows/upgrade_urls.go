@@ -7,10 +7,11 @@ import (
 )
 
 // stableAssetBases lists the Aliyun stable download roots in preference order.
-// The OSS default endpoint works before ICP filing; dl.snet.ink is the CDN.
+// dl.snet.ink is the primary HTTPS CDN endpoint; the OSS default endpoint is
+// kept as a fallback.
 var stableAssetBases = []string{
-	"https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable",
 	"https://dl.snet.ink/stable",
+	"https://snet-ink-dl.oss-cn-hangzhou.aliyuncs.com/stable",
 }
 
 func winUpgradeCandidates(version string) []string {
