@@ -1381,23 +1381,6 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		writeCtlJSON(w, 200, events)
 	})
 
-	mux.HandleFunc("POST /ctl/screen-share/settings", func(w http.ResponseWriter, r *http.Request) {
-		var req CtlReq
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeCtlErr(w, 400, err)
-			return
-		}
-		if req.Enabled == nil {
-			writeCtlErr(w, 400, errors.New("缺少 enabled"))
-			return
-		}
-		if err := d.SetScreenShareEnabled(req.Nid, *req.Enabled); err != nil {
-			writeCtlErr(w, 500, err)
-			return
-		}
-		w.WriteHeader(204)
-	})
-
 	mux.HandleFunc("GET /ctl/gateways", func(w http.ResponseWriter, r *http.Request) {
 		nid := r.URL.Query().Get("nid")
 		gateways, err := d.Gateways(nid)

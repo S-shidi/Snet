@@ -149,11 +149,3 @@ func (d *Daemon) ScreenShareEventsContext(ctx context.Context, nid string, after
 	}
 	return snap.api.ScreenShareEvents(nid, snap.token, after, wait)
 }
-
-func (d *Daemon) SetScreenShareEnabled(nid string, enabled bool) error {
-	snap, err := d.networkAPISnapshotContext(nil, nid)
-	if err != nil {
-		return err
-	}
-	return snap.api.SetScreenShareDisabled(nid, snap.token, !enabled)
-}

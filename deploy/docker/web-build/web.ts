@@ -316,10 +316,6 @@ const backend: Backend = {
     const path = "/screen-share/events?nid=" + encodeURIComponent(nid) + "&after=" + encodeURIComponent(String(after)) + "&wait=" + encodeURIComponent(String(wait));
     return api(path, { signal });
   },
-  async setScreenShareEnabled(params: { nid: string; enabled: boolean }): Promise<void> {
-    await api("/screen-share/settings", jsonPost("/screen-share/settings", params));
-  },
-
   async enableHub(nid: string): Promise<void> {
     await api("/hub", jsonPost("/hub", { nid, enabled: true }));
   },

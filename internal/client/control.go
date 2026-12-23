@@ -645,10 +645,6 @@ func (c *apiClient) ScreenShareEvents(nid, token string, after int64, wait int) 
 	return out, err
 }
 
-func (c *apiClient) SetScreenShareDisabled(nid, token string, disabled bool) error {
-	return c.do(http.MethodPatch, "/api/v1/networks/"+nid, token, protocol.NetworkSettingsReq{ScreenShareDisabled: &disabled}, nil)
-}
-
 func (c *apiClient) SetRelayCapability(nid, token string, allowRelay bool, relayErr string) error {
 	return c.do(http.MethodPut, "/api/v1/networks/"+nid+"/relay-capability", token,
 		protocol.UpdateRelayCapabilityReq{AllowRelay: allowRelay, RelayError: relayErr}, nil)

@@ -2748,11 +2748,9 @@ async function openNetworkFeatureModal(nid: string, kind: string) {
     ? !!(detail?.useHubNode ?? net.useHubNode)
     : kind === "dns"
       ? !!(net.dnsDomain || detail?.dnsEnabled || detail?.dnsDomain)
-      : kind === "screen-share"
-        ? !net.screenShareDisabled
-        : kind === "my-screen-share"
-          ? selfShare
-          : !!net.lanNat;
+      : kind === "my-screen-share"
+        ? selfShare
+        : !!net.lanNat;
   const meta = kind === "hub"
     ? {
         title: "中继HUB",
@@ -2769,29 +2767,21 @@ async function openNetworkFeatureModal(nid: string, kind: string) {
           switchTitle: "启用 .snet 域名",
           switchDesc: "启用时会自动开启中继HUB；当前套餐不允许 Hub 路由时可能失败。",
         }
-      : kind === "screen-share"
+      : kind === "my-screen-share"
         ? {
-            title: "允许成员屏幕共享",
+            title: "共享我的屏幕",
             icon: ICON_SCREEN,
-            desc: "允许网络内的 Android 成员发起屏幕共享；关闭后立即停止当前共享并拒绝新的共享请求。",
-            switchTitle: "允许成员屏幕共享",
-            switchDesc: "这是网络级权限开关；Android 本机发起共享请在“共享我的屏幕”中开启。",
+            desc: "将本机 Android 屏幕共享给网络成员；首期仅画面、不含音频，不录制、不支持远程控制。",
+            switchTitle: "开启屏幕共享",
+            switchDesc: "开启后其他成员会在成员列表看到观看入口；切到桌面或其他 App 会继续共享，锁屏/熄屏自动停止。",
           }
-        : kind === "my-screen-share"
-          ? {
-              title: "共享我的屏幕",
-              icon: ICON_SCREEN,
-              desc: "将本机 Android 屏幕共享给网络成员；首期仅画面、不含音频，不录制、不支持远程控制。",
-              switchTitle: "开启屏幕共享",
-              switchDesc: "开启后其他成员会在成员列表看到观看入口；切到桌面或其他 App 会继续共享，锁屏/熄屏自动停止。",
-            }
-          : {
-              title: "LAN NAT",
-              icon: ICON_LAN,
-              desc: "把本机作为本地局域网的 NAT 出口，让未安装 Snet 的设备通过本机访问当前网络的委派路由。",
-              switchTitle: "启用 LAN NAT",
-              switchDesc: "按 LAN 接口转发并 NAT；macOS 使用 PF，Linux/OpenWrt 使用 iptables/fw4，需要本机管理员权限。",
-            };
+        : {
+            title: "LAN NAT",
+            icon: ICON_LAN,
+            desc: "把本机作为本地局域网的 NAT 出口，让未安装 Snet 的设备通过本机访问当前网络的委派路由。",
+            switchTitle: "启用 LAN NAT",
+            switchDesc: "按 LAN 接口转发并 NAT；macOS 使用 PF，Linux/OpenWrt 使用 iptables/fw4，需要本机管理员权限。",
+          };
   const dnsLabel = String(detail?.dnsLabel || "");
   openModal({
     title: meta.title,
@@ -2858,8 +2848,6 @@ async function openNetworkFeatureModal(nid: string, kind: string) {
             else await backend.disableHub?.(nid);
           } else if (kind === "dns") {
             await backend.updateSettings({ nid, name: "", subnet: "", approvalRequired: null, dnsLabel: label || undefined, dnsEnabled: want });
-          } else if (kind === "screen-share") {
-            await backend.setScreenShareEnabled?.({ nid, enabled: want });
           } else if (kind === "my-screen-share") {
             if (want && current) {
               closeModal();
@@ -5055,6 +5043,9 @@ type ScreenViewerState = {
   titleEl: HTMLElement;
   countEl: HTMLElement;
   placeholder: HTMLElement;
+  fullscreenButton: HTMLButtonElement;
+  fullscreenLabel: HTMLElement;
+  fullscreen: boolean;
   pc: RTCPeerConnection | null;
   abort: AbortController | null;
   pollPromise: Promise<void> | null;
@@ -5098,6 +5089,108 @@ function setScreenViewerStatus(st: ScreenViewerState, text: string): void {
 
 function updateScreenViewerCount(st: ScreenViewerState, viewers: number, max = 4): void {
   st.countEl.textContent = `${viewers}/${max} 观看`;
+}
+
+function androidViewerBridge(): any {
+  const bridge = (globalThis as any).SnetAndroid;
+  if (bridge && typeof bridge.setViewerFullscreen === "function") return bridge;
+  return null;
+}
+
+function wailsViewerWindow(): any {
+  const w = (globalThis as any).wails;
+  if (w && w.Window && typeof w.Window.Fullscreen === "function" && typeof w.Window.UnFullscreen === "function") return w.Window;
+  return null;
+}
+
+function browserViewerFullscreenActive(root: HTMLElement): boolean {
+  const el = document.fullscreenElement || (document as any).webkitFullscreenElement || null;
+  return el === root;
+}
+
+function updateScreenViewerFullscreenUI(st: ScreenViewerState): void {
+  const active = st.fullscreen;
+  st.fullscreenButton.dataset.fullscreen = active ? "1" : "0";
+  st.fullscreenLabel.textContent = active ? "退出全屏" : "全屏";
+  const label = active ? "退出全屏查看" : "全屏查看";
+  st.fullscreenButton.title = label;
+  st.fullscreenButton.setAttribute("aria-label", label);
+}
+
+async function syncScreenViewerFullscreen(st: ScreenViewerState): Promise<void> {
+  if (st.closed) return;
+  let active = false;
+  const bridge = androidViewerBridge();
+  const wailsWindow = wailsViewerWindow();
+  if (bridge) {
+    try {
+      active = typeof bridge.isViewerFullscreen === "function" ? !!bridge.isViewerFullscreen() : st.fullscreen;
+    } catch {
+      active = st.fullscreen;
+    }
+  } else if (wailsWindow) {
+    try {
+      active = !!(await wailsWindow.IsFullscreen());
+    } catch {
+      active = st.fullscreen;
+    }
+  } else {
+    active = browserViewerFullscreenActive(st.root);
+  }
+  if (st.closed) return;
+  st.fullscreen = active;
+  updateScreenViewerFullscreenUI(st);
+}
+
+async function toggleScreenViewerFullscreen(st: ScreenViewerState): Promise<void> {
+  if (st.closed) return;
+  const bridge = androidViewerBridge();
+  if (bridge) {
+    let current = st.fullscreen;
+    try {
+      if (typeof bridge.isViewerFullscreen === "function") current = !!bridge.isViewerFullscreen();
+    } catch { /* ignore bridge read failure */ }
+    const next = !current;
+    try {
+      const result = bridge.setViewerFullscreen(next);
+      st.fullscreen = result === undefined ? next : !!result;
+    } catch {
+      st.fullscreen = current;
+      setScreenViewerStatus(st, "无法切换全屏");
+    }
+    updateScreenViewerFullscreenUI(st);
+    return;
+  }
+  const wailsWindow = wailsViewerWindow();
+  if (wailsWindow) {
+    try {
+      const active = !!(await wailsWindow.IsFullscreen());
+      if (active) await wailsWindow.UnFullscreen();
+      else await wailsWindow.Fullscreen();
+      if (st.closed) return;
+      st.fullscreen = !active;
+      updateScreenViewerFullscreenUI(st);
+    } catch {
+      setScreenViewerStatus(st, "无法切换全屏");
+    }
+    return;
+  }
+  try {
+    if (browserViewerFullscreenActive(st.root)) {
+      const exit = document.exitFullscreen || (document as any).webkitExitFullscreen;
+      if (exit) await exit.call(document);
+    } else {
+      const request = (st.root as any).requestFullscreen || (st.root as any).webkitRequestFullscreen;
+      if (!request) {
+        setScreenViewerStatus(st, "当前环境不支持全屏查看");
+        return;
+      }
+      await request.call(st.root);
+    }
+  } catch {
+    setScreenViewerStatus(st, "无法切换全屏");
+  }
+  await syncScreenViewerFullscreen(st);
 }
 
 function stopScreenViewerMedia(st: ScreenViewerState): void {
@@ -5145,10 +5238,15 @@ function createScreenViewerOverlay(): HTMLElement {
   root.innerHTML = `<div class="screen-viewer-bar">
       <div class="screen-viewer-title" data-screen-title>屏幕共享</div>
       <span class="screen-viewer-status" data-screen-status>请求加入观看…</span>
-      <span class="pill accent" data-screen-count></span>
+      <span class="pill accent screen-viewer-count" data-screen-count></span>
+      <button type="button" class="screen-viewer-fullscreen" data-screen-fullscreen data-fullscreen="0" aria-label="全屏查看" title="全屏查看">
+        <svg class="screen-viewer-fullscreen-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+        <svg class="screen-viewer-fullscreen-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 0-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/></svg>
+        <span data-screen-fullscreen-label>全屏</span>
+      </button>
     </div>
     <div class="screen-viewer-stage">
-      <video class="screen-viewer-video" playsinline autoplay muted></video>
+      <video class="screen-viewer-video" playsinline autoplay muted controlslist="nodownload" disablepictureinpicture></video>
       <div class="screen-viewer-placeholder" data-screen-placeholder>正在等待屏幕画面…</div>
     </div>`;
   return root;
@@ -5220,7 +5318,8 @@ async function connectScreenViewerPeer(st: ScreenViewerState, rawIce: ICEServer[
   pc.ontrack = (ev) => {
     const stream = ev.streams?.[0] ?? new MediaStream([ev.track]);
     st.video.srcObject = stream;
-    st.placeholder.hidden = true;
+    st.placeholder.hidden = false;
+    st.placeholder.textContent = "正在等待视频画面…";
     void st.video.play().catch(() => {});
     setScreenViewerStatus(st, "视频已到达，正在建立媒体连接…");
   };
@@ -5275,7 +5374,7 @@ async function handleScreenViewerEvent(st: ScreenViewerState, ev: ScreenShareEve
     st.ended = true;
     st.abort?.abort();
     stopScreenViewerMedia(st);
-    setScreenViewerStatus(st, ev.reason === "network-disabled" ? "创建者已关闭屏幕共享" : "屏幕共享已结束");
+    setScreenViewerStatus(st, "屏幕共享已结束");
     st.placeholder.hidden = false;
     st.placeholder.textContent = "屏幕共享已结束";
     return;
@@ -5523,13 +5622,24 @@ function initScreenShareViewerRoute(): void {
   const titleEl = root.querySelector<HTMLElement>("[data-screen-title]")!;
   const countEl = root.querySelector<HTMLElement>("[data-screen-count]")!;
   const placeholder = root.querySelector<HTMLElement>("[data-screen-placeholder]")!;
+  const fullscreenButton = root.querySelector<HTMLButtonElement>("[data-screen-fullscreen]")!;
+  const fullscreenLabel = root.querySelector<HTMLElement>("[data-screen-fullscreen-label]")!;
   const st: ScreenViewerState = {
-    nid, nodeId, root, video, statusEl, titleEl, countEl, placeholder,
+    nid, nodeId, root, video, statusEl, titleEl, countEl, placeholder, fullscreenButton, fullscreenLabel, fullscreen: false,
     pc: null, abort: null, pollPromise: null, after: 0, closed: false, ended: false,
     requested: false, pending: false, requestId: "", requestPending: false, connecting: false, remoteSet: false,
     pendingCandidates: [], iceServers: [], qualityTimer: null,
   };
   screenViewer = st;
+  updateScreenViewerFullscreenUI(st);
+  fullscreenButton.addEventListener("click", () => { void toggleScreenViewerFullscreen(st); });
+  const onFullscreenChange = () => { if (!st.closed) void syncScreenViewerFullscreen(st); };
+  document.addEventListener("fullscreenchange", onFullscreenChange);
+  document.addEventListener("webkitfullscreenchange", onFullscreenChange);
+  window.addEventListener("resize", () => { if (!st.closed) void syncScreenViewerFullscreen(st); });
+  const hidePlaceholderOnFrame = () => { if (!st.closed && !st.ended) st.placeholder.hidden = true; };
+  video.addEventListener("playing", hidePlaceholderOnFrame);
+  video.addEventListener("loadeddata", hidePlaceholderOnFrame);
   window.addEventListener("pagehide", () => {
     if (st.closed) return;
     st.closed = true;
@@ -6681,7 +6791,6 @@ function networkDetailHTML(n: NetInfo): string {
       ${canManage ? `<button type="button" data-detail-act="transfer">${ICON_TRANSFER}<span>移交网络</span></button>` : ""}
       ${canManage ? detailFeatureRow("hub", "中继HUB", hubOn, ICON_HUB) : ""}
       ${canManage ? detailFeatureRow("dns", ".snet 域名", dnsOn, ICON_DNS) : ""}
-      ${canManage && backend.setScreenShareEnabled ? detailFeatureRow("screen-share", "允许成员屏幕共享", !n.screenShareDisabled, ICON_SCREEN) : ""}
       ${status?.lanNatSupported && backend.setLANNAT ? detailFeatureRow("lan-nat", "LAN NAT", !!n.lanNat, ICON_LAN, n.lanNatError) : ""}
       ${canManage ? "" : `<button type="button" data-detail-act="leave">${ICON_LEAVE}<span>退出网络</span></button>`}
       ${canManage ? `<button type="button" class="danger" data-detail-act="delete">${ICON_DELETE}<span>删除网络</span></button>` : ""}
@@ -7154,7 +7263,6 @@ function bindNetworkDetailEvents() {
         case "settings": await openNetworkSettings(nid); break;
         case "hub": await openNetworkFeatureModal(nid, "hub"); break;
         case "dns": await openNetworkFeatureModal(nid, "dns"); break;
-        case "screen-share": await openNetworkFeatureModal(nid, "screen-share"); break;
         case "my-screen-share": await openNetworkFeatureModal(nid, "my-screen-share"); break;
         case "lan-nat": await openNetworkFeatureModal(nid, "lan-nat"); break;
         case "subnets": await openSubnetRouteModal(nid); break;

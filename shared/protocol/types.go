@@ -118,9 +118,6 @@ type Network struct {
 	// DNSEnabled reports whether the network publishes .snet names. DNS is
 	// served by the embedded Hub, so enabling it also requires the Hub.
 	DNSEnabled bool `json:"dnsEnabled,omitempty"`
-	// ScreenShareDisabled disables Android screen sharing for this network.
-	// Zero value keeps screen sharing enabled for existing networks.
-	ScreenShareDisabled bool `json:"screenShareDisabled,omitempty"`
 	// PlanID is the network plan (套餐) that bounds this network's routes,
 	// devices, public ingress and relay traffic. Empty on legacy records,
 	// where the server falls back to the default plan.
@@ -437,10 +434,8 @@ type PeersResp struct {
 	// resolver address. Empty when DNS is disabled or the Hub is unavailable.
 	DNSDomain string `json:"dnsDomain,omitempty"`
 	DNSIP     string `json:"dnsIp,omitempty"`
-	// ScreenShareDisabled reports the network-level Android screen-sharing
-	// switch. ScreenShare is the currently active ephemeral session, if any.
-	ScreenShareDisabled bool             `json:"screenShareDisabled,omitempty"`
-	ScreenShare         *ScreenShareInfo `json:"screenShare,omitempty"`
+	// ScreenShare is the currently active ephemeral screen-share session, if any.
+	ScreenShare *ScreenShareInfo `json:"screenShare,omitempty"`
 }
 
 // ScreenShareMaxViewers is the hard per-session viewer ceiling (the sharer is
@@ -504,8 +499,7 @@ type ScreenShareJoinResp struct {
 
 // ScreenShareStateResp is returned by the current-session query.
 type ScreenShareStateResp struct {
-	Disabled bool             `json:"disabled"`
-	Share    *ScreenShareInfo `json:"share,omitempty"`
+	Share *ScreenShareInfo `json:"share,omitempty"`
 }
 
 // ScreenShareICEResp returns fresh STUN/TURN settings for an active session.
@@ -595,8 +589,6 @@ type NetworkSettingsReq struct {
 	DNSLabel *string `json:"dnsLabel,omitempty"`
 	// DNSEnabled toggles .snet publication. Enabling requires the Hub.
 	DNSEnabled *bool `json:"dnsEnabled,omitempty"`
-	// ScreenShareDisabled toggles Android screen sharing (nil keeps it).
-	ScreenShareDisabled *bool `json:"screenShareDisabled,omitempty"`
 }
 
 // SetRoutesReq replaces the network's delegated relay routes. Only the

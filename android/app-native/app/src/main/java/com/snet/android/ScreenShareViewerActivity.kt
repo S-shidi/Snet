@@ -1,5 +1,6 @@
 package com.snet.android
 
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -10,6 +11,9 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
 import org.json.JSONObject
@@ -32,6 +36,7 @@ class ScreenShareViewerActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private var viewerNid: String = ""
     private val left = AtomicBoolean(false)
+    @Volatile private var viewerFullscreen = false
 
     @Suppress("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -66,9 +71,35 @@ class ScreenShareViewerActivity : AppCompatActivity() {
                 assetLoader.shouldInterceptRequest(request.url)
         }
         setContentView(webView)
+        WindowCompat.setDecorFitsSystemWindows(window, true)
         val url = "https://appassets.androidplatform.net/assets/index.html?viewer=screen-share&nid=" +
             URLEncoder.encode(nid, "UTF-8") + "&sharer=" + URLEncoder.encode(sharer, "UTF-8")
         webView.loadUrl(url)
+    }
+
+    private fun applyViewerFullscreen(enabled: Boolean) {
+        viewerFullscreen = enabled
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        if (enabled) {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (viewerFullscreen) applyViewerFullscreen(true)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (viewerFullscreen) {
+            applyViewerFullscreen(false)
+            return
+        }
+        super.onBackPressed()
     }
 
     private fun leaveOnce() {
@@ -91,6 +122,7 @@ class ScreenShareViewerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (viewerFullscreen) applyViewerFullscreen(false)
         leaveOnce()
         try {
             webView.evaluateJavascript("window.dispatchEvent(new Event('pagehide'))", null)
@@ -107,6 +139,16 @@ class ScreenShareViewerActivity : AppCompatActivity() {
         fun closeScreenShareViewer() {
             runOnUiThread { finish() }
         }
+
+        @JavascriptInterface
+        fun setViewerFullscreen(enabled: Boolean): Boolean {
+            viewerFullscreen = enabled
+            runOnUiThread { applyViewerFullscreen(enabled) }
+            return enabled
+        }
+
+        @JavascriptInterface
+        fun isViewerFullscreen(): Boolean = viewerFullscreen
 
         @JavascriptInterface
         fun saveDiagnosticLog(text: String): String = ""

@@ -86,7 +86,6 @@ export type NetInfo = {
   relayPath?: RelayPath;
   hubNodeId?: string;
   useHubNode?: boolean;
-  screenShareDisabled?: boolean;
 };
 export type InviteInfo = { networkId: string; name?: string; server: string };
 export type PendingJoin = {
@@ -198,7 +197,6 @@ export type NetInfoDetail = {
   usage?: PlanUsage;
   hubNodeId?: string;
   useHubNode?: boolean;
-  screenShareDisabled?: boolean;
   routes?: RelayRoute[];
   pending?: Array<{ id: string; publicKey: string; deviceId?: string; createdAt?: string; deviceName?: string }>;
   nodes?: Array<{ id: string; ip: string; deviceId?: string; deviceName?: string; dnsName?: string; online?: boolean; role?: string; publicKey?: string; allowRelay?: boolean; relayError?: string; allowIngress?: boolean; isHub?: boolean }>;
@@ -233,7 +231,6 @@ export type PeersResp = {
   routes?: RelayRoute[];
   dnsDomain?: string;
   dnsIp?: string;
-  screenShareDisabled?: boolean;
   screenShare?: ScreenShareInfo;
 };
 
@@ -398,7 +395,6 @@ export interface Backend {
   closeScreenShareViewer?(): Promise<void>;
   screenShareSignal?(params: ScreenShareSignalReq): Promise<void>;
   screenShareEvents?(nid: string, after: number, wait?: number, signal?: AbortSignal): Promise<ScreenShareEvent[]>;
-  setScreenShareEnabled?(params: { nid: string; enabled: boolean }): Promise<void>;
   /** Enable or disable automatic inbound NAT mapping for this device */
   setNATMapping(enabled: boolean): Promise<void>;
   /** Pin the official server's dial IP (empty clears); optional per backend */
