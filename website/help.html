@@ -16,6 +16,58 @@
   <link rel="stylesheet" href="tokens.css" />
   <link rel="stylesheet" href="kit.css" />
   <link rel="stylesheet" href="guide.css" />
+  <link rel="alternate" hreflang="zh-CN" href="https://snet.ink/help.html" />
+  <link rel="alternate" hreflang="en" href="https://snet.ink/en/help.html" />
+  <link rel="alternate" hreflang="x-default" href="https://snet.ink/help.html" />
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://snet.ink/help.html#article",
+      "headline": "Snet 帮助与文档 · 从创建网络到私有化部署",
+      "description": "Snet 使用指南与文档：安装、创建网络、邀请加入、成员与连通性、公网访问、子网路由、文件互传、屏幕共享、玩客云网关与私有化部署。",
+      "inLanguage": "zh-CN",
+      "dateModified": "2026-12-24",
+      "author": {
+        "@id": "https://snet.ink/#organization"
+      },
+      "publisher": {
+        "@id": "https://snet.ink/#organization"
+      },
+      "mainEntityOfPage": "https://snet.ink/help.html"
+    },
+    {
+      "@type": "HowTo",
+      "name": "部署 Snet 协调服务端（Cell）",
+      "description": "使用 Docker Compose 在带公网域名的 Linux 主机上部署 snetserv、relay、snet-edge 与 TURN。",
+      "step": [
+        {
+          "@type": "HowToStep",
+          "name": "准备主机与域名",
+          "text": "安装 Docker + Compose v2，启用 wireguard 内核模块，并将域名 A 记录指向主机公网 IP。"
+        },
+        {
+          "@type": "HowToStep",
+          "name": "运行安装脚本",
+          "text": "运行 install-cell.sh --domain 你的域名 --email 你的邮箱，生成配置、密钥与 Compose 文件。"
+        },
+        {
+          "@type": "HowToStep",
+          "name": "配置防火墙与证书",
+          "text": "放行所需端口，签发或同步证书到 /etc/letsencrypt/live/<域名>/，续期后按 server → edge → turn 顺序重启。"
+        },
+        {
+          "@type": "HowToStep",
+          "name": "验证部署",
+          "text": "检查 https://你的域名:8090/healthz、本机 relay /healthz、内嵌 Hub 状态与 TURN 端口（3478、5349、49160-49200）。"
+        }
+      ]
+    }
+  ]
+}
+  </script>
 </head>
 <body>
   <a class="skip-link" href="#main" data-zh="跳到主要内容" data-en="Skip to content">跳到主要内容</a>
@@ -601,6 +653,7 @@ sudo ./deploy-prod/server/install-cell.sh \
         <h4 data-zh="资源" data-en="Resources">资源</h4>
         <a href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener">GitHub</a>
         <a href="https://github.com/S-shidi/Snet/tree/master/docs" target="_blank" rel="noopener" data-zh="文档仓库" data-en="Docs repository">文档仓库</a>
+        <a href="faq.html" data-zh="常见问题" data-en="FAQ">常见问题</a>
         <a href="help.html#install" data-zh="使用指南" data-en="User guide">使用指南</a>
         <a href="help.html#troubleshoot" data-zh="排障手册" data-en="Troubleshooting">排障手册</a>
       </nav>

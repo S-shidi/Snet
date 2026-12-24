@@ -18,6 +18,63 @@
   <link rel="canonical" href="https://snet.ink/" />
   <link rel="stylesheet" href="tokens.css" />
   <link rel="stylesheet" href="kit.css" />
+  <link rel="alternate" hreflang="zh-CN" href="https://snet.ink/" />
+  <link rel="alternate" hreflang="en" href="https://snet.ink/en/" />
+  <link rel="alternate" hreflang="x-default" href="https://snet.ink/" />
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://snet.ink/#organization",
+      "name": "Snet",
+      "alternateName": [
+        "Snet 私有组网",
+        "Snet Private Mesh"
+      ],
+      "url": "https://snet.ink/",
+      "logo": "https://snet.ink/assets/snet-logo.svg",
+      "sameAs": [
+        "https://github.com/S-shidi/Snet",
+        "https://github.com/S-shidi/Snet-Server"
+      ]
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://snet.ink/#website",
+      "url": "https://snet.ink/",
+      "name": "Snet",
+      "inLanguage": [
+        "zh-CN",
+        "en"
+      ],
+      "publisher": {
+        "@id": "https://snet.ink/#organization"
+      }
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://snet.ink/#software",
+      "name": "Snet",
+      "alternateName": "Snet Private Mesh",
+      "applicationCategory": "NetworkingApplication",
+      "operatingSystem": "macOS, Windows, Android, Linux, Docker, OpenWrt",
+      "url": "https://snet.ink/",
+      "downloadUrl": "https://github.com/S-shidi/Snet/releases/latest",
+      "softwareVersion": "1.6.1",
+      "license": "https://opensource.org/licenses/BSD-3-Clause",
+      "description": "Snet 是基于 WireGuard 的私有组网工具，支持 P2P 直连、按需 Relay v2 中继、子网路由、文件互传、屏幕共享与一键自建协调服务端（Cell）。",
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "CNY"
+      },
+      "screenshot": "https://snet.ink/assets/web-console.png"
+    }
+  ]
+}
+  </script>
 </head>
 <body>
   <a class="skip-link" href="#main" data-zh="跳到主要内容" data-en="Skip to content">跳到主要内容</a>
@@ -493,6 +550,7 @@ sudo ./deploy-prod/server/install-cell.sh \
         <h4 data-zh="资源" data-en="Resources">资源</h4>
         <a href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener">GitHub</a>
         <a href="https://github.com/S-shidi/Snet/tree/master/docs" target="_blank" rel="noopener" data-zh="文档仓库" data-en="Docs repository">文档仓库</a>
+        <a href="faq.html" data-zh="常见问题" data-en="FAQ">常见问题</a>
         <a href="help.html#install" data-zh="使用指南" data-en="User guide">使用指南</a>
         <a href="help.html#troubleshoot" data-zh="排障手册" data-en="Troubleshooting">排障手册</a>
       </nav>

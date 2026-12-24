@@ -9,6 +9,10 @@ Snet 官网：介绍 Snet 是什么、核心能力与场景，并提供全平台
 |---|---|
 | `index.html` | 官网首页：首屏一句话定义 + 能力与场景 + 客户端下载与服务端部署 |
 | `help.html` | 单页使用指南与文档：安装、创建网络、邀请加入、成员与连通性、公网访问、子网路由、文件互传与屏幕共享、玩客云/OpenWrt、自建服务端（Cell）、排障与 FAQ |
+| `faq.html` | 常见问题页：基础、功能、自建服务端、证书/TURN、安全与下载 |
+| `en/` | 独立英文静态页：`en/index.html`、`en/help.html`、`en/faq.html`，不依赖前端语言切换 |
+| `robots.txt` / `sitemap.xml` | 搜索引擎与 AI 爬虫抓取策略、站点地图（含中英文 `hreflang` 互指） |
+| `llms.txt` / `llms-full.txt` | 面向 AI 工具的站点摘要与完整文档文本入口 |
 | `snet-website.html` | 首页的单文件版（CSS/JS/图片内联，可离线双击打开） |
 | `tokens.css` | Blueprint 深色技术风设计令牌（配色、字体、间距、圆角、动效） |
 | `kit.css` | 首页与共享组件（导航、按钮、卡片网格、架构条、下载卡、部署面板、页脚、滚动入场） |
@@ -44,6 +48,15 @@ Snet 官网：介绍 Snet 是什么、核心能力与场景，并提供全平台
 - **支持宽度下限**：320px（在 320 / 375 / 768 / 1440 实测无横向溢出）。
 - **唯一例外（相对颜色令牌）**：二维码卡是印刷式浅底，使用固定 `--qr-*` 令牌，不随页面主题变化，确保可扫。
 - **ICP 备案**：首页、帮助页与单文件版页脚统一显示 `浙ICP备2026115736号-1`，链接到 `https://beian.miit.gov.cn/`（新窗口），不随语言切换变化。
+
+## 中英双语与 AI 检索
+
+- 中文页面：`index.html`、`help.html`、`faq.html`，带 `hreflang` 指向独立英文页。
+- 英文页面：`en/index.html`、`en/help.html`、`en/faq.html`，由中文页的 `data-en` 文案与独立英文 FAQ 生成，不依赖前端 JS 切换，便于搜索引擎与 AI 抓取。
+- 结构化数据：首页包含 `Organization` / `WebSite` / `SoftwareApplication`，帮助页包含 `TechArticle` / `HowTo`，FAQ 页包含 `FAQPage`。
+- `robots.txt` 允许搜索引擎与主流 AI 搜索/引用爬虫并声明 sitemap；`sitemap.xml` 声明六个中英文页面及 `lastmod`。
+- `llms.txt` / `llms-full.txt` 提供一句话定义、官方链接、核心事实、部署要点与中英文 FAQ 文本。
+- 修改中文帮助/FAQ 或新增页面后，需同步更新对应英文页面、`sitemap.xml`、`llms*.txt` 并重新运行 `build-standalone.py`。
 
 ## 中英双语
 

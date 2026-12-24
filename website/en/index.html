@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Snet · Your devices on one always-on private LAN</title>
+  <meta name="description" content="Snet is a WireGuard-based private mesh: put computers, NAS, phones and intranet services on one virtual network — P2P-first, relayed on demand, self-hostable." />
+  <meta name="theme-color" content="#08090c" />
+  <script>document.documentElement.classList.add('reveal');</script>
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Snet · Your devices on one always-on private LAN" />
+  <meta property="og:description" content="Snet is a WireGuard-based private mesh: put computers, NAS, phones and intranet services on one virtual network — P2P-first, relayed on demand, self-hostable." />
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml" />
+  <link rel="canonical" href="https://snet.ink/en/" />
+  <link rel="stylesheet" href="../tokens.css" />
+  <link rel="stylesheet" href="../kit.css" />
+  <link rel="alternate" hreflang="zh-CN" href="https://snet.ink/" />
+  <link rel="alternate" hreflang="en" href="https://snet.ink/en/" />
+  <link rel="alternate" hreflang="x-default" href="https://snet.ink/" />
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://snet.ink/#organization",
+      "name": "Snet",
+      "alternateName": [
+        "Snet 私有组网",
+        "Snet Private Mesh"
+      ],
+      "url": "https://snet.ink/",
+      "logo": "https://snet.ink/assets/snet-logo.svg",
+      "sameAs": [
+        "https://github.com/S-shidi/Snet",
+        "https://github.com/S-shidi/Snet-Server"
+      ]
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://snet.ink/#website",
+      "url": "https://snet.ink/",
+      "name": "Snet",
+      "inLanguage": [
+        "zh-CN",
+        "en"
+      ],
+      "publisher": {
+        "@id": "https://snet.ink/#organization"
+      }
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://snet.ink/#software",
+      "name": "Snet",
+      "alternateName": "Snet Private Mesh",
+      "applicationCategory": "NetworkingApplication",
+      "operatingSystem": "macOS, Windows, Android, Linux, Docker, OpenWrt",
+      "url": "https://snet.ink/",
+      "downloadUrl": "https://github.com/S-shidi/Snet/releases/latest",
+      "softwareVersion": "1.6.1",
+      "license": "https://opensource.org/licenses/BSD-3-Clause",
+      "description": "Snet is a WireGuard-based private mesh tool: P2P-first direct connections, Relay v2 fallback, subnet routes, file transfer, screen sharing and self-hosted coordination servers (Cell).",
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "CNY"
+      },
+      "screenshot": "https://snet.ink/assets/web-console.png"
+    }
+  ]
+}
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-head">
+    <div class="container">
+      <a class="brand" href="#top" aria-label="Snet">
+        <img class="brand__mark" src="../assets/snet-logo.svg" alt="" width="42" height="42" />
+        <span>Snet</span>
+        <small>Private Mesh</small>
+      </a>
+
+      <nav class="nav" aria-label="Main">
+        <a href="#capabilities">Capabilities</a>
+        <a href="#scenarios">Use cases</a>
+        <a href="#download">Download &amp; deploy</a>
+        <a href="help.html">Guide &amp; docs</a>
+      </nav>
+
+      <div class="head-actions">
+        <a class="btn btn--ghost" href="../index.html" hreflang="zh-CN" lang="zh-CN">中文</a>
+        <a class="btn btn--ghost" href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener" aria-label="GitHub">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.72.5.1.68-.22.68-.49l-.01-1.9c-2.78.62-3.37-1.2-3.37-1.2-.46-1.18-1.12-1.5-1.12-1.5-.91-.64.07-.63.07-.63 1.01.07 1.54 1.06 1.54 1.06.9 1.57 2.36 1.12 2.94.86.09-.66.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.05 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.7 0 0 .84-.28 2.75 1.05a9.4 9.4 0 0 1 5 0c1.91-1.33 2.75-1.05 2.75-1.05.55 1.4.2 2.44.1 2.7.64.72 1.03 1.63 1.03 2.75 0 3.92-2.34 4.79-4.57 5.04.36.32.68.94.68 1.9l-.01 2.82c0 .27.18.6.69.49A10.02 10.02 0 0 0 22 12.25C22 6.58 17.52 2 12 2Z"/></svg>
+        </a>
+        <a class="btn btn--primary" href="#download">
+          <span>Download</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ================= 01 · HERO ================= -->
+    <section class="hero" id="top">
+      <canvas class="hero-canvas" id="hero-canvas" aria-hidden="true"></canvas>
+      <div class="container">
+        <div class="hero-grid">
+          <div class="hero-copy">
+            <div class="hero-kicker">
+              <b>WIREGUARD</b>
+              <span>Private mesh · NAT traversal · Self-hosted</span>
+            </div>
+            <h1>
+              <span>Snet puts your devices on</span><br />
+              <span class="grad">an always-on private LAN</span>
+            </h1>
+            <p class="hero__sub">A WireGuard-based private mesh: bring your computers, NAS, phones and intranet services into one virtual network — direct P2P first, relayed on demand, self-hostable in one command.</p>
+            <div class="hero__cta">
+              <a class="btn btn--primary" href="#download">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 20h16"/></svg>
+                <span>Download client</span>
+              </a>
+              <a class="btn btn--secondary" href="#deploy">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg>
+                <span>Deploy server</span>
+              </a>
+            </div>
+            <ul class="hero__meta">
+              <li>macOS</li>
+              <li>Windows</li>
+              <li>Android</li>
+              <li>Linux / NAS</li>
+              <li>Standard WireGuard</li>
+            </ul>
+          </div>
+
+          <div class="hero-visual">
+            <div class="console-stage">
+              <div class="console-stage__bar">
+                <span class="console-stage__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span>SNET CLIENT · 3D VIEW</span>
+              </div>
+              <canvas class="console3d" id="console3d" aria-hidden="true"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-strip" aria-hidden="true">
+          <span><b>01</b> P2P-FIRST</span>
+          <span><b>02</b> RELAY V2</span>
+          <span><b>03</b> SELF-HOSTED</span>
+          <span><b>04</b> BSD-3-CLAUSE</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 02 · CAPABILITIES ================= -->
+    <section class="section" id="capabilities">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>01</b><span>Capabilities</span></div>
+          <h2 class="section-title">Connect, reach and collaborate on one private network</h2>
+          <p class="lead">Direct when possible, relayed on demand. From device mesh to public ingress, file transfer and screen sharing — all inside one encrypted network.</p>
+        </div>
+
+        <div class="grid grid--8">
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M7.4 11 16.6 7M7.4 13l9.2 4"/></svg></span>
+              <span class="card__idx">01</span>
+            </div>
+            <h3>P2P direct first</h3>
+            <p>LAN, IPv6 and NAT hole-punching first; automatic Relay v2 fallback. Path, public address and NAT type stay visible.</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v2.5"/></svg></span>
+              <span class="card__idx">02</span>
+            </div>
+            <h3>Standard WireGuard</h3>
+            <p>Generate a .conf and QR code in one click; import on iPhone, iPad, routers or any standard WireGuard client.</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.5 4 5.7 4 9s-1.4 6.5-4 9c-2.6-2.5-4-5.7-4-9s1.4-6.5 4-9ZM10 19.5h4"/></svg></span>
+              <span class="card__idx">03</span>
+            </div>
+            <h3>Public 80/443 ingress</h3>
+            <p>Map a domain through Relay HUB and snet-edge with automatic HTTPS — expose local services without touching the router.</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5v6a4 4 0 0 0 4 4h12"/><path d="m16 11 4 4-4 4"/><circle cx="4" cy="5" r="1.5" fill="currentColor" stroke="none"/><rect x="17" y="4" width="4" height="4" rx="1"/></svg></span>
+              <span class="card__idx">04</span>
+            </div>
+            <h3>Subnet routes &amp; gateway</h3>
+            <p>Delegate LAN subnets behind multi-layer NAT, with CGNAT 100.64.0.0/10, LAN NAT gateway and .snet device names.</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 15h8m0 0-2.5-2.5M16 15l-2.5 2.5"/></svg></span>
+              <span class="card__idx">05</span>
+            </div>
+            <h3>File transfer</h3>
+            <p>Send files directly over the WireGuard tunnel to an online member — no relay server storage, explicit accept, multi-file progress and SHA-256 verification.</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="13" height="10" rx="2"/><path d="M3 18h13M9 19.5h3"/><rect x="17" y="9" width="4" height="8" rx="1.2"/><path d="M18 8.5a1.5 1.5 0 0 1 1.5-1.5"/></svg></span>
+              <span class="card__idx">06</span>
+            </div>
+            <h3>Screen sharing</h3>
+            <p>Android members can share their screen with the network; watch from Web, macOS or Windows. WebRTC prefers direct paths, falling back to TURN.</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 12h4l2.5 6 4-14L16 12h5"/></svg></span>
+              <span class="card__idx">07</span>
+            </div>
+            <h3>Connectivity test</h3>
+            <p>One-click test to any member: in-tunnel UDP probes report RTT and loss, without relying on ICMP.</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01M12 7h5M12 17h5"/></svg></span>
+              <span class="card__idx">08</span>
+            </div>
+            <h3>Self-hosted server</h3>
+            <p>A Cell bundles snetserv, relay and snet-edge in one script — coordination, relay and ingress all under your control.</p>
+          </article>
+        </div>
+
+        <div class="arch" data-reveal>
+          <div class="arch__head">
+            <span>Connection path · direct first / relay fallback</span>
+            <b>ROUTE / v2</b>
+          </div>
+          <div class="arch__flow">
+            <div class="arch__node">
+              <small>CLIENT</small>
+              <b>Your devices</b>
+              <span>snetd</span>
+            </div>
+            <div class="arch__link"><span>Direct first</span></div>
+            <div class="arch__node arch__node--accent">
+              <small>P2P / LAN</small>
+              <b>Peer tunnel</b>
+              <span>WireGuard</span>
+            </div>
+            <div class="arch__link"><span>Fallback</span></div>
+            <div class="arch__node">
+              <small>RELAY</small>
+              <b>Relay v2</b>
+              <span>8092/udp</span>
+            </div>
+            <div class="arch__link"><span>Ingress</span></div>
+            <div class="arch__node">
+              <small>EDGE / HUB</small>
+              <b>Relay HUB / snet-edge</b>
+              <span>80 · 443 · 51821</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 03 · SCENARIOS ================= -->
+    <section class="section section--alt" id="scenarios">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>02</b><span>Use cases</span></div>
+          <h2 class="section-title">Wherever you are, your network stays online</h2>
+          <p class="lead">From reaching your home NAS and local AI remotely to pulling devices from different cities into one subnet, Snet covers the everyday cases with a single private network.</p>
+        </div>
+
+        <div class="grid grid--4">
+          <article class="card" data-reveal>
+            <div class="scenario__art" aria-hidden="true">
+              <svg viewBox="0 0 200 128"><use href="#sc-remote" /></svg>
+            </div>
+            <span class="scenario__tag">01 · REMOTE</span>
+            <h3>Remote work / home</h3>
+            <p>While travelling, reach the home NAS, router admin pages and office intranet as if you were on the local LAN.</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="scenario__art" aria-hidden="true">
+              <svg viewBox="0 0 200 128"><use href="#sc-ai" /></svg>
+            </div>
+            <span class="scenario__tag">02 · LOCAL AI</span>
+            <h3>Local AI &amp; NAS</h3>
+            <p>Open Ollama, ComfyUI, Open WebUI and other intranet-only services running on your home host or NAS from anywhere.</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="scenario__art" aria-hidden="true">
+              <svg viewBox="0 0 200 128"><use href="#sc-mesh" /></svg>
+            </div>
+            <span class="scenario__tag">03 · MULTI-SITE</span>
+            <h3>Cross-city mesh</h3>
+            <p>Pull laptops, desktops, phones and servers across cities and NATs into one private subnet.</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="scenario__art" aria-hidden="true">
+              <svg viewBox="0 0 200 128"><use href="#sc-team" /></svg>
+            </div>
+            <span class="scenario__tag">04 · TEAM</span>
+            <h3>Small team / self-hosted</h3>
+            <p>Run your own coordination server so members, permissions and data stay in your hands.</p>
+          </article>
+        </div>
+
+        <div class="scenario__tags" data-reveal>
+          <span>Also fits</span>
+          <span>Standard WireGuard devices</span>
+          <span>WankeCloud / OpenWrt gateway</span>
+          <span>Docker / NAS</span>
+          <span>File transfer</span>
+          <span>Screen sharing</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 04 · DOWNLOAD & DEPLOY ================= -->
+    <section class="section" id="download">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>03</b><span>Download &amp; deploy</span></div>
+          <h2 class="section-title">Pick your platform and get connected</h2>
+          <p class="lead">Pick your platform and download the latest stable build directly from our CDN — no GitHub required. Want full control? Self-host the server below.</p>
+        </div>
+
+        <div class="download" id="download-grid">
+          <!-- macOS -->
+          <article class="platform" data-reveal data-os="mac">
+            <div class="platform__head">
+              <span class="platform__icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.4 12.9c0-2 1.6-3 1.7-3-.9-1.4-2.4-1.6-2.9-1.6-1.2-.1-2.4.7-3 .7-.6 0-1.6-.7-2.6-.7-1.3 0-2.6.8-3.3 2-1.4 2.4-.4 6 1 8 .7 1 1.4 2 2.5 2s1.4-.6 2.6-.6 1.5.6 2.6.6 1.8-1 2.4-2c.8-1.1 1.1-2.2 1.1-2.3-.1 0-2.1-.8-2.1-3.1zM14.6 6.9c.5-.7.9-1.6.8-2.5-.8 0-1.8.5-2.4 1.2-.5.6-.9 1.5-.8 2.4.9.1 1.8-.4 2.4-1.1z"/></svg></span>
+              <span>
+                <span class="platform__name">macOS</span>
+                <span class="platform__file">.dmg · Apple Silicon</span>
+              </span>
+            </div>
+            <span class="platform__ribbon" hidden>This device</span>
+            <div class="platform__body">
+              <p class="platform__desc">Open the .dmg, drag to Applications, then set the admin password on first launch.</p>
+              <a class="btn btn--primary" href="https://dl.snet.ink/stable/Snet-latest-mac.dmg">
+                <span>Get for macOS</span>
+              </a>
+            </div>
+          </article>
+
+          <!-- Windows -->
+          <article class="platform" data-reveal data-os="win">
+            <div class="platform__head">
+              <span class="platform__icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 4.5 10.5 3.5v8H3zM11.5 3.4 21 2v9.5h-9.5zM3 12.5h7.5v8L3 19.5zM11.5 12.5H21V22l-9.5-1.3z"/></svg></span>
+              <span>
+                <span class="platform__name">Windows</span>
+                <span class="platform__file">Snet-Setup.exe</span>
+              </span>
+            </div>
+            <span class="platform__ribbon" hidden>This device</span>
+            <div class="platform__body">
+              <p class="platform__desc">Run the installer; on first launch open the web console to set the password.</p>
+              <a class="btn btn--primary" href="https://dl.snet.ink/stable/Snet-latest-win.exe">
+                <span>Get for Windows</span>
+              </a>
+            </div>
+          </article>
+
+          <!-- Android -->
+          <article class="platform" data-reveal data-os="android">
+            <div class="platform__head">
+              <span class="platform__icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 9h12v8a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2zM4 9v7a1.5 1.5 0 0 1-3 0v-7a1.5 1.5 0 0 1 3 0zm19 0v7a1.5 1.5 0 0 1-3 0v-7a1.5 1.5 0 0 1 3 0zM7.5 2.2 8.6 4A7.6 7.6 0 0 1 12 3.3c1.2 0 2.4.3 3.4.7l1.1-1.8.9.5-1.1 1.9c1.6.9 2.7 2.3 2.9 3.9H5.1c.2-1.6 1.3-3 2.9-3.9L6.6 2.7zM9 6.5a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8zm6 0a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8z"/></svg></span>
+              <span>
+                <span class="platform__name">Android</span>
+                <span class="platform__file">.apk · single-network</span>
+              </span>
+            </div>
+            <span class="platform__ribbon" hidden>This device</span>
+            <div class="platform__body">
+              <p class="platform__desc">Install the APK, or just scan the QR code with your phone.</p>
+              <a class="qr" href="https://dl.snet.ink/stable/Snet-latest-android.apk" target="_blank" rel="noopener">
+                <img src="../assets/qr-android-download.png" alt="Android client download QR code" width="96" height="96" />
+                <span class="qr__label">
+                  <span>Scan to get Android</span>
+                  <small>Direct download · latest build</small>
+                </span>
+              </a>
+              <a class="btn btn--primary" href="https://dl.snet.ink/stable/Snet-latest-android.apk">
+                <span>Get for Android</span>
+              </a>
+            </div>
+          </article>
+
+          <!-- NAS / Linux -->
+          <article class="platform" data-reveal data-os="linux">
+            <div class="platform__head">
+              <span class="platform__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg></span>
+              <span>
+                <span class="platform__name">NAS / Linux</span>
+                <span class="platform__file">snet-client · GHCR / Aliyun ACR</span>
+              </span>
+            </div>
+            <span class="platform__ribbon" hidden>This device</span>
+            <div class="platform__body">
+              <p class="platform__desc">Deploy with Docker on Synology NAS or Linux, or run the binary with systemd.</p>
+              <a class="btn btn--secondary" href="#docker">
+                <span>View Docker steps</span>
+              </a>
+            </div>
+          </article>
+        </div>
+
+        <p class="dl-meta"><span>Latest stable</span> · <a href="https://dl.snet.ink/stable/SHA256SUMS" target="_blank" rel="noopener">SHA256SUMS</a> · <a href="https://dl.snet.ink/stable/version.json" target="_blank" rel="noopener">version.json</a></p>
+
+        <details class="docker-deploy" id="docker">
+          <summary>Linux / NAS · Docker deploy</summary>
+          <div class="docker-deploy__body">
+            <p>Run the client with one Docker Compose command on Synology NAS or Linux; the console is at http://host-IP:8081. Images are available on both GHCR (default) and Aliyun ACR with identical tags and public pulls; switch the image line to the commented Aliyun address for faster access in mainland China.</p>
+            <div class="code-block">
+              <button type="button" class="copy-btn" data-copy><span>Copy</span></button>
+              <pre><code># compose.yaml
+services:
+  snet:
+    # Default GHCR; in China you can switch to the Aliyun ACR mirror (same tag):
+    image: ghcr.io/s-shidi/snet-client:latest
+    # image: crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-client:latest
+    container_name: snetd
+    restart: unless-stopped
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    volumes:
+      - ./data:/etc/snet</code></pre>
+            </div>
+            <p>Then run: docker compose up -d</p>
+          </div>
+        </details>
+
+        <p class="ios-hint" id="ios-hint">
+          <span>iPhone / iPad: no app needed — import the config into any standard WireGuard client.</span>
+        </p>
+
+        <!-- Server deployment -->
+        <div class="deploy-panel" id="deploy" data-reveal>
+          <div class="deploy-head">
+            <div>
+              <div class="section-tag"><b>SELF-HOST</b><span>Self-hosted server · CELL</span></div>
+              <h2>One Cell, three containers, one command — own coordination and ingress</h2>
+            </div>
+            <p>Deploy coordination, Relay v2 and the 80/443 ingress on your own Linux host; data, keys and domains stay under your control.</p>
+          </div>
+
+          <div class="deploy-grid">
+            <div>
+              <div class="cell-components">
+                <div class="cell-row">
+                  <code>snetserv</code>
+                  <span>Coordination API, device/network registry, virtual IP allocation, embedded Hub</span>
+                </div>
+                <div class="cell-row">
+                  <code>relay</code>
+                  <span>Stateless Relay v2 fallback when direct paths fail</span>
+                </div>
+                <div class="cell-row">
+                  <code>snet-edge</code>
+                  <span>80/443 ingress with automatic TLS (optional with existing Caddy/Nginx)</span>
+                </div>
+              </div>
+              <ul class="check-list" style="margin-top: 16px">
+                <li>Linux host + Docker Compose v2, public IPv4</li>
+                <li>WireGuard kernel module, domain A record pointing to the host</li>
+                <li>Allow 443/80, 8090/tcp, 8091/udp, 8092/udp, 51821/udp</li>
+              </ul>
+            </div>
+
+            <div>
+              <div class="code-block">
+                <button type="button" class="copy-btn" data-copy><span>Copy</span></button>
+                <pre><code>git clone https://github.com/S-shidi/Snet.git
+cd Snet
+# Default GHCR; in China add: --registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet
+sudo ./deploy-prod/server/install-cell.sh \
+  --domain snet.example.com \
+  --email you@example.com</code></pre>
+              </div>
+              <p class="deploy-note">Images default to GHCR; add --registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet to switch to the Aliyun ACR mirror (same tags, public pull).</p>
+              <div class="deploy-links">
+                <a class="btn btn--primary" href="help.html#selfhost">
+                  <span>Deployment guide</span>
+                </a>
+                <a class="btn btn--secondary" href="https://github.com/S-shidi/Snet/blob/master/docs/server-deployment.md" target="_blank" rel="noopener">
+                  <span>Full server docs</span>
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <div class="container site-foot__grid">
+      <div class="site-foot__brand">
+        <a class="brand" href="#top" aria-label="Snet">
+          <img class="brand__mark" src="../assets/snet-logo.svg" alt="" width="32" height="32" />
+          <span>Snet</span>
+        </a>
+        <p>Bring your computers, NAS, phones and intranet services into one private network.</p>
+      </div>
+      <nav class="site-foot__col" aria-label="Product">
+        <h4>Product</h4>
+        <a href="#capabilities">Capabilities</a>
+        <a href="#scenarios">Use cases</a>
+        <a href="#download">Download &amp; deploy</a>
+        <a href="help.html">Guide &amp; docs</a>
+      </nav>
+      <nav class="site-foot__col" aria-label="Resources">
+        <h4>Resources</h4>
+        <a href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/S-shidi/Snet/tree/master/docs" target="_blank" rel="noopener">Docs repository</a>
+        <a href="faq.html">FAQ</a>
+        <a href="help.html#install">User guide</a>
+        <a href="help.html#troubleshoot">Troubleshooting</a>
+      </nav>
+      <nav class="site-foot__col" aria-label="Security">
+        <h4>Security &amp; license</h4>
+        <a href="https://github.com/S-shidi/Snet/blob/master/SECURITY.md" target="_blank" rel="noopener">Security</a>
+        <a href="https://github.com/S-shidi/Snet/blob/master/LICENSE" target="_blank" rel="noopener">License (BSD-3)</a>
+        <a href="https://dl.snet.ink/stable/SHA256SUMS" target="_blank" rel="noopener">SHA256SUMS</a>
+      </nav>
+    </div>
+    <div class="container site-foot__bottom">
+      <span>© <span id="year">2026</span> Snet</span>
+      <span>Client BSD-3-Clause</span>
+      <a class="icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">浙ICP备2026115736号-1</a>
+    </div>
+  </footer>
+
+  <!-- Blueprint scenario illustrations sprite -->
+  <svg width="0" height="0" style="position:absolute;left:-9999px" aria-hidden="true" focusable="false">
+    <defs>
+      <pattern id="bpGrid" width="20" height="20" patternUnits="userSpaceOnUse">
+        <path d="M20 0H0V20" fill="none" stroke="#232a34" stroke-width="0.6" />
+      </pattern>
+      <marker id="bpArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M0 0 10 5 0 10Z" fill="#5b96ff" />
+      </marker>
+    </defs>
+
+    <symbol id="sc-remote" viewBox="0 0 200 128">
+      <rect x="20" y="22" width="74" height="52" rx="4" fill="#0b0d11" stroke="#8b929d" stroke-width="1.4" />
+      <path d="M20 66h74" stroke="#36404e" />
+      <rect x="34" y="82" width="46" height="6" rx="2" fill="#232a34" />
+      <rect x="116" y="42" width="58" height="42" rx="4" fill="#101318" stroke="#36404e" stroke-width="1.4" />
+      <path d="M116 56h58M116 70h58M132 42v42M148 42v42" stroke="#232a34" />
+      <circle cx="157" cy="98" r="12" fill="#0b0d11" stroke="#5b96ff" stroke-width="1.6" />
+      <path d="M150 98a7 7 0 0 1 14 0M157 91v14" stroke="#5b96ff" stroke-width="1.2" fill="none" />
+      <path d="M94 48c14 0 12 20 22 20" fill="none" stroke="#5b96ff" stroke-width="1.4" stroke-dasharray="4 5" marker-end="url(#bpArrow)" />
+      <circle cx="60" cy="44" r="4" fill="#5b96ff" />
+    </symbol>
+
+    <symbol id="sc-ai" viewBox="0 0 200 128">
+      <rect x="36" y="38" width="56" height="56" rx="6" fill="#0b0d11" stroke="#8b929d" stroke-width="1.4" />
+      <rect x="54" y="56" width="20" height="20" rx="3" fill="#5b96ff" fill-opacity="0.2" stroke="#5b96ff" stroke-width="1.4" />
+      <path d="M64 24v14M64 94v14M22 66h14M92 66h14M34 36l10 10M84 86l10 10M94 36 84 46M44 86 34 96" stroke="#36404e" stroke-width="1.2" />
+      <rect x="122" y="26" width="52" height="16" rx="3" fill="#101318" stroke="#36404e" />
+      <rect x="122" y="56" width="52" height="16" rx="3" fill="#101318" stroke="#36404e" />
+      <rect x="122" y="86" width="52" height="16" rx="3" fill="#0b0d11" stroke="#5b96ff" stroke-opacity="0.45" />
+      <circle cx="132" cy="34" r="2.5" fill="#5b96ff" />
+      <circle cx="132" cy="64" r="2.5" fill="#8b929d" />
+      <circle cx="132" cy="94" r="2.5" fill="#5b96ff" />
+      <path d="M140 34h22M140 64h22M140 94h22" stroke="#232a34" stroke-width="3" />
+      <path d="M96 66h24" stroke="#5b96ff" stroke-width="1.4" stroke-dasharray="4 5" />
+    </symbol>
+
+    <symbol id="sc-mesh" viewBox="0 0 200 128">
+      <circle cx="42" cy="42" r="7" fill="#0b0d11" stroke="#5b96ff" stroke-width="1.6" />
+      <circle cx="100" cy="76" r="7" fill="#0b0d11" stroke="#8b929d" stroke-width="1.6" />
+      <circle cx="158" cy="36" r="7" fill="#0b0d11" stroke="#5b96ff" stroke-width="1.6" />
+      <circle cx="156" cy="94" r="5" fill="#5b96ff" />
+      <path d="M49 44 93 72M105 72l47-32M66 46c28 0 58-7 86-2M48 49c25 20 70 34 103 33" fill="none" stroke="#36404e" stroke-width="1.2" stroke-dasharray="4 5" />
+      <rect x="26" y="74" width="34" height="22" rx="3" fill="#101318" stroke="#36404e" />
+      <rect x="86" y="28" width="34" height="22" rx="3" fill="#101318" stroke="#36404e" />
+      <path d="M32 80h22M32 86h14M92 34h22M92 40h14" stroke="#232a34" />
+    </symbol>
+
+    <symbol id="sc-team" viewBox="0 0 200 128">
+      <rect x="26" y="30" width="148" height="68" rx="6" fill="#0b0d11" stroke="#8b929d" stroke-width="1.4" />
+      <path d="M26 48h148" stroke="#36404e" />
+      <circle cx="38" cy="39" r="2.2" fill="#5b96ff" />
+      <circle cx="46" cy="39" r="2.2" fill="#36404e" />
+      <circle cx="54" cy="39" r="2.2" fill="#36404e" />
+      <rect x="40" y="60" width="36" height="26" rx="3" fill="#101318" stroke="#36404e" />
+      <rect x="84" y="60" width="36" height="26" rx="3" fill="#101318" stroke="#36404e" />
+      <rect x="128" y="60" width="32" height="26" rx="3" fill="#5b96ff" fill-opacity="0.12" stroke="#5b96ff" stroke-opacity="0.5" />
+      <path d="M58 73h26M102 73h26M46 68h24M46 76h16M90 68h24M90 76h16" stroke="#232a34" stroke-width="1.5" />
+      <circle cx="104" cy="73" r="4" fill="#5b96ff" />
+    </symbol>
+  </svg>
+
+  <script type="module" src="../console3d.js"></script>
+  <script type="module" src="../hero3d.js"></script>
+  <script>
+    document.querySelectorAll("[data-copy]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var wrap = btn.closest(".code-block");
+        var code = wrap ? wrap.querySelector("code") : null;
+        if (!code) return;
+        var text = code.innerText;
+        var done = function () {
+          btn.setAttribute("data-copied", "true");
+          window.setTimeout(function () { btn.removeAttribute("data-copied"); }, 1600);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done, function () {});
+        }
+      });
+    });
+  </script>
+</body>
+</html>

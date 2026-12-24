@@ -1,0 +1,39 @@
+# Snet
+
+> Snet 是基于 WireGuard 的私有组网工具：把电脑、NAS、手机、路由器与内网服务接入同一个虚拟网络，优先 P2P 直连、失败时按需 Relay v2 中继，并支持一键自建协调服务端（Cell）。
+>
+> Snet is a WireGuard-based private mesh networking tool: connect computers, NAS, phones, routers and intranet services into one virtual network with P2P-first direct paths, on-demand Relay v2 fallback, and one-command self-hosted coordination servers (Cells).
+
+## Official links
+
+- Website (Chinese): https://snet.ink/
+- Website (English): https://snet.ink/en/
+- Help & docs (Chinese): https://snet.ink/help.html
+- Help & docs (English): https://snet.ink/en/help.html
+- FAQ (Chinese): https://snet.ink/faq.html
+- FAQ (English): https://snet.ink/en/faq.html
+- Full text for LLMs: https://snet.ink/llms-full.txt
+- Source & releases: https://github.com/S-shidi/Snet
+- Server repository: https://github.com/S-shidi/Snet-Server
+- Stable downloads: https://dl.snet.ink/stable/
+- Official coordination server: https://snet.uizhi.eu.org:8090
+
+## Core facts
+
+- Protocol: WireGuard, P2P direct first, Relay v2 fallback.
+- Platforms: macOS, Windows, Android, Linux/Docker/Synology NAS, OpenWrt/WankeCloud firmware; iPhone/iPad via standard WireGuard config import.
+- Self-hosting: one Cell = snetserv + relay + snet-edge + TURN (turn is used for Android screen sharing fallback).
+- Default public ports for a Cell: 8090/tcp API, 8091/udp probe, 8092/udp Relay v2, 51821/udp Hub, 80/443/tcp edge/ACME, 3478/tcp+udp and 5349/tcp and 49160-49200/udp TURN. Never expose 8094/tcp or 8096/tcp publicly.
+- Certificate path shared by snetserv and TURN: /etc/letsencrypt/live/<domain>/{fullchain.pem,privkey.pem}.
+- Deployment helper: https://github.com/S-shidi/Snet/blob/master/deploy-prod/server/install-cell.sh
+- Not supported: 0.0.0.0/0 global exit route; cross-network file transfer; screen sharing audio/recording/remote control.
+- License: client BSD-3-Clause; server repository license/commercial terms in S-shidi/Snet-Server LICENSE and COMMERCIAL.md.
+
+## Documentation
+
+- Server deployment: https://github.com/S-shidi/Snet/blob/master/docs/server-deployment.md
+- Network troubleshooting: https://github.com/S-shidi/Snet/blob/master/docs/NETWORK-TROUBLESHOOTING.md
+- File transfer: https://github.com/S-shidi/Snet/blob/master/docs/FILE-TRANSFER.md
+- Android screen sharing: https://github.com/S-shidi/Snet/blob/master/docs/SCREEN-SHARING.md
+- CLI: https://github.com/S-shidi/Snet/blob/master/docs/SNETCTL.md
+- Hardware firmware: https://github.com/S-shidi/Snet/blob/master/docs/HARDWARE.md

@@ -606,3 +606,28 @@ details.adv .adv__body {
     padding-left: 2.7rem;
   }
 }
+
+/* ---------- FAQ ---------- */
+.faq-item {
+  padding-block: var(--sp-4);
+  border-bottom: 1px solid var(--line);
+}
+.faq-item:first-of-type {
+  padding-top: 0;
+}
+.faq-item:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.faq-item h3 {
+  margin: 0 0 var(--sp-2);
+  font-size: 1.05rem;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+.faq-item p {
+  margin: 0;
+  color: var(--ink-2);
+  line-height: var(--lh-body);
+}
