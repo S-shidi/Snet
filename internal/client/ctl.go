@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -1239,23 +1240,38 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 
 	mux.HandleFunc("POST /ctl/file-transfers/stage", func(w http.ResponseWriter, r *http.Request) {
 		// Browser uploads can take much longer than the ctl server's default
-		// 10s read deadline.
+		// 10s read deadline, but the request body and staged total are capped.
 		rc := http.NewResponseController(w)
 		_ = rc.SetReadDeadline(time.Time{})
 		_ = rc.SetWriteDeadline(time.Time{})
+		limits := d.fileTransferLimits()
+		maxBody := limits.MaxTotalBytes
+		if maxBody <= math.MaxInt64-(4<<20) {
+			maxBody += 4 << 20 // multipart framing/header allowance
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 		mr, err := r.MultipartReader()
 		if err != nil {
 			writeCtlErr(w, 400, err)
 			return
 		}
 		paths := make([]string, 0, 4)
+		cleanup := func() {
+			dirs := d.fileTransfers.takeStagedDirs(paths)
+			removeFileTransferDirs(dirs)
+		}
+		fail := func(code int, err error) {
+			cleanup()
+			writeCtlErr(w, code, err)
+		}
+		var total int64
 		for {
 			part, err := mr.NextPart()
 			if err == io.EOF {
 				break
 			}
 			if err != nil {
-				writeCtlErr(w, 400, err)
+				fail(400, err)
 				return
 			}
 			if part.FileName() == "" {
@@ -1264,19 +1280,24 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 			}
 			if len(paths) >= protocol.FileTransferMaxFiles {
 				_ = part.Close()
-				writeCtlErr(w, 400, fmt.Errorf("一次最多发送 %d 个文件", protocol.FileTransferMaxFiles))
+				fail(400, fmt.Errorf("一次最多发送 %d 个文件", protocol.FileTransferMaxFiles))
 				return
 			}
-			path, _, err := d.StageFileTransferFile(part, part.FileName())
+			path, n, err := d.StageFileTransferFile(part, part.FileName())
 			_ = part.Close()
 			if err != nil {
-				writeCtlErr(w, 500, err)
+				fail(400, err)
 				return
 			}
 			paths = append(paths, path)
+			total += n
+			if total > limits.MaxTotalBytes {
+				fail(http.StatusRequestEntityTooLarge, fmt.Errorf("本次传输总大小超过上限（%s）", formatFileTransferBytes(limits.MaxTotalBytes)))
+				return
+			}
 		}
 		if len(paths) == 0 {
-			writeCtlErr(w, 400, errors.New("没有收到文件"))
+			fail(400, errors.New("没有收到文件"))
 			return
 		}
 		writeCtlJSON(w, 200, map[string]any{"paths": paths})

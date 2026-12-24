@@ -19,3 +19,7 @@ func (d *Daemon) saveReceivedFilesViaDesktop(saveDir string, names, tmpPaths []s
 func (d *Daemon) openFileTransferDirViaDesktop(dir string) (bool, error) {
 	return false, nil
 }
+
+func (d *Daemon) fileTransferFreeBytesViaDesktop(dir string) (bool, int64, error) {
+	return false, 0, nil
+}

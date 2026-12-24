@@ -14,18 +14,72 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
+	"time"
 )
 
-const macFileHelperSocketPattern = "/tmp/snet-file-helper-%d.sock"
+const (
+	macFileHelperSubdir     = "Library/Application Support/Snet"
+	macFileHelperSocketName = "file-helper.sock"
+	helperMaxStageFiles     = 64
+	helperStaleTempMaxAge   = 2 * time.Hour
+)
 
 var fileTransferSaveMu sync.Mutex
 
+type helperPeerListener struct {
+	*net.UnixListener
+	allowUID uint32
+}
+
+func (l *helperPeerListener) Accept() (net.Conn, error) {
+	for {
+		conn, err := l.UnixListener.AcceptUnix()
+		if err != nil {
+			return nil, err
+		}
+		uid, err := helperPeerUID(conn)
+		if err == nil && (uid == 0 || uid == l.allowUID) {
+			return conn, nil
+		}
+		_ = conn.Close()
+	}
+}
+
 func startFileHelper() (func(), error) {
-	sock := fmt.Sprintf(macFileHelperSocketPattern, os.Getuid())
-	_ = os.Remove(sock)
+	home, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(home) == "" {
+		return nil, errors.New("无法确定用户主目录")
+	}
+	dir := filepath.Join(home, macFileHelperSubdir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("创建文件助手目录失败：%w", err)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("设置文件助手目录权限失败：%w", err)
+	}
+	st, err := os.Lstat(dir)
+	if err != nil || !st.IsDir() {
+		return nil, errors.New("文件助手目录不可用")
+	}
+	if sys, ok := st.Sys().(*syscall.Stat_t); !ok || int(sys.Uid) != os.Getuid() {
+		return nil, errors.New("文件助手目录所有者异常")
+	}
+	sock := filepath.Join(dir, macFileHelperSocketName)
+	if old, err := os.Lstat(sock); err == nil {
+		if old.Mode()&os.ModeSocket == 0 {
+			return nil, errors.New("文件助手 socket 路径被占用")
+		}
+		_ = os.Remove(sock)
+	}
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
 		return nil, err
+	}
+	unixLn, ok := ln.(*net.UnixListener)
+	if !ok {
+		_ = ln.Close()
+		return nil, errors.New("无法创建 Unix socket 监听")
 	}
 	if err := os.Chmod(sock, 0o600); err != nil {
 		_ = ln.Close()
@@ -37,8 +91,15 @@ func startFileHelper() (func(), error) {
 	mux.HandleFunc("POST /save", handleHelperSave)
 	mux.HandleFunc("POST /ensure-dir", handleHelperEnsureDir)
 	mux.HandleFunc("POST /open-dir", handleHelperOpenDir)
-	srv := &http.Server{Handler: mux}
-	go func() { _ = srv.Serve(ln) }()
+	mux.HandleFunc("POST /free-space", handleHelperFreeSpace)
+	srv := &http.Server{
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+	}
+	secureLn := &helperPeerListener{UnixListener: unixLn, allowUID: uint32(os.Getuid())}
+	go func() { _ = srv.Serve(secureLn) }()
 	cleanup := func() {
 		_ = srv.Close()
 		_ = ln.Close()
@@ -64,6 +125,22 @@ func handleHelperStage(w http.ResponseWriter, r *http.Request) {
 	if len(req.Paths) == 0 {
 		helperWriteError(w, http.StatusBadRequest, errors.New("没有选择文件"))
 		return
+	}
+	if len(req.Paths) > helperMaxStageFiles {
+		helperWriteError(w, http.StatusBadRequest, fmt.Errorf("一次最多发送 %d 个文件", helperMaxStageFiles))
+		return
+	}
+	for _, rawPath := range req.Paths {
+		clean := strings.TrimSpace(rawPath)
+		if clean == "" || !filepath.IsAbs(clean) {
+			helperWriteError(w, http.StatusBadRequest, errors.New("只能暂存绝对路径的普通文件"))
+			return
+		}
+		info, err := os.Stat(clean)
+		if err != nil || !info.Mode().IsRegular() {
+			helperWriteError(w, http.StatusBadRequest, fmt.Errorf("只能发送普通文件：%s", filepath.Base(clean)))
+			return
+		}
 	}
 	token, err := readCtlToken()
 	if err != nil {
@@ -186,13 +263,82 @@ func handleHelperEnsureDir(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+var helperReservedWinNames = map[string]bool{
+	"CON": true, "PRN": true, "AUX": true, "NUL": true,
+	"CONIN$": true, "CONOUT$": true, "CLOCK$": true,
+	"COM1": true, "COM2": true, "COM3": true, "COM4": true, "COM5": true,
+	"COM6": true, "COM7": true, "COM8": true, "COM9": true,
+	"LPT1": true, "LPT2": true, "LPT3": true, "LPT4": true, "LPT5": true,
+	"LPT6": true, "LPT7": true, "LPT8": true, "LPT9": true,
+}
+
+func helperReservedWinName(name string) bool {
+	stem := name
+	if i := strings.IndexByte(stem, '.'); i >= 0 {
+		stem = stem[:i]
+	}
+	return helperReservedWinNames[strings.ToUpper(strings.TrimSpace(stem))]
+}
+
+func helperTruncateUTF8(s string, max int) string {
+	if max <= 0 {
+		return ""
+	}
+	if len(s) <= max {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(max)
+	for _, r := range s {
+		n := len(string(r))
+		if b.Len()+n > max {
+			break
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
 func helperSanitizeName(name string) string {
 	name = strings.ReplaceAll(name, "\\", "/")
 	name = filepath.Base(name)
-	name = strings.ReplaceAll(name, "\x00", "")
-	name = strings.TrimSpace(name)
+	name = strings.ToValidUTF8(name, "_")
+	var b strings.Builder
+	for _, r := range name {
+		if r == 0 || r < 0x20 || r == 0x7f {
+			b.WriteByte('_')
+			continue
+		}
+		b.WriteRune(r)
+	}
+	name = strings.TrimSpace(b.String())
+	name = strings.TrimRight(name, ". ")
 	if name == "" || name == "." || name == ".." {
-		return "file"
+		name = "file"
+	}
+	if helperReservedWinName(name) {
+		name = "_" + name
+	}
+	if len(name) > 255 {
+		ext := ""
+		if i := strings.LastIndexByte(name, '.'); i > 0 {
+			ext = name[i:]
+		}
+		if len(ext) > 32 {
+			ext = ""
+		}
+		base := strings.TrimSuffix(name, ext)
+		base = strings.TrimRight(helperTruncateUTF8(base, 255-len(ext)), ". ")
+		if base == "" {
+			base = "file"
+		}
+		name = base + ext
+		if helperReservedWinName(name) {
+			name = "_" + name
+			if len(name) > 255 {
+				name = helperTruncateUTF8(name, 255)
+			}
+		}
 	}
 	return name
 }
@@ -237,6 +383,28 @@ func handleHelperOpenDir(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func handleHelperFreeSpace(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Dir string `json:"dir"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+		helperWriteError(w, http.StatusBadRequest, err)
+		return
+	}
+	dir := strings.TrimSpace(req.Dir)
+	if dir == "" || !filepath.IsAbs(dir) {
+		helperWriteError(w, http.StatusBadRequest, errors.New("目录必须是绝对路径"))
+		return
+	}
+	free, err := helperFreeBytes(dir)
+	if err != nil {
+		helperWriteError(w, http.StatusBadRequest, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"freeBytes": free})
+}
+
 func handleHelperSave(w http.ResponseWriter, r *http.Request) {
 	dir := strings.TrimSpace(r.URL.Query().Get("dir"))
 	if dir == "" || !filepath.IsAbs(dir) {
@@ -258,6 +426,7 @@ func handleHelperSave(w http.ResponseWriter, r *http.Request) {
 	}
 	fileTransferSaveMu.Lock()
 	defer fileTransferSaveMu.Unlock()
+	helperCleanupStaleTemp(abs)
 	tmpDir, err := os.MkdirTemp(abs, ".snet-ft-")
 	if err != nil {
 		helperWriteError(w, http.StatusInternalServerError, fmt.Errorf("无法创建临时文件：%w", err))
@@ -288,6 +457,11 @@ func handleHelperSave(w http.ResponseWriter, r *http.Request) {
 		if name == "" {
 			_ = part.Close()
 			continue
+		}
+		if len(pending) >= helperMaxStageFiles {
+			_ = part.Close()
+			helperWriteError(w, http.StatusBadRequest, fmt.Errorf("一次最多接收 %d 个文件", helperMaxStageFiles))
+			return
 		}
 		idx := len(pending)
 		tmpPath := filepath.Join(tmpDir, strconv.Itoa(idx)+".part")
@@ -331,4 +505,22 @@ func handleHelperSave(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"paths": destPaths, "saveDir": abs})
+}
+
+func helperCleanupStaleTemp(dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	cutoff := time.Now().Add(-helperStaleTempMaxAge)
+	for _, entry := range entries {
+		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), ".snet-ft-") {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || !info.ModTime().Before(cutoff) {
+			continue
+		}
+		_ = os.RemoveAll(filepath.Join(dir, entry.Name()))
+	}
 }

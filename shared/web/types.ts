@@ -304,7 +304,7 @@ export type FileTransfer = {
 };
 export type FileTransferListResp = { incoming?: FileTransfer[]; outgoing?: FileTransfer[] };
 export type FileTransferStateResp = { transfer?: FileTransfer };
-export type FileTransferConfig = { dir: string; custom?: boolean; defaultDir?: string; canOpenDir?: boolean };
+export type FileTransferConfig = { dir: string; custom?: boolean; defaultDir?: string; canOpenDir?: boolean; maxFileBytes?: number; maxTotalBytes?: number; minFreeBytes?: number };
 
 export type CreateResp = { networkId: string; ip: string; pairingCode: string; link: string };
 

@@ -1,5 +1,10 @@
 package protocol
 
+import (
+	"strings"
+	"unicode/utf8"
+)
+
 // FileTransferCapability is advertised by devices that can send and receive
 // peer-to-peer file transfers over the Snet tunnel.
 const FileTransferCapability = "file-transfer"
@@ -9,6 +14,11 @@ const (
 	FileTransferMaxFiles = 64
 	// FileTransferMaxNameBytes bounds one filename stored in metadata.
 	FileTransferMaxNameBytes = 255
+	// FileTransferHardMaxTotalBytes is a protocol-level sanity ceiling for one
+	// offer's total size (1 TiB). Clients enforce their own configurable lower
+	// limits and disk reserve checks; servers use this only to reject absurd
+	// metadata before storing it.
+	FileTransferHardMaxTotalBytes int64 = 1 << 40
 	// FileTransferMaxSessionIDBytes bounds an optional continuous-transfer
 	// session identifier. The server only stores and relays it.
 	FileTransferMaxSessionIDBytes = 128
@@ -103,4 +113,136 @@ type FileTransferListResp struct {
 // FileTransferStateResp returns one transfer for a participant.
 type FileTransferStateResp struct {
 	Transfer *FileTransfer `json:"transfer,omitempty"`
+}
+
+var fileTransferReservedWinNames = map[string]bool{
+	"CON": true, "PRN": true, "AUX": true, "NUL": true,
+	"CONIN$": true, "CONOUT$": true, "CLOCK$": true,
+	"COM1": true, "COM2": true, "COM3": true, "COM4": true, "COM5": true,
+	"COM6": true, "COM7": true, "COM8": true, "COM9": true,
+	"LPT1": true, "LPT2": true, "LPT3": true, "LPT4": true, "LPT5": true,
+	"LPT6": true, "LPT7": true, "LPT8": true, "LPT9": true,
+}
+
+func fileTransferReservedWinName(name string) bool {
+	stem := name
+	if i := strings.IndexByte(stem, '.'); i >= 0 {
+		stem = stem[:i]
+	}
+	return fileTransferReservedWinNames[strings.ToUpper(strings.TrimSpace(stem))]
+}
+
+func truncateFileTransferUTF8(s string, max int) string {
+	if max <= 0 {
+		return ""
+	}
+	if len(s) <= max {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(max)
+	for _, r := range s {
+		n := utf8.RuneLen(r)
+		if n < 0 {
+			r = utf8.RuneError
+			n = utf8.RuneLen(r)
+		}
+		if b.Len()+n > max {
+			break
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+func fileTransferExtension(name string) string {
+	ext := ""
+	if i := strings.LastIndexByte(name, '.'); i > 0 {
+		ext = name[i:]
+	}
+	if len(ext) > 32 || strings.ContainsAny(ext, "/\\") {
+		return ""
+	}
+	return ext
+}
+
+// SanitizeFileTransferName turns a user-supplied path/name into a safe single
+// filename that works on Unix, macOS and Windows. It keeps the extension when
+// truncating to FileTransferMaxNameBytes and never returns an empty name.
+func SanitizeFileTransferName(raw string) string {
+	name := strings.ReplaceAll(raw, "\\", "/")
+	if i := strings.LastIndexByte(name, '/'); i >= 0 {
+		name = name[i+1:]
+	}
+	name = strings.ToValidUTF8(name, "_")
+	var b strings.Builder
+	for _, r := range name {
+		if r == 0 || r < 0x20 || r == 0x7f {
+			b.WriteByte('_')
+			continue
+		}
+		b.WriteRune(r)
+	}
+	name = strings.TrimSpace(b.String())
+	for strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ") {
+		name = strings.TrimRight(name, ". ")
+	}
+	if name == "" || name == "." || name == ".." {
+		name = "file"
+	}
+	if fileTransferReservedWinName(name) {
+		name = "_" + name
+	}
+	if len(name) > FileTransferMaxNameBytes {
+		ext := fileTransferExtension(name)
+		base := strings.TrimSuffix(name, ext)
+		maxBase := FileTransferMaxNameBytes - len(ext)
+		if maxBase < 1 {
+			ext = ""
+			base = name
+			maxBase = FileTransferMaxNameBytes
+		}
+		base = strings.TrimRight(truncateFileTransferUTF8(base, maxBase), ". ")
+		if base == "" {
+			base = "file"
+		}
+		name = base + ext
+		if fileTransferReservedWinName(name) {
+			name = "_" + name
+			if len(name) > FileTransferMaxNameBytes {
+				ext = fileTransferExtension(name)
+				base = strings.TrimSuffix(name, ext)
+				base = strings.TrimRight(truncateFileTransferUTF8(base, FileTransferMaxNameBytes-len(ext)), ". ")
+				if base == "" {
+					base = "file"
+				}
+				name = base + ext
+			}
+		}
+	}
+	return name
+}
+
+// FileTransferNameValid reports whether name is already a canonical safe
+// single filename accepted for metadata storage. It rejects path components,
+// control characters, invalid UTF-8 and names Windows cannot create.
+func FileTransferNameValid(name string) bool {
+	if name == "" || len(name) > FileTransferMaxNameBytes || !utf8.ValidString(name) {
+		return false
+	}
+	if name == "." || name == ".." || strings.TrimSpace(name) != name {
+		return false
+	}
+	if strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ") {
+		return false
+	}
+	if fileTransferReservedWinName(name) {
+		return false
+	}
+	for _, r := range name {
+		if r == 0 || r < 0x20 || r == 0x7f || r == '/' || r == '\\' {
+			return false
+		}
+	}
+	return SanitizeFileTransferName(name) == name
 }

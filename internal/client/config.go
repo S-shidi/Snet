@@ -185,6 +185,13 @@ type Config struct {
 	// FileTransferDir overrides where received files are saved. Empty uses the
 	// platform default (Downloads when present, otherwise <config dir>/downloads).
 	FileTransferDir string `json:"fileTransferDir,omitempty"`
+	// File-transfer resource limits. Zero/omitted values use safe defaults; a
+	// positive value overrides them. MaxFileBytes and MaxTotalBytes are checked
+	// before hashing/staging/accepting, and MinFreeBytes is reserved on the
+	// receiver's save volume so a transfer cannot fill the disk.
+	FileTransferMaxFileBytes  int64 `json:"fileTransferMaxFileBytes,omitempty"`
+	FileTransferMaxTotalBytes int64 `json:"fileTransferMaxTotalBytes,omitempty"`
+	FileTransferMinFreeBytes  int64 `json:"fileTransferMinFreeBytes,omitempty"`
 }
 
 // RelayAllowed reports whether this device may act as a relay gateway.

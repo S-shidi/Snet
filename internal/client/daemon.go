@@ -1923,6 +1923,7 @@ func (d *Daemon) Start() error {
 	d.starting = true
 	d.mu.Unlock()
 
+	go d.fileTransferMaintenanceLoop()
 	go d.startNetworks()
 	return nil
 }
@@ -1993,6 +1994,7 @@ func (d *Daemon) startNetworks() {
 		if err := d.SyncNetworks(); err != nil {
 			log.Printf("startup sync networks: %v", err)
 		}
+		d.reconcileFileTransfersOnStartup(active)
 		for _, nid := range active {
 			d.reconcileOwnershipAsync(nid)
 			d.publishLocalEndpointAsync(nid)
