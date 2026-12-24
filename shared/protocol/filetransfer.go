@@ -9,6 +9,11 @@ import (
 // peer-to-peer file transfers over the Snet tunnel.
 const FileTransferCapability = "file-transfer"
 
+// FileTransferCapabilityV2 advertises resumable/reconnecting file transfers.
+// Devices that support v2 keep advertising FileTransferCapability too so old
+// peers and servers continue to work.
+const FileTransferCapabilityV2 = "file-transfer-v2"
+
 const (
 	// FileTransferMaxFiles bounds the number of files in a single offer.
 	FileTransferMaxFiles = 64
@@ -26,8 +31,12 @@ const (
 	// receiver to accept or decline.
 	FileTransferOfferTimeout = 120 // seconds
 	// FileTransferTransferTimeout bounds an accepted transfer. The server only
-	// stores metadata; content flows over WireGuard.
-	FileTransferTransferTimeout = 30 * 60 // seconds
+	// stores metadata; content flows over WireGuard. Active transfers refresh
+	// this lease with progress heartbeats.
+	FileTransferTransferTimeout    = 30 * 60 // seconds
+	FileTransferProtocolLegacy     = 1
+	FileTransferProtocolResume     = 2
+	FileTransferMaxProtocolVersion = FileTransferProtocolResume
 )
 
 const (
@@ -55,22 +64,26 @@ type FileTransferFile struct {
 // for the two participants after the receiver accepts and starts its
 // temporary WireGuard listener.
 type FileTransfer struct {
-	ID             string             `json:"id"`
-	NetworkID      string             `json:"networkId"`
-	SessionID      string             `json:"sessionId,omitempty"`
-	SenderNodeID   string             `json:"senderNodeId"`
-	SenderName     string             `json:"senderName,omitempty"`
-	ReceiverNodeID string             `json:"receiverNodeId"`
-	ReceiverName   string             `json:"receiverName,omitempty"`
-	Files          []FileTransferFile `json:"files"`
-	TotalBytes     int64              `json:"totalBytes"`
-	Status         string             `json:"status"`
-	Reason         string             `json:"reason,omitempty"`
-	CreatedAt      int64              `json:"createdAt"`
-	UpdatedAt      int64              `json:"updatedAt"`
-	ExpiresAt      int64              `json:"expiresAt"`
-	Port           int                `json:"port,omitempty"`
-	Token          string             `json:"token,omitempty"`
+	ID        string `json:"id"`
+	NetworkID string `json:"networkId"`
+	SessionID string `json:"sessionId,omitempty"`
+	// ProtocolVersion selects the tunnel transfer protocol: 1 is the legacy
+	// single-request upload, 2 is resumable per-file upload. The coordination
+	// server negotiates it down to 1 for old peers/servers.
+	ProtocolVersion int                `json:"protocolVersion,omitempty"`
+	SenderNodeID    string             `json:"senderNodeId"`
+	SenderName      string             `json:"senderName,omitempty"`
+	ReceiverNodeID  string             `json:"receiverNodeId"`
+	ReceiverName    string             `json:"receiverName,omitempty"`
+	Files           []FileTransferFile `json:"files"`
+	TotalBytes      int64              `json:"totalBytes"`
+	Status          string             `json:"status"`
+	Reason          string             `json:"reason,omitempty"`
+	CreatedAt       int64              `json:"createdAt"`
+	UpdatedAt       int64              `json:"updatedAt"`
+	ExpiresAt       int64              `json:"expiresAt"`
+	Port            int                `json:"port,omitempty"`
+	Token           string             `json:"token,omitempty"`
 	// Local-only progress fields filled in by the local daemon; the
 	// coordination server never stores or returns them.
 	BytesDone   int64    `json:"bytesDone,omitempty"`
@@ -78,15 +91,23 @@ type FileTransfer struct {
 	LocalPaths  []string `json:"localPaths,omitempty"`
 	SaveDir     string   `json:"saveDir,omitempty"`
 	Error       string   `json:"error,omitempty"`
+	// Local-only retry/resume progress fields; never stored by the server.
+	Retrying     bool  `json:"retrying,omitempty"`
+	RetryCount   int   `json:"retryCount,omitempty"`
+	RetryInMs    int64 `json:"retryInMs,omitempty"`
+	ResumeOffset int64 `json:"resumeOffset,omitempty"`
+	ResumedFrom  int64 `json:"resumedFrom,omitempty"`
+	Retryable    bool  `json:"retryable,omitempty"`
 }
 
 // FileTransferOfferReq creates a pending transfer offer for a target member.
 // SessionID continues a receiver-approved transfer session; the receiver's
 // daemon decides locally whether that session is still open.
 type FileTransferOfferReq struct {
-	TargetNodeID string             `json:"targetNodeId"`
-	Files        []FileTransferFile `json:"files"`
-	SessionID    string             `json:"sessionId,omitempty"`
+	TargetNodeID    string             `json:"targetNodeId"`
+	Files           []FileTransferFile `json:"files"`
+	SessionID       string             `json:"sessionId,omitempty"`
+	ProtocolVersion int                `json:"protocolVersion,omitempty"`
 }
 
 // FileTransferAcceptReq is sent by the receiver after its temporary listener
