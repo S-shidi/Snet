@@ -38,6 +38,7 @@ echo "[2/2] Syncing index.html + styles.css ..."
 cp "$SHARED/index.html" "$DOCKER_OUT/index.html"
 cp "$SHARED/styles.css" "$DOCKER_OUT/styles.css"
 cp "$SHARED/snet-logo.svg" "$DOCKER_OUT/snet-logo.svg"
+cp "$SHARED/qq-channel.jpg" "$DOCKER_OUT/qq-channel.jpg"
 echo "      → Docker in sync"
 
 echo ""

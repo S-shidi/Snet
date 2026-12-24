@@ -6,7 +6,7 @@ DIST="$ROOT/desktop-mac-v3/frontend/dist"
 mkdir -p "$DIST"
 
 cd "$ROOT"
-cp shared/web/index.html shared/web/styles.css shared/web/snet-logo.svg "$DIST"/
+cp shared/web/index.html shared/web/styles.css shared/web/snet-logo.svg shared/web/qq-channel.jpg "$DIST"/
 
 if [ ! -d "$ROOT/deploy/docker/web-build/node_modules" ]; then
   (cd "$ROOT/deploy/docker/web-build" && npm ci --omit=dev)

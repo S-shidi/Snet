@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"mime"
 	"net"
 	"net/http"
@@ -562,8 +563,10 @@ func (d *Daemon) OfferFileTransfer(nid, targetNodeID string, paths []string, ses
 		SessionID:    sid,
 	})
 	if err != nil {
+		log.Printf("file-transfer offer failed network=%s target=%s files=%d bytes=%d: %v", nid, targetNodeID, len(files), total, err)
 		return protocol.FileTransfer{}, err
 	}
+	log.Printf("file-transfer offer %s network=%s target=%s files=%d bytes=%d session=%s", tr.ID, nid, targetNodeID, len(files), total, sid)
 	it := d.fileTransfers.ensure(tr.ID, nid, true)
 	d.fileTransfers.mu.Lock()
 	it.localPaths = append([]string(nil), paths...)
@@ -595,7 +598,10 @@ func (d *Daemon) ListFileTransfers(nid string) (protocol.FileTransferListResp, e
 		if tr.Status == protocol.FileTransferPending && tr.SessionID != "" &&
 			d.fileTransfers.grantValid(nid, tr.SenderNodeID, tr.SessionID) {
 			if accepted, aerr := d.acceptFileTransferSnapshot(snap, *tr); aerr == nil {
+				log.Printf("file-transfer session auto-accept %s network=%s sender=%s session=%s", tr.ID, nid, tr.SenderNodeID, tr.SessionID)
 				*tr = accepted
+			} else {
+				log.Printf("file-transfer session auto-accept failed %s network=%s sender=%s session=%s: %v", tr.ID, nid, tr.SenderNodeID, tr.SessionID, aerr)
 			}
 		}
 		if tr.Status == protocol.FileTransferDeclined || tr.Status == protocol.FileTransferCancelled || tr.Status == protocol.FileTransferExpired || tr.Status == protocol.FileTransferFailed {
@@ -689,8 +695,10 @@ func (d *Daemon) acceptFileTransferSnapshot(snap networkAPISnapshot, tr protocol
 	accepted, err := snap.api.AcceptFileTransfer(nid, snap.token, id, protocol.FileTransferAcceptReq{Port: port, Token: token})
 	if err != nil {
 		_ = ln.Close()
+		log.Printf("file-transfer accept failed %s network=%s sender=%s: %v", id, nid, tr.SenderNodeID, err)
 		return protocol.FileTransfer{}, err
 	}
+	log.Printf("file-transfer accept %s network=%s sender=%s files=%d bytes=%d port=%d", id, nid, tr.SenderNodeID, len(tr.Files), tr.TotalBytes, port)
 
 	ctx, cancel := context.WithCancel(d.ctx)
 	d.fileTransfers.stop(id)
@@ -961,6 +969,7 @@ func (d *Daemon) handleFileTransferConn(ctx context.Context, snap networkAPISnap
 	it.bytesDone = 0
 	it.currentFile = ""
 	d.fileTransfers.mu.Unlock()
+	log.Printf("file-transfer receive start %s network=%s sender=%s files=%d bytes=%d saveDir=%s", it.id, it.nid, it.peerNodeID, len(files), offer.TotalBytes, saveDir)
 	_, _ = snap.api.UpdateFileTransferStatus(it.nid, snap.token, it.id, protocol.FileTransferUpdateReq{Status: protocol.FileTransferTransferring})
 
 	var copiedTotal int64
@@ -982,7 +991,7 @@ func (d *Daemon) handleFileTransferConn(ctx context.Context, snap networkAPISnap
 			sink = io.MultiWriter(out, hasher)
 		}
 		progress := &fileTransferProgressWriter{w: sink, m: d.fileTransfers, it: it}
-		n, copyErr := io.CopyBuffer(progress, io.LimitReader(req.Body, f.Size+1), make([]byte, 128*1024))
+		n, copyErr := io.CopyBuffer(progress, io.LimitReader(req.Body, f.Size), make([]byte, 128*1024))
 		closeErr := out.Close()
 		if copyErr != nil {
 			if ctx.Err() != nil {
@@ -1080,12 +1089,14 @@ func (d *Daemon) handleFileTransferConn(ctx context.Context, snap networkAPISnap
 	}
 	d.fileTransfers.touchGrantLocked(it.nid, it.peerNodeID, sessionID, time.Now())
 	d.fileTransfers.mu.Unlock()
+	log.Printf("file-transfer receive completed %s network=%s sender=%s files=%d bytes=%d", it.id, it.nid, it.peerNodeID, len(files), offer.TotalBytes)
 	_, _ = snap.api.UpdateFileTransferStatus(it.nid, snap.token, it.id, protocol.FileTransferUpdateReq{Status: protocol.FileTransferCompleted})
 	writeFileTransferHTTP(conn, http.StatusOK, "ok")
 	return false
 }
 
 func (d *Daemon) failFileTransfer(snap networkAPISnapshot, it *fileTransferItem, reason, errMsg string) {
+	log.Printf("file-transfer receive failed %s network=%s sender=%s: %s (%s)", it.id, it.nid, it.peerNodeID, reason, errMsg)
 	d.fileTransfers.mu.Lock()
 	it.status = protocol.FileTransferFailed
 	it.errMsg = errMsg
@@ -1153,6 +1164,7 @@ func (d *Daemon) DeclineFileTransfer(nid, id string) error {
 		return err
 	}
 	id = strings.TrimSpace(id)
+	log.Printf("file-transfer decline %s network=%s", id, nid)
 	err = snap.api.DeclineFileTransfer(nid, snap.token, id)
 	d.fileTransfers.stop(id)
 	return err
@@ -1164,6 +1176,7 @@ func (d *Daemon) CancelFileTransfer(nid, id string) error {
 		return err
 	}
 	id = strings.TrimSpace(id)
+	log.Printf("file-transfer cancel %s network=%s", id, nid)
 	err = snap.api.CancelFileTransfer(nid, snap.token, id)
 	d.fileTransfers.stop(id)
 	if it := d.fileTransfers.get(id); it != nil {
@@ -1267,6 +1280,7 @@ func (d *Daemon) StartFileTransfer(nid, id string) (protocol.FileTransfer, error
 	}
 	d.fileTransfers.applyLocal(&tr)
 	tr.Status = protocol.FileTransferTransferring
+	log.Printf("file-transfer send start %s network=%s receiver=%s files=%d bytes=%d", tr.ID, nid, tr.ReceiverNodeID, len(files), tr.TotalBytes)
 	go d.runFileTransferSend(ctx, cancel, snap, tr, it, paths, files)
 	return tr, nil
 }
@@ -1281,6 +1295,7 @@ func (d *Daemon) runFileTransferSend(ctx context.Context, cancel context.CancelF
 		if err != nil {
 			msg = err.Error()
 		}
+		log.Printf("file-transfer send failed %s network=%s receiver=%s: %s (%v)", tr.ID, tr.NetworkID, tr.ReceiverNodeID, reason, err)
 		d.fileTransfers.mu.Lock()
 		it.status = protocol.FileTransferFailed
 		it.errMsg = msg
@@ -1388,6 +1403,7 @@ func (d *Daemon) runFileTransferSend(ctx context.Context, cancel context.CancelF
 		fail("读取本地文件失败", serr)
 		return
 	}
+	log.Printf("file-transfer send completed %s network=%s receiver=%s bytes=%d", tr.ID, tr.NetworkID, tr.ReceiverNodeID, tr.TotalBytes)
 	d.fileTransfers.mu.Lock()
 	it.status = protocol.FileTransferCompleted
 	it.bytesDone = tr.TotalBytes

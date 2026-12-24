@@ -17,6 +17,7 @@ NODE_PATH="$WEB_BUILD/node_modules" npx --yes esbuild@0.25.12 \
 cp "$ROOT/shared/web/index.html" "$OUT/index.html"
 cp "$ROOT/shared/web/styles.css" "$OUT/styles.css"
 cp "$ROOT/shared/web/snet-logo.svg" "$OUT/snet-logo.svg"
+cp "$ROOT/shared/web/qq-channel.jpg" "$OUT/qq-channel.jpg"
 cp "$ROOT/android/app-native/web/android-bridge.js" "$OUT/android-bridge.js"
 
 python3 - "$OUT/index.html" <<'PY'

@@ -1411,19 +1411,58 @@ function toggleNetMenu(btn: HTMLButtonElement, nid: string, gone: boolean) {
   buildNetMenu(nid, isOwner, gone);
 }
 
+const NETWORK_ORDER_KEY = "snet.networkOrder";
+let networkTabOrder: string[] = readNetworkTabOrder();
+
+function readNetworkTabOrder(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(NETWORK_ORDER_KEY) || "[]");
+    if (!Array.isArray(raw)) return [];
+    const out: string[] = [];
+    for (const v of raw) {
+      const id = String(v || "").trim();
+      if (id && !out.includes(id)) out.push(id);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function saveNetworkTabOrder(ids: string[]): void {
+  const clean: string[] = [];
+  for (const raw of ids) {
+    const id = String(raw || "").trim();
+    if (id && !clean.includes(id)) clean.push(id);
+  }
+  networkTabOrder = clean;
+  try { localStorage.setItem(NETWORK_ORDER_KEY, JSON.stringify(clean)); } catch { /* storage unavailable */ }
+}
+
+function defaultNetworkCompare(a: NetInfo, b: NetInfo): number {
+  // Networks created by this device lead by default; joined networks follow.
+  // Within each group keep the existing join-time order.
+  const ao = a.owner ? 0 : 1;
+  const bo = b.owner ? 0 : 1;
+  if (ao !== bo) return ao - bo;
+  const ta = a.joinedAt || "";
+  const tb = b.joinedAt || "";
+  if (ta && tb) return ta.localeCompare(tb);
+  if (ta) return -1;
+  if (tb) return 1;
+  return (a.networkId || "").localeCompare(b.networkId || "");
+}
+
 function sortedNetworks(): NetInfo[] {
+  const custom = new Map<string, number>();
+  networkTabOrder.forEach((id, idx) => custom.set(id, idx));
   return [...(status?.networks ?? [])].sort((a, b) => {
-    // Networks created by this device always lead the tab strip; joined
-    // networks follow. Within each group keep the existing join-time order.
-    const ao = a.owner ? 0 : 1;
-    const bo = b.owner ? 0 : 1;
-    if (ao !== bo) return ao - bo;
-    const ta = a.joinedAt || "";
-    const tb = b.joinedAt || "";
-    if (ta && tb) return ta.localeCompare(tb);
-    if (ta) return -1;
-    if (tb) return 1;
-    return (a.networkId || "").localeCompare(b.networkId || "");
+    const ai = custom.get(a.networkId);
+    const bi = custom.get(b.networkId);
+    if (ai !== undefined && bi !== undefined) return ai - bi;
+    if (ai !== undefined) return -1;
+    if (bi !== undefined) return 1;
+    return defaultNetworkCompare(a, b);
   });
 }
 
@@ -1461,6 +1500,7 @@ function networkTabStatus(n: NetInfo): { cls: string; label: string } {
 function renderNetworkTabs(nets: NetInfo[]) {
   const tabs = $("#network-tabs");
   if (!tabs) return;
+  if (networkTabDrag?.active) return;
   const pending = status?.pendingJoins ?? [];
   const html = nets.filter((n) => n.serverState !== "gone").map((n) => {
     const active = n.networkId === detailNid ? " active" : "";
@@ -1482,6 +1522,75 @@ function renderNetworkTabs(nets: NetInfo[]) {
     tabs.innerHTML = html;
     lastTabsHTML = html;
   }
+}
+
+type NetworkTabDragState = {
+  pointerId: number;
+  nid: string;
+  startX: number;
+  startY: number;
+  active: boolean;
+};
+let networkTabDrag: NetworkTabDragState | null = null;
+let suppressNetworkTabClickUntil = 0;
+
+function bindNetworkTabDrag(): void {
+  const tabs = $("#network-tabs");
+  if (!tabs) return;
+  const realTabs = () => Array.from(tabs.querySelectorAll<HTMLElement>(".network-tab[data-nid]"));
+  tabs.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const target = e.target as HTMLElement;
+    if (target.closest("#btn-add-network") || target.closest("[data-pid]")) return;
+    const tab = target.closest<HTMLElement>(".network-tab[data-nid]");
+    const nid = tab?.dataset.nid || "";
+    if (!tab || !nid) return;
+    networkTabDrag = { pointerId: e.pointerId, nid, startX: e.clientX, startY: e.clientY, active: false };
+  });
+  window.addEventListener("pointermove", (e) => {
+    const drag = networkTabDrag;
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    if (!drag.active) {
+      if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 6) return;
+      drag.active = true;
+      const dragged = realTabs().find((el) => el.dataset.nid === drag.nid);
+      dragged?.classList.add("dragging");
+      document.body.classList.add("network-tab-dragging");
+    }
+    e.preventDefault();
+    const dragged = realTabs().find((el) => el.dataset.nid === drag.nid);
+    if (!dragged) return;
+    const others = realTabs().filter((el) => el !== dragged);
+    let beforeEl: HTMLElement | null = null;
+    for (const el of others) {
+      const rect = el.getBoundingClientRect();
+      if (e.clientX < rect.left + rect.width / 2) {
+        beforeEl = el;
+        break;
+      }
+    }
+    const fixedAnchor = tabs.querySelector<HTMLElement>(".network-tab.pending, .network-tab-add");
+    if (beforeEl) tabs.insertBefore(dragged, beforeEl);
+    else if (fixedAnchor) tabs.insertBefore(dragged, fixedAnchor);
+    else tabs.appendChild(dragged);
+    saveNetworkTabOrder(realTabs().map((el) => el.dataset.nid || "").filter(Boolean));
+    lastTabsHTML = "";
+  }, { passive: false });
+  const finish = (e: PointerEvent) => {
+    const drag = networkTabDrag;
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    networkTabDrag = null;
+    document.body.classList.remove("network-tab-dragging");
+    if (!drag.active) return;
+    suppressNetworkTabClickUntil = Date.now() + 300;
+    const dragged = realTabs().find((el) => el.dataset.nid === drag.nid);
+    dragged?.classList.remove("dragging");
+    saveNetworkTabOrder(realTabs().map((el) => el.dataset.nid || "").filter(Boolean));
+    lastTabsHTML = "";
+    renderNetworkTabs(sortedNetworks().filter((n) => n.serverState !== "gone"));
+  };
+  window.addEventListener("pointerup", finish);
+  window.addEventListener("pointercancel", finish);
 }
 
 function openNetworkChooser() {
@@ -1557,7 +1666,8 @@ function renderNetworks() {
     detailNid = null;
   }
   if (!detailNid && !detailPendingId) {
-    detailNid = nets.find((n) => n.serverState !== "gone")?.networkId ?? null;
+    const activeNet = nets.find((n) => n.active === true) ?? nets.find((n) => n.serverState !== "gone");
+    detailNid = activeNet?.networkId ?? null;
     if (!detailNid && pending.length) detailPendingId = pending[0].pendingId;
   }
   renderNetworkTabs(nets);
@@ -4004,11 +4114,18 @@ function openSettingsModal() {
       <section class="settings-group">
         <div class="settings-group-head"><h3>关于</h3><span>Snet</span></div>
         <div class="settings-card settings-about">
-          <p class="about-intro">Snet构建独属于你的私域网络，无论身在何处，轻松直连你的家庭与公司网络，让你的网络更安全更隐私</p>
-          <div class="about-meta">
-            <span>作者 <b>S.shidi</b></span>
-            <span>邮箱 <a href="mailto:s.shidi@gmail.com">s.shidi@gmail.com</a></span>
-            <span>微信 <b>S-shidi</b></span>
+          <div class="about-community">
+            <div class="about-community-copy">
+              <p class="about-intro">Snet构建独属于你的私域网络，无论身在何处，轻松直连你的家庭与公司网络，让你的网络更安全更隐私</p>
+              <div class="about-meta">
+                <span>官网 <a href="https://snet.ink" target="_blank" rel="noopener noreferrer">snet.ink ↗</a></span>
+                <span>QQ 频道 <b>pd86741279</b></span>
+              </div>
+            </div>
+            <figure class="about-qq">
+              <img src="qq-channel.jpg" alt="Snet 社区 QQ 频道二维码" loading="lazy" />
+              <figcaption>扫码加入 QQ 频道</figcaption>
+            </figure>
           </div>
         </div>
       </section>
@@ -5096,6 +5213,19 @@ function fileTransferLatestCompleted(session: FileTransferCompletion): FileTrans
   return session.transfers.length ? session.transfers[session.transfers.length - 1] : null;
 }
 
+function fileTransferTerminalStatus(status: string): boolean {
+  return status === "failed" || status === "declined" || status === "cancelled" || status === "expired";
+}
+
+function fileTransferTerminalReason(tr: FileTransfer): string {
+  const parts: string[] = [];
+  for (const raw of [tr.error, tr.reason]) {
+    const text = String(raw || "").trim();
+    if (text && !parts.includes(text)) parts.push(text);
+  }
+  return parts.join(" · ");
+}
+
 function fileTransferSessionFiles(session: FileTransferCompletion): Array<{ name: string; size: number }> {
   const out: Array<{ name: string; size: number }> = [];
   for (const tr of session.transfers) {
@@ -5186,10 +5316,27 @@ function updateFileTransferCompletion(nid: string, tr: FileTransfer, incoming: b
   }
 
   if (tr.status === "failed" || tr.status === "declined" || tr.status === "cancelled" || tr.status === "expired") {
-    if (existing && existing.current && existing.current.id === tr.id) {
-      existing.current = null;
+    const copy: FileTransfer = { ...tr };
+    const matchesExisting = !!existing && (
+      (!!existing.current && existing.current.id === tr.id) ||
+      (explicitSession !== "" && explicitSession === existing.sessionId)
+    );
+    if (existing && matchesExisting) {
+      if (existing.current && JSON.stringify(existing.current) === JSON.stringify(copy)) return false;
+      existing.current = copy;
       return true;
     }
+    const sessionId = explicitSession || tr.id;
+    const keepCompleted = existing && explicitSession !== "" && existing.sessionId === sessionId ? existing.transfers : [];
+    fileTransferCompletions.set(key, {
+      nid,
+      incoming,
+      peerNodeId,
+      sessionId,
+      transfers: keepCompleted,
+      current: copy,
+    });
+    return true;
   }
   return false;
 }
@@ -5477,6 +5624,42 @@ function fileTransferCompletionBannerHTML(nid: string): string {
     const cancelBtn = session.current
       ? `<button type="button" class="btn danger ghost sm" data-ft-cancel="${esc(session.current.id)}" data-ft-nid="${esc(nid)}">取消传输</button>`
       : "";
+
+    if (session.current && fileTransferTerminalStatus(session.current.status)) {
+      const tr = session.current;
+      const isFailed = tr.status === "failed";
+      const statusLabel = fileTransferStatusLabel(tr.status, session.incoming);
+      const reason = fileTransferTerminalReason(tr);
+      const savedTransfer = fileTransferLatestCompleted(session);
+      const location = savedTransfer ? fileTransferSavedLocation(savedTransfer) : "";
+      const canOpen = session.incoming && savedTransfer && location && fileTransferCanOpenDirNow();
+      const opening = fileTransferOpenDirBusy.has(key);
+      const canContinue = !session.incoming && session.transfers.length > 0;
+      const busyKey = `${nid}|${session.peerNodeId}`;
+      const busy = fileTransferContinueBusy.has(busyKey);
+      const terminalClass = isFailed ? "file-transfer-terminal-failed" : "file-transfer-terminal-cancelled";
+      const terminalAttrs = canContinue
+        ? ` data-ft-drop-zone="1" data-ft-drop-nid="${esc(nid)}" data-ft-drop-node="${esc(session.peerNodeId)}" data-ft-drop-key="${esc(key)}"`
+        : "";
+      return `<div class="pending-request-banner file-transfer-card file-transfer-completion-banner${canContinue ? " file-transfer-completion-outgoing" : ""} ${terminalClass}${busy ? " is-busy" : ""}"${terminalAttrs}>
+          <div class="file-transfer-banner-top">
+            <span class="pending-request-mark">${isFailed ? "!" : "×"}</span>
+            <span class="file-transfer-banner-main">
+              <span class="pending-request-text"><span>${esc(statusLabel)}</span> · <b data-i18n-ignore>${esc(peerName)}</b> · ${fileTransferFilesBriefFromList(files)}</span>
+              ${filesHTML}
+              ${fileTransferProgressHTML(tr)}
+              ${reason ? `<div class="file-transfer-reason${isFailed ? " err" : ""}"><span data-i18n-ignore>${esc(reason)}</span></div>` : ""}
+              ${location && session.incoming ? `<div class="file-transfer-paths file-transfer-completion-paths"><span>已保存到：</span><code title="${esc(location)}">${esc(location)}</code></div>` : ""}
+            </span>
+          </div>
+          <div class="file-transfer-banner-actions">
+            ${canContinue ? `<button type="button" class="btn sm" data-ft-continue="${esc(session.peerNodeId)}" data-ft-nid="${esc(nid)}" data-ft-done-key="${esc(key)}" ${busy ? "disabled" : ""}>${busy ? `${SPIN} <span>正在准备文件…</span>` : "<span>继续发送</span>"}</button>` : ""}
+            ${canOpen ? `<button type="button" class="btn sm" data-ft-open-dir="1" data-ft-done-key="${esc(key)}" ${opening ? "disabled" : ""}>${opening ? `${SPIN} <span>正在打开文件夹…</span>` : "<span>打开文件夹</span>"}</button>` : ""}
+            ${location && session.incoming ? `<button type="button" class="btn ghost sm" data-ft-copy-path="1" data-ft-done-key="${esc(key)}">复制路径</button>` : ""}
+            ${closeBtn}
+          </div>
+        </div>`;
+    }
 
     if (session.incoming) {
       if (session.current) {
@@ -7216,7 +7399,10 @@ function memberRowHTML(n: NetInfo, vm: MemberView): string {
   const nd = vm.nd;
   const fullName = vm.shownDeviceName || vm.deviceName || "成员";
   const fileBtn = vm.canFileTransfer
-    ? `<button type="button" class="member-card-file-btn" data-file-send="${esc(nd.id)}" data-file-send-nid="${esc(n.networkId)}" title="发送文件" aria-label="向 ${esc(fullName)} 发送文件">${ICON_FILE_TRANSFER}</button>`
+    ? `<button type="button" class="member-card-action-btn member-card-file-btn" data-file-send="${esc(nd.id)}" data-file-send-nid="${esc(n.networkId)}" title="发送文件" aria-label="向 ${esc(fullName)} 发送文件">${ICON_FILE_TRANSFER}</button>`
+    : "";
+  const screenBtn = vm.canScreenShare
+    ? `<button type="button" class="member-card-action-btn member-card-screen-btn" data-view-screen="${esc(nd.id)}" data-view-nid="${esc(n.networkId)}" title="查看屏幕" aria-label="请求查看 ${esc(fullName)} 的屏幕">${ICON_SCREEN}</button>`
     : "";
   return `<article class="member-card${vm.isSelf ? " self" : ""}${vm.online ? "" : " offline"}" data-member-id="${esc(nd.id)}">
       <div class="member-card-head">
@@ -7227,7 +7413,7 @@ function memberRowHTML(n: NetInfo, vm: MemberView): string {
         </div>
         <div class="member-card-status">${vm.pathHTML}</div>
         <div class="member-card-right">
-          ${fileBtn}
+          ${fileBtn}${screenBtn}
           <button type="button" class="member-card-ip-btn" data-copy-ip="${esc(nd.ip || "")}" title="${nd.ip ? "点击复制虚拟 IP" : "无虚拟 IP"}" ${nd.ip ? "" : "disabled"}><code class="member-card-ip">${esc(nd.ip || "-")}</code></button>
         </div>
       </div>
@@ -7458,10 +7644,7 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
   const invite = canManage
     ? `<button type="button" class="btn ghost sm detail-action-label" data-detail-act="invite" title="邀请成员" aria-label="邀请成员">${ICON_INVITE}<span>邀请</span></button>`
     : "";
-  const center = backend.fileTransfers
-    ? `<button type="button" class="btn ghost sm detail-action-label" data-file-transfer-center="${esc(n.networkId)}" title="文件互传与传输中心" aria-label="文件互传与传输中心">${ICON_FILE_TRANSFER}<span>文件互传</span></button>`
-    : "";
-  const actions = `<div class="detail-head-actions">${center}${invite}</div>`;
+  const actions = invite ? `<div class="detail-head-actions">${invite}</div>` : "";
   if (!r) return detailCardHTML({ card: "members", title: "成员", hint: "加载中…", actions, body: `<p class="hint member-empty">${peerErrors[n.networkId] ? "该网络已失效或加载失败" : "正在获取成员信息…"}</p>`, className: "member-section" });
   const self = r.self;
 
@@ -9106,7 +9289,9 @@ function bindEvents() {
   });
   $("#empty-create")?.addEventListener("click", openCreateModal);
   $("#empty-join")?.addEventListener("click", openJoinModal);
+  bindNetworkTabDrag();
   $("#network-tabs")?.addEventListener("click", (e) => {
+    if (Date.now() < suppressNetworkTabClickUntil) return;
     const target = e.target as HTMLElement;
     if (target.closest("#btn-add-network")) {
       openNetworkChooser();

@@ -801,3 +801,78 @@ func TestFileTransferContinuousSessionAutoAcceptAndClose(t *testing.T) {
 		t.Fatalf("closed session should require approval: %+v", list.Incoming)
 	}
 }
+
+func TestFileTransferMultipleNonEmptyFilesOverLoopback(t *testing.T) {
+	fake := &fakeFileTransferServer{}
+	srv := httptest.NewServer(fake.handler(map[string]string{"stok": "send", "rtok": "recv"}))
+	defer srv.Close()
+	sender, recv, recvDir := newFileTransferTestDaemons(t, fake, srv.URL)
+
+	srcDir := t.TempDir()
+	payloadA := []byte(strings.Repeat("first-non-empty-file-", 1024))
+	payloadB := []byte(strings.Repeat("second-non-empty-file-payload-", 2048))
+	payloadC := []byte(strings.Repeat("third-file-tail-", 777))
+	pathA := filepath.Join(srcDir, "first.bin")
+	pathB := filepath.Join(srcDir, "second.bin")
+	pathC := filepath.Join(srcDir, "empty.txt")
+	if err := os.WriteFile(pathA, payloadA, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pathB, payloadB, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pathC, payloadC, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	emptyPath := filepath.Join(srcDir, "zero.bin")
+	if err := os.WriteFile(emptyPath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	offer, err := sender.OfferFileTransfer("nid", "recv", []string{pathA, pathB, pathC, emptyPath})
+	if err != nil {
+		t.Fatalf("offer: %v", err)
+	}
+	if len(offer.Files) != 4 {
+		t.Fatalf("offer files = %d", len(offer.Files))
+	}
+	if _, err := recv.AcceptFileTransfer("nid", offer.ID); err != nil {
+		t.Fatalf("accept: %v", err)
+	}
+	if _, err := sender.StartFileTransfer("nid", offer.ID); err != nil {
+		t.Fatalf("start send: %v", err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		fake.mu.Lock()
+		status := fake.transfer.Status
+		fake.mu.Unlock()
+		allOK := true
+		for name, want := range map[string][]byte{
+			"first.bin":  payloadA,
+			"second.bin": payloadB,
+			"empty.txt":  payloadC,
+			"zero.bin":   nil,
+		} {
+			got, readErr := os.ReadFile(filepath.Join(recvDir, name))
+			if readErr != nil || string(got) != string(want) {
+				allOK = false
+				break
+			}
+		}
+		if status == protocol.FileTransferCompleted && allOK {
+			break
+		}
+		if status == protocol.FileTransferFailed {
+			res, _ := recv.GetFileTransfer("nid", offer.ID)
+			errText := ""
+			if res.Transfer != nil {
+				errText = res.Transfer.Error
+			}
+			t.Fatalf("multi-file transfer failed: %s", errText)
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("multi-file transfer did not complete: status=%s", status)
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+}
