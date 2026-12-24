@@ -211,6 +211,7 @@
   margin-top: var(--sp-3);
   font-size: var(--fs-sm);
   color: var(--ink-3);
+  overflow-wrap: anywhere;
 }
 .guide-section a:not(.btn) {
   color: var(--accent);

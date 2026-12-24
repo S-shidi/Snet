@@ -367,7 +367,7 @@
               <span class="platform__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg></span>
               <span>
                 <span class="platform__name">NAS / Linux</span>
-                <span class="platform__file">ghcr.io/s-shidi/snet-client</span>
+                <span class="platform__file">snet-client · GHCR / 阿里云 ACR</span>
               </span>
             </div>
             <span class="platform__ribbon" hidden data-zh="当前系统" data-en="This device">当前系统</span>
@@ -385,13 +385,15 @@
         <details class="docker-deploy" id="docker">
           <summary data-zh="Linux / NAS · Docker 部署" data-en="Linux / NAS · Docker deploy">Linux / NAS · Docker 部署</summary>
           <div class="docker-deploy__body">
-            <p data-zh="群晖 NAS 或 Linux 上用 Docker Compose 一条命令起客户端，控制台在 http://主机IP:8081。国内拉取镜像较慢时可改用镜像加速或你们的镜像源。" data-en="Run the client with one Docker Compose command on Synology NAS or Linux; the console is at http://host-IP:8081. Use a registry mirror if pulls are slow.">群晖 NAS 或 Linux 上用 Docker Compose 一条命令起客户端，控制台在 http://主机IP:8081。国内拉取镜像较慢时可改用镜像加速或你们的镜像源。</p>
+            <p data-zh="群晖 NAS 或 Linux 上用 Docker Compose 一条命令起客户端，控制台在 http://主机IP:8081。镜像提供 GHCR（默认）与阿里云 ACR 两个可选源，同 tag 且公开拉取；国内网络可把 image 换成注释中的阿里云地址。" data-en="Run the client with one Docker Compose command on Synology NAS or Linux; the console is at http://host-IP:8081. Images are available on both GHCR (default) and Aliyun ACR with identical tags and public pulls; switch the image line to the commented Aliyun address for faster access in mainland China.">群晖 NAS 或 Linux 上用 Docker Compose 一条命令起客户端，控制台在 http://主机IP:8081。镜像提供 GHCR（默认）与阿里云 ACR 两个可选源，同 tag 且公开拉取；国内网络可把 image 换成注释中的阿里云地址。</p>
             <div class="code-block">
               <button type="button" class="copy-btn" data-copy><span data-zh="复制" data-en="Copy">复制</span></button>
               <pre><code># compose.yaml
 services:
   snet:
+    # 默认 GHCR；国内可改用阿里云 ACR 镜像（同 tag）：
     image: ghcr.io/s-shidi/snet-client:latest
+    # image: crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-client:latest
     container_name: snetd
     restart: unless-stopped
     network_mode: host
@@ -450,10 +452,12 @@ services:
                 <button type="button" class="copy-btn" data-copy><span data-zh="复制" data-en="Copy">复制</span></button>
                 <pre><code>git clone https://github.com/S-shidi/Snet.git
 cd Snet
+# 默认 GHCR；国内可追加：--registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet
 sudo ./deploy-prod/server/install-cell.sh \
   --domain snet.example.com \
   --email you@example.com</code></pre>
               </div>
+              <p class="deploy-note" data-zh="镜像默认来自 GHCR；使用 --registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet 可切换到阿里云 ACR 镜像（同版本 tag，公开拉取）。" data-en="Images default to GHCR; add --registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet to switch to the Aliyun ACR mirror (same tags, public pull).">镜像默认来自 GHCR；使用 --registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet 可切换到阿里云 ACR 镜像（同版本 tag，公开拉取）。</p>
               <div class="deploy-links">
                 <a class="btn btn--primary" href="help.html#selfhost">
                   <span data-zh="查看部署步骤" data-en="Deployment guide">查看部署步骤</span>

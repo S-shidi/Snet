@@ -1141,6 +1141,14 @@ img.console3d {
   font-family: var(--font-mono);
   font-weight: 700;
 }
+.deploy-note {
+  margin-top: var(--sp-3);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  line-height: 1.65;
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+}
 .deploy-links {
   display: flex;
   flex-wrap: wrap;

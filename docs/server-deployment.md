@@ -20,8 +20,9 @@ cd Snet
 sudo ./deploy-prod/server/install-cell.sh --domain snet.example.com --email you@example.com
 ```
 
-脚本自动完成：探测公网 IP；从 GHCR 拉取 `snet-{snetserv,relay,edge}` 镜像（默认
-`latest`，可用 `--version v1.6.0` 固定）；创建 `/opt/stacks/snet/{compose.yaml,.env,data}`；
+脚本自动完成：探测公网 IP；拉取 `snet-{snetserv,relay,edge}` 镜像（默认 GHCR、
+`latest`；可用 `--version v1.6.0` 固定；可加 `--registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet`
+切换阿里云 ACR 镜像）；创建 `/opt/stacks/snet/{compose.yaml,.env,data}`；
 随机生成 `SNET_RELAY_SECRET`、`SNET_INTERNAL_ADMIN_TOKEN`、`SNET_EDGE_TOKEN`（`.env`
 权限 `0600`，不打印密钥）；校验 Compose 后拉取并启动；**证书缺失时自动用 certbot
 standalone 签发**（要求域名 A 记录已指向本机、`80/tcp` 空闲）并安装续期 deploy hook；
@@ -37,6 +38,11 @@ standalone 签发**（要求域名 A 记录已指向本机、`80/tcp` 空闲）�
 | `snetserv` | `ghcr.io/s-shidi/snet-snetserv:vX.Y.Z` | 协调 API、设备/网络/IP 分配、成员与公钥、子网路由；内嵌 Hub | `8090/tcp`、`8091/udp`、`51821/udp`、内部 `8096/tcp` |
 | `relay` | `ghcr.io/s-shidi/snet-relay:vX.Y.Z` | Relay v2 中继数据面，直连/打洞失败时回退 | `8092/udp`；指标 `8094/tcp`（仅本机） |
 | `snet-edge` | `ghcr.io/s-shidi/snet-edge:vX.Y.Z` | Go 内嵌 Caddy 的公网 ingress（80/443、TLS 入口） | `80/tcp`、`443/tcp` |
+
+> 镜像同时提供 GHCR（默认）与阿里云 ACR 两个可选源，tag 完全一致且公开可拉取：
+> `crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-{snetserv,relay,edge}:vX.Y.Z`。
+> 安装时加 `--registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet`，或在
+> `.env` 设置 `SNET_REGISTRY=crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet` 即可切换。
 
 ```text
 客户端 ──443/80──► snet-edge (Caddy) ──► snetserv:8090
@@ -191,7 +197,7 @@ curl -fsS -H "X-Internal-Admin-Token: $TOKEN" \
 
 ## 故障排查
 
-- 镜像拉取失败：确认能访问 `ghcr.io`，并已在目标主机登录（若镜像未公开）。
+- 镜像拉取失败：确认能访问 `ghcr.io` 或阿里云 ACR（`crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com`）；两种公开镜像均无需登录。
 - `docker compose config` 报缺少变量：补齐 `.env` 中的必填项。
 - `certbot` 申请失败：确认 80/tcp 可从公网访问、域名 A 记录已生效。
 - Hub `degraded`：确认内核 WireGuard 可用、容器具备 `NET_ADMIN`、Hub UDP 端口未被占用。

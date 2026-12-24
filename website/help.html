@@ -459,7 +459,7 @@ dist/hardware/wankecloud/Snet-v&lt;version&gt;-wankecloud-s805.burn.img(.xz)</co
             </li>
             <li>
               <b data-zh="一键部署" data-en="One-command deploy">一键部署</b>
-              <p data-zh="提供域名和邮箱即可；脚本会自动建目录、生成密钥、拉取 GHCR 公开镜像、签发证书并启动。" data-en="Just provide a domain and email; the script sets up directories, keys, public GHCR images, a certificate and starts everything.">提供域名和邮箱即可；脚本会自动建目录、生成密钥、拉取 GHCR 公开镜像、签发证书并启动。</p>
+              <p data-zh="提供域名和邮箱即可；脚本会自动建目录、生成密钥、拉取公开镜像（默认 GHCR，可加 --registry 切阿里云 ACR）、签发证书并启动。" data-en="Just provide a domain and email; the script sets up directories, keys, public images (GHCR by default; add --registry for Aliyun ACR), a certificate and starts everything.">提供域名和邮箱即可；脚本会自动建目录、生成密钥、拉取公开镜像（默认 GHCR，可加 --registry 切阿里云 ACR）、签发证书并启动。</p>
             </li>
             <li>
               <b data-zh="客户端接入" data-en="Connect the client">客户端接入</b>
@@ -474,10 +474,13 @@ dist/hardware/wankecloud/Snet-v&lt;version&gt;-wankecloud-s805.burn.img(.xz)</co
             <button type="button" class="copy-btn" data-copy><span data-zh="复制" data-en="Copy">复制</span></button>
             <pre><code>git clone https://github.com/S-shidi/Snet.git
 cd Snet
+# 默认 GHCR；国内可追加：--registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet
 sudo ./deploy-prod/server/install-cell.sh \
   --domain snet.example.com \
   --email you@example.com</code></pre>
           </div>
+          <p class="muted" data-zh="客户端 Docker 镜像同样提供 GHCR 与阿里云 ACR 两个可选源：snet-client 的镜像路径为 crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-client:latest（与 GHCR 同 tag，公开拉取）。" data-en="The Docker client image is also available on GHCR and Aliyun ACR: use crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-client:latest (same tags as GHCR, public pull).">客户端 Docker 镜像同样提供 GHCR 与阿里云 ACR 两个可选源：snet-client 的镜像路径为 crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-client:latest（与 GHCR 同 tag，公开拉取）。</p>
+          <p class="muted" data-zh="服务端三镜像（snet-snetserv / snet-relay / snet-edge）同时提供阿里云 ACR：在安装命令追加 --registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet 即可（与 GHCR 同 tag，公开拉取）。" data-en="The three server images (snet-snetserv / snet-relay / snet-edge) are also on Aliyun ACR: append --registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet to the install command (same tags as GHCR, public pull).">服务端三镜像（snet-snetserv / snet-relay / snet-edge）同时提供阿里云 ACR：在安装命令追加 --registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet 即可（与 GHCR 同 tag，公开拉取）。</p>
           <div class="diagram">
             <div class="diagram__title" data-zh="一个 Cell · 可独立运行 / 备份 / 升级" data-en="One Cell · run / back up / upgrade as a unit">一个 Cell · 可独立运行 / 备份 / 升级</div>
             <div class="diagram__row">
