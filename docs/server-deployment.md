@@ -224,7 +224,13 @@ docker logs --tail 30 snet-turn
 - 镜像拉取失败：确认能访问 `ghcr.io` 或阿里云 ACR（`crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com`）；两种公开镜像均无需登录。
 - `docker compose config` 报缺少变量：补齐 `.env` 中的必填项。
 - `certbot` 申请失败：确认 80/tcp 可从公网访问、域名 A 记录已生效。
-- `80/443` 端口被占用：检查宿主机 nginx/面板/反向代理；完整 Cell 需停止并禁用占用进程，或在安装时改用 `compose-relay-only.yaml`。
+- 域名拼写错误或无解析：确认 A 记录指向服务器公网 IP；例如只存在 `servere.example.com` 而实际使用 `server.example.com` 时，客户端无法连接且证书申请失败。
+- `80/443` 端口被占用：检查宿主机 nginx/面板/反向代理；完整 Cell 需停止并禁用占用进程，或在安装时改用 `compose-relay-only.yaml`。0 条 ingress 路由时 `snet-edge` 不监听 80/443 属正常，首条公网访问映射创建后才监听。
+- 公网 IP 自动探测失败或 `.env` 缺少 `SNET_TURN_IP`：出站 443 可能被代理/透明网关拦截；显式传 `--public-ip <公网IPv4>`，并检查 `SNET_TURN_IP`、`SNET_TURN_LISTEN_IP`、`SNET_TURN_EXTERNAL_IP`。
 - TURN 启动失败或客户端无法中继：确认 `3478/tcp+udp`、`5349/tcp`、`49160-49200/udp` 已放行；EIP/NAT 主机确认 `.env` 中 `SNET_TURN_LISTEN_IP` 为内网 IP、`SNET_TURN_EXTERNAL_IP` 为 `公网/内网`。
-- `snet-edge` 日志反复 `dial tcp <公网IP>:8090: i/o timeout`：云主机公网 IP 不可回环；确认使用包含 `server` 域名网络别名的 Compose 模板，或让 edge 通过本机内网访问 API。
-- Hub `degraded`：确认内核 WireGuard 可用、容器具备 `NET_ADMIN`、Hub UDP 端口未被占用。
+- 公网 `/healthz` 超时但本机 `127.0.0.1:8090` 正常：检查云防火墙/安全组是否放行 TCP `80,443,8090` 和 UDP `8091,8092,51821`；`8094/8096` 不要对外。
+- `snet-edge` 日志反复 `dial tcp <公网IP>:8090: i/o timeout`：云主机 EIP 不可回环；确认使用包含 `server` 域名网络别名的 Compose 模板，或让 edge 通过本机内网访问 API。
+- 证书续期后 edge 失联或 TURN 仍用旧证书：确认续期流程先重启 `<name>-server`，再重启 `<name>-edge` 与 `<name>-turn`；edge 与 server 共享网络命名空间，单独重启 server 会导致 edge DNS/API 连接失败。
+- 证书复用路径错误：将 `fullchain.pem`、`privkey.pem` 放到 `/etc/letsencrypt/live/<domain>/`；TURN 与默认配置也读取该目录，只修改 `--cert/--key` 不足以让 TURN 加载证书。
+- 内嵌 Hub `degraded`：确认内核 WireGuard 可用、容器具备 `NET_ADMIN`、Hub UDP 端口未被占用；重启后加载模块可将 `wireguard` 写入 `/etc/modules-load.d/wireguard.conf`。
+- 云主机接入私有管理台：内部 `8096` 不要暴露公网；无 `wg-admin` 时通过管理主机建立 SSH 本地转发隧道访问目标 `127.0.0.1:8096`，并在管理台登记该隧道地址。
