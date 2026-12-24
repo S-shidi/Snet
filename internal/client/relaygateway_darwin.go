@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"os/exec"
 	"regexp"
@@ -53,7 +54,10 @@ func pfGatewayRules(iface string, subnets []string) string {
 		if sub == "" {
 			continue
 		}
-		fmt.Fprintf(&b, "nat on %s inet from %s to any -> (%s)\n", iface, sub, iface)
+		// Members send traffic from the Snet virtual subnet towards the
+		// delegated destination subnet. Translate the source to this
+		// gateway's physical address so the destination LAN can reply.
+		fmt.Fprintf(&b, "nat on %s inet from any to %s -> (%s)\n", iface, sub, iface)
 	}
 	for _, raw := range subnets {
 		sub := strings.TrimSpace(raw)
@@ -156,6 +160,13 @@ func setupRelayGateway(subnets []string) error {
 	if err != nil {
 		return fmt.Errorf("加载 PF 规则失败 (%s): %w (%s)", iface, err, cleanPFOutput(string(out)))
 	}
+	// Drop translated/filter states belonging to the previous rule set so an
+	// old (non-NATed) connection or ICMP state cannot keep bypassing the new
+	// translation rules after an upgrade.
+	flushCtx, flushCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer flushCancel()
+	_ = exec.CommandContext(flushCtx, "/sbin/pfctl", "-a", relayPFAnchor, "-F", "states").Run()
+	log.Printf("PF relay gateway active: iface=%s subnets=%v", iface, valid)
 	return nil
 }
 

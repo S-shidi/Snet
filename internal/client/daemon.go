@@ -4824,6 +4824,7 @@ func (d *Daemon) applyRelayGatewayLocked() {
 		d.relayGatewayKey = ""
 		d.relayGatewaySubnets = nil
 		d.relayGatewayClean = true
+		log.Printf("relay gateway disabled: rules cleared")
 		go d.publishRelayCapabilityAsync()
 		return
 	}
@@ -4851,6 +4852,7 @@ func (d *Daemon) applyRelayGatewayLocked() {
 	d.relayGatewayKey = key
 	d.relayGatewaySubnets = append([]string(nil), subnets...)
 	d.relayGatewayClean = false
+	log.Printf("relay gateway active: subnets=%v", subnets)
 	go d.publishRelayCapabilityAsync()
 }
 
@@ -4889,12 +4891,14 @@ func (d *Daemon) runRelayGatewayAsync(seq uint64, subnets []string, key string, 
 		d.relayGatewayKey = ""
 		d.relayGatewaySubnets = nil
 		d.relayGatewayClean = true
+		log.Printf("relay gateway disabled: rules cleared")
 		go d.publishRelayCapabilityAsync()
 		return
 	}
 	d.relayGatewayKey = key
 	d.relayGatewaySubnets = append([]string(nil), subnets...)
 	d.relayGatewayClean = false
+	log.Printf("relay gateway active: subnets=%v", subnets)
 	go d.publishRelayCapabilityAsync()
 }
 

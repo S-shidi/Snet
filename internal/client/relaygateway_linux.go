@@ -235,7 +235,11 @@ func setupRelayGateway(subnets []string) error {
 		if err := ensureIptablesRule("filter", "FORWARD", []string{"-d", sub, "-j", "ACCEPT"}); err != nil {
 			return fmt.Errorf("配置 FORWARD 规则失败 (%s): %w", sub, err)
 		}
-		if err := ensureIptablesRule("nat", "POSTROUTING", []string{"-s", sub, "-j", "MASQUERADE"}); err != nil {
+		// Traffic from Snet members is addressed to the delegated subnet;
+		// masquerade by destination, not by source. Delete the legacy reversed
+		// rule left behind by older clients before installing the new one.
+		_ = exec.Command(iptablesBin(), "-t", "nat", "-D", "POSTROUTING", "-s", sub, "-j", "MASQUERADE").Run()
+		if err := ensureIptablesRule("nat", "POSTROUTING", []string{"-d", sub, "-j", "MASQUERADE"}); err != nil {
 			return fmt.Errorf("配置 MASQUERADE 规则失败 (%s): %w", sub, err)
 		}
 	}
@@ -262,6 +266,7 @@ func teardownRelayGateway(subnets []string) error {
 			_ = exec.Command(bin, append([]string{"-t", "filter", "-D", "FORWARD"}, args...)...).Run()
 		}
 		_ = exec.Command(bin, "-t", "nat", "-D", "POSTROUTING", "-s", sub, "-j", "MASQUERADE").Run()
+		_ = exec.Command(bin, "-t", "nat", "-D", "POSTROUTING", "-d", sub, "-j", "MASQUERADE").Run()
 	}
 	return nil
 }
