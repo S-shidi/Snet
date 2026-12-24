@@ -37,10 +37,10 @@ const BG_FRAG = `
     vec2 p = vec2(vUv.x, 1.0 - vUv.y);
     float r = length((p - vec2(0.5, 0.55)) * vec2(uAspect, 1.0));
 
-    vec3 top = vec3(0.0392, 0.0549, 0.1020);    // #0A0E1A
-    vec3 bottom = vec3(0.0118, 0.0196, 0.0314); // near black
+    vec3 top = vec3(0.0275, 0.0392, 0.0706);    // #070a12
+    vec3 bottom = vec3(0.0118, 0.0157, 0.0275); // near black
     vec3 col = mix(top, bottom, smoothstep(0.0, 0.95, r));
-    col += vec3(0.010, 0.022, 0.050) * (1.0 - smoothstep(0.0, 0.85, r));
+    col += vec3(0.020, 0.035, 0.080) * (1.0 - smoothstep(0.0, 0.85, r));
 
     vec2 baseC = vec2(0.5, 0.70);
     vec2 c = mix(baseC, uPointer, clamp(uPointerStrength, 0.0, 1.0));
@@ -67,7 +67,7 @@ const BG_FRAG = `
     float gL = soft(p.x - xL, uGlow) * yMask;
     float gR = soft(p.x - xR, uGlow) * yMask;
 
-    vec3 cold = vec3(0.60, 0.78, 1.0);
+    vec3 cold = vec3(0.55, 0.72, 1.0);
     col += cold * (lL + lR) * 0.18 * uBeamAlpha * reveal * exitMask;
     col += cold * (gL + gR) * 0.07 * uBeamAlpha * reveal * exitMask;
 
@@ -78,7 +78,7 @@ const BG_FRAG = `
     float outExit = 1.0 - smoothstep(0.0, 0.16, to - (1.0 - uRetract));
     float lO = line(p.x - xO, uLine * 0.55) * outMask * outExit;
     float gO = soft(p.x - xO, uGlow) * outMask * outExit;
-    col += vec3(0.45, 0.72, 1.0) * (lO * 0.30 + gO * 0.08) * uBeamAlpha * uConverge;
+    col += vec3(0.35, 0.58, 1.0) * (lO * 0.30 + gO * 0.08) * uBeamAlpha * uConverge;
 
     // Compact blue-white convergence with a 4.5s breathing scale.
     vec2 dc = (p - c) * uResolution;
@@ -87,8 +87,8 @@ const BG_FRAG = `
     glow *= glow;
     float core = (1.0 - smoothstep(0.0, 0.18, d));
     core *= core;
-    col += vec3(0.18, 0.48, 1.0) * glow * 0.65 * uConverge * (1.0 + 0.9 * uFocus) * uBreathe;
-    col += vec3(0.72, 0.90, 1.0) * core * 0.85 * uConverge * (1.0 + 1.6 * uFocus) * uBreathe;
+    col += vec3(0.16, 0.35, 0.90) * glow * 0.65 * uConverge * (1.0 + 0.9 * uFocus) * uBreathe;
+    col += vec3(0.78, 0.88, 1.0) * core * 0.85 * uConverge * (1.0 + 1.6 * uFocus) * uBreathe;
 
     col *= 1.0 - 0.30 * smoothstep(0.70, 1.20, r);
     gl_FragColor = vec4(col, 1.0);
@@ -237,8 +237,8 @@ function bootHeroBackground() {
         const colors = new Float32Array(count * 3);
         const flowFlags = new Float32Array(count);
         const particles = [];
-        const cold = { r: 0.56, g: 0.68, b: 0.84 };
-        const warm = { r: 0.72, g: 0.90, b: 1.0 };
+        const cold = { r: 0.62, g: 0.72, b: 0.88 };
+        const warm = { r: 0.72, g: 0.83, b: 1.0 };
         let width = Math.max(1, canvas.clientWidth || window.innerWidth);
         let height = Math.max(1, canvas.clientHeight || window.innerHeight);
         for (let i = 0; i < count; i += 1) {
@@ -556,7 +556,23 @@ function bootHeroBackground() {
         let raf = 0;
         let last = performance.now();
         let time = 0;
+        let inView = true;
+        const viewObserver = "IntersectionObserver" in window
+            ? new IntersectionObserver((entries) => {
+                entries.forEach((entry) => {
+                    inView = entry.isIntersecting;
+                });
+            }, { threshold: 0.02 })
+            : null;
+        if (viewObserver) {
+            viewObserver.observe(canvas);
+        }
         const animate = (now) => {
+            if (!inView || document.hidden) {
+                last = now;
+                raf = requestAnimationFrame(animate);
+                return;
+            }
             const dt = Math.min(0.05, (now - last) / 1000);
             last = now;
             time += dt * (reduced ? 0.2 : 1);
@@ -832,6 +848,7 @@ function bootHeroBackground() {
         raf = requestAnimationFrame(animate);
         return () => {
             cancelAnimationFrame(raf);
+            viewObserver?.disconnect();
             resizeObserver.disconnect();
             window.removeEventListener("resize", resize);
             window.removeEventListener("pointermove", onPointerMove);

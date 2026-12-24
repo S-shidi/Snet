@@ -26,10 +26,10 @@
     c.width = c.height = s;
     var g = c.getContext("2d");
     var grd = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
-    grd.addColorStop(0.0, "rgba(214,244,255,1)");
-    grd.addColorStop(0.25, "rgba(120,210,255,0.72)");
-    grd.addColorStop(0.6, "rgba(60,150,255,0.2)");
-    grd.addColorStop(1.0, "rgba(40,120,220,0)");
+    grd.addColorStop(0.0, "rgba(224,236,255,1)");
+    grd.addColorStop(0.25, "rgba(91,150,255,0.72)");
+    grd.addColorStop(0.6, "rgba(40,105,235,0.22)");
+    grd.addColorStop(1.0, "rgba(20,60,170,0)");
     g.fillStyle = grd;
     g.fillRect(0, 0, s, s);
     return c;
@@ -70,13 +70,13 @@
     ctx.beginPath();
     ctx.moveTo(x1, y1);
     ctx.quadraticCurveTo(mx, my, cx, cy);
-    ctx.strokeStyle = "rgba(70,150,255," + (0.09 * alpha) + ")";
+    ctx.strokeStyle = "rgba(60,110,210," + (0.09 * alpha) + ")";
     ctx.lineWidth = 12;
     ctx.stroke();
     ctx.beginPath();
     ctx.moveTo(x1, y1);
     ctx.quadraticCurveTo(mx, my, cx, cy);
-    ctx.strokeStyle = "rgba(156,218,255," + (0.46 * alpha) + ")";
+    ctx.strokeStyle = "rgba(160,200,255," + (0.46 * alpha) + ")";
     ctx.lineWidth = 1.3;
     ctx.stroke();
   }
@@ -87,13 +87,13 @@
     ctx.beginPath();
     ctx.moveTo(cx, cy);
     ctx.quadraticCurveTo(mx, my, ex, ey);
-    ctx.strokeStyle = "rgba(90,170,255," + (0.08 * alpha) + ")";
+    ctx.strokeStyle = "rgba(60,115,220," + (0.08 * alpha) + ")";
     ctx.lineWidth = 9;
     ctx.stroke();
     ctx.beginPath();
     ctx.moveTo(cx, cy);
     ctx.quadraticCurveTo(mx, my, ex, ey);
-    ctx.strokeStyle = "rgba(160,220,255," + (0.26 * alpha) + ")";
+    ctx.strokeStyle = "rgba(170,210,255," + (0.26 * alpha) + ")";
     ctx.lineWidth = 1.2;
     ctx.stroke();
   }
@@ -111,9 +111,9 @@
 
     var rad = Math.max(W, H) * (0.17 + 0.015 * Math.sin(time * 0.0011));
     var g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
-    g.addColorStop(0, "rgba(120,205,255," + (0.4 * breathe * reveal) + ")");
-    g.addColorStop(0.45, "rgba(60,150,255," + (0.13 * breathe * reveal) + ")");
-    g.addColorStop(1, "rgba(30,90,200,0)");
+    g.addColorStop(0, "rgba(91,150,255," + (0.4 * breathe * reveal) + ")");
+    g.addColorStop(0.45, "rgba(45,105,220," + (0.13 * breathe * reveal) + ")");
+    g.addColorStop(1, "rgba(20,50,140,0)");
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(cx, cy, rad, 0, Math.PI * 2);
@@ -121,9 +121,9 @@
 
     var cr = rad * 0.17;
     var cg = ctx.createRadialGradient(cx, cy, 0, cx, cy, cr);
-    cg.addColorStop(0, "rgba(236,250,255," + (0.82 * breathe * reveal) + ")");
-    cg.addColorStop(0.5, "rgba(150,220,255," + (0.38 * breathe * reveal) + ")");
-    cg.addColorStop(1, "rgba(100,180,255,0)");
+    cg.addColorStop(0, "rgba(235,244,255," + (0.82 * breathe * reveal) + ")");
+    cg.addColorStop(0.5, "rgba(170,208,255," + (0.38 * breathe * reveal) + ")");
+    cg.addColorStop(1, "rgba(60,110,210,0)");
     ctx.fillStyle = cg;
     ctx.beginPath();
     ctx.arc(cx, cy, cr, 0, Math.PI * 2);

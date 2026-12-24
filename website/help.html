@@ -1,17 +1,18 @@
 <!DOCTYPE html>
 <html lang="zh-CN" data-lang="zh"
-  data-title-zh="Snet 使用指南 · 从创建网络到私有化部署"
-  data-title-en="Snet Guide · From first network to self-hosting"
-  data-desc-zh="Snet 新手图文指南：如何创建网络、邀请并加入、配置公网访问、配置子网路由、玩客云进阶、私有化部署服务端。"
-  data-desc-en="A beginner guide to Snet: create a network, invite and join, public access, subnet routes, WankeCloud, and self-hosting.">
+  data-title-zh="Snet 帮助与文档 · 从创建网络到私有化部署"
+  data-title-en="Snet Guide &amp; Docs · From first network to self-hosting"
+  data-desc-zh="Snet 使用指南与文档：安装、创建网络、邀请加入、成员与连通性、公网访问、子网路由、文件互传、屏幕共享、玩客云网关与私有化部署。"
+  data-desc-en="Snet guide and docs: install, create a network, invite and join, members and connectivity, public access, subnet routes, file transfer, screen sharing, WankeCloud gateway and self-hosting.">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Snet 使用指南 · 从创建网络到私有化部署</title>
-  <meta name="description" content="Snet 新手图文指南：如何创建网络、邀请并加入、配置公网访问、配置子网路由、玩客云进阶、私有化部署服务端。" />
-  <meta name="theme-color" content="#070b16" />
+  <title>Snet 帮助与文档 · 从创建网络到私有化部署</title>
+  <meta name="description" content="Snet 使用指南与文档：安装、创建网络、邀请加入、成员与连通性、公网访问、子网路由、文件互传、屏幕共享、玩客云网关与私有化部署。" />
+  <meta name="theme-color" content="#08090c" />
   <script>document.documentElement.classList.add('reveal');</script>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+  <link rel="canonical" href="https://snet.ink/help.html" />
   <link rel="stylesheet" href="tokens.css" />
   <link rel="stylesheet" href="kit.css" />
   <link rel="stylesheet" href="guide.css" />
@@ -22,15 +23,16 @@
   <header class="site-head">
     <div class="container">
       <a class="brand" href="index.html" aria-label="Snet">
-        <img class="brand__mark" src="assets/snet-logo.svg" alt="" width="30" height="30" />
+        <img class="brand__mark" src="assets/snet-logo.svg" alt="" width="42" height="42" />
         <span>Snet</span>
+        <small>Docs</small>
       </a>
 
       <nav class="nav" aria-label="Main">
-        <a href="index.html#features" data-zh="功能" data-en="Features">功能</a>
+        <a href="index.html#capabilities" data-zh="能力" data-en="Capabilities">能力</a>
         <a href="index.html#scenarios" data-zh="场景" data-en="Use cases">场景</a>
-        <a href="index.html#download" data-zh="下载" data-en="Download">下载</a>
-        <a href="help.html" data-zh="帮助" data-en="Guide">帮助</a>
+        <a href="index.html#download" data-zh="下载与部署" data-en="Download &amp; deploy">下载与部署</a>
+        <a href="help.html" data-zh="帮助与文档" data-en="Guide &amp; docs" aria-current="page">帮助与文档</a>
       </nav>
 
       <div class="head-actions">
@@ -39,7 +41,7 @@
           <button type="button" data-lang-btn="en" aria-pressed="false">EN</button>
         </div>
         <a class="btn btn--ghost" href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener" aria-label="GitHub">
-          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.72.5.1.68-.22.68-.49l-.01-1.9c-2.78.62-3.37-1.2-3.37-1.2-.46-1.18-1.12-1.5-1.12-1.5-.91-.64.07-.63.07-.63 1.01.07 1.54 1.06 1.54 1.06.9 1.57 2.36 1.12 2.94.86.09-.66.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.05 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.7 0 0 .84-.28 2.75 1.05a9.4 9.4 0 0 1 5 0c1.91-1.33 2.75-1.05 2.75-1.05.55 1.4.2 2.44.1 2.7.64.72 1.03 1.63 1.03 2.75 0 3.92-2.34 4.79-4.57 5.04.36.32.68.94.68 1.9l-.01 2.82c0 .27.18.6.69.49A10.02 10.02 0 0 0 22 12.25C22 6.58 17.52 2 12 2Z"/></svg>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.72.5.1.68-.22.68-.49l-.01-1.9c-2.78.62-3.37-1.2-3.37-1.2-.46-1.18-1.12-1.5-1.12-1.5-.91-.64.07-.63.07-.63 1.01.07 1.54 1.06 1.54 1.06.9 1.57 2.36 1.12 2.94.86.09-.66.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.05 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.7 0 0 .84-.28 2.75 1.05a9.4 9.4 0 0 1 5 0c1.91-1.33 2.75-1.05 2.75-1.05.55 1.4.2 2.44.1 2.7.64.72 1.03 1.63 1.03 2.75 0 3.92-2.34 4.79-4.57 5.04.36.32.68.94.68 1.9l-.01 2.82c0 .27.18.6.69.49A10.02 10.02 0 0 0 22 12.25C22 6.58 17.52 2 12 2Z"/></svg>
         </a>
         <a class="btn btn--primary" href="index.html#download">
           <span data-zh="下载客户端" data-en="Download">下载客户端</span>
@@ -49,61 +51,77 @@
   </header>
 
   <main id="main">
-    <section class="guide-hero container" data-reveal>
-      <span class="eyebrow" data-zh="使用指南" data-en="Guide">使用指南</span>
-      <h1 data-zh="Snet 使用指南" data-en="The Snet Guide">Snet 使用指南</h1>
-      <p data-zh="从创建网络到私有化部署，手把手带你把散落在各处的设备收进同一个网络。面向小白，按步骤操作即可。" data-en="From creating your first network to self-hosting the server — step by step, for beginners.">
-        从创建网络到私有化部署，手把手带你把散落在各处的设备收进同一个网络。面向小白，按步骤操作即可。
-      </p>
-      <div class="guide-meta">
-        <span data-zh="6 个章节 · 约 10 分钟" data-en="6 chapters · ~10 min">6 个章节 · 约 10 分钟</span>
-        <span data-zh="电脑 / 手机 / NAS 均可" data-en="Desktop, mobile or NAS">电脑 / 手机 / NAS 均可</span>
+    <section class="guide-hero">
+      <div class="container">
+        <span class="eyebrow" data-zh="使用指南与文档" data-en="Guide &amp; docs">使用指南与文档</span>
+        <h1 data-zh="从第一次联网到私有化部署，一份文档讲清楚" data-en="From your first network to self-hosting, all in one guide">从第一次联网到私有化部署，一份文档讲清楚</h1>
+        <p data-zh="面向新手的图文步骤，加上进阶功能与部署排障参考。按章节操作即可；桌面、手机与 NAS 都能照着做。" data-en="Step-by-step beginner guides plus advanced feature, deployment and troubleshooting references. Follow the chapters on desktop, mobile or NAS.">
+          面向新手的图文步骤，加上进阶功能与部署排障参考。按章节操作即可；桌面、手机与 NAS 都能照着做。
+        </p>
+        <div class="guide-meta">
+          <span data-zh="10 个章节" data-en="10 chapters">10 个章节</span>
+          <span data-zh="电脑 / 手机 / NAS 均可" data-en="Desktop, mobile or NAS">电脑 / 手机 / NAS 均可</span>
+          <span data-zh="对应客户端 v1.6.1" data-en="Client v1.6.1">对应客户端 v1.6.1</span>
+        </div>
       </div>
     </section>
 
     <div class="guide container">
       <aside class="guide__toc">
         <nav class="toc" aria-label="Contents">
-          <div class="toc__title" data-zh="目录" data-en="Contents">目录</div>
-          <a href="#prepare"><span data-zh="0. 准备与名词" data-en="0. Basics">0. 准备与名词</span></a>
-          <a href="#create"><span data-zh="1. 创建网络" data-en="1. Create a network">1. 创建网络</span></a>
-          <a href="#invite"><span data-zh="2. 邀请并加入" data-en="2. Invite & join">2. 邀请并加入</span></a>
-          <a href="#public"><span data-zh="3. 配置公网访问" data-en="3. Public access">3. 配置公网访问</span></a>
-          <a href="#route"><span data-zh="4. 配置子网路由" data-en="4. Subnet routes">4. 配置子网路由</span></a>
-          <a href="#wankecloud"><span data-zh="5. 玩客云进阶" data-en="5. WankeCloud">5. 玩客云进阶</span></a>
-          <a href="#selfhost"><span data-zh="6. 私有化部署服务端" data-en="6. Self-host server">6. 私有化部署服务端</span></a>
+          <div class="toc__title" data-zh="目录 · CONTENTS" data-en="Contents">目录 · CONTENTS</div>
+          <a href="#install"><span class="toc__num">00</span><span data-zh="安装与首次启动" data-en="Install &amp; first launch">安装与首次启动</span></a>
+          <a href="#create"><span class="toc__num">01</span><span data-zh="创建网络" data-en="Create a network">创建网络</span></a>
+          <a href="#invite"><span class="toc__num">02</span><span data-zh="邀请并加入" data-en="Invite &amp; join">邀请并加入</span></a>
+          <a href="#members"><span class="toc__num">03</span><span data-zh="成员、路径与连通性" data-en="Members &amp; connectivity">成员、路径与连通性</span></a>
+          <a href="#public"><span class="toc__num">04</span><span data-zh="公网访问" data-en="Public access">公网访问</span></a>
+          <a href="#route"><span class="toc__num">05</span><span data-zh="子网路由与网关" data-en="Subnet routes &amp; gateway">子网路由与网关</span></a>
+          <a href="#transfer"><span class="toc__num">06</span><span data-zh="文件互传与屏幕共享" data-en="File transfer &amp; screen sharing">文件互传与屏幕共享</span></a>
+          <a href="#wankecloud"><span class="toc__num">07</span><span data-zh="玩客云 / OpenWrt 网关" data-en="WankeCloud / OpenWrt gateway">玩客云 / OpenWrt 网关</span></a>
+          <a href="#selfhost"><span class="toc__num">08</span><span data-zh="自建服务端（Cell）" data-en="Self-host server (Cell)">自建服务端（Cell）</span></a>
+          <a href="#troubleshoot"><span class="toc__num">09</span><span data-zh="排障与常见问题" data-en="Troubleshooting &amp; FAQ">排障与常见问题</span></a>
+
+          <div class="toc__group" data-zh="完整文档 · GITHUB" data-en="Full docs · GitHub">完整文档 · GITHUB</div>
+          <div class="toc__ext">
+            <a href="https://github.com/S-shidi/Snet/tree/master/docs" target="_blank" rel="noopener">docs/ ↗</a>
+            <a href="https://github.com/S-shidi/Snet/blob/master/docs/server-deployment.md" target="_blank" rel="noopener" data-zh="服务端部署 ↗" data-en="Server deploy ↗">服务端部署 ↗</a>
+            <a href="https://github.com/S-shidi/Snet/blob/master/docs/NETWORK-TROUBLESHOOTING.md" target="_blank" rel="noopener" data-zh="网络排障 ↗" data-en="Network troubleshooting ↗">网络排障 ↗</a>
+          </div>
         </nav>
       </aside>
 
       <div class="guide__body">
-        <!-- 0. PREPARE -->
-        <section class="guide-section" data-reveal id="prepare">
-          <h2><span class="section-num">00</span><span data-zh="准备与名词" data-en="Basics">准备与名词</span></h2>
-          <p class="lead" data-zh="开始前，先确认你已装好 Snet 客户端并打开了 Web 控制台。" data-en="Before you start, make sure the Snet client is installed and its web console is open.">开始前，先确认你已装好 Snet 客户端并打开了 Web 控制台。</p>
+        <!-- 00. INSTALL -->
+        <section class="guide-section" data-reveal id="install">
+          <h2><span class="section-num">00</span><span data-zh="安装与首次启动" data-en="Install &amp; first launch">安装与首次启动</span></h2>
+          <p class="lead" data-zh="开始前，先确认你已装好 Snet 客户端并打开了控制台。" data-en="Before you start, install the Snet client and open its web console.">开始前，先确认你已装好 Snet 客户端并打开了控制台。</p>
           <ol class="steps">
             <li>
               <b data-zh="安装客户端" data-en="Install the client">安装客户端</b>
-              <p data-zh="从官网下载 macOS / Windows / Android 客户端；NAS 或 Linux 用 Docker 部署。" data-en="Download the macOS / Windows / Android client; use Docker for NAS or Linux.">从官网下载 macOS / Windows / Android 客户端；NAS 或 Linux 用 Docker 部署。</p>
+              <p data-zh="从官网首页下载 macOS / Windows / Android 客户端；NAS 或 Linux 用 Docker 部署，也可使用二进制 + systemd。" data-en="Download the macOS / Windows / Android client from the homepage; use Docker on NAS or Linux, or run the binary with systemd.">从官网首页下载 macOS / Windows / Android 客户端；NAS 或 Linux 用 Docker 部署，也可使用二进制 + systemd。</p>
             </li>
             <li>
               <b data-zh="打开控制台" data-en="Open the console">打开控制台</b>
               <p data-zh="桌面端安装后会自动打开；也可以浏览器访问 http://127.0.0.1:8081（Docker / NAS 用「主机IP:8081」）。" data-en="The desktop app opens it automatically; or visit http://127.0.0.1:8081 (use host-IP:8081 for Docker / NAS).">桌面端安装后会自动打开；也可以浏览器访问 http://127.0.0.1:8081（Docker / NAS 用「主机IP:8081」）。</p>
             </li>
             <li>
-              <b data-zh="设置管理密码" data-en="Set an admin password">设置管理密码</b>
-              <p data-zh="首次进入会要求设置密码，用于保护这台设备的控制台。" data-en="Set a password on first launch to protect this device's console.">首次进入会要求设置密码，用于保护这台设备的控制台。</p>
+              <b data-zh="完成首次启动" data-en="Finish first launch">完成首次启动</b>
+              <p data-zh="阅读并同意《用户使用与隐私协议》，设置管理密码保护本机控制台。之后即可创建或加入网络。" data-en="Accept the user and privacy terms and set an admin password to protect this console. Then create or join a network.">阅读并同意《用户使用与隐私协议》，设置管理密码保护本机控制台。之后即可创建或加入网络。</p>
             </li>
           </ol>
           <div class="callout">
             <b data-zh="三个名词" data-en="Three terms">三个名词</b><br />
             <span data-zh="创建者：发起网络的人，拥有管理权限；成员：被邀请加入的设备；虚拟 IP：每台设备在 Snet 网内的地址。" data-en="Creator: the person who starts the network and holds admin rights. Member: an invited device. Virtual IP: each device's address inside the Snet network.">创建者：发起网络的人，拥有管理权限；成员：被邀请加入的设备；虚拟 IP：每台设备在 Snet 网内的地址。</span>
           </div>
+          <div class="callout callout--accent">
+            <span data-zh="客户端内置官方默认协调服务器，安装后可直接创建网络；自建服务端时在创建网络弹窗或「设置 → 协调服务器」填写自己的地址。" data-en="The client includes the official default coordination server, so you can create a network right away. For self-hosting, enter your server under create-network or Settings → Coordination server.">客户端内置官方默认协调服务器，安装后可直接创建网络；自建服务端时在创建网络弹窗或「设置 → 协调服务器」填写自己的地址。</span>
+          </div>
         </section>
 
-        <!-- 1. CREATE -->
+        <!-- 01. CREATE -->
         <section class="guide-section" data-reveal id="create">
           <h2><span class="section-num">01</span><span data-zh="创建网络" data-en="Create a network">创建网络</span></h2>
-          <p class="lead" data-zh="创建者是网络的管理者。每台设备在每个协调服务器上可创建一个网络。" data-en="The creator manages the network. Each device can create one network per coordination server.">创建者是网络的管理者。每台设备在每个协调服务器上可创建一个网络。</p>
+          <p class="lead" data-zh="创建者是网络的管理者。每台设备在每个协调服务器上可创建一个自有网络。" data-en="The creator manages the network. Each device can create one network per coordination server.">创建者是网络的管理者。每台设备在每个协调服务器上可创建一个自有网络。</p>
           <ol class="steps">
             <li>
               <b data-zh="点「+」打开「添加网络」" data-en="Tap “+” to open “Add network”">点「+」打开「添加网络」</b>
@@ -131,9 +149,9 @@
           </div>
         </section>
 
-        <!-- 2. INVITE + JOIN -->
+        <!-- 02. INVITE -->
         <section class="guide-section" data-reveal id="invite">
-          <h2><span class="section-num">02</span><span data-zh="邀请并加入网络" data-en="Invite & join">邀请并加入网络</span></h2>
+          <h2><span class="section-num">02</span><span data-zh="邀请并加入网络" data-en="Invite &amp; join">邀请并加入网络</span></h2>
           <p class="lead" data-zh="创建者发出邀请，成员扫码或粘贴链接即可加入同一个网段。" data-en="The creator sends an invite; members scan or paste the link to join the same subnet.">创建者发出邀请，成员扫码或粘贴链接即可加入同一个网段。</p>
 
           <div class="flow">
@@ -189,9 +207,43 @@
           </ol>
         </section>
 
-        <!-- 3. PUBLIC ACCESS -->
+        <!-- 03. MEMBERS -->
+        <section class="guide-section" data-reveal id="members">
+          <h2><span class="section-num">03</span><span data-zh="成员、路径与连通性" data-en="Members, paths &amp; connectivity">成员、路径与连通性</span></h2>
+          <p class="lead" data-zh="加入网络后，在成员列表查看设备状态、连接路径与公网地址，并随时测试到任意成员的连通性。" data-en="After joining, check device status, connection paths and public addresses in the member list, and test connectivity to any member.">加入网络后，在成员列表查看设备状态、连接路径与公网地址，并随时测试到任意成员的连通性。</p>
+          <div class="ref-grid">
+            <div class="ref-item">
+              <b data-zh="成员卡片" data-en="Member card">成员卡片</b>
+              <span data-zh="显示在线状态、身份标识、成员名称、路径与虚拟 IP；点击名称打开成员信息弹窗。" data-en="Shows online status, identity, name, path and virtual IP; click the name to open member details.">显示在线状态、身份标识、成员名称、路径与虚拟 IP；点击名称打开成员信息弹窗。</span>
+            </div>
+            <div class="ref-item">
+              <b data-zh="路径与 NAT" data-en="Path &amp; NAT">路径与 NAT</b>
+              <span data-zh="直接显示直连 / 中继状态、公网地址与 NAT 类型；创建者可见更多成员信息。" data-en="Shows direct/relay status, public address and NAT type; the creator sees additional member details.">直接显示直连 / 中继状态、公网地址与 NAT 类型；创建者可见更多成员信息。</span>
+            </div>
+            <div class="ref-item">
+              <b data-zh="连通性测试" data-en="Connectivity test">连通性测试</b>
+              <span data-zh="在成员信息中点击「测试连接」，通过隧道内 UDP 探测返回 RTT 与丢包，不依赖系统 ICMP。" data-en="Use “Test connection” in member details: in-tunnel UDP probes report RTT and loss without relying on ICMP.">在成员信息中点击「测试连接」，通过隧道内 UDP 探测返回 RTT 与丢包，不依赖系统 ICMP。</span>
+            </div>
+            <div class="ref-item">
+              <b data-zh="成员操作" data-en="Member actions">成员操作</b>
+              <span data-zh="按角色提供查看屏幕、重命名设备、修改 IP、测试连接、生成 WireGuard 配置与移出成员。" data-en="Depending on role: view screen, rename device, change IP, test connection, generate WireGuard config and remove member.">按角色提供查看屏幕、重命名设备、修改 IP、测试连接、生成 WireGuard 配置与移出成员。</span>
+            </div>
+          </div>
+          <div class="diagram">
+            <div class="diagram__title" data-zh="直连优先，失败按需回退中继" data-en="Direct first, relay on demand">直连优先，失败按需回退中继</div>
+            <div class="diagram__row">
+              <div class="diagram__box"><span data-zh="本机" data-en="This device">本机</span><small>snetd</small></div>
+              <div class="diagram__link"><span data-zh="LAN / IPv6 / 打洞" data-en="LAN / IPv6 / hole-punch">LAN / IPv6 / 打洞</span></div>
+              <div class="diagram__box diagram__box--accent"><span data-zh="对端成员" data-en="Peer member">对端成员</span><small>WireGuard</small></div>
+              <div class="diagram__link"><span data-zh="失败回退" data-en="fallback">失败回退</span></div>
+              <div class="diagram__box"><span data-zh="Relay v2" data-en="Relay v2">Relay v2</span><small>8092/udp</small></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 04. PUBLIC ACCESS -->
         <section class="guide-section" data-reveal id="public">
-          <h2><span class="section-num">03</span><span data-zh="配置公网访问" data-en="Public access">配置公网访问</span></h2>
+          <h2><span class="section-num">04</span><span data-zh="配置公网访问" data-en="Public access">配置公网访问</span></h2>
           <p class="lead" data-zh="想让公网访问你网络里的某台设备（如 NAS 面板、本地 AI WebUI），用「公网访问」做域名映射，不用改路由器。" data-en="Want the internet to reach a device in your network (NAS panel, local AI WebUI)? Use public access to map a domain — no router changes.">想让公网访问你网络里的某台设备（如 NAS 面板、本地 AI WebUI），用「公网访问」做域名映射，不用改路由器。</p>
           <div class="callout">
             <span data-zh="仅创建者可以管理公网访问，并且需要先启用「中继HUB」。" data-en="Only the creator can manage public access, and “Relay HUB” must be enabled first.">仅创建者可以管理公网访问，并且需要先启用「中继HUB」。</span>
@@ -215,10 +267,11 @@
             </li>
           </ol>
           <div class="diagram">
+            <div class="diagram__title" data-zh="公网访问链路" data-en="Public access path">公网访问链路</div>
             <div class="diagram__row">
               <div class="diagram__box"><span data-zh="公网访客" data-en="Public visitor">公网访客</span><small data-zh="浏览器 / App" data-en="Browser / app">浏览器 / App</small></div>
               <div class="diagram__link"><span data-zh="你的域名" data-en="your domain">你的域名</span></div>
-              <div class="diagram__box"><span data-zh="snet-edge" data-en="snet-edge">snet-edge</span><small data-zh="80/443 · 自动 HTTPS" data-en="80/443 · auto HTTPS">80/443 · 自动 HTTPS</small></div>
+              <div class="diagram__box"><span>snet-edge</span><small data-zh="80/443 · 自动 HTTPS" data-en="80/443 · auto HTTPS">80/443 · 自动 HTTPS</small></div>
               <div class="diagram__link"><span data-zh="中继HUB" data-en="Relay HUB">中继HUB</span></div>
               <div class="diagram__box diagram__box--accent"><span data-zh="目标设备" data-en="Target device">目标设备</span><small data-zh="服务 : 端口" data-en="service : port">服务 : 端口</small></div>
             </div>
@@ -231,9 +284,9 @@
           </details>
         </section>
 
-        <!-- 4. ROUTING -->
+        <!-- 05. ROUTES -->
         <section class="guide-section" data-reveal id="route">
-          <h2><span class="section-num">04</span><span data-zh="配置子网路由" data-en="Subnet routes">配置子网路由</span></h2>
+          <h2><span class="section-num">05</span><span data-zh="配置子网路由与网关" data-en="Subnet routes &amp; gateway">配置子网路由与网关</span></h2>
           <p class="lead" data-zh="让远程设备像在本地一样，访问你局域网里的整段 IP（如 192.168.1.0/24）。" data-en="Let remote devices reach a whole LAN subnet (e.g. 192.168.1.0/24) as if they were local.">让远程设备像在本地一样，访问你局域网里的整段 IP（如 192.168.1.0/24）。</p>
           <ol class="steps">
             <li>
@@ -242,7 +295,7 @@
             </li>
             <li>
               <b data-zh="选择目标节点" data-en="Pick the target node">选择目标节点</b>
-              <p data-zh="在「目标节点」里选那台真正在局域网里的设备（它就是网关）。" data-en="Under “Target node”, choose the device that actually sits on that LAN (the gateway).">在「目标节点」里选那台真正在局域网里的设备（它就是网关）。</p>
+              <p data-zh="在「目标节点」里选那台真正在局域网里的设备（它就是网关），并确保它已开启「允许中继」且网关配置成功。" data-en="Under “Target node”, choose the device that sits on that LAN (the gateway), and make sure it allows relay with a working gateway configuration.">在「目标节点」里选那台真正在局域网里的设备（它就是网关），并确保它已开启「允许中继」且网关配置成功。</p>
             </li>
             <li>
               <b data-zh="填写目标网段" data-en="Enter the subnet">填写目标网段</b>
@@ -254,6 +307,7 @@
             </li>
           </ol>
           <div class="diagram">
+            <div class="diagram__title" data-zh="子网委派" data-en="Subnet delegation">子网委派</div>
             <div class="diagram__row">
               <div class="diagram__box"><span data-zh="远程设备" data-en="Remote device">远程设备</span><small data-zh="在 Snet 虚拟网内" data-en="inside the Snet network">在 Snet 虚拟网内</small></div>
               <div class="diagram__link"><span data-zh="委派 192.168.1.0/24" data-en="delegate 192.168.1.0/24">委派 192.168.1.0/24</span></div>
@@ -263,18 +317,84 @@
             </div>
           </div>
           <div class="callout">
-            <span data-zh="提示：与本地局域网冲突的网段会自动跳过；公网单个 IP（/32）会作为该节点的互联网出口；支持 100.64.0.0/10（运营商 CGNAT）。" data-en="Notes: subnets conflicting with your local LAN are skipped; a single public IP (/32) becomes that node's internet exit; 100.64.0.0/10 (carrier CGNAT) is supported.">提示：与本地局域网冲突的网段会自动跳过；公网单个 IP（/32）会作为该节点的互联网出口；支持 100.64.0.0/10（运营商 CGNAT）。</span>
+            <span data-zh="提示：与本地局域网冲突的网段默认自动跳过（桌面 / Linux 可显式强制覆盖，但本地该网段将不可达）；公网单个 IP（/32）会作为该节点的互联网出口；支持 100.64.0.0/10（运营商 CGNAT）。" data-en="Notes: subnets conflicting with your local LAN are skipped by default (desktop/Linux can force-override, making that local subnet unreachable); a single public IP (/32) becomes that node's internet exit; 100.64.0.0/10 (carrier CGNAT) is supported.">提示：与本地局域网冲突的网段默认自动跳过（桌面 / Linux 可显式强制覆盖，但本地该网段将不可达）；公网单个 IP（/32）会作为该节点的互联网出口；支持 100.64.0.0/10（运营商 CGNAT）。</span>
+          </div>
+          <details class="adv">
+            <summary data-zh="进阶：.snet 节点域名与 LAN NAT 网关" data-en="Advanced: .snet node names &amp; LAN NAT gateway">进阶：.snet 节点域名与 LAN NAT 网关</summary>
+            <div class="adv__body">
+              <p class="muted" data-zh="网络可启用 .snet 域名，用 &lt;设备名&gt;.&lt;子域&gt;.snet 访问成员；macOS 写入 split-DNS resolver，Linux 优先使用 resolvectl，无 systemd-resolved 时自动启用内置本地拆分 DNS 代理。" data-en="Networks can enable a .snet domain to reach members as &lt;device&gt;.&lt;subdomain&gt;.snet; macOS writes a split-DNS resolver, Linux prefers resolvectl and falls back to a built-in local split-DNS proxy without systemd-resolved.">网络可启用 .snet 域名，用 &lt;设备名&gt;.&lt;子域&gt;.snet 访问成员；macOS 写入 split-DNS resolver，Linux 优先使用 resolvectl，无 systemd-resolved 时自动启用内置本地拆分 DNS 代理。</p>
+              <p class="muted" data-zh="Linux / Docker / NAS / macOS 还可把本机作为家庭局域网的 NAT 出口，让未安装 Snet 的设备通过网关或静态路由访问网络中的委派子网。" data-en="Linux / Docker / NAS / macOS can also act as a LAN NAT gateway so devices without Snet reach delegated subnets through the gateway.">Linux / Docker / NAS / macOS 还可把本机作为家庭局域网的 NAT 出口，让未安装 Snet 的设备通过网关或静态路由访问网络中的委派子网。</p>
+            </div>
+          </details>
+        </section>
+
+        <!-- 06. TRANSFER & SCREEN SHARE -->
+        <section class="guide-section" data-reveal id="transfer">
+          <h2><span class="section-num">06</span><span data-zh="文件互传与屏幕共享" data-en="File transfer &amp; screen sharing">文件互传与屏幕共享</span></h2>
+          <p class="lead" data-zh="同一个网络里，除了访问服务，还能把文件直接发到另一台在线成员，或查看 Android 成员分享的屏幕。" data-en="Inside the same network you can also send files straight to another online member, or view an Android member's shared screen.">同一个网络里，除了访问服务，还能把文件直接发到另一台在线成员，或查看 Android 成员分享的屏幕。</p>
+
+          <h3 data-zh="文件互传" data-en="File transfer">文件互传</h3>
+          <ol class="steps">
+            <li>
+              <b data-zh="选择在线成员发起发送" data-en="Pick an online member to send">选择在线成员发起发送</b>
+              <p data-zh="在成员卡片或成员信息弹窗点击「发送文件」；只有在线且支持 file-transfer 的成员可接收。" data-en="Click “Send file” on a member card or in member details; only online members supporting file-transfer can receive.">在成员卡片或成员信息弹窗点击「发送文件」；只有在线且支持 file-transfer 的成员可接收。</p>
+            </li>
+            <li>
+              <b data-zh="接收方显式接受" data-en="Receiver accepts explicitly">接收方显式接受</b>
+              <p data-zh="接收方接受后才开始传输；文件经 WireGuard 隧道直传，不经过协调服务器。一次最多 64 个文件，等待接受超时 120 秒。" data-en="Transfer only starts after the receiver accepts; files go directly through the WireGuard tunnel and never via the coordination server. Up to 64 files per offer, 120s accept timeout.">接收方接受后才开始传输；文件经 WireGuard 隧道直传，不经过协调服务器。一次最多 64 个文件，等待接受超时 120 秒。</p>
+            </li>
+            <li>
+              <b data-zh="校验并保存到下载目录" data-en="Verify and save">校验并保存到下载目录</b>
+              <p data-zh="接收端逐个校验大小与 SHA-256，全部通过后才原子改名落盘；默认保存到系统 Downloads，可在「文件互传」中心修改保存目录。" data-en="The receiver verifies size and SHA-256 for every file and atomically renames only after all pass; defaults to Downloads, configurable in the transfer center.">接收端逐个校验大小与 SHA-256，全部通过后才原子改名落盘；默认保存到系统 Downloads，可在「文件互传」中心修改保存目录。</p>
+            </li>
+          </ol>
+
+          <div class="diagram">
+            <div class="diagram__title" data-zh="文件互传链路" data-en="File transfer path">文件互传链路</div>
+            <div class="diagram__row">
+              <div class="diagram__box diagram__box--accent"><span data-zh="发送端" data-en="Sender">发送端</span><small data-zh="选择文件 · 发起请求" data-en="pick files · offer">选择文件 · 发起请求</small></div>
+              <div class="diagram__link"><span data-zh="WireGuard 加密隧道" data-en="WireGuard tunnel">WireGuard 加密隧道</span></div>
+              <div class="diagram__box"><span data-zh="接收端" data-en="Receiver">接收端</span><small data-zh="接受 → 传输 → SHA-256 校验" data-en="accept → transfer → SHA-256 check">接受 → 传输 → SHA-256 校验</small></div>
+            </div>
+          </div>
+
+          <h3 data-zh="Android 屏幕共享" data-en="Android screen sharing">Android 屏幕共享</h3>
+          <ol class="steps">
+            <li>
+              <b data-zh="观看方发起查看请求" data-en="Viewer requests to watch">观看方发起查看请求</b>
+              <p data-zh="所有成员连接同一网络，协调服务端为 server/v1.6.0+ 且配置好 TURN；在网络详情点击 Android 成员名称，选择「查看屏幕」。" data-en="Members join the same network; the server must be server/v1.6.0+ with TURN configured. Click the Android member's name and choose “View screen”.">所有成员连接同一网络，协调服务端为 server/v1.6.0+ 且配置好 TURN；在网络详情点击 Android 成员名称，选择「查看屏幕」。</p>
+            </li>
+            <li>
+              <b data-zh="目标设备同意并授权录屏" data-en="Target approves and grants capture">目标设备同意并授权录屏</b>
+              <p data-zh="Android 端通过前台提示条或通知同意查看请求，再允许系统 MediaProjection 录屏授权。" data-en="The Android device approves via the foreground banner or notification, then grants Android MediaProjection permission.">Android 端通过前台提示条或通知同意查看请求，再允许系统 MediaProjection 录屏授权。</p>
+            </li>
+            <li>
+              <b data-zh="WebRTC 优先直连，失败走 TURN" data-en="WebRTC direct first, TURN fallback">WebRTC 优先直连，失败走 TURN</b>
+              <p data-zh="默认 720p/30fps，连接稳定后可自适应最高 1080p/30fps；观看窗口支持全屏，停止共享可在通知栏或顶部提示条操作。" data-en="Defaults to 720p/30fps and adapts up to 1080p/30fps; viewers support fullscreen, and sharing stops from the notification or top banner.">默认 720p/30fps，连接稳定后可自适应最高 1080p/30fps；观看窗口支持全屏，停止共享可在通知栏或顶部提示条操作。</p>
+            </li>
+          </ol>
+
+          <div class="diagram">
+            <div class="diagram__title" data-zh="屏幕共享链路" data-en="Screen sharing path">屏幕共享链路</div>
+            <div class="diagram__row">
+              <div class="diagram__box diagram__box--accent"><span data-zh="Android 共享端" data-en="Android source">Android 共享端</span><small>MediaProjection</small></div>
+              <div class="diagram__link"><span data-zh="WebRTC / TURN" data-en="WebRTC / TURN">WebRTC / TURN</span></div>
+              <div class="diagram__box"><span data-zh="观看端" data-en="Viewers">观看端</span><small data-zh="Web / macOS / Windows" data-en="Web / macOS / Windows">Web / macOS / Windows</small></div>
+            </div>
+          </div>
+          <div class="callout callout--warn">
+            <span data-zh="屏幕共享首期只传画面，不含音频、不录制、不居中转存、不支持远程控制；每个网络同时仅 1 路共享，最多 4 个观看者。文件互传首期只支持单个接收设备，不提供断点续传或跨网络发送。" data-en="Screen sharing is video-only for now: no audio, recording, central relay storage or remote control; one stream per network with up to 4 viewers. File transfer supports one receiver at a time, with no resume or cross-network sending.">屏幕共享首期只传画面，不含音频、不录制、不居中转存、不支持远程控制；每个网络同时仅 1 路共享，最多 4 个观看者。文件互传首期只支持单个接收设备，不提供断点续传或跨网络发送。</span>
           </div>
         </section>
 
-        <!-- 5. WANKECLOUD -->
+        <!-- 07. WANKECLOUD -->
         <section class="guide-section" data-reveal id="wankecloud">
-          <h2><span class="section-num">05</span><span data-zh="玩客云进阶：访问整个局域网" data-en="WankeCloud: reach the whole LAN">玩客云进阶：访问整个局域网</span></h2>
+          <h2><span class="section-num">07</span><span data-zh="玩客云 / OpenWrt 网关" data-en="WankeCloud / OpenWrt gateway">玩客云 / OpenWrt 网关</span></h2>
           <p class="lead" data-zh="把玩客云刷成 Snet 固件，放在家里当网关，远程访问家里所有设备，不用改主路由。" data-en="Flash Snet firmware onto a WankeCloud box, put it at home as a gateway, and reach every device at home remotely — without touching the main router.">把玩客云刷成 Snet 固件，放在家里当网关，远程访问家里所有设备，不用改主路由。</p>
           <ol class="steps">
             <li>
               <b data-zh="刷入 Snet 固件" data-en="Flash the Snet firmware">刷入 Snet 固件</b>
-              <p data-zh="下载或构建玩客云 Snet 固件并刷机（见下方进阶命令）。" data-en="Download or build the WankeCloud Snet firmware and flash it (see the advanced commands below).">下载或构建玩客云 Snet 固件并刷机（见下方进阶命令）。</p>
+              <p data-zh="下载或构建玩客云 Snet 固件并刷机（见下方进阶命令）；OpenWrt 设备见 scripts/hardware/README.md 的设备矩阵。" data-en="Download or build the WankeCloud Snet firmware and flash it (see the advanced commands below); for OpenWrt devices see scripts/hardware/README.md.">下载或构建玩客云 Snet 固件并刷机（见下方进阶命令）；OpenWrt 设备见 scripts/hardware/README.md 的设备矩阵。</p>
             </li>
             <li>
               <b data-zh="接入网络" data-en="Join the network">接入网络</b>
@@ -294,6 +414,7 @@
             </li>
           </ol>
           <div class="diagram">
+            <div class="diagram__title" data-zh="硬件网关接入" data-en="Hardware gateway">硬件网关接入</div>
             <div class="diagram__row">
               <div class="diagram__box"><span data-zh="手机 / 电脑（在外）" data-en="Phone / laptop (away)">手机 / 电脑（在外）</span><small data-zh="连上 Snet" data-en="on Snet">连上 Snet</small></div>
               <div class="diagram__link"><span data-zh="Snet 虚拟网" data-en="Snet network">Snet 虚拟网</span></div>
@@ -303,23 +424,26 @@
             </div>
           </div>
           <details class="adv">
-            <summary data-zh="进阶：构建 / 刷机命令" data-en="Advanced: build / flash commands">进阶：构建 / 刷机命令</summary>
+            <summary data-zh="进阶：构建 / 刷机命令与恢复出厂" data-en="Advanced: build / flash commands &amp; factory reset">进阶：构建 / 刷机命令与恢复出厂</summary>
             <div class="adv__body">
-              <pre><code># 构建玩客云重打包固件（armv7）
+              <div class="code-block">
+                <button type="button" class="copy-btn" data-copy><span data-zh="复制" data-en="Copy">复制</span></button>
+                <pre><code># 构建玩客云重打包固件（armv7）
 bash scripts/hardware/build-wankecloud-repack.sh
 
 # 产物
 dist/hardware/wankecloud/Snet-v&lt;version&gt;-wankecloud-s805.burn.img(.xz)</code></pre>
+              </div>
               <p class="muted" data-zh="控制台地址：http://snet.lan 或设备 IP。首次从无自升级能力的旧固件升级需手动刷一次，之后可在设置页一键升级。" data-en="Console: http://snet.lan or the device IP. The first upgrade from an old firmware without self-update needs a manual flash; later ones upgrade in-app.">控制台地址：http://snet.lan 或设备 IP。首次从无自升级能力的旧固件升级需手动刷一次，之后可在设置页一键升级。</p>
               <p class="muted" data-zh="恢复出厂：长按复位键 ≥ 8 秒，会清除配置、设备身份与网络成员关系。" data-en="Factory reset: hold the reset button ≥ 8s to clear config, device identity and memberships.">恢复出厂：长按复位键 ≥ 8 秒，会清除配置、设备身份与网络成员关系。</p>
             </div>
           </details>
         </section>
 
-        <!-- 6. SELF-HOST -->
+        <!-- 08. SELF-HOST -->
         <section class="guide-section" data-reveal id="selfhost">
-          <h2><span class="section-num">06</span><span data-zh="私有化部署服务端" data-en="Self-host the server">私有化部署服务端</span></h2>
-          <p class="lead" data-zh="不想用别人的协调服务器？一套 Cell（三个容器）一条脚本起服务，数据握在自己手里。" data-en="Prefer your own coordination server? One Cell (three containers) and one script — own your data.">不想用别人的协调服务器？一套 Cell（三个容器）一条脚本起服务，数据握在自己手里。</p>
+          <h2><span class="section-num">08</span><span data-zh="自建服务端（Cell）" data-en="Self-host server (Cell)">自建服务端（Cell）</span></h2>
+          <p class="lead" data-zh="不想用官方协调服务器？一套 Cell（三个容器）一条脚本起服务，数据握在自己手里。" data-en="Prefer your own coordination server? One Cell (three containers) and one script — own your data.">不想用官方协调服务器？一套 Cell（三个容器）一条脚本起服务，数据握在自己手里。</p>
           <div class="callout">
             <b data-zh="前置条件" data-en="Prerequisites">前置条件</b><br />
             <span data-zh="有公网 IPv4 的 Linux 主机 + Docker Compose v2；内核启用 wireguard（modprobe wireguard）；域名 A 记录指向本机；放行 80/443、8090/tcp、8091/udp、8092/udp、51821/udp（8094/8096 不要暴露公网）。" data-en="A Linux host with a public IPv4 + Docker Compose v2; wireguard kernel module (modprobe wireguard); a domain A record to this host; open 80/443, 8090/tcp, 8091/udp, 8092/udp, 51821/udp (never expose 8094/8096).">有公网 IPv4 的 Linux 主机 + Docker Compose v2；内核启用 wireguard（modprobe wireguard）；域名 A 记录指向本机；放行 80/443、8090/tcp、8091/udp、8092/udp、51821/udp（8094/8096 不要暴露公网）。</span>
@@ -335,7 +459,7 @@ dist/hardware/wankecloud/Snet-v&lt;version&gt;-wankecloud-s805.burn.img(.xz)</co
             </li>
             <li>
               <b data-zh="一键部署" data-en="One-command deploy">一键部署</b>
-              <p data-zh="提供域名和邮箱即可；脚本会自动建目录、生成密钥、拉镜像、签发证书并启动。" data-en="Just provide a domain and email; the script sets up directories, keys, images, a certificate and starts everything.">提供域名和邮箱即可；脚本会自动建目录、生成密钥、拉镜像、签发证书并启动。</p>
+              <p data-zh="提供域名和邮箱即可；脚本会自动建目录、生成密钥、拉取 GHCR 公开镜像、签发证书并启动。" data-en="Just provide a domain and email; the script sets up directories, keys, public GHCR images, a certificate and starts everything.">提供域名和邮箱即可；脚本会自动建目录、生成密钥、拉取 GHCR 公开镜像、签发证书并启动。</p>
             </li>
             <li>
               <b data-zh="客户端接入" data-en="Connect the client">客户端接入</b>
@@ -343,26 +467,92 @@ dist/hardware/wankecloud/Snet-v&lt;version&gt;-wankecloud-s805.burn.img(.xz)</co
             </li>
             <li>
               <b data-zh="验证" data-en="Verify">验证</b>
-              <p data-zh="curl https://你的域名:8090/healthz 返回正常即部署成功。" data-en="If curl https://your-domain:8090/healthz returns OK, deployment succeeded.">curl https://你的域名:8090/healthz 返回正常即部署成功。</p>
+              <p data-zh="curl https://你的域名:8090/healthz 返回正常即部署成功；Hub 状态可用内部管理接口检查。" data-en="If curl https://your-domain:8090/healthz returns OK, deployment succeeded; check Hub status through the internal admin endpoint.">curl https://你的域名:8090/healthz 返回正常即部署成功；Hub 状态可用内部管理接口检查。</p>
             </li>
           </ol>
-          <pre><code>git clone https://github.com/S-shidi/Snet.git
+          <div class="code-block">
+            <button type="button" class="copy-btn" data-copy><span data-zh="复制" data-en="Copy">复制</span></button>
+            <pre><code>git clone https://github.com/S-shidi/Snet.git
 cd Snet
 sudo ./deploy-prod/server/install-cell.sh \
   --domain snet.example.com \
   --email you@example.com</code></pre>
+          </div>
           <div class="diagram">
+            <div class="diagram__title" data-zh="一个 Cell · 可独立运行 / 备份 / 升级" data-en="One Cell · run / back up / upgrade as a unit">一个 Cell · 可独立运行 / 备份 / 升级</div>
             <div class="diagram__row">
-              <div class="diagram__box diagram__box--accent"><span data-zh="一个 Cell" data-en="One Cell">一个 Cell</span><small data-zh="可独立运行 / 备份 / 升级" data-en="run / back up / upgrade as a unit">可独立运行 / 备份 / 升级</small></div>
-              <div class="diagram__link"><span data-zh="由三容器组成" data-en="three containers">由三容器组成</span></div>
-              <div class="diagram__box"><span data-zh="snetserv" data-en="snetserv">snetserv</span><small data-zh="协调 API · 内嵌 Hub" data-en="coordination API · Hub">协调 API · 内嵌 Hub</small></div>
-              <div class="diagram__box"><span data-zh="relay" data-en="relay">relay</span><small data-zh="Relay v2 中继" data-en="Relay v2">Relay v2 中继</small></div>
-              <div class="diagram__box"><span data-zh="snet-edge" data-en="snet-edge">snet-edge</span><small data-zh="80/443 入口 · TLS" data-en="80/443 ingress · TLS">80/443 入口 · TLS</small></div>
+              <div class="diagram__box diagram__box--accent"><span data-zh="一个 Cell" data-en="One Cell">一个 Cell</span><small data-zh="三个容器" data-en="three containers">三个容器</small></div>
+              <div class="diagram__box"><span>snetserv</span><small data-zh="协调 API · 内嵌 Hub" data-en="coordination API · Hub">协调 API · 内嵌 Hub</small></div>
+              <div class="diagram__box"><span>relay</span><small data-zh="Relay v2 中继" data-en="Relay v2">Relay v2 中继</small></div>
+              <div class="diagram__box"><span>snet-edge</span><small data-zh="80/443 入口 · TLS" data-en="80/443 ingress · TLS">80/443 入口 · TLS</small></div>
             </div>
           </div>
-          <div class="callout callout--warn">
-            <b data-zh="安全提醒" data-en="Security">安全提醒</b><br />
-            <span data-zh=".env 保持 0600；8094/8096 不暴露公网；每个 Cell 独立密钥；备份前先停 server 再复制 data/snet.db。" data-en="Keep .env at 0600; never expose 8094/8096; each Cell has its own keys; stop the server before copying data/snet.db for backup.">.env 保持 0600；8094/8096 不暴露公网；每个 Cell 独立密钥；备份前先停 server 再复制 data/snet.db。</span>
+          <details class="adv">
+            <summary data-zh="进阶：备份、升级与安全提醒" data-en="Advanced: backup, upgrade &amp; security">进阶：备份、升级与安全提醒</summary>
+            <div class="adv__body">
+              <p class="muted" data-zh="备份：先停 server 再复制 /opt/stacks/&lt;name&gt;/data/snet.db，避免热拷贝；备份完再启动。升级：修改 .env 中的镜像 tag → docker compose pull → up -d；回滚时切回上一 tag / digest，必要时恢复数据库备份。" data-en="Backup: stop the server before copying /opt/stacks/&lt;name&gt;/data/snet.db, then start it again. Upgrade: change the image tag in .env → docker compose pull → up -d; roll back to the previous tag/digest and restore the database backup if needed.">备份：先停 server 再复制 /opt/stacks/&lt;name&gt;/data/snet.db，避免热拷贝；备份完再启动。升级：修改 .env 中的镜像 tag → docker compose pull → up -d；回滚时切回上一 tag / digest，必要时恢复数据库备份。</p>
+              <p class="muted" data-zh="安全：.env 保持 0600；8094/8096 不暴露公网；每个 Cell 独立密钥；Relay 密钥轮换时新值写入 SNET_RELAY_SECRET，旧值放入 SNET_RELAY_SECRET_OLD，等票据 TTL（1 小时）后清空旧值。" data-en="Security: keep .env at 0600; never expose 8094/8096; each Cell has its own keys; rotate relay secrets with SNET_RELAY_SECRET and keep the old one in SNET_RELAY_SECRET_OLD until the 1h ticket TTL expires.">安全：.env 保持 0600；8094/8096 不暴露公网；每个 Cell 独立密钥；Relay 密钥轮换时新值写入 SNET_RELAY_SECRET，旧值放入 SNET_RELAY_SECRET_OLD，等票据 TTL（1 小时）后清空旧值。</p>
+            </div>
+          </details>
+        </section>
+
+        <!-- 09. TROUBLESHOOT -->
+        <section class="guide-section" data-reveal id="troubleshoot">
+          <h2><span class="section-num">09</span><span data-zh="排障与常见问题" data-en="Troubleshooting &amp; FAQ">排障与常见问题</span></h2>
+          <p class="lead" data-zh="遇到问题时，先按下面几类检查；更详细的说明见仓库 docs/ 下的完整文档。" data-en="When something goes wrong, check the categories below first; see the full docs in the repository for details.">遇到问题时，先按下面几类检查；更详细的说明见仓库 docs/ 下的完整文档。</p>
+          <div class="ref-grid">
+            <div class="ref-item">
+              <b data-zh="创建网络不可用 / 需要验证码" data-en="Creating is disabled / asks for a code">创建网络不可用 / 需要验证码</b>
+              <span data-zh="自建协调服务器可设置为开放创建、验证码限制或禁止创建。客户端会自动读取策略并提示；联系服务器管理员获取验证码或邀请链接。" data-en="A self-hosted server can allow open creation, require a code, or disable it. The client reads the policy; ask the admin for a code or invite link.">自建协调服务器可设置为开放创建、验证码限制或禁止创建。客户端会自动读取策略并提示；联系服务器管理员获取验证码或邀请链接。</span>
+            </div>
+            <div class="ref-item">
+              <b data-zh="一直走中继 / 连不上" data-en="Stuck on relay / cannot connect">一直走中继 / 连不上</b>
+              <span data-zh="先确认双方都能访问协调服务器与 relay 的 UDP 端口，检查 NAT 类型与防火墙；中继HUB 可按需开关。可用成员连通性测试区分隧道内丢包与路径问题。" data-en="Check both sides can reach the coordination server and relay UDP ports, then inspect NAT type and firewalls; Relay HUB can be toggled as needed. Use the connectivity test to separate in-tunnel loss from path issues.">先确认双方都能访问协调服务器与 relay 的 UDP 端口，检查 NAT 类型与防火墙；中继HUB 可按需开关。可用成员连通性测试区分隧道内丢包与路径问题。</span>
+            </div>
+            <div class="ref-item">
+              <b data-zh="子网路由不生效 / 网段冲突" data-en="Subnet route not working / conflict">子网路由不生效 / 网段冲突</b>
+              <span data-zh="确认目标节点在线、已开启「允许中继」且网关配置成功；冲突的本地网段默认跳过，桌面 / Linux 可显式强制覆盖，但本地该网段将不可达。" data-en="Ensure the gateway is online, relay is allowed and gateway setup succeeded; conflicting local subnets are skipped by default, desktop/Linux can force-override at the cost of local reachability.">确认目标节点在线、已开启「允许中继」且网关配置成功；冲突的本地网段默认跳过，桌面 / Linux 可显式强制覆盖，但本地该网段将不可达。</span>
+            </div>
+            <div class="ref-item">
+              <b data-zh="客户端更新慢 / 下载失败" data-en="Slow update / download failure">客户端更新慢 / 下载失败</b>
+              <span data-zh="v1.6.1+ 更新顺序：dl.snet.ink（HTTPS 主源）→ OSS 默认域名 → GitHub Releases 兜底；若全部失败，检查本机 DNS / 网络与服务器时间。" data-en="v1.6.1+ order: dl.snet.ink (HTTPS primary) → OSS default host → GitHub Releases fallback. If all fail, check local DNS/network and system time.">v1.6.1+ 更新顺序：dl.snet.ink（HTTPS 主源）→ OSS 默认域名 → GitHub Releases 兜底；若全部失败，检查本机 DNS / 网络与服务器时间。</span>
+            </div>
+            <div class="ref-item">
+              <b data-zh="平台差异" data-en="Platform differences">平台差异</b>
+              <span data-zh="Android 当前为单网络模式；iPhone / iPad 通过标准 WireGuard 客户端导入配置；Docker / Linux Web 端升级显示 docker compose pull 命令。" data-en="Android is single-network for now; iPhone/iPad import configs into a standard WireGuard client; Docker/Linux Web shows the docker compose pull command for upgrades.">Android 当前为单网络模式；iPhone / iPad 通过标准 WireGuard 客户端导入配置；Docker / Linux Web 端升级显示 docker compose pull 命令。</span>
+            </div>
+            <div class="ref-item">
+              <b data-zh="安全与权限" data-en="Security &amp; permissions">安全与权限</b>
+              <span data-zh="公网访问仅创建者可管理，且需先启用中继HUB；目标设备必须允许才会应用映射；不要把 8094/8096、.env 或私钥暴露到公网。" data-en="Only the creator manages public access with Relay HUB enabled; the target device must allow before a mapping applies. Never expose 8094/8096, .env or private keys publicly.">公网访问仅创建者可管理，且需先启用中继HUB；目标设备必须允许才会应用映射；不要把 8094/8096、.env 或私钥暴露到公网。</span>
+            </div>
+          </div>
+
+          <h3 data-zh="完整文档入口" data-en="Full documentation">完整文档入口</h3>
+          <div class="doc-index">
+            <a href="https://github.com/S-shidi/Snet/blob/master/docs/server-deployment.md" target="_blank" rel="noopener">
+              <b data-zh="服务端部署（Cell）" data-en="Server deployment (Cell)">服务端部署（Cell）</b>
+              <small>docs/server-deployment.md ↗</small>
+            </a>
+            <a href="https://github.com/S-shidi/Snet/blob/master/docs/NETWORK-TROUBLESHOOTING.md" target="_blank" rel="noopener">
+              <b data-zh="网络排障" data-en="Network troubleshooting">网络排障</b>
+              <small>docs/NETWORK-TROUBLESHOOTING.md ↗</small>
+            </a>
+            <a href="https://github.com/S-shidi/Snet/blob/master/docs/FILE-TRANSFER.md" target="_blank" rel="noopener">
+              <b data-zh="文件互传" data-en="File transfer">文件互传</b>
+              <small>docs/FILE-TRANSFER.md ↗</small>
+            </a>
+            <a href="https://github.com/S-shidi/Snet/blob/master/docs/SCREEN-SHARING.md" target="_blank" rel="noopener">
+              <b data-zh="Android 屏幕共享" data-en="Android screen sharing">Android 屏幕共享</b>
+              <small>docs/SCREEN-SHARING.md ↗</small>
+            </a>
+            <a href="https://github.com/S-shidi/Snet/blob/master/docs/SNETCTL.md" target="_blank" rel="noopener">
+              <b data-zh="snetctl 命令行" data-en="snetctl CLI">snetctl 命令行</b>
+              <small>docs/SNETCTL.md ↗</small>
+            </a>
+            <a href="https://github.com/S-shidi/Snet/blob/master/docs/HARDWARE.md" target="_blank" rel="noopener">
+              <b data-zh="硬件固件与刷机" data-en="Hardware firmware">硬件固件与刷机</b>
+              <small>docs/HARDWARE.md ↗</small>
+            </a>
           </div>
         </section>
       </div>
@@ -370,14 +560,39 @@ sudo ./deploy-prod/server/install-cell.sh \
   </main>
 
   <footer class="site-foot">
-    <div class="container">
-      <span>© <span id="year">2026</span> Snet · <span data-zh="客户端 BSD-3-Clause" data-en="Client BSD-3-Clause">客户端 BSD-3-Clause</span></span>
-      <nav aria-label="Footer">
-        <a href="index.html" data-zh="官网首页" data-en="Home">官网首页</a>
-        <a href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener">GitHub</a>
-        <a href="https://github.com/S-shidi/Snet/tree/master/docs" target="_blank" rel="noopener" data-zh="文档" data-en="Docs">文档</a>
-        <a href="https://github.com/S-shidi/Snet/blob/master/LICENSE" target="_blank" rel="noopener">License</a>
+    <div class="container site-foot__grid">
+      <div class="site-foot__brand">
+        <a class="brand" href="index.html" aria-label="Snet">
+          <img class="brand__mark" src="assets/snet-logo.svg" alt="" width="32" height="32" />
+          <span>Snet</span>
+        </a>
+        <p data-zh="把你的电脑、NAS、手机与内网服务放进同一个私有网络。" data-en="Bring your computers, NAS, phones and intranet services into one private network.">把你的电脑、NAS、手机与内网服务放进同一个私有网络。</p>
+      </div>
+      <nav class="site-foot__col" aria-label="Product">
+        <h4 data-zh="产品" data-en="Product">产品</h4>
+        <a href="index.html#capabilities" data-zh="能力" data-en="Capabilities">能力</a>
+        <a href="index.html#scenarios" data-zh="场景" data-en="Use cases">场景</a>
+        <a href="index.html#download" data-zh="下载与部署" data-en="Download &amp; deploy">下载与部署</a>
+        <a href="help.html" data-zh="帮助与文档" data-en="Guide &amp; docs">帮助与文档</a>
       </nav>
+      <nav class="site-foot__col" aria-label="Resources">
+        <h4 data-zh="资源" data-en="Resources">资源</h4>
+        <a href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/S-shidi/Snet/tree/master/docs" target="_blank" rel="noopener" data-zh="文档仓库" data-en="Docs repository">文档仓库</a>
+        <a href="help.html#install" data-zh="使用指南" data-en="User guide">使用指南</a>
+        <a href="help.html#troubleshoot" data-zh="排障手册" data-en="Troubleshooting">排障手册</a>
+      </nav>
+      <nav class="site-foot__col" aria-label="Security">
+        <h4 data-zh="安全与许可" data-en="Security &amp; license">安全与许可</h4>
+        <a href="https://github.com/S-shidi/Snet/blob/master/SECURITY.md" target="_blank" rel="noopener" data-zh="安全说明" data-en="Security">安全说明</a>
+        <a href="https://github.com/S-shidi/Snet/blob/master/LICENSE" target="_blank" rel="noopener">License (BSD-3)</a>
+        <a href="https://dl.snet.ink/stable/SHA256SUMS" target="_blank" rel="noopener">SHA256SUMS</a>
+      </nav>
+    </div>
+    <div class="container site-foot__bottom">
+      <span>© <span id="year">2026</span> Snet</span>
+      <span data-zh="客户端 BSD-3-Clause" data-en="Client BSD-3-Clause">客户端 BSD-3-Clause</span>
+      <a class="icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">浙ICP备2026115736号-1</a>
     </div>
   </footer>
 

@@ -1,15 +1,15 @@
 import * as THREE from "./vendor/three/three.module.js";
 
 /* Exploded 3D view of the Snet client:
-   - a WINDOW layer (full window size, rounded frosted glass) at the back,
+   - a WINDOW layer (full window size, dark technical panel) at the back,
      carrying the title bar / tabs at its top;
    - the content sections (Public access, Subnet routes, Members) float in
      front of it at increasing Z, so the whole product reads as one window
-     disassembled into layers (iOS liquid-glass look). */
+     disassembled into blueprint layers. */
 
 const C = {
-  text: "#eaf1ff", muted: "#9db0d2", faint: "#6b7e9e", ok: "#34d399",
-  warn: "#fbbf24", blue: "#5cc8ff", danger: "#f87171", link: "#bfe4ff",
+  text: "#f1f4fa", muted: "#b4bfd3", faint: "#7f8ca6", ok: "#5b96ff",
+  warn: "#ffc45c", blue: "#5b96ff", danger: "#ff8080", link: "#a6c8ff",
 };
 const FONT = "-apple-system, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', sans-serif";
 const MONO = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
@@ -80,12 +80,12 @@ function drawTop(ctx) {
   rr(ctx, 206, 104, 44, 44, 12); ctx.fillStyle = "rgba(255,255,255,0.06)"; ctx.fill();
   T(ctx, "+", 228, 135, 26, "500", C.muted, "center");
   // banner (full width)
-  rr(ctx, 40, 166, 920, 46, 12); ctx.fillStyle = "rgba(80,150,230,0.16)"; ctx.fill();
+  rr(ctx, 40, 166, 920, 46, 12); ctx.fillStyle = "rgba(59,123,255,0.12)"; ctx.fill();
   T(ctx, "New version available", 500, 195, 17, "600", C.link, "center");
   // net header
   T(ctx, "HomeNET", 40, 262, 36, "800", C.text);
   pill(ctx, 210, 236, 64, 30, "Svp", C.muted, "rgba(255,255,255,0.08)", 15);
-  pill(ctx, 284, 236, 300, 30, "snet.uizhi.eu.org:8090", C.blue, "rgba(92,200,255,0.14)", 15);
+  pill(ctx, 284, 236, 300, 30, "snet.uizhi.eu.org:8090", C.blue, "rgba(59,123,255,0.12)", 15);
   pill(ctx, 786, 238, 110, 28, "\u22ee  More", C.muted, "rgba(255,255,255,0.08)", 15);
   toggle(ctx, 914, 240, true, C.ok);
   Tm(ctx, "ARP38YT   \u00b7   \u2191 1.3 KB/s   \u00b7   \u2193 457 B/s   \u00b7   NAT cone", 40, 306, 16, "500", C.faint);
@@ -136,7 +136,7 @@ function drawMembers(ctx) {
     dot(ctx, 46, y - 6, r[3] ? C.ok : C.faint);
     if (r[0] === "Shidi-PC") T(ctx, "\u265b", 62, y, 14, "600", C.warn);
     T(ctx, r[0], 80, y, 16, "700", r[3] ? C.text : C.muted);
-    if (r[2] === "how") pill(ctx, 190, y - 18, 108, 24, "This device", C.blue, "rgba(92,200,255,0.16)", 12);
+    if (r[2] === "how") pill(ctx, 190, y - 18, 108, 24, "This device", C.blue, "rgba(59,123,255,0.14)", 12);
     else if (r[2] === "arrow") arrow(ctx, 360, y - 6, C.faint);
     else cross(ctx, 388, y - 6, C.faint);
     Tm(ctx, r[1], 900, y, 15, "500", r[3] ? C.text : C.muted, "right");
@@ -153,9 +153,9 @@ const PUB_H = 210, ROUTE_H = 220, MEM_H = 300;
 const GAP_PX = 68, PAD_TOP = 40, PAD_BOTTOM = 54;
 
 const CONTENT = [
-  { id: "pub", h: PUB_H, color: 0x4a3a16, draw: drawPub, z: 1.8, topPx: HEADER_H + PAD_TOP },
-  { id: "route", h: ROUTE_H, color: 0x123a4a, draw: drawRoute, z: 2.0, topPx: HEADER_H + PAD_TOP + PUB_H + GAP_PX },
-  { id: "members", h: MEM_H, color: 0x212f49, draw: drawMembers, z: 1.2, topPx: HEADER_H + PAD_TOP + PUB_H + GAP_PX + ROUTE_H + GAP_PX },
+  { id: "pub", h: PUB_H, color: 0x18233a, draw: drawPub, z: 1.8, topPx: HEADER_H + PAD_TOP },
+  { id: "route", h: ROUTE_H, color: 0x15243f, draw: drawRoute, z: 2.0, topPx: HEADER_H + PAD_TOP + PUB_H + GAP_PX },
+  { id: "members", h: MEM_H, color: 0x1a2742, draw: drawMembers, z: 1.2, topPx: HEADER_H + PAD_TOP + PUB_H + GAP_PX + ROUTE_H + GAP_PX },
 ];
 const WIN_H = HEADER_H + PAD_TOP + PUB_H + GAP_PX + ROUTE_H + GAP_PX + MEM_H + PAD_BOTTOM;
 
@@ -171,10 +171,10 @@ function makeEnvTexture(renderer) {
   c.width = 512; c.height = 256;
   const g = c.getContext("2d");
   const grd = g.createLinearGradient(0, 0, 0, 256);
-  grd.addColorStop(0, "#0c1730"); grd.addColorStop(0.5, "#1d3f60");
-  grd.addColorStop(0.72, "#5a97b8"); grd.addColorStop(1, "#0c1730");
+  grd.addColorStop(0, "#070b16"); grd.addColorStop(0.5, "#16264a");
+  grd.addColorStop(0.72, "#4a70ba"); grd.addColorStop(1, "#070b16");
   g.fillStyle = grd; g.fillRect(0, 0, 512, 256);
-  [[392, 78, 72, "rgba(185,235,255,0.95)"], [120, 70, 80, "rgba(90,160,235,0.6)"], [300, 210, 90, "rgba(40,100,150,0.55)"]]
+  [[392, 78, 72, "rgba(176,208,255,0.95)"], [120, 70, 80, "rgba(80,130,220,0.55)"], [300, 210, 90, "rgba(30,60,120,0.5)"]]
     .forEach(function (b) {
       const rg = g.createRadialGradient(b[0], b[1], 0, b[0], b[1], b[2]);
       rg.addColorStop(0, b[3]); rg.addColorStop(1, "rgba(0,0,0,0)");
@@ -228,7 +228,7 @@ function boot(logoImg) {
     if (canvas.parentElement) canvas.parentElement.appendChild(img);
     return;
   }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
   const scene = new THREE.Scene();
@@ -242,7 +242,7 @@ function boot(logoImg) {
     return new THREE.MeshPhysicalMaterial({
       color: color, metalness: 0.0, roughness: 0.62, roughnessMap: noiseTex,
       clearcoat: 0.9, clearcoatRoughness: 0.35, transparent: true, opacity: opacity,
-      envMapIntensity: 1.4, sheen: 1, sheenRoughness: 0.7, sheenColor: new THREE.Color(0xbfe6ff),
+      envMapIntensity: 1.4, sheen: 1, sheenRoughness: 0.7, sheenColor: new THREE.Color(0xdce8ff),
       side: THREE.FrontSide,
     });
   }
@@ -264,7 +264,7 @@ function boot(logoImg) {
   const winH = WIN_H * PX;
   const winDepth = DEPTH;
   const winGroup = new THREE.Group();
-  winGroup.add(new THREE.Mesh(roundedPlate(winW, winH, winDepth, 0.16), glass(0x1b2842, 0.34)));
+  winGroup.add(new THREE.Mesh(roundedPlate(winW, winH, winDepth, 0.16), glass(0x141b2c, 0.34)));
   const winFace = new THREE.Mesh(
     new THREE.PlaneGeometry(winW * 0.99, winH * 0.99),
     new THREE.MeshBasicMaterial({ map: makeTex(winCanvas, renderer), transparent: true, depthWrite: false })
@@ -276,7 +276,7 @@ function boot(logoImg) {
   coreObjs.push(winGroup);
 
   // a second glass block, same size as the window, sitting behind it
-  const backGlass = new THREE.Mesh(roundedPlate(winW, winH, winDepth, 0.16), glass(0x16223a, 0.3));
+  const backGlass = new THREE.Mesh(roundedPlate(winW, winH, winDepth, 0.16), glass(0x101624, 0.3));
   backGlass.position.set(0, -winH / 2, 0.6);
   group.add(backGlass);
   coreObjs.push(backGlass);
@@ -326,7 +326,7 @@ function boot(logoImg) {
   // three round window buttons (larger) with operation icons
   {
     const btnMat = new THREE.MeshPhysicalMaterial({
-      color: 0x2b3a58, metalness: 0.25, roughness: 0.35,
+      color: 0x25314a, metalness: 0.25, roughness: 0.35,
       clearcoat: 1, clearcoatRoughness: 0.25, envMapIntensity: 1.3,
     });
     const R = 0.16, H = DEPTH;
@@ -336,7 +336,7 @@ function boot(logoImg) {
       const c = document.createElement("canvas");
       c.width = c.height = 128;
       const g = c.getContext("2d");
-      g.strokeStyle = "#dbe8ff"; g.fillStyle = "#dbe8ff";
+      g.strokeStyle = "#dbe6ff"; g.fillStyle = "#dbe6ff";
       g.lineWidth = 10; g.lineCap = "round"; g.lineJoin = "round";
       draw(g);
       const t = new THREE.CanvasTexture(c);
@@ -383,47 +383,7 @@ function boot(logoImg) {
     });
   }
 
-  // round glass feature chips: thickness + staggered Z between layers, tilt with the product
-  {
-    function chipLabel(text) {
-      const c = document.createElement("canvas");
-      c.width = 512; c.height = 256;
-      const g = c.getContext("2d");
-      g.fillStyle = "#eaf1ff";
-      g.font = "700 76px " + FONT;
-      g.textAlign = "center"; g.textBaseline = "middle";
-      g.fillText(text, 256, 136);
-      const t = new THREE.CanvasTexture(c);
-      t.colorSpace = THREE.SRGBColorSpace;
-      t.anisotropy = renderer.capabilities.getMaxAnisotropy();
-      return t;
-    }
-    const R = 0.66;
-    const discGeo = new THREE.CylinderGeometry(R, R, DEPTH, 48);
-    discGeo.rotateX(Math.PI / 2);
-    const discMat = glass(0x33597c, 0.75);
-    const chips = [
-      ["P2P 直连", -WORLD_W / 2 - 0.55, -winH * 0.12, 1.10, 0.10],
-      ["全平台", WORLD_W / 2 + 0.55, -winH * 0.30, 1.35, -0.10],
-      ["无需注册", -WORLD_W / 2 - 0.50, -winH * 0.62, 1.65, 0.08],
-      ["内网穿透", WORLD_W / 2 + 0.50, -winH * 0.90, 1.90, -0.08],
-    ];
-    chips.forEach(function (c) {
-      const mesh = new THREE.Mesh(discGeo, discMat);
-      mesh.position.set(c[1], c[2], c[3]);
-      mesh.rotation.y = c[4];
-      const label = new THREE.Mesh(
-        new THREE.PlaneGeometry(R * 2.05, R * 1.0),
-        new THREE.MeshBasicMaterial({ map: chipLabel(c[0]), transparent: true, depthWrite: false })
-      );
-      label.position.set(c[1], c[2], c[3] + DEPTH / 2 + 0.06);
-      label.rotation.y = c[4];
-      group.add(mesh);
-      group.add(label);
-    });
-  }
-
-  // center on everything (product + clouds) and leave margin for tilt
+  // center the product and leave margin for tilt
   group.updateMatrixWorld(true);
   const box3 = new THREE.Box3().setFromObject(group);
   const center = box3.getCenter(new THREE.Vector3());
@@ -440,9 +400,9 @@ function boot(logoImg) {
     camera.lookAt(0, 0, 0);
   };
 
-  scene.add(new THREE.AmbientLight(0xbcd2ff, 0.8));
-  const key = new THREE.DirectionalLight(0xffffff, 1.7); key.position.set(4, 7, 9); scene.add(key);
-  const rim = new THREE.DirectionalLight(0x88ccff, 1.1); rim.position.set(-7, 3, 5); scene.add(rim);
+  scene.add(new THREE.AmbientLight(0xc9d8ff, 0.8));
+  const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(4, 7, 9); scene.add(key);
+  const rim = new THREE.DirectionalLight(0x5b96ff, 1.0); rim.position.set(-7, 3, 5); scene.add(rim);
 
   const baseRX = 0.12, baseRY = -0.2;
   const target = { rx: baseRX, ry: baseRY };
@@ -472,8 +432,9 @@ function boot(logoImg) {
   }, { passive: true });
   host.addEventListener("pointerleave", function () { target.rx = baseRX; target.ry = baseRY; start(); });
 
-  let running = false, raf = 0, active = false;
+  let running = false, raf = 0, active = false, visible = true;
   function loop() {
+    if (document.hidden || !visible) { running = false; return; }
     curRX += (target.rx - curRX) * 0.12;
     curRY += (target.ry - curRY) * 0.12;
     group.rotation.x = curRX; group.rotation.y = curRY;
@@ -482,15 +443,16 @@ function boot(logoImg) {
     raf = requestAnimationFrame(loop);
   }
   function start() {
-    if (running || reduce) return;
+    if (running || reduce || !visible || document.hidden) return;
     active = true; running = true; raf = requestAnimationFrame(loop);
     setTimeout(function () { active = false; }, 80);
   }
 
   if (!reduce && "IntersectionObserver" in window) {
-    const io = new IntersectionObserver(function (en) { en.forEach(function (x) { if (x.isIntersecting) start(); }); }, { threshold: 0.05 });
+    const io = new IntersectionObserver(function (en) { en.forEach(function (x) { visible = x.isIntersecting; if (visible) start(); }); }, { threshold: 0.05 });
     io.observe(canvas);
   }
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) start(); });
   const ro = new ResizeObserver(function () { resize(); });
   ro.observe(canvas.parentElement || canvas);
 
