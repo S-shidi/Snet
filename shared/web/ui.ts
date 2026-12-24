@@ -4774,8 +4774,9 @@ function pendingBannersHTML(nid: string, pending: NetInfoDetail["pending"]): str
 
 function subnetRouteSummaryHTML(n: NetInfo, r: PeersResp | undefined, routes: RelayRoute[] | undefined): string {
   const canManage = canManageNetwork(n);
-  const active = (routes ?? []).filter((rt) => rt.status === "active");
-  if (!active.length && !canManage) return "";
+  const configured = routes ?? [];
+  const list = canManage ? configured : configured.filter((rt) => rt.status === "active");
+  if (!list.length && !canManage) return "";
 
   const nodes = new Map<string, NetNode>();
   if (r?.self) nodes.set(r.self.id, r.self);
@@ -4790,11 +4791,11 @@ function subnetRouteSummaryHTML(n: NetInfo, r: PeersResp | undefined, routes: Re
   const arrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg>';
   const cross = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
 
-  const rows = active.map((rt) => {
+  const rows = list.map((rt) => {
     const nd = nodes.get(rt.targetNodeId);
     const isSelf = !!r?.self?.id && rt.targetNodeId === r.self.id;
     const online = connected && (isSelf || !!nd?.online);
-    let state: "direct" | "relay" | "no-relay" | "offline" | "disabled" | "self" | "local-conflict";
+    let state: "direct" | "relay" | "no-relay" | "offline" | "disabled" | "self" | "local-conflict" | "pending" | "error";
     let label: string;
 
     if (rt.enabled === false) {
@@ -4806,6 +4807,9 @@ function subnetRouteSummaryHTML(n: NetInfo, r: PeersResp | undefined, routes: Re
     } else if (rt.localState === "local-conflict" || rt.localState === "local-conflict-forced") {
       state = "local-conflict";
       label = rt.localReason || "与本地局域网冲突，已跳过";
+    } else if (rt.status === "error") {
+      state = "error";
+      label = rt.lastError || "路由配置异常";
     } else if (!online) {
       state = "offline";
       label = connected ? "节点离线" : "当前网络未连接";
@@ -4815,6 +4819,9 @@ function subnetRouteSummaryHTML(n: NetInfo, r: PeersResp | undefined, routes: Re
     } else if (!nd.allowRelay || nd.relayError) {
       state = "no-relay";
       label = nd.relayError ? `中继网关不可用：${nd.relayError}` : "节点未允许成为中继网关";
+    } else if (rt.status === "pending") {
+      state = "pending";
+      label = rt.lastError || "等待目标设备确认路由";
     } else {
       const path = effectivePath(directMap[rt.targetNodeId], relayReady);
       if (path === "direct") {
@@ -4854,7 +4861,7 @@ function subnetRouteSummaryHTML(n: NetInfo, r: PeersResp | undefined, routes: Re
   return detailCardHTML({
     card: "subnet",
     title: "目标路由",
-    hint: `${active.length} 条`,
+    hint: `${list.length} 条`,
     actions: `<div class="detail-head-actions">${config}</div>`,
     body: `<div class="subnet-route-list">${rows || `<div class="subnet-route-empty">${emptyText}</div>`}</div>`,
   });

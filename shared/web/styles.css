@@ -1862,6 +1862,8 @@ pre.code { user-select: all; }
 .subnet-route-state.direct { color: var(--ok); }
 .subnet-route-state.relay { color: var(--warn); }
 .subnet-route-state.no-relay { color: var(--warn); }
+.subnet-route-state.pending { color: var(--warn); }
+.subnet-route-state.error { color: var(--err); }
 .subnet-route-state.offline { color: var(--faint); }
 .subnet-route-state.disabled,
 .subnet-route-state.self,

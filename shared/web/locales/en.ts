@@ -431,6 +431,8 @@ const enMessages: Record<string, string> = {
   "暂无映射，等待创建者配置": "No mappings yet; waiting for the owner to configure one.",
   "暂未配置公网访问，点击右上角配置": "No public access configured yet. Use Configure in the top-right corner.",
   "暂未配置任何路由信息，请点击右上角按钮配置": "No routes configured yet. Use the button in the top-right corner.",
+  "路由配置异常": "Route configuration error",
+  "等待目标设备确认路由": "Waiting for the target device to confirm the route",
   "暂无已生效路由": "No active routes.",
   "加载中…": "Loading…",
   "暂无成员信息": "No member information.",
