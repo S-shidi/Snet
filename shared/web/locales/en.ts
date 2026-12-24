@@ -677,7 +677,18 @@ const enMessages: Record<string, string> = {
   "接受": "Accept",
   "0 个文件": "0 files",
   "一次最多发送 64 个文件": "Up to 64 files at a time",
- };
+  "接收文件与拖拽发送": "Receiving files and drag-to-send",
+  "发送成功": "Sent",
+  "接收完成": "Received",
+  "继续发送": "Send more",
+  "拖入文件到此处可继续发送": "Drag files here to send more",
+  "打开文件夹": "Open folder",
+  "正在打开文件夹…": "Opening folder…",
+  "复制路径": "Copy path",
+  "已打开文件夹": "Folder opened",
+  "当前环境不支持直接打开文件夹，请复制路径": "This environment cannot open folders directly; copy the path instead",
+  "拖拽文件到这里，或点击选择文件": "Drag files here, or click to choose files",
+};
 
 export const enExact = enMessages;
 export const enPhrases = enMessages;
@@ -732,4 +743,6 @@ export const enPatterns: { re: RegExp; to: string }[] = [
   { re: /^选择文件失败：(.+)$/, to: "File selection failed: $1" },
   { re: /^选择保存目录失败：(.+)$/, to: "Failed to choose save folder: $1" },
   { re: /^保存目录设置失败：(.+)$/, to: "Failed to update save folder: $1" },
+  { re: /^继续发送失败：(.+)$/, to: "Failed to send more: $1" },
+  { re: /^无法打开文件夹：(.+)$/, to: "Failed to open folder: $1" },
 ];

@@ -1183,6 +1183,19 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		writeCtlJSON(w, 200, cfg)
 	})
 
+	mux.HandleFunc("POST /ctl/file-transfers/open-dir", func(w http.ResponseWriter, r *http.Request) {
+		var req CtlReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.OpenFileTransferDir(req.Nid, req.TransferID); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		w.WriteHeader(204)
+	})
+
 	mux.HandleFunc("GET /ctl/file-transfers", func(w http.ResponseWriter, r *http.Request) {
 		nid := strings.TrimSpace(r.URL.Query().Get("nid"))
 		resp, err := d.ListFileTransfers(nid)

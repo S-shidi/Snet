@@ -451,3 +451,69 @@ func TestFileTransferDirConfig(t *testing.T) {
 		t.Fatalf("cleared config = %+v", cleared)
 	}
 }
+
+func TestFileTransferOpenDirValidatesLocalCompletedReceive(t *testing.T) {
+	oldCanOpen, oldOpen := fileTransferCanOpenDir, openFileTransferPath
+	t.Cleanup(func() {
+		fileTransferCanOpenDir = oldCanOpen
+		openFileTransferPath = oldOpen
+	})
+	fileTransferCanOpenDir = func() bool { return true }
+	var opened string
+	openFileTransferPath = func(dir string) error {
+		opened = dir
+		return nil
+	}
+
+	d, _ := newTestDaemon(t)
+	saveDir := t.TempDir()
+	it := d.fileTransfers.ensure("done-id", "nid", false)
+	d.fileTransfers.mu.Lock()
+	it.status = protocol.FileTransferCompleted
+	it.saveDir = saveDir
+	it.destPaths = []string{filepath.Join(saveDir, "a.txt")}
+	d.fileTransfers.mu.Unlock()
+	if err := d.OpenFileTransferDir("nid", "done-id"); err != nil {
+		t.Fatalf("open completed receive dir: %v", err)
+	}
+	if opened != saveDir {
+		t.Fatalf("opened = %q, want %q", opened, saveDir)
+	}
+
+	// Only completed incoming transfers in the requested network are eligible.
+	if err := d.OpenFileTransferDir("other", "done-id"); err == nil || opened != saveDir {
+		t.Fatalf("wrong nid should not open: err=%v opened=%q", err, opened)
+	}
+	if err := d.OpenFileTransferDir("nid", "missing"); err == nil {
+		t.Fatal("unknown transfer should not open")
+	}
+	out := d.fileTransfers.ensure("out-id", "nid", true)
+	d.fileTransfers.mu.Lock()
+	out.status = protocol.FileTransferCompleted
+	out.saveDir = saveDir
+	out.destPaths = []string{filepath.Join(saveDir, "b.txt")}
+	d.fileTransfers.mu.Unlock()
+	if err := d.OpenFileTransferDir("nid", "out-id"); err == nil {
+		t.Fatal("outgoing transfer should not open")
+	}
+	d.fileTransfers.mu.Lock()
+	it.status = protocol.FileTransferTransferring
+	d.fileTransfers.mu.Unlock()
+	if err := d.OpenFileTransferDir("nid", "done-id"); err == nil {
+		t.Fatal("unfinished transfer should not open")
+	}
+	d.fileTransfers.mu.Lock()
+	it.status = protocol.FileTransferCompleted
+	d.fileTransfers.mu.Unlock()
+	fileTransferCanOpenDir = func() bool { return false }
+	if err := d.OpenFileTransferDir("nid", "done-id"); err == nil {
+		t.Fatal("unsupported environment should report an error")
+	}
+	if cfg := d.FileTransferConfig(); cfg.CanOpenDir {
+		t.Fatalf("config canOpenDir = true when probe disabled: %+v", cfg)
+	}
+	fileTransferCanOpenDir = func() bool { return true }
+	if cfg := d.FileTransferConfig(); !cfg.CanOpenDir {
+		t.Fatalf("config canOpenDir = false when probe enabled: %+v", cfg)
+	}
+}

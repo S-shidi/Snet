@@ -277,6 +277,9 @@ const backend: Backend = {
   async setFileTransferConfig(dir: string): Promise<FileTransferConfig> {
     return api("/file-transfers/config", jsonPost("/file-transfers/config", { dir }));
   },
+  async openFileTransferDir(params: { nid: string; transferId: string }): Promise<void> {
+    await api("/file-transfers/open-dir", jsonPost("/file-transfers/open-dir", params));
+  },
   async pickFileTransferPaths(): Promise<string[] | null> {
     if (!isWailsDesktop()) return null;
     const res = await fetch("/desktop/file-transfer/pick-files", { method: "POST" });

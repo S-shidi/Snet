@@ -300,7 +300,7 @@ export type FileTransfer = {
 };
 export type FileTransferListResp = { incoming?: FileTransfer[]; outgoing?: FileTransfer[] };
 export type FileTransferStateResp = { transfer?: FileTransfer };
-export type FileTransferConfig = { dir: string; custom?: boolean; defaultDir?: string };
+export type FileTransferConfig = { dir: string; custom?: boolean; defaultDir?: string; canOpenDir?: boolean };
 
 export type CreateResp = { networkId: string; ip: string; pairingCode: string; link: string };
 
@@ -414,6 +414,7 @@ export interface Backend {
   sendFileTransfer?(params: { nid: string; transferId: string }): Promise<FileTransfer>;
   fileTransferConfig?(): Promise<FileTransferConfig>;
   setFileTransferConfig?(dir: string): Promise<FileTransferConfig>;
+  openFileTransferDir?(params: { nid: string; transferId: string }): Promise<void>;
   pickFileTransferPaths?(): Promise<string[] | null>;
   pickFileTransferDir?(): Promise<string | null>;
   /** Android screen sharing (ephemeral WebRTC mesh, max 4 viewers). */

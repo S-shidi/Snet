@@ -14,11 +14,15 @@
 ## 使用方式
 
 - 网络详情页的成员卡片或成员信息弹窗提供「发送文件」入口；只有在线且声明了 `file-transfer` 能力的成员可接收。
-- 网络详情页的「文件互传」入口打开传输中心，可查看收发记录、进度、保存路径，并设置接收文件的保存目录。
-- 默认保存目录为系统 `Downloads`（不可写时回退到 daemon 配置目录下的 `downloads`）；可在传输中心设置自定义目录，留空恢复默认目录。自定义值保存在客户端配置字段 `fileTransferDir` 中。
-- Web / Docker / Android WebView 通过 `POST /ctl/file-transfers/stage` 把浏览器选择的文件暂存到 daemon 临时目录，再以本地路径发起 offer；暂存文件两小时后自动清理。macOS 桌面端使用原生文件/文件夹选择框直接取得本地路径。
+- 网络详情页的「文件互传」入口打开传输中心，可查看收发记录、进度与保存路径。
+- 默认保存目录为系统 `Downloads`（不可写时回退到 daemon 配置目录下的 `downloads`）；接收文件的保存目录在「设置 → 文件互传」中配置，留空恢复默认目录。自定义值保存在客户端配置字段 `fileTransferDir` 中。
+- 传输完成提示条会持续显示本次会话中最近一次成功结果，不随服务端临时终态记录清理或轮询消失，用户可手动关闭；同一对端的后续传输会替换旧提示，刷新页面不会恢复。发送成功提示条支持点击「继续发送」打开选择文件弹窗，也可直接拖入文件向同一接收方再次发起传输。
+- 发送文件弹窗与发送完成提示条均支持拖拽文件上传；弹窗内拖入文件后会直接暂存并作为 offer 发送，一次最多 64 个文件。
+- 接收完成提示条会显示保存位置：桌面端与本机可访问图形界面的 Web 支持一键「打开文件夹」；无法原生打开宿主目录的平台（Docker / 远程 Web / Android 等）隐藏该按钮并降级为显示和复制路径。
+- Web / Docker / Android WebView 通过 `POST /ctl/file-transfers/stage` 把浏览器选择或拖入的文件暂存到 daemon 临时目录，再以本地路径发起 offer；暂存文件两小时后自动清理。macOS 桌面端使用原生文件/文件夹选择框直接取得本地路径。
 - Docker Web 的 `/ctl/` 反向代理已关闭请求体大小限制并延长代理超时，以支持大文件暂存上传。
 - 发送端界面在收到接收方「已接受」状态后自动调用 `/ctl/file-transfers/send` 开始实际传输，并轮询进度直到终态。
+- `GET /ctl/file-transfers/config` 返回 `canOpenDir` 能力字段：macOS 使用 `open`、Windows 使用 `explorer`、有图形会话与 `xdg-open` 的 Linux 使用 `xdg-open`；容器环境、无桌面 Linux 与 Android 返回不支持。
 
 ## 本地控制接口
 
@@ -28,6 +32,7 @@
 |---|---|---|
 | `GET` | `/ctl/file-transfers/config` | 读取当前保存目录、是否为自定义目录及默认目录 |
 | `POST` | `/ctl/file-transfers/config` | 设置保存目录，`{"dir":""}` 恢复默认目录 |
+| `POST` | `/ctl/file-transfers/open-dir` | 打开本机已完成接收传输的保存目录，仅接受 `{"nid":"...","transferId":"..."}`；仅允许打开该记录对应的 `saveDir`，不接受任意路径 |
 | `GET` | `/ctl/file-transfers?nid=...` | 列出该网络的收到/发出记录，并合并本机进度与落盘路径 |
 | `GET` | `/ctl/file-transfers/state?nid=...&id=...` | 查询单条传输状态（含本机进度字段） |
 | `POST` | `/ctl/file-transfers/stage` | `multipart/form-data` 上传待发送文件到 daemon 暂存目录，返回本地路径 |
@@ -39,7 +44,7 @@
 
 ## 平台支持
 
-客户端通过设备能力 `file-transfer` 上报是否支持该功能；共享 Web UI、macOS 桌面端、Docker / Linux Web 与 Android WebView 已接入。Android 通过 WebView 文件选择器和 `content://` 读取实现上传；纯浏览器页面依赖同机运行的 daemon 完成实际文件流量与落盘。
+客户端通过设备能力 `file-transfer` 上报是否支持该功能；共享 Web UI、macOS 桌面端、Docker / Linux Web 与 Android WebView 已接入。Android 通过 WebView 文件选择器和 `content://` 读取实现上传；纯浏览器页面依赖同机运行的 daemon 完成实际文件流量与落盘。完成提示条与保存目录设置使用同一套共享 UI；只有 daemon 声明 `canOpenDir` 时接收端才显示「打开文件夹」，其余平台保留路径展示与复制。
 
 ## 协议
 

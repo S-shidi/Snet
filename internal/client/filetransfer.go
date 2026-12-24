@@ -14,7 +14,9 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -179,11 +181,67 @@ func (d *Daemon) fileTransferStagingRoot() string {
 	return filepath.Join(base, "file-transfer-staging")
 }
 
-// FileTransferConfig reports the effective download directory.
+// FileTransferConfig reports the effective download directory and whether
+// this environment can open a completed transfer's folder directly.
 type FileTransferConfig struct {
 	Dir        string `json:"dir"`
 	Custom     bool   `json:"custom"`
 	DefaultDir string `json:"defaultDir"`
+	CanOpenDir bool   `json:"canOpenDir"`
+}
+
+var fileTransferCanOpenDir = defaultFileTransferCanOpenDir
+var openFileTransferPath = defaultOpenFileTransferPath
+
+func inContainerEnvironment() bool {
+	for _, marker := range []string{"/.dockerenv", "/run/.containerenv"} {
+		if _, err := os.Stat(marker); err == nil {
+			return true
+		}
+	}
+	if v := strings.ToLower(strings.TrimSpace(os.Getenv("container"))); v != "" && v != "none" {
+		return true
+	}
+	return false
+}
+
+func defaultFileTransferCanOpenDir() bool {
+	if inContainerEnvironment() {
+		return false
+	}
+	switch runtime.GOOS {
+	case "darwin", "windows":
+		return true
+	case "linux":
+		if strings.TrimSpace(os.Getenv("DISPLAY")) == "" && strings.TrimSpace(os.Getenv("WAYLAND_DISPLAY")) == "" {
+			return false
+		}
+		_, err := exec.LookPath("xdg-open")
+		return err == nil
+	default:
+		return false
+	}
+}
+
+func defaultOpenFileTransferPath(dir string) error {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", dir)
+	case "windows":
+		cmd = exec.Command("explorer", dir)
+	case "linux":
+		cmd = exec.Command("xdg-open", dir)
+	default:
+		return errors.New("当前环境不支持直接打开文件夹，请复制路径")
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	if cmd.Process != nil {
+		_ = cmd.Process.Release()
+	}
+	return nil
 }
 
 func (d *Daemon) FileTransferConfig() FileTransferConfig {
@@ -195,7 +253,7 @@ func (d *Daemon) FileTransferConfig() FileTransferConfig {
 	if custom != "" {
 		dir = custom
 	}
-	return FileTransferConfig{Dir: dir, Custom: custom != "", DefaultDir: def}
+	return FileTransferConfig{Dir: dir, Custom: custom != "", DefaultDir: def, CanOpenDir: fileTransferCanOpenDir()}
 }
 
 func (d *Daemon) SetFileTransferDir(dir string) (FileTransferConfig, error) {
@@ -825,6 +883,54 @@ func (d *Daemon) failFileTransfer(snap networkAPISnapshot, it *fileTransferItem,
 	it.errMsg = errMsg
 	d.fileTransfers.mu.Unlock()
 	_, _ = snap.api.UpdateFileTransferStatus(it.nid, snap.token, it.id, protocol.FileTransferUpdateReq{Status: protocol.FileTransferFailed, Reason: reason})
+}
+
+// OpenFileTransferDir opens the saved folder of a transfer that this daemon
+// received and completed locally. Callers cannot supply a path: only the
+// directory recorded in the local manager entry for (nid, transferId) is used.
+func (d *Daemon) OpenFileTransferDir(nid, id string) error {
+	nid = strings.TrimSpace(nid)
+	id = strings.TrimSpace(id)
+	if nid == "" || id == "" {
+		return errors.New("缺少网络或传输 ID")
+	}
+	it := d.fileTransfers.get(id)
+	if it == nil || it.outgoing || it.nid != nid {
+		return errors.New("只能打开本机已完成接收的文件目录")
+	}
+	d.fileTransfers.mu.Lock()
+	status := it.status
+	dir := strings.TrimSpace(it.saveDir)
+	destPaths := append([]string(nil), it.destPaths...)
+	d.fileTransfers.mu.Unlock()
+	if status != protocol.FileTransferCompleted {
+		return errors.New("该文件传输尚未接收完成")
+	}
+	if dir == "" && len(destPaths) > 0 {
+		dir = filepath.Dir(destPaths[0])
+	}
+	if dir == "" {
+		return errors.New("没有可打开的保存目录")
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	if st, err := os.Stat(abs); err != nil {
+		if os.IsNotExist(err) {
+			return errors.New("保存目录不存在")
+		}
+		return err
+	} else if !st.IsDir() {
+		return errors.New("保存路径不是文件夹")
+	}
+	if !fileTransferCanOpenDir() {
+		return errors.New("当前环境不支持直接打开文件夹，请复制路径")
+	}
+	if err := openFileTransferPath(abs); err != nil {
+		return fmt.Errorf("打开文件夹失败：%w", err)
+	}
+	return nil
 }
 
 func (d *Daemon) DeclineFileTransfer(nid, id string) error {
