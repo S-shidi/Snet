@@ -3161,3 +3161,155 @@ html.wails-macos.screen-viewer-route .screen-viewer-title {
   .file-transfer-config-actions .btn { flex: 1 1 auto; }
   .file-transfer-item-actions .btn { flex: 1 1 auto; }
 }
+
+/* ── fullscreen settings panel + header tabs ─────────────────── */
+.modal-backdrop.fullscreen {
+  padding: 0;
+  align-items: stretch;
+  justify-content: stretch;
+  background: rgba(4, 7, 13, .78);
+}
+.modal.fullscreen {
+  width: 100vw;
+  max-width: none;
+  height: 100vh;
+  height: 100dvh;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  background:
+    radial-gradient(1100px 460px at 50% -12%, rgba(110, 146, 255, .09), transparent 68%),
+    var(--bg);
+  box-shadow: none;
+  animation: fade .15s ease-out;
+}
+.modal.fullscreen:focus { outline: none; }
+.modal.fullscreen .modal-head {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 0;
+  padding: 0;
+  border-radius: 0;
+  border-bottom-color: var(--border);
+  background: rgba(15, 21, 33, .94);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  position: relative;
+  z-index: 2;
+}
+.modal.fullscreen .modal-head-row,
+.modal.fullscreen .modal-head-extra {
+  width: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
+  box-sizing: border-box;
+  padding-left: calc(24px + env(safe-area-inset-left, 0px));
+  padding-right: calc(24px + env(safe-area-inset-right, 0px));
+}
+.modal.fullscreen .modal-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 58px;
+}
+.modal.fullscreen .modal-head-row h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.modal.fullscreen .modal-head-extra { padding-bottom: 0; }
+.modal.fullscreen .modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.modal.fullscreen .modal-foot {
+  flex: none;
+  border-radius: 0;
+  border-top-color: var(--border);
+  background: rgba(15, 21, 33, .94);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  padding: 10px calc(24px + env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) calc(24px + env(safe-area-inset-left, 0px));
+}
+.settings-content {
+  width: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
+  box-sizing: border-box;
+  padding: 22px calc(24px + env(safe-area-inset-right, 0px)) 38px calc(24px + env(safe-area-inset-left, 0px));
+}
+.settings-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 2px 1px 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+}
+.settings-tabs::-webkit-scrollbar { display: none; }
+.settings-tab {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 13px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dim);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease, border-color .15s ease, box-shadow .15s ease;
+}
+.settings-tab:hover {
+  color: var(--text);
+  background: rgba(154, 163, 178, .08);
+}
+.settings-tab[aria-selected="true"] {
+  color: #fff;
+  background: rgba(110, 146, 255, .18);
+  border-color: rgba(110, 146, 255, .42);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06);
+}
+.settings-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (max-width: 640px) {
+  .modal.fullscreen .modal-head-row {
+    min-height: 52px;
+    padding-left: calc(16px + env(safe-area-inset-left, 0px));
+    padding-right: calc(16px + env(safe-area-inset-right, 0px));
+  }
+  .modal.fullscreen .modal-head-extra {
+    padding-left: calc(12px + env(safe-area-inset-left, 0px));
+    padding-right: calc(12px + env(safe-area-inset-right, 0px));
+  }
+  .settings-content {
+    padding: 16px calc(14px + env(safe-area-inset-right, 0px)) calc(28px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px));
+  }
+  .settings-tabs { gap: 4px; padding-bottom: 8px; }
+  .settings-tab { height: 34px; padding: 0 12px; }
+  .modal.fullscreen .modal-foot {
+    padding: 8px calc(14px + env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .modal.fullscreen { animation: none; }
+  .settings-tabs { scroll-behavior: auto; }
+  .settings-tab { transition: none; }
+}

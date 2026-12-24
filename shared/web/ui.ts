@@ -3981,6 +3981,110 @@ function openChangePasswordModal() {
   });
 }
 
+function initSettingsNavigation(modal: HTMLElement): void {
+  const scroller = modal.querySelector<HTMLElement>(".modal-body");
+  const nav = modal.querySelector<HTMLElement>("#settings-tabs");
+  const shell = modal.querySelector<HTMLElement>(".settings-shell");
+  if (!scroller || !nav || !shell) return;
+  const sections = Array.from(shell.querySelectorAll<HTMLElement>("[data-settings-tab]"));
+  const groups: Array<{ id: string; label: string; sections: HTMLElement[] }> = [];
+  for (const section of sections) {
+    const id = String(section.dataset.settingsTab || "").trim();
+    if (!id) continue;
+    const label = String(section.dataset.settingsLabel || id).trim();
+    let group = groups.find((item) => item.id === id);
+    if (!group) {
+      group = { id, label, sections: [] };
+      groups.push(group);
+    }
+    group.sections.push(section);
+  }
+  if (!groups.length) return;
+  nav.setAttribute("aria-orientation", "horizontal");
+  nav.innerHTML = groups.map((group, index) => {
+    const controls = group.sections.map((section) => section.id).filter(Boolean).join(" ");
+    return `<button type="button" class="settings-tab" id="settings-tab-${esc(group.id)}" role="tab" aria-selected="${index === 0 ? "true" : "false"}"${controls ? ` aria-controls="${esc(controls)}"` : ""} tabindex="${index === 0 ? "0" : "-1"}" data-settings-target="${esc(group.id)}">${esc(group.label)}</button>`;
+  }).join("");
+  const buttons = Array.from(nav.querySelectorAll<HTMLButtonElement>(".settings-tab"));
+  const reduceMotion = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let activeId = groups[0].id;
+  let lockUntil = 0;
+  let raf = 0;
+
+  const scrollTabIntoView = (btn: HTMLButtonElement) => {
+    const left = btn.offsetLeft - Math.max(0, (nav.clientWidth - btn.offsetWidth) / 2);
+    nav.scrollTo({ left: Math.max(0, left), behavior: reduceMotion ? "auto" : "smooth" });
+  };
+
+  const setActive = (id: string, opts?: { scrollTab?: boolean; focusTab?: boolean }) => {
+    activeId = id;
+    for (const btn of buttons) {
+      const active = btn.dataset.settingsTarget === id;
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+      btn.tabIndex = active ? 0 : -1;
+      if (active && opts?.scrollTab) scrollTabIntoView(btn);
+      if (active && opts?.focusTab) btn.focus({ preventScroll: true });
+    }
+  };
+
+  const sectionTop = (el: HTMLElement): number => {
+    const scrollerRect = scroller.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+    return elRect.top - scrollerRect.top + scroller.scrollTop;
+  };
+
+  const updateActiveFromScroll = () => {
+    const probe = scroller.scrollTop + Math.min(72, Math.max(24, scroller.clientHeight * 0.18));
+    let current = groups[0].id;
+    for (const group of groups) {
+      const first = group.sections[0];
+      if (!first) continue;
+      if (sectionTop(first) <= probe + 2) current = group.id;
+      else break;
+    }
+    if (scroller.scrollTop > 0 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) {
+      current = groups[groups.length - 1].id;
+    }
+    if (current !== activeId) setActive(current, { scrollTab: true });
+  };
+
+  const select = (id: string) => {
+    const group = groups.find((item) => item.id === id);
+    if (!group || !group.sections[0]) return;
+    setActive(id, { scrollTab: true });
+    lockUntil = Date.now() + (reduceMotion ? 60 : 720);
+    const top = Math.max(0, sectionTop(group.sections[0]) - 16);
+    scroller.scrollTo({ top, behavior: reduceMotion ? "auto" : "smooth" });
+  };
+
+  for (const btn of buttons) {
+    btn.addEventListener("click", () => select(btn.dataset.settingsTarget || ""));
+  }
+  nav.addEventListener("keydown", (e) => {
+    const active = document.activeElement as HTMLElement | null;
+    const index = active ? buttons.indexOf(active as HTMLButtonElement) : -1;
+    if (index < 0) return;
+    let next = index;
+    if (e.key === "ArrowRight") next = (index + 1) % buttons.length;
+    else if (e.key === "ArrowLeft") next = (index - 1 + buttons.length) % buttons.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = buttons.length - 1;
+    else return;
+    e.preventDefault();
+    const btn = buttons[next];
+    btn.focus({ preventScroll: true });
+    select(btn.dataset.settingsTarget || "");
+  });
+  scroller.addEventListener("scroll", () => {
+    if (Date.now() < lockUntil || raf) return;
+    raf = window.requestAnimationFrame(() => {
+      raf = 0;
+      if (Date.now() >= lockUntil) updateActiveFromScroll();
+    });
+  }, { passive: true });
+  setActive(activeId);
+}
+
 function openSettingsModal() {
   const nat = status?.natMapping;
   const natEnabled = nat?.enabled !== false;
@@ -4002,8 +4106,10 @@ function openSettingsModal() {
     : "尚未同意或协议已更新";
   openModal({
     title: "设置",
-    body: `<div class="settings-shell">
-      <section class="settings-profile">
+    fullscreen: true,
+    headExtra: `<nav id="settings-tabs" class="settings-tabs" role="tablist" aria-label="设置分类"></nav>`,
+    body: `<div class="settings-content"><div class="settings-shell">
+      <section class="settings-profile" id="settings-profile" data-settings-tab="general" data-settings-label="通用">
         <div class="settings-profile-main">
           <div class="settings-avatar" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2.2"/><path d="M2 20h20"/><path d="M8 16h8"/></svg>
@@ -4020,7 +4126,7 @@ function openSettingsModal() {
         </div>
       </section>
 
-      <section class="settings-group">
+      <section class="settings-group" id="settings-language" data-settings-tab="general" data-settings-label="通用">
         <div class="settings-group-head"><h3>语言</h3><span>界面显示语言</span></div>
         <div class="settings-card">
           <div class="settings-row">
@@ -4038,7 +4144,7 @@ function openSettingsModal() {
         </div>
       </section>
 
-      <section class="settings-group">
+      <section class="settings-group" id="settings-connection" data-settings-tab="general" data-settings-label="通用">
         <div class="settings-group-head"><h3>连接</h3><span>端口映射与默认服务器</span></div>
         <div class="settings-card">
           <div class="settings-row">
@@ -4067,12 +4173,12 @@ function openSettingsModal() {
         </div>
       </section>
 
-      ${backend.fileTransferConfig ? `<section class="settings-group" id="ft-settings-group">
+      ${backend.fileTransferConfig ? `<section class="settings-group" id="ft-settings-group" data-settings-tab="file-transfer" data-settings-label="文件互传">
         <div class="settings-group-head"><h3>文件互传</h3><span>接收文件与拖拽发送</span></div>
         <div class="settings-card settings-file-transfer" id="ft-config-section">${fileTransferConfigHTML()}</div>
       </section>` : ""}
 
-      <section class="settings-group">
+      <section class="settings-group" id="settings-relay" data-settings-tab="relay" data-settings-label="中继">
         <div class="settings-group-head"><h3>中继</h3><span>本机网关</span></div>
         <div class="settings-card">
           ${relayGatewaySupported
@@ -4091,7 +4197,7 @@ function openSettingsModal() {
         </div>
       </section>
 
-      <section class="settings-group">
+      <section class="settings-group" id="settings-system" data-settings-tab="system" data-settings-label="系统">
         <div class="settings-group-head"><h3>系统</h3><span>运行状态与诊断</span></div>
         <div class="settings-card">
           <div class="settings-row">
@@ -4119,7 +4225,14 @@ function openSettingsModal() {
         </div>
       </section>
 
-      <section class="settings-group">
+      <section class="settings-group" id="settings-advanced" data-settings-tab="system" data-settings-label="系统">
+        <details class="settings-advanced">
+          <summary>高级：原始状态 JSON</summary>
+          <pre class="settings-json">${esc(JSON.stringify(status ?? {}, null, 2))}</pre>
+        </details>
+      </section>
+
+      <section class="settings-group" id="settings-about" data-settings-tab="about-update" data-settings-label="关于与更新">
         <div class="settings-group-head"><h3>关于</h3><span>Snet</span></div>
         <div class="settings-card settings-about">
           <div class="about-community">
@@ -4137,7 +4250,7 @@ function openSettingsModal() {
         </div>
       </section>
 
-      <section class="settings-group">
+      <section class="settings-group" id="settings-update" data-settings-tab="about-update" data-settings-label="关于与更新">
         <div class="settings-group-head"><h3>更新</h3><span>版本与升级</span></div>
         <div class="settings-card settings-update">
           <div class="about-version">
@@ -4203,7 +4316,7 @@ function openSettingsModal() {
         </div>
       </section>
 
-      <section class="settings-group">
+      <section class="settings-group" id="settings-legal" data-settings-tab="about-update" data-settings-label="关于与更新">
         <div class="settings-group-head"><h3>法律与隐私</h3><span>协议与数据说明</span></div>
         <div class="settings-card">
           <div class="settings-row">
@@ -4216,17 +4329,11 @@ function openSettingsModal() {
         </div>
       </section>
 
-      <section class="settings-group">
-        <details class="settings-advanced">
-          <summary>高级：原始状态 JSON</summary>
-          <pre class="settings-json">${esc(JSON.stringify(status ?? {}, null, 2))}</pre>
-        </details>
-      </section>
       <p class="msg" id="s-msg"></p>
-    `,
-    wide: true,
+    </div></div>`,
     footer: `<button data-close class="btn ghost">关闭</button>`,
     onBody: (body) => {
+      initSettingsNavigation(body);
       const msg = body.querySelector<HTMLElement>("#s-msg")!;
       renderAboutUpdateState(body);
       void checkForUpdatesOnce().then(() => renderAboutUpdateState(body));

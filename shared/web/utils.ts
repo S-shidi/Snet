@@ -129,20 +129,27 @@ export type ModalOpts = {
   body: string;
   footer?: string;
   wide?: boolean;
+  fullscreen?: boolean;
   className?: string;
+  headExtra?: string;
   onBody?: (b: HTMLElement) => void;
   onSave?: (b: HTMLElement) => void;
   onClose?: () => void;
 };
 
 export function openModal(opts: ModalOpts) {
+  const headInner = `<h3>${esc(opts.title)}</h3>
+          <button data-close class="btn icon" title="关闭" aria-label="关闭">✕</button>`;
+  const headHTML = opts.headExtra
+    ? `<div class="modal-head modal-head-stacked">
+          <div class="modal-head-row">${headInner}</div>
+          <div class="modal-head-extra">${opts.headExtra}</div>
+        </div>`
+    : `<div class="modal-head">${headInner}</div>`;
   modalRoot.innerHTML = `
-    <div class="modal-backdrop">
-      <div class="modal${opts.wide ? " wide" : ""}${opts.className ? " " + opts.className : ""}" role="dialog" aria-modal="true">
-        <div class="modal-head">
-          <h3>${esc(opts.title)}</h3>
-          <button data-close class="btn icon" title="关闭">✕</button>
-        </div>
+    <div class="modal-backdrop${opts.fullscreen ? " fullscreen" : ""}">
+      <div class="modal${opts.wide ? " wide" : ""}${opts.fullscreen ? " fullscreen" : ""}${opts.className ? " " + opts.className : ""}" role="dialog" aria-modal="true">
+        ${headHTML}
         <div class="modal-body">${opts.body}</div>
         <div class="modal-foot">
           ${opts.footer ?? ""}
@@ -167,6 +174,11 @@ export function openModal(opts: ModalOpts) {
     opts.onBody?.(el);
   } catch (err) {
     console.error("modal onBody:", err);
+  }
+  if (opts.fullscreen) {
+    el.tabIndex = -1;
+    el.focus({ preventScroll: true });
+    return;
   }
   const f = el.querySelector<HTMLElement>("input, select, textarea");
   if (f) setTimeout(() => f.focus(), 30);
