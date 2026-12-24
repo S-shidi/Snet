@@ -1028,6 +1028,10 @@ const ingressInfo: Record<string, IngressRoute[]> = {};
 const ingressAllowBusy = new Set<string>();
 const servicesInfo: Record<string, NetworkService[]> = {};
 let lastServicesFetch = 0;
+type ServiceProbeCacheEntry = { at: number; pending: boolean; ok: boolean; code?: string; error?: string };
+const SERVICE_PROBE_TTL_MS = 8000;
+const serviceProbeCache: Record<string, ServiceProbeCacheEntry> = {};
+const serviceProbeInflight = new Set<string>();
 
 /* ── Card-level expand/collapse (persisted per card type) ─────── */
 const CARD_COLLAPSE_PREFIX = "snet.detail.card.";
@@ -7239,18 +7243,188 @@ function serviceUrl(n: NetInfo, svc: NetworkService, r?: PeersResp | undefined):
   return `${scheme}://${host}${port > 0 && port !== defaultPort ? `:${port}` : ""}`;
 }
 
-function serviceStatus(n: NetInfo, r: PeersResp | undefined, routes: RelayRoute[] | undefined, svc: NetworkService): { ok: boolean; label: string } {
-  if (!isDnsReadyForServices(n, r)) return { ok: false, label: "不可用" };
-  if (n.subnet && ipInCIDR(svc.targetIp, n.subnet)) return { ok: true, label: "可用" };
-  const route = (routes ?? []).find((rt) => rt.cidr && ipInCIDR(svc.targetIp, rt.cidr));
-  if (!route || route.status !== "active") return { ok: false, label: "未生效" };
-  const targetId = route.targetNodeId;
-  const self = r?.self;
-  const isSelf = !!self && self.id === targetId;
-  const node = isSelf ? self : (r?.peers ?? []).find((nd) => nd.id === targetId);
+type ServiceReachState = "direct" | "relay" | "self" | "checking" | "offline" | "no-relay" | "pending" | "error" | "unreachable" | "disabled" | "local-conflict";
+
+type ServiceProbeTargetInfo = { ip: string; port: number; key: string };
+
+type ServiceStatus = {
+  ok: boolean;
+  state: ServiceReachState;
+  label: string;
+  reason: string;
+  probeTarget?: ServiceProbeTargetInfo;
+};
+
+function servicePort(svc: NetworkService): number {
+  const port = Number(svc.port) || 0;
+  if (port > 0) return port;
+  return svc.scheme === "https" ? 443 : 80;
+}
+
+function serviceProbeKey(nid: string, ip: string, port: number): string {
+  return `${nid}|${ip}|${port}`;
+}
+
+function serviceCIDRBits(cidr: string): number {
+  const bits = Number(String(cidr || "").split("/")[1]);
+  return Number.isInteger(bits) ? bits : -1;
+}
+
+function serviceProbeReason(code?: string, raw?: string): string {
+  switch (String(code || "")) {
+    case "refused": return "端口未监听（连接被拒绝）";
+    case "timeout": return "连接超时";
+    case "unreachable": return "网络不可达";
+    case "invalid": return "目标地址或端口无效";
+    case "request_failed": return "探测请求失败";
+    default: return String(raw || "").trim() || "连接失败";
+  }
+}
+
+function serviceTopologyStatus(n: NetInfo, r: PeersResp | undefined, routes: RelayRoute[] | undefined, svc: NetworkService): ServiceStatus & { reachable: boolean; ip: string; port: number } {
+  const ip = String(svc.targetIp || "").trim();
+  const port = servicePort(svc);
+  const fail = (state: ServiceReachState, label: string, reason: string): ServiceStatus & { reachable: boolean; ip: string; port: number } =>
+    ({ ok: false, state, label, reason, reachable: false, ip, port });
+
+  if (!isDnsReadyForServices(n, r)) return fail("unreachable", "不可用", "中继 HUB 或 .snet 域名未开启");
   const connected = n.active === true && n.serverState !== "gone";
-  const online = connected && (isSelf || !!node?.online);
-  return online ? { ok: true, label: "可用" } : { ok: false, label: "未生效" };
+  if (!connected) return fail("unreachable", "不可用", "当前网络未连接");
+
+  const nodes = new Map<string, NetNode>();
+  if (r?.self) nodes.set(r.self.id, r.self);
+  for (const nd of r?.peers ?? []) nodes.set(nd.id, nd);
+  for (const nd of ownerInfo[n.networkId]?.nodes ?? []) {
+    if (!nodes.has(nd.id)) nodes.set(nd.id, nd as NetNode);
+  }
+
+  let targetNode: NetNode | undefined;
+  let route: RelayRoute | undefined;
+  const targetNodeId = String(svc.targetNodeId || "").trim();
+  if (targetNodeId) {
+    targetNode = nodes.get(targetNodeId);
+    if (!targetNode) return fail("offline", "不可达", "目标设备不存在或已移除");
+  } else {
+    if (!ip) return fail("unreachable", "不可达", "目标地址或端口无效");
+    if (n.subnet && ipInCIDR(ip, n.subnet)) {
+      targetNode = [...nodes.values()].find((nd) => nd.ip === ip);
+      if (!targetNode) return fail("offline", "不可达", "目标设备不存在或离线");
+    } else {
+      const matches = (routes ?? []).filter((rt) => rt.cidr && ipInCIDR(ip, rt.cidr));
+      matches.sort((a, b) => serviceCIDRBits(b.cidr) - serviceCIDRBits(a.cidr));
+      route = matches[0];
+      if (!route) return fail("unreachable", "不可达", "目标地址不在本网络或目标路由内");
+      if (route.enabled === false) return fail("disabled", "不可达", "目标路由已关闭");
+      if (route.status === "error") return fail("error", "不可达", route.lastError || "目标路由配置异常");
+      if (route.status === "pending") return fail("pending", "未生效", route.lastError || "目标路由尚未生效");
+      if (route.localState === "local-conflict" || route.localState === "local-conflict-forced") {
+        return fail("local-conflict", "不可达", route.localReason || "与本地局域网冲突，已跳过");
+      }
+      targetNode = nodes.get(route.targetNodeId);
+      if (!targetNode) return fail("offline", "不可达", "目标路由网关离线");
+    }
+  }
+
+  const selfId = r?.self?.id || "";
+  const isSelf = !!selfId && targetNode.id === selfId;
+  if (!isSelf && !targetNode.online) return fail("offline", "不可达", "目标设备离线");
+  if (route) {
+    if (!targetNode.allowRelay || targetNode.relayError) {
+      return fail("no-relay", "不可达", targetNode.relayError ? `目标路由网关不可用：${targetNode.relayError}` : "目标路由网关未允许中继");
+    }
+    if (route.localState === "self") {
+      return { ok: true, state: "direct", label: "可用", reason: "", reachable: true, ip, port };
+    }
+  }
+  if (isSelf) return { ok: true, state: "direct", label: "可用", reason: "", reachable: true, ip, port };
+
+  const directMap: Record<string, PeerDirect> = n.relayPath?.peerDirect ?? {};
+  const relayReady = (n.relayPath?.relayReady ?? 0) > 0;
+  const pd = directMap[targetNode.id];
+  const path = effectivePath(pd, relayReady);
+  if (path === "direct") return { ok: true, state: "direct", label: "可用", reason: "", reachable: true, ip, port };
+  if (path === "relay") return { ok: true, state: "relay", label: "可用（中继）", reason: "目标设备经中继", reachable: true, ip, port };
+  return {
+    ok: true,
+    state: "relay",
+    label: "可用（中继）",
+    reason: pd?.probeReady ? "正在验证直连，当前经中继" : "正在验证直连，当前经中继",
+    reachable: true,
+    ip,
+    port,
+  };
+}
+
+function serviceStatus(n: NetInfo, r: PeersResp | undefined, routes: RelayRoute[] | undefined, svc: NetworkService): ServiceStatus {
+  const topo = serviceTopologyStatus(n, r, routes, svc);
+  if (!topo.reachable) return { ok: false, state: topo.state, label: topo.label, reason: topo.reason };
+  if (!backend.probeServices) {
+    return { ok: true, state: topo.state, label: topo.label, reason: topo.reason };
+  }
+  const key = serviceProbeKey(n.networkId, topo.ip, topo.port);
+  const cached = serviceProbeCache[key];
+  const now = Date.now();
+  const target: ServiceProbeTargetInfo = { ip: topo.ip, port: topo.port, key };
+  if (!cached || (!cached.pending && now - cached.at > SERVICE_PROBE_TTL_MS)) {
+    return { ok: false, state: "checking", label: "检测中", reason: "正在检测服务端口", probeTarget: target };
+  }
+  if (cached.pending) {
+    return { ok: false, state: "checking", label: "检测中", reason: "正在检测服务端口", probeTarget: target };
+  }
+  if (!cached.ok) {
+    return { ok: false, state: "unreachable", label: "不可达", reason: serviceProbeReason(cached.code, cached.error) };
+  }
+  return { ok: true, state: topo.state, label: topo.label, reason: topo.reason };
+}
+
+function queueServiceProbes(nid: string, targets: ServiceProbeTargetInfo[]): void {
+  if (!backend.probeServices || !targets.length) return;
+  const unique = new Map<string, ServiceProbeTargetInfo>();
+  for (const target of targets) {
+    if (target.ip && target.port > 0) unique.set(target.key, target);
+  }
+  if (!unique.size) return;
+  const request: Array<{ ip: string; port: number }> = [];
+  const queuedKeys: string[] = [];
+  const now = Date.now();
+  for (const target of unique.values()) {
+    const cached = serviceProbeCache[target.key];
+    if (serviceProbeInflight.has(target.key)) continue;
+    if (cached?.pending) continue;
+    if (cached && now - cached.at <= SERVICE_PROBE_TTL_MS) continue;
+    serviceProbeCache[target.key] = { at: 0, pending: true, ok: false };
+    serviceProbeInflight.add(target.key);
+    queuedKeys.push(target.key);
+    request.push({ ip: target.ip, port: target.port });
+  }
+  if (!request.length) return;
+  void backend.probeServices({ targets: request }).then((resp) => {
+    const resultMap = new Map<string, { ok?: boolean; code?: string; error?: string }>();
+    for (const result of resp?.results ?? []) {
+      resultMap.set(`${String(result.ip || "").trim()}|${Number(result.port) || 0}`, result);
+    }
+    const at = Date.now();
+    for (const target of unique.values()) {
+      if (!queuedKeys.includes(target.key)) continue;
+      const result = resultMap.get(`${target.ip}|${target.port}`);
+      serviceProbeCache[target.key] = {
+        at,
+        pending: false,
+        ok: !!result?.ok,
+        code: result?.ok ? "" : (result?.code || "failed"),
+        error: result?.ok ? "" : (result?.error || ""),
+      };
+    }
+  }).catch((err) => {
+    const at = Date.now();
+    for (const target of unique.values()) {
+      if (!queuedKeys.includes(target.key)) continue;
+      serviceProbeCache[target.key] = { at, pending: false, ok: false, code: "request_failed", error: String(err) };
+    }
+  }).finally(() => {
+    for (const key of queuedKeys) serviceProbeInflight.delete(key);
+    if (detailNid === nid) renderNetworkDetail();
+  });
 }
 
 function serviceSummaryHTML(n: NetInfo, services: NetworkService[] | undefined, canManage: boolean, r: PeersResp | undefined, routes: RelayRoute[] | undefined): string {
@@ -7262,21 +7436,27 @@ function serviceSummaryHTML(n: NetInfo, services: NetworkService[] | undefined, 
   const cross = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
   const unavailable = list.length > 0 && !dnsReady;
   const rowStates = list.map((svc) => ({ svc, st: serviceStatus(n, r, routes, svc) }));
-  const hasUnreachable = rowStates.some(({ st }) => !st.ok);
+  const probeTargets = rowStates.map(({ st }) => st.probeTarget).filter((t): t is ServiceProbeTargetInfo => !!t);
+  if (probeTargets.length) queueServiceProbes(n.networkId, probeTargets);
+  const hasUnreachable = rowStates.some(({ st }) => !st.ok && st.state !== "checking");
   const rows = rowStates.map(({ svc, st }) => {
     const url = serviceUrl(n, svc, r);
     const host = serviceDomain(n, svc, r) || svc.label;
     const display = url || host;
-    const state = st.ok ? "direct" : "no-relay";
-    const label = st.ok ? "可用" : "不可用";
+    const state = st.state;
+    const icon = st.ok ? arrow : st.state === "checking" ? "…" : cross;
+    const label = st.label;
     const stateTitle = st.ok
-      ? "服务目标可达"
-      : st.label === "未生效"
-        ? "不可用：目标目标路由未生效或目标设备离线"
-        : "不可用：中继 HUB 或 .snet 域名未开启";
-    return `<div class="subnet-route-row service-row">
-      <span class="subnet-route-node service-name" title="${esc(svc.name)}">${esc(svc.name)}</span>
-      <span class="subnet-route-state ${state}" role="img" aria-label="${label}" title="${stateTitle}">${st.ok ? arrow : cross}</span>
+      ? (st.state === "relay" ? "快捷服务经中继可达" : "服务目标可达")
+      : st.state === "checking"
+        ? "正在检测服务端口"
+        : `不可达：${st.reason || "目标不可达"}`;
+    const showReason = !!st.reason && (!st.ok || st.state === "relay");
+    const reasonClass = st.ok ? "relay" : st.state === "checking" ? "checking" : "err";
+    const reasonHTML = showReason ? `<span class="service-reason ${reasonClass}">${esc(st.reason)}</span>` : "";
+    return `<div class="subnet-route-row service-row${st.ok ? "" : " service-row-unreachable"}">
+      <span class="service-name-cell" title="${esc(svc.name)}"><span class="subnet-route-node service-name">${esc(svc.name)}</span>${reasonHTML}</span>
+      <span class="subnet-route-state ${state}" role="img" aria-label="${esc(label)}" title="${esc(stateTitle)}">${icon}</span>
       <button type="button" class="subnet-route-cidr service-url" data-open-service="${esc(url)}" title="${esc(display)}">${esc(display)}</button>
       <button type="button" class="service-copy" data-copy-service-url="${esc(url)}" title="复制地址" aria-label="复制地址">${copyIcon}</button>
     </div>`;
@@ -7298,7 +7478,7 @@ function serviceSummaryHTML(n: NetInfo, services: NetworkService[] | undefined, 
     hint: `${list.length} 个`,
     actions: `<div class="detail-head-actions">${config}</div>`,
     body: `${notice}<div class="subnet-route-list">${bodyRows || `<div class="subnet-route-empty">${empty}</div>`}</div>`,
-    className: hasUnreachable ? "services-unavailable" : "",
+    className: (hasUnreachable || unavailable) ? "services-unavailable" : "",
   });
 }
 

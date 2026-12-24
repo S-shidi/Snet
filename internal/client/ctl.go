@@ -1166,6 +1166,25 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		writeCtlJSON(w, 200, services)
 	})
 
+	mux.HandleFunc("POST /ctl/services/probe", func(w http.ResponseWriter, r *http.Request) {
+		rc := http.NewResponseController(w)
+		_ = rc.SetReadDeadline(time.Time{})
+		_ = rc.SetWriteDeadline(time.Time{})
+		var req struct {
+			Targets []ServiceProbeTarget `json:"targets"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if len(req.Targets) > serviceProbeMaxTargets {
+			writeCtlErr(w, 400, fmt.Errorf("一次最多探测 %d 个快捷服务目标", serviceProbeMaxTargets))
+			return
+		}
+		results := d.ProbeServices(r.Context(), req.Targets)
+		writeCtlJSON(w, 200, map[string]any{"results": results})
+	})
+
 	mux.HandleFunc("GET /ctl/file-transfers/config", func(w http.ResponseWriter, r *http.Request) {
 		writeCtlJSON(w, 200, d.FileTransferConfig())
 	})

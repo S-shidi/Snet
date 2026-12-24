@@ -338,6 +338,9 @@ type Daemon struct {
 	configPath string
 	// fileTransfers owns active local file-transfer listeners and progress.
 	fileTransfers *fileTransferManager
+	// serviceProbeMu guards short-lived quick-service TCP reachability probes.
+	serviceProbeMu    sync.Mutex
+	serviceProbeCache map[string]serviceProbeCacheEntry
 	// logFilePath is the daemon log file selected by the process (for example
 	// the Windows service daemon.log or -log-file). /ctl/logs tails this path
 	// before falling back to legacy names and the in-memory ring.

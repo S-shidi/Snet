@@ -217,6 +217,9 @@ export type IngressRoute = {
 };
 export type CreateIngressReq = { targetNodeId: string; domain: string; scheme?: string; port: number };
 export type NetworkService = { name: string; label: string; targetIp: string; targetNodeId?: string; port?: number; scheme?: "http" | "https"; domain?: string };
+export type ServiceProbeTarget = { ip: string; port: number };
+export type ServiceProbeResult = { ip: string; port: number; ok: boolean; code?: string; error?: string };
+export type ServiceProbeResp = { results?: ServiceProbeResult[] };
 export type IngressEdgeRoute = { id: string; domain: string; upstream: string; scheme: string; port: number };
 
 export type NetNode = { id: string; ip: string; publicKey?: string; deviceId?: string; deviceName?: string; platform?: string; capabilities?: string[]; dnsName?: string; online?: boolean; role?: string; natType?: string; allowRelay?: boolean; relayError?: string; endpoint?: string; endpointV6?: string; publicIPv4?: string; publicIPv6?: string; isHub?: boolean; allowIngress?: boolean };
@@ -371,6 +374,8 @@ export interface Backend {
   services?(nid: string): Promise<NetworkService[]>;
   /** Replace quick-access services (owner only) */
   setServices?(params: { nid: string; services: NetworkService[] }): Promise<NetworkService[]>;
+  /** Probe quick-service TCP targets over the local tunnel */
+  probeServices?(params: { targets: ServiceProbeTarget[] }): Promise<ServiceProbeResp>;
   /** Open a URL in the system browser; resolves false when unsupported/blocked */
   openExternal?(url: string): Promise<boolean>;
 
