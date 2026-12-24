@@ -1011,6 +1011,7 @@ function startBackgroundRefresh(force = false): void {
     renderNetworks();
     renderNetworkDetail();
     renderStatus();
+    if (force && detailNid) scheduleStartupServiceProbe(detailNid);
   }).catch(() => {
     // Enrichment is best-effort; cached data stays on screen.
   }).finally(() => {
@@ -1029,9 +1030,9 @@ const ingressAllowBusy = new Set<string>();
 const servicesInfo: Record<string, NetworkService[]> = {};
 let lastServicesFetch = 0;
 type ServiceProbeCacheEntry = { at: number; pending: boolean; ok: boolean; code?: string; error?: string };
-const SERVICE_PROBE_TTL_MS = 8000;
 const serviceProbeCache: Record<string, ServiceProbeCacheEntry> = {};
 const serviceProbeInflight = new Set<string>();
+const serviceProbeControllers = new Set<AbortController>();
 
 /* ── Card-level expand/collapse (persisted per card type) ─────── */
 const CARD_COLLAPSE_PREFIX = "snet.detail.card.";
@@ -3516,7 +3517,10 @@ function openServicesModal(nid: string) {
           closeModal();
           toast("快捷服务已保存，DNS 生效约需 30 秒", "ok");
           renderNetworkDetail();
-          void refreshServicesInfo(true).then(() => renderNetworkDetail()).catch(() => {});
+          void refreshServicesInfo(true).then(() => {
+            renderNetworkDetail();
+            if (detailNid === nid) probeNetworkServices(nid, true);
+          }).catch(() => {});
         } catch (e) {
           msgEl.className = "msg err";
           msgEl.textContent = `保存失败: ${String(e).replace(/^Error:\s*/, "")}`;
@@ -7251,7 +7255,6 @@ type ServiceStatus = {
   state: ServiceReachState;
   label: string;
   reason: string;
-  probeTarget?: ServiceProbeTargetInfo;
 };
 
 function servicePort(svc: NetworkService): number {
@@ -7354,6 +7357,13 @@ function serviceTopologyStatus(n: NetInfo, r: PeersResp | undefined, routes: Rel
   };
 }
 
+function serviceRoutesForNetwork(n: NetInfo): RelayRoute[] {
+  const r = peerDetails[n.networkId];
+  return canManageNetwork(n)
+    ? (ownerInfo[n.networkId]?.routes ?? r?.routes ?? [])
+    : (r?.routes ?? ownerInfo[n.networkId]?.routes ?? []);
+}
+
 function serviceStatus(n: NetInfo, r: PeersResp | undefined, routes: RelayRoute[] | undefined, svc: NetworkService): ServiceStatus {
   const topo = serviceTopologyStatus(n, r, routes, svc);
   if (!topo.reachable) return { ok: false, state: topo.state, label: topo.label, reason: topo.reason };
@@ -7362,25 +7372,42 @@ function serviceStatus(n: NetInfo, r: PeersResp | undefined, routes: RelayRoute[
   }
   const key = serviceProbeKey(n.networkId, topo.ip, topo.port);
   const cached = serviceProbeCache[key];
-  const now = Date.now();
-  const target: ServiceProbeTargetInfo = { ip: topo.ip, port: topo.port, key };
   const fromCache = (entry: ServiceProbeCacheEntry): ServiceStatus => entry.ok
     ? { ok: true, state: topo.state, label: topo.label, reason: topo.reason }
     : { ok: false, state: "unreachable", label: "不可达", reason: serviceProbeReason(entry.code, entry.error) };
-  // Only show the initial "checking" state before the first result arrives.
-  // On later refreshes keep displaying the last result while probing in the
-  // background so the indicator does not flicker between "checking" and the
-  // previous (often timeout) state every TTL window.
-  if (!cached || (cached.pending && cached.at === 0)) {
-    return { ok: false, state: "checking", label: "检测中", reason: "正在检测服务端口", probeTarget: target };
+  if (!cached) {
+    return { ok: false, state: "checking", label: "待检测", reason: "尚未检测服务端口" };
   }
-  if (cached.pending || now - cached.at > SERVICE_PROBE_TTL_MS) {
-    return { ...fromCache(cached), probeTarget: target };
+  if (cached.pending) {
+    return cached.at > 0
+      ? fromCache(cached)
+      : { ok: false, state: "checking", label: "检测中", reason: "正在检测服务端口" };
   }
   return fromCache(cached);
 }
 
-function queueServiceProbes(nid: string, targets: ServiceProbeTargetInfo[]): void {
+function serviceProbeTargetsForNetwork(nid: string): ServiceProbeTargetInfo[] {
+  const n = (status?.networks ?? []).find((x) => x.networkId === nid);
+  if (!n || n.serverState === "gone") return [];
+  const r = peerDetails[nid];
+  const routes = serviceRoutesForNetwork(n);
+  const targets: ServiceProbeTargetInfo[] = [];
+  for (const svc of servicesInfo[nid] ?? []) {
+    const topo = serviceTopologyStatus(n, r, routes, svc);
+    if (!topo.reachable || !topo.ip || topo.port <= 0) continue;
+    targets.push({ ip: topo.ip, port: topo.port, key: serviceProbeKey(nid, topo.ip, topo.port) });
+  }
+  return targets;
+}
+
+function cancelServiceProbes(): void {
+  for (const controller of serviceProbeControllers) {
+    controller.abort();
+  }
+  serviceProbeControllers.clear();
+}
+
+function queueServiceProbes(nid: string, targets: ServiceProbeTargetInfo[], force = false): void {
   if (!backend.probeServices || !targets.length) return;
   const unique = new Map<string, ServiceProbeTargetInfo>();
   for (const target of targets) {
@@ -7389,12 +7416,11 @@ function queueServiceProbes(nid: string, targets: ServiceProbeTargetInfo[]): voi
   if (!unique.size) return;
   const request: Array<{ ip: string; port: number }> = [];
   const queuedKeys: string[] = [];
-  const now = Date.now();
   for (const target of unique.values()) {
     const cached = serviceProbeCache[target.key];
     if (serviceProbeInflight.has(target.key)) continue;
     if (cached?.pending) continue;
-    if (cached && now - cached.at <= SERVICE_PROBE_TTL_MS) continue;
+    if (!force && cached) continue;
     serviceProbeCache[target.key] = {
       at: cached?.at ?? 0,
       pending: true,
@@ -7407,7 +7433,10 @@ function queueServiceProbes(nid: string, targets: ServiceProbeTargetInfo[]): voi
     request.push({ ip: target.ip, port: target.port });
   }
   if (!request.length) return;
-  void backend.probeServices({ targets: request }).then((resp) => {
+  const controller = new AbortController();
+  serviceProbeControllers.add(controller);
+  void backend.probeServices({ targets: request, force, signal: controller.signal }).then((resp) => {
+    if (controller.signal.aborted) return;
     const resultMap = new Map<string, { ok?: boolean; code?: string; error?: string }>();
     for (const result of resp?.results ?? []) {
       resultMap.set(`${String(result.ip || "").trim()}|${Number(result.port) || 0}`, result);
@@ -7425,15 +7454,43 @@ function queueServiceProbes(nid: string, targets: ServiceProbeTargetInfo[]): voi
       };
     }
   }).catch((err) => {
+    if (controller.signal.aborted || (err && (err as Error).name === "AbortError")) {
+      for (const key of queuedKeys) {
+        const cur = serviceProbeCache[key];
+        if (cur?.pending) {
+          if (cur.at > 0) serviceProbeCache[key] = { ...cur, pending: false };
+          else delete serviceProbeCache[key];
+        }
+      }
+      return;
+    }
     const at = Date.now();
-    for (const target of unique.values()) {
-      if (!queuedKeys.includes(target.key)) continue;
-      serviceProbeCache[target.key] = { at, pending: false, ok: false, code: "request_failed", error: String(err) };
+    for (const key of queuedKeys) {
+      serviceProbeCache[key] = { at, pending: false, ok: false, code: "request_failed", error: String(err) };
     }
   }).finally(() => {
+    serviceProbeControllers.delete(controller);
     for (const key of queuedKeys) serviceProbeInflight.delete(key);
     if (detailNid === nid) renderNetworkDetail();
   });
+}
+
+function probeNetworkServices(nid: string, force = true): void {
+  if (!backend.probeServices || !nid || document.hidden) return;
+  const card = document.querySelector<HTMLElement>('[data-card="services"]');
+  if (card && card.dataset.collapsed === "1") return;
+  const targets = serviceProbeTargetsForNetwork(nid);
+  if (!targets.length) return;
+  queueServiceProbes(nid, targets, force);
+}
+
+function scheduleStartupServiceProbe(nid: string): void {
+  if (!nid) return;
+  const delay = isAndroidClient() ? 1500 : 250;
+  window.setTimeout(() => {
+    if (detailNid !== nid || document.hidden) return;
+    probeNetworkServices(nid, true);
+  }, delay);
 }
 
 function serviceSummaryHTML(n: NetInfo, services: NetworkService[] | undefined, canManage: boolean, r: PeersResp | undefined, routes: RelayRoute[] | undefined): string {
@@ -7445,8 +7502,6 @@ function serviceSummaryHTML(n: NetInfo, services: NetworkService[] | undefined, 
   const cross = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
   const unavailable = list.length > 0 && !dnsReady;
   const rowStates = list.map((svc) => ({ svc, st: serviceStatus(n, r, routes, svc) }));
-  const probeTargets = rowStates.map(({ st }) => st.probeTarget).filter((t): t is ServiceProbeTargetInfo => !!t);
-  if (probeTargets.length) queueServiceProbes(n.networkId, probeTargets);
   const rows = rowStates.map(({ svc, st }) => {
     const url = serviceUrl(n, svc, r);
     const host = serviceDomain(n, svc, r) || svc.label;
@@ -7455,16 +7510,11 @@ function serviceSummaryHTML(n: NetInfo, services: NetworkService[] | undefined, 
     const icon = st.ok ? arrow : st.state === "checking" ? "…" : cross;
     const label = st.label;
     const stateTitle = st.ok
-      ? (st.state === "relay" ? "快捷服务经中继可达" : "服务目标可达")
-      : st.state === "checking"
-        ? "正在检测服务端口"
-        : `不可达：${st.reason || "目标不可达"}`;
-    const showReason = !!st.reason && (!st.ok || st.state === "relay");
-    const reasonClass = st.ok ? "relay" : st.state === "checking" ? "checking" : "err";
-    const reasonHTML = showReason ? `<span class="service-reason ${reasonClass}">${esc(st.reason)}</span>` : "";
+      ? (st.state === "relay" ? `可用（中继）：${st.reason || "目标设备经中继"}` : "可用：服务目标可达")
+      : (st.reason ? `${st.label}：${st.reason}` : st.label);
     return `<div class="subnet-route-row service-row${st.ok ? "" : " service-row-unreachable"}">
-      <span class="service-name-cell" title="${esc(svc.name)}"><span class="subnet-route-node service-name">${esc(svc.name)}</span>${reasonHTML}</span>
-      <span class="subnet-route-state ${state}" role="img" aria-label="${esc(label)}" title="${esc(stateTitle)}">${icon}</span>
+      <span class="service-name-cell" title="${esc(svc.name)}"><span class="subnet-route-node service-name">${esc(svc.name)}</span></span>
+      <span class="subnet-route-state ${state} has-tooltip" role="img" aria-label="${esc(stateTitle)}" title="${esc(stateTitle)}">${icon}</span>
       <button type="button" class="subnet-route-cidr service-url" data-open-service="${esc(url)}" title="${esc(display)}">${esc(display)}</button>
       <button type="button" class="service-copy" data-copy-service-url="${esc(url)}" title="复制地址" aria-label="复制地址">${copyIcon}</button>
     </div>`;
@@ -8653,6 +8703,7 @@ async function openNetworkDetail(nid: string) {
     if (services) servicesInfo[nid] = services;
     delete peerErrors[nid];
     renderNetworkDetail();
+    if (detailNid === nid) scheduleStartupServiceProbe(nid);
     void refreshFileTransfersForNid(nid);
   } catch {
     peerErrors[nid] = "该网络已失效或加载失败";
@@ -8711,6 +8762,9 @@ function bindNetworkDetailEvents() {
           const label = next ? "展开" : "收起";
           btn.title = label;
           btn.setAttribute("aria-label", label);
+        }
+        if (key === "services" && !next && detailNid) {
+          window.setTimeout(() => { if (detailNid) probeNetworkServices(detailNid, true); }, 0);
         }
         return;
       }
@@ -9550,6 +9604,9 @@ export async function init(b: Backend) {
   if (backend.fileTransferSessionHeartbeat) {
     setInterval(() => { void heartbeatFileTransferSessions(); }, 15000);
   }
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) cancelServiceProbes();
+  });
   // Hide logout button on Desktop/Android (not needed without login)
   if (backend.hasDaemonControl) {
     document.documentElement.classList.add("wails-desktop", isWailsWindows() ? "wails-windows" : "wails-macos");

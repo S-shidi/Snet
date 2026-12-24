@@ -42,6 +42,20 @@ func handleServiceCommand(args []string) (handled bool, exitCode int) {
 		}
 		fmt.Printf("Windows service %s removed\n", windowsServiceName)
 		return true, 0
+	case "firewall-install":
+		if err := client.InstallWindowsFirewallRule(); err != nil {
+			fmt.Fprintln(os.Stderr, "install firewall rule:", err)
+			return true, 1
+		}
+		fmt.Println("Windows firewall rule for snetd.exe installed")
+		return true, 0
+	case "firewall-uninstall":
+		if err := client.UninstallWindowsFirewallRule(); err != nil {
+			fmt.Fprintln(os.Stderr, "remove firewall rule:", err)
+			return true, 1
+		}
+		fmt.Println("Windows firewall rule for snetd.exe removed")
+		return true, 0
 	}
 	return false, 0
 }
@@ -103,6 +117,9 @@ func installWindowsService(args []string) error {
 	if err := allowAuthenticatedUsersToStart(s); err != nil {
 		return fmt.Errorf("grant service start permission: %w", err)
 	}
+	if err := client.InstallWindowsFirewallRule(); err != nil {
+		fmt.Fprintln(os.Stderr, "warning: install firewall rule:", err)
+	}
 	if st, queryErr := s.Query(); queryErr == nil && st.State == svc.Stopped {
 		if err := s.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
 			return fmt.Errorf("start service: %w", err)
@@ -128,6 +145,9 @@ func allowAuthenticatedUsersToStart(s *mgr.Service) error {
 }
 
 func uninstallWindowsService() error {
+	if err := client.UninstallWindowsFirewallRule(); err != nil {
+		fmt.Fprintln(os.Stderr, "warning: remove firewall rule:", err)
+	}
 	m, err := mgr.Connect()
 	if err != nil {
 		return fmt.Errorf("connect service manager (run as administrator): %w", err)

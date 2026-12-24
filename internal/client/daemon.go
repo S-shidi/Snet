@@ -1923,6 +1923,7 @@ func (d *Daemon) Start() error {
 	d.starting = true
 	d.mu.Unlock()
 
+	startPlatformFileTransferFirewall()
 	go d.fileTransferMaintenanceLoop()
 	go d.startNetworks()
 	return nil

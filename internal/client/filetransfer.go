@@ -733,13 +733,14 @@ func (d *Daemon) acceptFileTransferSnapshot(snap networkAPISnapshot, tr protocol
 		_ = ln.Close()
 		return protocol.FileTransfer{}, err
 	}
+	log.Printf("file-transfer listen %s network=%s sender=%s ip=%s port=%d", id, nid, tr.SenderNodeID, listenIP, port)
 	accepted, err := snap.api.AcceptFileTransfer(nid, snap.token, id, protocol.FileTransferAcceptReq{Port: port, Token: token})
 	if err != nil {
 		_ = ln.Close()
 		log.Printf("file-transfer accept failed %s network=%s sender=%s: %v", id, nid, tr.SenderNodeID, err)
 		return protocol.FileTransfer{}, err
 	}
-	log.Printf("file-transfer accept %s network=%s sender=%s files=%d bytes=%d port=%d", id, nid, tr.SenderNodeID, len(tr.Files), tr.TotalBytes, port)
+	log.Printf("file-transfer accept %s network=%s sender=%s files=%d bytes=%d ip=%s port=%d", id, nid, tr.SenderNodeID, len(tr.Files), tr.TotalBytes, listenIP, port)
 
 	ctx, cancel := context.WithCancel(d.ctx)
 	d.fileTransfers.stop(id)
@@ -1437,6 +1438,7 @@ func (d *Daemon) runFileTransferSend(ctx context.Context, cancel context.CancelF
 		if err != nil {
 			msg = err.Error()
 		}
+		serverReason := fileTransferSendFailureReason(reason, err)
 		d.fileTransfers.mu.Lock()
 		if isTerminalFileTransfer(it.status) {
 			dirs := append([]string(nil), it.stagedDirs...)
@@ -1454,7 +1456,7 @@ func (d *Daemon) runFileTransferSend(ctx context.Context, cancel context.CancelF
 		d.fileTransfers.mu.Unlock()
 		removeFileTransferDirs(dirs)
 		log.Printf("file-transfer send failed %s network=%s receiver=%s: %s (%v)", tr.ID, tr.NetworkID, tr.ReceiverNodeID, reason, err)
-		_, _ = snap.api.UpdateFileTransferStatus(tr.NetworkID, snap.token, tr.ID, protocol.FileTransferUpdateReq{Status: protocol.FileTransferFailed, Reason: reason})
+		_, _ = snap.api.UpdateFileTransferStatus(tr.NetworkID, snap.token, tr.ID, protocol.FileTransferUpdateReq{Status: protocol.FileTransferFailed, Reason: serverReason})
 	}
 	ip, err := d.resolvePeerIP(ctx, tr.NetworkID, tr.ReceiverNodeID)
 	if err != nil {
@@ -1543,6 +1545,7 @@ func (d *Daemon) runFileTransferSend(ctx context.Context, cancel context.CancelF
 	}()
 
 	url := fmt.Sprintf("http://%s/upload?transfer=%s", target, tr.ID)
+	log.Printf("file-transfer dial %s network=%s receiver=%s target=%s", tr.ID, tr.NetworkID, tr.ReceiverNodeID, target)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, pr)
 	if err != nil {
 		_ = pr.Close()
@@ -1608,4 +1611,22 @@ func (d *Daemon) runFileTransferSend(ctx context.Context, cancel context.CancelF
 	d.fileTransfers.mu.Unlock()
 	cleanupStaged()
 	_, _ = snap.api.UpdateFileTransferStatus(tr.NetworkID, snap.token, tr.ID, protocol.FileTransferUpdateReq{Status: protocol.FileTransferCompleted})
+}
+
+func fileTransferSendFailureReason(reason string, err error) string {
+	if err == nil || reason != "发送文件失败" {
+		return reason
+	}
+	msg := strings.ToLower(err.Error())
+	switch {
+	case isFileTransferTimeoutError(err):
+		return reason + "（连接接收端超时，可能被目标防火墙拦截）"
+	case strings.Contains(msg, "connection refused"):
+		return reason + "（接收端端口未监听或连接被拒绝）"
+	case strings.Contains(msg, "no route to host"), strings.Contains(msg, "network is unreachable"),
+		strings.Contains(msg, "host is unreachable"), strings.Contains(msg, "unreachable"):
+		return reason + "（目标网络不可达）"
+	default:
+		return reason
+	}
 }

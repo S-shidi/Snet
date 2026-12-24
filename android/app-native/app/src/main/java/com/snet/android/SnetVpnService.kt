@@ -12,6 +12,7 @@ import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.system.OsConstants
@@ -40,8 +41,11 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class SnetVpnService : VpnService() {
 
+    @Volatile
     private var tun: ParcelFileDescriptor? = null
-    private val watchdog = Handler(Looper.getMainLooper())
+    private lateinit var vpnThread: HandlerThread
+    private lateinit var watchdog: Handler
+    private var lastPeerRoutes: Set<Pair<String, Int>> = emptySet()
     private var inactiveChecks = 0
     private var v6Ticks = 0
     private var routeTicks = 0
@@ -97,7 +101,7 @@ class SnetVpnService : VpnService() {
             if (routeTicks >= 3) {
                 routeTicks = 0
                 val sig = currentRouteSignature()
-                if (sig != lastRouteSig) {
+                if (sig.isNotEmpty() && sig != lastRouteSig) {
                     diag("route/address config changed; rebuilding VPN\nold=${lastRouteSig}\nnew=$sig")
                     lastRouteSig = sig
                     rebuildVpn(sig)
@@ -130,34 +134,53 @@ class SnetVpnService : VpnService() {
                 return START_STICKY
             }
             ACTION_DISCONNECT -> {
-                stopVpn()
-                stopSelf()
+                postToWorker {
+                    stopVpn()
+                    stopSelf()
+                }
                 return START_NOT_STICKY
             }
             ACTION_RESTART -> {
-                if (!hasActiveNetwork(this)) {
-                    stopVpn()
-                    stopSelf()
-                    return START_NOT_STICKY
+                postToWorker {
+                    if (!hasActiveNetwork(this)) {
+                        stopVpn()
+                        stopSelf()
+                        return@postToWorker
+                    }
+                    rebuildVpn()
                 }
-                return rebuildVpn()
+                return START_STICKY
             }
         }
+        // All daemon status/route/TUN work runs on the dedicated worker
+        // thread; blocking the Android main looper here made startup freeze.
+        postToWorker { handleStartCommand() }
+        return START_STICKY
+    }
+
+    private fun postToWorker(block: () -> Unit) {
+        if (::watchdog.isInitialized) {
+            watchdog.post(block)
+        } else {
+            Handler(Looper.getMainLooper()).post(block)
+        }
+    }
+
+    private fun handleStartCommand() {
         if (!hasActiveNetwork(this)) {
             stopVpn()
             stopSelf()
-            return START_NOT_STICKY
+            return
         }
-        if (tun != null) {
-            return START_STICKY
-        }
-        return startVpn()
+        if (tun != null) return
+        startVpn()
     }
 
     private fun startVpn(): Int {
         markStartAttempt()
         diag("startVpn requested")
-        val desiredSig = currentRouteSignature()
+        val data = configuredNetworkData()
+        val desiredSig = routeSignature(data)
         try {
             startForeground(NOTIFICATION_ID, buildNotification())
         } catch (e: Throwable) {
@@ -167,7 +190,7 @@ class SnetVpnService : VpnService() {
             return START_NOT_STICKY
         }
 
-        val pfd = establishTunnel()
+        val pfd = establishTunnel(data)
         if (pfd == null) {
             val detail = lastEstablishError.ifBlank { "系统未返回 TUN 接口" }
             diag("startVpn failed: $detail")
@@ -211,11 +234,13 @@ class SnetVpnService : VpnService() {
      * rebuilds tunnels; an in-flight /ctl/create or /ctl/join request is not
      * interrupted.
      */
-    private fun rebuildVpn(desiredSig: String = currentRouteSignature()): Int {
+    private fun rebuildVpn(desiredSig: String? = null): Int {
         val old = tun ?: return startVpn()
+        val data = configuredNetworkData()
+        val signature = desiredSig ?: routeSignature(data)
         startForeground(NOTIFICATION_ID, buildNotification())
 
-        val pfd = establishTunnel()
+        val pfd = establishTunnel(data)
         if (pfd == null) {
             diag("rebuild TUN failed; keeping previous interface: $lastEstablishError")
             return START_STICKY
@@ -237,11 +262,11 @@ class SnetVpnService : VpnService() {
         inactiveChecks = 0
         v6Ticks = 0
         routeTicks = 0
-        lastRouteSig = desiredSig
+        lastRouteSig = signature
         updateLocalIPv6()
         watchdog.removeCallbacks(watchdogRunnable)
         watchdog.postDelayed(watchdogRunnable, 2000)
-        diag("TUN rebuilt with fd ${pfd.fd}")
+        diag("TUN rebuilt with fd ${pfd.fd} routes=$signature")
         return START_STICKY
     }
 
@@ -283,7 +308,7 @@ class SnetVpnService : VpnService() {
         return builder
     }
 
-    private fun establishTunnel(): ParcelFileDescriptor? {
+    private fun establishTunnel(data: Pair<Set<Pair<String, Int>>, Set<Pair<String, Int>>>): ParcelFileDescriptor? {
         lastEstablishError = ""
         try {
             val prepare = VpnService.prepare(applicationContext)
@@ -300,7 +325,6 @@ class SnetVpnService : VpnService() {
         val dns = configuredDNS()
         activeDNS = dns
         var firstErr: String? = null
-        val data = configuredNetworkData()
         // Try the richest configuration first, then progressively drop optional
         // IPv6/delegated parts. Some Android devices reject an IPv6 address on
         // a VpnService.Builder with "Cannot set address"; the IPv4 config must
@@ -322,7 +346,7 @@ class SnetVpnService : VpnService() {
                 val pfd = builder.establish()
                 if (pfd != null) {
                     if (mode == "full") {
-                        diag("TUN established (full, addresses=$added, routes=${currentRouteSignature()})")
+                        diag("TUN established (full, addresses=$added, routes=${routeSignature(data)})")
                     } else {
                         // Log a concise summary, not the full periodic signature.
                         diag("TUN established ($mode, addresses=$added, routes=${data.second.size})")
@@ -502,11 +526,15 @@ class SnetVpnService : VpnService() {
             }
         }
         // Delegated peer routes include domain egress IPv4 /32 and IPv6 /128
-        // prefixes; rebuild VpnService routes when they change.
+        // prefixes; rebuild VpnService routes when they change. If the daemon
+        // status request fails transiently, keep the last known peer routes
+        // instead of treating them as removed and rebuilding the TUN in a loop.
+        var parsedPeerRoutes: Set<Pair<String, Int>>? = null
         try {
             val status = JSONObject(SnetCore.getStatus())
             val networks = status.optJSONArray("networks")
             if (networks != null) {
+                val parsed = linkedSetOf<Pair<String, Int>>()
                 for (i in 0 until networks.length()) {
                     val network = networks.optJSONObject(i) ?: continue
                     if (!network.optBoolean("active", true)) continue
@@ -518,24 +546,36 @@ class SnetVpnService : VpnService() {
                         val prefix = parts.getOrNull(1)?.toIntOrNull() ?: continue
                         val host = parts.getOrNull(0)?.trim().orEmpty()
                         if (host.isNotEmpty() && prefix in 1..128) {
-                            routes.add(host to prefix)
+                            parsed.add(host to prefix)
                         }
                     }
                 }
+                parsedPeerRoutes = parsed
             }
         } catch (e: Exception) {
             Log.w(TAG, "cannot read delegated routes from daemon status", e)
         }
+        if (parsedPeerRoutes != null) {
+            lastPeerRoutes = parsedPeerRoutes
+            routes.addAll(parsedPeerRoutes)
+        } else if (lastPeerRoutes.isNotEmpty()) {
+            routes.addAll(lastPeerRoutes)
+        }
         return addresses to routes
     }
 
-    private fun currentRouteSignature(): String {
-        val data = configuredNetworkData()
+    private fun routeSignature(data: Pair<Set<Pair<String, Int>>, Set<Pair<String, Int>>>): String {
         return (data.first + data.second).map { "${it.first}/${it.second}" }.sorted().joinToString(",")
+    }
+
+    private fun currentRouteSignature(): String {
+        return routeSignature(configuredNetworkData())
     }
 
     override fun onCreate() {
         super.onCreate()
+        vpnThread = HandlerThread("snet-vpn").also { it.start() }
+        watchdog = Handler(vpnThread.looper)
         current = this
     }
 
@@ -546,7 +586,9 @@ class SnetVpnService : VpnService() {
 
     override fun onDestroy() {
         if (current === this) current = null
+        if (::watchdog.isInitialized) watchdog.removeCallbacksAndMessages(null)
         stopVpn()
+        if (::vpnThread.isInitialized) vpnThread.quitSafely()
         super.onDestroy()
     }
 
@@ -762,7 +804,7 @@ class SnetVpnService : VpnService() {
 
     private fun stopVpn() {
         diag("stopVpn")
-        watchdog.removeCallbacks(watchdogRunnable)
+        if (::watchdog.isInitialized) watchdog.removeCallbacks(watchdogRunnable)
         inactiveChecks = 0
         v6Ticks = 0
         SnetCore.setLocalIPv6("")
@@ -812,7 +854,9 @@ class SnetVpnService : VpnService() {
     }
 
     private fun toast(message: String) {
-        Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
+        Handler(Looper.getMainLooper()).post {
+            Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
+        }
     }
 
     companion object {

@@ -33,12 +33,13 @@ const (
 )
 
 var (
-	mu        sync.Mutex
-	logOnce   sync.Once
-	daemon    *client.Daemon
-	ctlToken  string
-	proxySrv  *http.Server
-	proxyAddr net.Listener
+	mu             sync.Mutex
+	logOnce        sync.Once
+	androidLogFile *os.File
+	daemon         *client.Daemon
+	ctlToken       string
+	proxySrv       *http.Server
+	proxyAddr      net.Listener
 )
 
 // Start initialises snetd with the TUN fd supplied by Android's VpnService and
@@ -47,14 +48,6 @@ var (
 func Start(configDir string, tunFD int32, ctlPort int32) string {
 	mu.Lock()
 	defer mu.Unlock()
-
-	// gomobile does not install a log writer, so /ctl/logs and the in-app
-	// diagnostic export would be empty. Keep an in-memory tail and still write
-	// to stderr (logcat).
-	logOnce.Do(func() {
-		log.SetOutput(io.MultiWriter(client.LogWriter(), os.Stderr))
-	})
-	log.Printf("snetd %s starting (android, tun fd %d, ctl port %d)", buildinfo.String(), tunFD, ctlPort)
 
 	if configDir == "" {
 		return "配置目录不能为空"
@@ -71,6 +64,24 @@ func Start(configDir string, tunFD int32, ctlPort int32) string {
 	if err := os.MkdirAll(configDir, 0o700); err != nil {
 		return fmt.Sprintf("创建配置目录失败: %v", err)
 	}
+	logPath := filepath.Join(configDir, "snetd.log")
+	// gomobile does not install a log writer, so /ctl/logs and the in-app
+	// diagnostic export would be empty. Keep an in-memory tail, stderr
+	// (logcat), and a persistent file so a transfer failure survives an app
+	// process restart before the user exports diagnostics.
+	logOnce.Do(func() {
+		writers := []io.Writer{client.LogWriter(), os.Stderr}
+		if f, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+			if info, statErr := f.Stat(); statErr == nil && info.Size() > 8<<20 {
+				_ = f.Truncate(0)
+				_, _ = f.Seek(0, 0)
+			}
+			androidLogFile = f
+			writers = append(writers, f)
+		}
+		log.SetOutput(io.MultiWriter(writers...))
+	})
+	log.Printf("snetd %s starting (android, tun fd %d, ctl port %d)", buildinfo.String(), tunFD, ctlPort)
 
 	// VpnService can restart with a new fd while the daemon is already alive.
 	if daemon != nil {
@@ -86,6 +97,7 @@ func Start(configDir string, tunFD int32, ctlPort int32) string {
 
 	d := client.NewDaemonAt(cfg, configPath)
 	d.SetDeviceIDFile(filepath.Join(configDir, "device.id"))
+	d.SetLogFilePath(logPath)
 	d.SetAndroidTunFD(int(tunFD))
 
 	token, err := client.LoadOrCreateCtlToken(client.CtlTokenPath(configPath))

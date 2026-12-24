@@ -14,6 +14,7 @@ mkdirSync(dist, { recursive: true });
 copyFileSync(join(root, "shared", "web", "index.html"), join(dist, "index.html"));
 copyFileSync(join(root, "shared", "web", "styles.css"), join(dist, "styles.css"));
 copyFileSync(join(root, "shared", "web", "snet-logo.svg"), join(dist, "snet-logo.svg"));
+copyFileSync(join(root, "shared", "web", "qq-channel.jpg"), join(dist, "qq-channel.jpg"));
 
 if (!existsSync(join(webBuild, "node_modules"))) {
   execFileSync(npm, ["ci", "--omit=dev"], { cwd: webBuild, stdio: "inherit", shell: process.platform === "win32" });

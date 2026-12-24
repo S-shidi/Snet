@@ -462,8 +462,9 @@ const backend: Backend = {
     });
   },
 
-  async probeServices(params: { targets: ServiceProbeTarget[] }): Promise<ServiceProbeResp> {
-    return api("/services/probe", jsonPost("/services/probe", params));
+  async probeServices(params: { targets: ServiceProbeTarget[]; force?: boolean; signal?: AbortSignal }): Promise<ServiceProbeResp> {
+    const { signal, ...body } = params;
+    return api("/services/probe", { ...jsonPost("/services/probe", body), signal });
   },
 
   async openExternal(url: string): Promise<boolean> {

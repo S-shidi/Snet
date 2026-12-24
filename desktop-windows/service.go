@@ -292,6 +292,28 @@ func (p *ctlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(st)
 		return
 	}
+	if r.URL.Path == "/desktop/file-transfer/pick-files" && r.Method == http.MethodPost {
+		paths, err := pickFilesWithNativeDialog(r.Context())
+		if err != nil {
+			http.Error(w, "选择文件失败: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(map[string]any{"paths": paths})
+		return
+	}
+	if r.URL.Path == "/desktop/file-transfer/pick-dir" && r.Method == http.MethodPost {
+		dir, err := pickDirectoryWithNativeDialog(r.Context())
+		if err != nil {
+			http.Error(w, "选择保存目录失败: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(map[string]string{"dir": dir})
+		return
+	}
 	if r.URL.Path == "/desktop/open-url" && r.Method == http.MethodPost {
 		var req struct {
 			URL string `json:"url"`

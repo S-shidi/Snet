@@ -375,7 +375,7 @@ export interface Backend {
   /** Replace quick-access services (owner only) */
   setServices?(params: { nid: string; services: NetworkService[] }): Promise<NetworkService[]>;
   /** Probe quick-service TCP targets over the local tunnel */
-  probeServices?(params: { targets: ServiceProbeTarget[] }): Promise<ServiceProbeResp>;
+  probeServices?(params: { targets: ServiceProbeTarget[]; force?: boolean; signal?: AbortSignal }): Promise<ServiceProbeResp>;
   /** Open a URL in the system browser; resolves false when unsupported/blocked */
   openExternal?(url: string): Promise<boolean>;
 

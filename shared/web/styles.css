@@ -2537,16 +2537,10 @@ body.app-booting #header-more { visibility: hidden !important; pointer-events: n
    The copy button is absolutely positioned like the route switch so the
    middle status column stays exactly centered. */
 .service-row { grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr); }
-.service-name-cell { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.service-name-cell { min-width: 0; display: flex; align-items: center; }
 .service-name { text-align: left; min-width: 0; }
-.service-reason {
-  min-width: 0; overflow-wrap: anywhere; color: var(--dim);
-  font-size: 10.5px; line-height: 1.35;
-}
-.service-reason.relay { color: var(--warn); }
-.service-reason.checking { color: var(--dim); }
-.service-reason.err { color: var(--err); }
 .service-row-unreachable .service-url { color: var(--dim); }
+.subnet-route-state.has-tooltip { cursor: help; }
 .subnet-route-state.checking { color: var(--dim); font-size: 14px; font-weight: 700; }
 .subnet-route-state.unreachable { color: var(--err); }
 .service-url {

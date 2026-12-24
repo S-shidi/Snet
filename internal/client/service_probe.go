@@ -68,7 +68,8 @@ func classifyServiceProbeError(err error) (string, string) {
 // ProbeServices performs bounded, concurrent TCP probes for quick-service
 // targets, caching results for a few seconds so UI refreshes do not generate
 // repeated connections.
-func (d *Daemon) ProbeServices(ctx context.Context, targets []ServiceProbeTarget) []ServiceProbeResult {
+func (d *Daemon) ProbeServices(ctx context.Context, targets []ServiceProbeTarget, force ...bool) []ServiceProbeResult {
+	forceRefresh := len(force) > 0 && force[0]
 	if len(targets) > serviceProbeMaxTargets {
 		targets = targets[:serviceProbeMaxTargets]
 	}
@@ -95,11 +96,13 @@ func (d *Daemon) ProbeServices(ctx context.Context, targets []ServiceProbeTarget
 			continue
 		}
 		key := net.JoinHostPort(ip, strconv.Itoa(port))
-		if cached, ok := d.serviceProbeCache[key]; ok && now.Sub(cached.at) <= serviceProbeCacheTTL {
-			results[i].OK = cached.ok
-			results[i].Code = cached.code
-			results[i].Error = cached.errText
-			continue
+		if !forceRefresh {
+			if cached, ok := d.serviceProbeCache[key]; ok && now.Sub(cached.at) <= serviceProbeCacheTTL {
+				results[i].OK = cached.ok
+				results[i].Code = cached.code
+				results[i].Error = cached.errText
+				continue
+			}
 		}
 		pending = append(pending, pendingProbe{idx: i, key: key, ip: ip, port: port})
 	}
@@ -121,29 +124,44 @@ func (d *Daemon) ProbeServices(ctx context.Context, targets []ServiceProbeTarget
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for job := range jobs {
-				dialer := &net.Dialer{Timeout: serviceProbeDialTimeout}
-				conn, err := dialer.DialContext(probeCtx, "tcp", net.JoinHostPort(job.ip, strconv.Itoa(job.port)))
-				res := ServiceProbeResult{IP: job.ip, Port: job.port}
-				if err == nil {
-					_ = conn.Close()
-					res.OK = true
-				} else {
-					res.Code, res.Error = classifyServiceProbeError(err)
+			for {
+				select {
+				case <-probeCtx.Done():
+					return
+				case job, ok := <-jobs:
+					if !ok {
+						return
+					}
+					dialer := &net.Dialer{Timeout: serviceProbeDialTimeout}
+					conn, err := dialer.DialContext(probeCtx, "tcp", net.JoinHostPort(job.ip, strconv.Itoa(job.port)))
+					res := ServiceProbeResult{IP: job.ip, Port: job.port}
+					if err == nil {
+						_ = conn.Close()
+						res.OK = true
+					} else {
+						res.Code, res.Error = classifyServiceProbeError(err)
+					}
+					mu.Lock()
+					results[job.idx] = res
+					if probeCtx.Err() == nil && ctx.Err() == nil {
+						d.serviceProbeMu.Lock()
+						d.serviceProbeCache[job.key] = serviceProbeCacheEntry{
+							ok: res.OK, code: res.Code, errText: res.Error, at: time.Now(),
+						}
+						d.serviceProbeMu.Unlock()
+					}
+					mu.Unlock()
 				}
-				mu.Lock()
-				results[job.idx] = res
-				d.serviceProbeMu.Lock()
-				d.serviceProbeCache[job.key] = serviceProbeCacheEntry{
-					ok: res.OK, code: res.Code, errText: res.Error, at: time.Now(),
-				}
-				d.serviceProbeMu.Unlock()
-				mu.Unlock()
 			}
 		}()
 	}
+sendLoop:
 	for _, job := range pending {
-		jobs <- job
+		select {
+		case <-probeCtx.Done():
+			break sendLoop
+		case jobs <- job:
+		}
 	}
 	close(jobs)
 	wg.Wait()

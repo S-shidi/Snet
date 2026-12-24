@@ -1173,6 +1173,7 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		_ = rc.SetWriteDeadline(time.Time{})
 		var req struct {
 			Targets []ServiceProbeTarget `json:"targets"`
+			Force   bool                 `json:"force"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeCtlErr(w, 400, err)
@@ -1182,7 +1183,7 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 			writeCtlErr(w, 400, fmt.Errorf("一次最多探测 %d 个快捷服务目标", serviceProbeMaxTargets))
 			return
 		}
-		results := d.ProbeServices(r.Context(), req.Targets)
+		results := d.ProbeServices(r.Context(), req.Targets, req.Force)
 		writeCtlJSON(w, 200, map[string]any{"results": results})
 	})
 
