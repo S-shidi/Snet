@@ -29,7 +29,7 @@ Snet 官网：介绍 Snet 是什么、核心能力与场景，并提供全平台
    - 连接路径架构条：直连优先 → Relay v2 按需中继 → 中继HUB / `snet-edge`；
    - 应用场景（4 格）：远程办公/回家、本地 AI 与 NAS、异地组网/多设备互联、小团队/自建网络 + 补充标签。
 3. **底部下载与部署**：
-   - 客户端下载：macOS / Windows / Android（含二维码）/ NAS·Linux，自动识别并高亮当前系统，保留 Docker 部署折叠区与 iOS 标准 WireGuard 提示；
+   - 客户端下载：macOS / Windows / Android（含二维码）/ NAS·Linux，自动识别当前系统并在卡片左上角悬浮斜切标签「当前系统」（不占卡片布局、不遮挡标题），保留 Docker 部署折叠区与 iOS 标准 WireGuard 提示；
    - 自建服务端（Cell）区块：三容器 `snetserv` / `relay` / `snet-edge`、前置条件、一键命令（带复制按钮）、跳转 `help.html#selfhost` 与 GitHub 完整文档。
 
 ## 设计说明（Blueprint 深色技术风）

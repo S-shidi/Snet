@@ -888,10 +888,12 @@ img.console3d {
 .download {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+  column-gap: 14px;
+  row-gap: 20px;
 }
 .platform {
   position: relative;
+  overflow: visible;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -951,25 +953,38 @@ img.console3d {
   color: var(--ink-3);
   overflow-wrap: anywhere;
 }
-.platform__badge {
-  display: flex;
+.platform__ribbon {
+  position: absolute;
+  top: -11px;
+  left: 14px;
+  z-index: 3;
+  display: inline-flex;
   align-items: center;
-  min-height: 24px;
-  min-width: 0;
-}
-.badge-detected {
-  flex: none;
-  padding: 4px 10px;
-  border: 1px solid var(--accent-line);
-  border-radius: var(--r-pill);
-  background: var(--accent-soft);
-  color: var(--accent);
+  gap: 7px;
+  height: 24px;
+  padding: 0 20px 0 11px;
+  background: linear-gradient(135deg, var(--accent-strong), #3d7dff);
+  color: #ffffff;
   font-family: var(--font-mono);
-  font-size: 0.64rem;
-  letter-spacing: 0.05em;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.06em;
   white-space: nowrap;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  filter: drop-shadow(0 8px 16px rgba(1, 88, 255, 0.5));
+  pointer-events: none;
 }
-.badge-detected[hidden] {
+.platform__ribbon::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.22);
+}
+.platform__ribbon[hidden] {
   display: none;
 }
 .platform__body {
@@ -1835,9 +1850,7 @@ pre code {
                 <span class="platform__file">.dmg · Apple Silicon</span>
               </span>
             </div>
-            <div class="platform__badge">
-              <span class="badge-detected" hidden data-zh="推荐 · 你的系统" data-en="Detected">推荐 · 你的系统</span>
-            </div>
+            <span class="platform__ribbon" hidden data-zh="当前系统" data-en="This device">当前系统</span>
             <div class="platform__body">
               <p class="platform__desc" data-zh="下载后打开 .dmg 拖入「应用程序」，首次启动设置管理密码。" data-en="Open the .dmg, drag to Applications, then set the admin password on first launch.">下载后打开 .dmg 拖入「应用程序」，首次启动设置管理密码。</p>
               <a class="btn btn--primary" href="https://dl.snet.ink/stable/Snet-latest-mac.dmg">
@@ -1855,9 +1868,7 @@ pre code {
                 <span class="platform__file">Snet-Setup.exe</span>
               </span>
             </div>
-            <div class="platform__badge">
-              <span class="badge-detected" hidden data-zh="推荐 · 你的系统" data-en="Detected">推荐 · 你的系统</span>
-            </div>
+            <span class="platform__ribbon" hidden data-zh="当前系统" data-en="This device">当前系统</span>
             <div class="platform__body">
               <p class="platform__desc" data-zh="运行安装程序安装即可；首次启动打开 Web 控制台设置管理密码。" data-en="Run the installer; on first launch open the web console to set the password.">运行安装程序安装即可；首次启动打开 Web 控制台设置管理密码。</p>
               <a class="btn btn--primary" href="https://dl.snet.ink/stable/Snet-latest-win.exe">
@@ -1875,9 +1886,7 @@ pre code {
                 <span class="platform__file">.apk · 单网络模式</span>
               </span>
             </div>
-            <div class="platform__badge">
-              <span class="badge-detected" hidden data-zh="推荐 · 你的系统" data-en="Detected">推荐 · 你的系统</span>
-            </div>
+            <span class="platform__ribbon" hidden data-zh="当前系统" data-en="This device">当前系统</span>
             <div class="platform__body">
               <p class="platform__desc" data-zh="下载 APK 安装即可；也可直接用手机扫描二维码。" data-en="Install the APK, or just scan the QR code with your phone.">下载 APK 安装即可；也可直接用手机扫描二维码。</p>
               <a class="qr" href="https://dl.snet.ink/stable/Snet-latest-android.apk" target="_blank" rel="noopener">
@@ -1902,9 +1911,7 @@ pre code {
                 <span class="platform__file">ghcr.io/s-shidi/snet-client</span>
               </span>
             </div>
-            <div class="platform__badge">
-              <span class="badge-detected" hidden data-zh="推荐 · 你的系统" data-en="Detected">推荐 · 你的系统</span>
-            </div>
+            <span class="platform__ribbon" hidden data-zh="当前系统" data-en="This device">当前系统</span>
             <div class="platform__body">
               <p class="platform__desc" data-zh="Docker 一键部署，支持群晖 NAS、Linux 与二进制 + systemd。" data-en="Deploy with Docker on Synology NAS or Linux, or run the binary with systemd.">Docker 一键部署，支持群晖 NAS、Linux 与二进制 + systemd。</p>
               <a class="btn btn--secondary" href="#docker">
@@ -2407,7 +2414,7 @@ sudo ./deploy-prod/server/install-cell.sh \
     var card = document.querySelector('.platform[data-os="' + os + '"]');
     if (card) {
       card.classList.add("is-detected");
-      var badge = card.querySelector(".badge-detected");
+      var badge = card.querySelector(".platform__ribbon");
       if (badge) badge.hidden = false;
     }
   }

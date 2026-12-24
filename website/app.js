@@ -78,7 +78,7 @@
     var card = document.querySelector('.platform[data-os="' + os + '"]');
     if (card) {
       card.classList.add("is-detected");
-      var badge = card.querySelector(".badge-detected");
+      var badge = card.querySelector(".platform__ribbon");
       if (badge) badge.hidden = false;
     }
   }

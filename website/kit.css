@@ -780,10 +780,12 @@ img.console3d {
 .download {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+  column-gap: 14px;
+  row-gap: 20px;
 }
 .platform {
   position: relative;
+  overflow: visible;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -843,25 +845,38 @@ img.console3d {
   color: var(--ink-3);
   overflow-wrap: anywhere;
 }
-.platform__badge {
-  display: flex;
+.platform__ribbon {
+  position: absolute;
+  top: -11px;
+  left: 14px;
+  z-index: 3;
+  display: inline-flex;
   align-items: center;
-  min-height: 24px;
-  min-width: 0;
-}
-.badge-detected {
-  flex: none;
-  padding: 4px 10px;
-  border: 1px solid var(--accent-line);
-  border-radius: var(--r-pill);
-  background: var(--accent-soft);
-  color: var(--accent);
+  gap: 7px;
+  height: 24px;
+  padding: 0 20px 0 11px;
+  background: linear-gradient(135deg, var(--accent-strong), #3d7dff);
+  color: #ffffff;
   font-family: var(--font-mono);
-  font-size: 0.64rem;
-  letter-spacing: 0.05em;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.06em;
   white-space: nowrap;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  filter: drop-shadow(0 8px 16px rgba(1, 88, 255, 0.5));
+  pointer-events: none;
 }
-.badge-detected[hidden] {
+.platform__ribbon::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.22);
+}
+.platform__ribbon[hidden] {
   display: none;
 }
 .platform__body {
