@@ -19,6 +19,7 @@ import android.util.Log
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.snet.android.snetbind.SocketProtector
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -48,9 +49,23 @@ class SnetVpnService : VpnService() {
     private val requestPolling = AtomicBoolean(false)
     private var lastRouteSig = ""
     private var lastLocalV6 = ""
+    private var lastPhysicalDNS = ""
     private var activeDNS: Pair<String, String>? = null
     @Volatile
     private var lastEstablishError: String = ""
+    // VpnService.protect(fd) bypasses the Snet VPN for daemon sockets that
+    // carry tunnel transport, control-plane, relay/direct and DNS traffic.
+    private val socketProtector = object : SocketProtector {
+        override fun protect(fd: Int): Boolean {
+            val svc = current ?: return true
+            if (svc.tun == null) return true
+            return try {
+                svc.protect(fd)
+            } catch (_: Throwable) {
+                false
+            }
+        }
+    }
     private val watchdogRunnable = object : Runnable {
         override fun run() {
             if (!isRunning) return
@@ -76,6 +91,7 @@ class SnetVpnService : VpnService() {
             if (v6Ticks >= 5) {
                 v6Ticks = 0
                 updateLocalIPv6()
+                updatePhysicalDNS()
             }
             routeTicks++
             if (routeTicks >= 3) {
@@ -160,6 +176,8 @@ class SnetVpnService : VpnService() {
             return START_NOT_STICKY
         }
         tun = pfd
+        SnetCore.setSocketProtector(socketProtector)
+        updatePhysicalDNS()
 
         val err = SnetCore.start(filesDir.absolutePath, pfd.fd, CTL_PORT)
         if (err.isNotEmpty()) {
@@ -203,6 +221,8 @@ class SnetVpnService : VpnService() {
             return START_STICKY
         }
         tun = pfd
+        SnetCore.setSocketProtector(socketProtector)
+        updatePhysicalDNS()
 
         val err = SnetCore.start(filesDir.absolutePath, pfd.fd, CTL_PORT)
         if (err.isNotEmpty()) {
@@ -256,13 +276,10 @@ class SnetVpnService : VpnService() {
             builder.addDnsServer("1.1.1.1")
             builder.addDnsServer("8.8.8.8")
         }
-        // Keep the app's own sockets outside the VPN so control-plane traffic
-        // and relay/direct sockets use the underlying physical network.
-        try {
-            builder.addDisallowedApplication(packageName)
-        } catch (e: Throwable) {
-            diag("cannot exclude app from VPN", e)
-        }
+        // The app itself must be routed through the VPN so the Go daemon can
+        // reach peer virtual IPs (file transfer and quick-service probes).
+        // Its underlying transport/control/DNS sockets are exempted
+        // individually with VpnService.protect(fd) via socketProtector.
         return builder
     }
 
@@ -517,12 +534,18 @@ class SnetVpnService : VpnService() {
         return (data.first + data.second).map { "${it.first}/${it.second}" }.sorted().joinToString(",")
     }
 
+    override fun onCreate() {
+        super.onCreate()
+        current = this
+    }
+
     override fun onRevoke() {
         stopVpn()
         super.onRevoke()
     }
 
     override fun onDestroy() {
+        if (current === this) current = null
         stopVpn()
         super.onDestroy()
     }
@@ -548,6 +571,34 @@ class SnetVpnService : VpnService() {
             return ip.hostAddress
         }
         return null
+    }
+
+    private fun updatePhysicalDNS() {
+        try {
+            val cm = getSystemService(ConnectivityManager::class.java) ?: return
+            val servers = linkedSetOf<String>()
+            fun collect(network: Network?) {
+                if (network == null) return
+                val caps = cm.getNetworkCapabilities(network) ?: return
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return
+                if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return
+                val lp = cm.getLinkProperties(network) ?: return
+                for (addr in lp.dnsServers) {
+                    val host = addr.hostAddress?.trim().orEmpty()
+                    if (host.isNotEmpty() && !addr.isLoopbackAddress) servers.add(host)
+                }
+            }
+            collect(cm.activeNetwork)
+            for (network in cm.allNetworks) collect(network)
+            val joined = servers.joinToString(",")
+            SnetCore.setPhysicalDNS(joined)
+            if (joined != lastPhysicalDNS) {
+                lastPhysicalDNS = joined
+                diag("physical DNS=${joined.ifBlank { "(none)" }}")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "physical DNS lookup failed", e)
+        }
     }
 
     private fun updateLocalIPv6() {
@@ -776,6 +827,9 @@ class SnetVpnService : VpnService() {
         private const val EXTRA_SCREEN_REQUEST_ID = "screenRequestId"
         private const val CHANNEL_SCREEN_REQUEST = "snet_screen_share_requests"
         private const val NOTIFICATION_SCREEN_REQUEST_BASE = 0x5600
+
+        @Volatile
+        private var current: SnetVpnService? = null
 
         @Volatile
         var activityForeground: Boolean = false

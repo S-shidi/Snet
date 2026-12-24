@@ -4128,7 +4128,6 @@ function openSettingsModal() {
             </div>
             <figure class="about-qq">
               <img src="qq-channel.jpg" alt="Snet 社区 QQ 频道二维码" loading="lazy" />
-              <figcaption>扫码加入 QQ 频道</figcaption>
             </figure>
           </div>
         </div>
@@ -7365,16 +7364,20 @@ function serviceStatus(n: NetInfo, r: PeersResp | undefined, routes: RelayRoute[
   const cached = serviceProbeCache[key];
   const now = Date.now();
   const target: ServiceProbeTargetInfo = { ip: topo.ip, port: topo.port, key };
-  if (!cached || (!cached.pending && now - cached.at > SERVICE_PROBE_TTL_MS)) {
+  const fromCache = (entry: ServiceProbeCacheEntry): ServiceStatus => entry.ok
+    ? { ok: true, state: topo.state, label: topo.label, reason: topo.reason }
+    : { ok: false, state: "unreachable", label: "不可达", reason: serviceProbeReason(entry.code, entry.error) };
+  // Only show the initial "checking" state before the first result arrives.
+  // On later refreshes keep displaying the last result while probing in the
+  // background so the indicator does not flicker between "checking" and the
+  // previous (often timeout) state every TTL window.
+  if (!cached || (cached.pending && cached.at === 0)) {
     return { ok: false, state: "checking", label: "检测中", reason: "正在检测服务端口", probeTarget: target };
   }
-  if (cached.pending) {
-    return { ok: false, state: "checking", label: "检测中", reason: "正在检测服务端口", probeTarget: target };
+  if (cached.pending || now - cached.at > SERVICE_PROBE_TTL_MS) {
+    return { ...fromCache(cached), probeTarget: target };
   }
-  if (!cached.ok) {
-    return { ok: false, state: "unreachable", label: "不可达", reason: serviceProbeReason(cached.code, cached.error) };
-  }
-  return { ok: true, state: topo.state, label: topo.label, reason: topo.reason };
+  return fromCache(cached);
 }
 
 function queueServiceProbes(nid: string, targets: ServiceProbeTargetInfo[]): void {
@@ -7392,7 +7395,13 @@ function queueServiceProbes(nid: string, targets: ServiceProbeTargetInfo[]): voi
     if (serviceProbeInflight.has(target.key)) continue;
     if (cached?.pending) continue;
     if (cached && now - cached.at <= SERVICE_PROBE_TTL_MS) continue;
-    serviceProbeCache[target.key] = { at: 0, pending: true, ok: false };
+    serviceProbeCache[target.key] = {
+      at: cached?.at ?? 0,
+      pending: true,
+      ok: cached?.ok ?? false,
+      code: cached?.code,
+      error: cached?.error,
+    };
     serviceProbeInflight.add(target.key);
     queuedKeys.push(target.key);
     request.push({ ip: target.ip, port: target.port });
@@ -7438,7 +7447,6 @@ function serviceSummaryHTML(n: NetInfo, services: NetworkService[] | undefined, 
   const rowStates = list.map((svc) => ({ svc, st: serviceStatus(n, r, routes, svc) }));
   const probeTargets = rowStates.map(({ st }) => st.probeTarget).filter((t): t is ServiceProbeTargetInfo => !!t);
   if (probeTargets.length) queueServiceProbes(n.networkId, probeTargets);
-  const hasUnreachable = rowStates.some(({ st }) => !st.ok && st.state !== "checking");
   const rows = rowStates.map(({ svc, st }) => {
     const url = serviceUrl(n, svc, r);
     const host = serviceDomain(n, svc, r) || svc.label;
@@ -7478,7 +7486,6 @@ function serviceSummaryHTML(n: NetInfo, services: NetworkService[] | undefined, 
     hint: `${list.length} 个`,
     actions: `<div class="detail-head-actions">${config}</div>`,
     body: `${notice}<div class="subnet-route-list">${bodyRows || `<div class="subnet-route-empty">${empty}</div>`}</div>`,
-    className: (hasUnreachable || unavailable) ? "services-unavailable" : "",
   });
 }
 

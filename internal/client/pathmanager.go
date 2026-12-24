@@ -873,7 +873,7 @@ func (pm *PathManager) dialRelayLink(l *relayLink) {
 		pm.relayLinkRetry(l)
 		return
 	}
-	conn, err := net.DialUDP("udp", nil, raddr)
+	conn, err := dialUDPProtected("udp", nil, raddr)
 	if err != nil {
 		log.Printf("path %s: dial relay %s: %v", pm.nid, l.endpoint, err)
 		pm.relayLinkRetry(l)
@@ -1468,11 +1468,11 @@ func (pm *PathManager) ensureDirectConn(v6 bool) *net.UDPConn {
 	if port < 1 || port > 65535 {
 		bind.Port = 0
 	}
-	bound, err := net.ListenUDP(network, bind)
+	bound, err := listenUDPProtected(network, bind)
 	if err != nil && bind.Port != 0 {
 		// The preferred port is busy; fall back to an ephemeral one.
 		bind.Port = 0
-		bound, err = net.ListenUDP(network, bind)
+		bound, err = listenUDPProtected(network, bind)
 	}
 	if err != nil {
 		log.Printf("path %s: open direct socket (%s): %v", pm.nid, network, err)
@@ -1902,7 +1902,7 @@ func ipv6SourceAvailable(target *net.UDPAddr) bool {
 	if target == nil || target.IP == nil || target.IP.To4() != nil || !isPublicIPv6(target.IP) {
 		return false
 	}
-	conn, err := net.DialUDP("udp6", nil, target)
+	conn, err := dialUDPProtected("udp6", nil, target)
 	if err != nil {
 		return false
 	}

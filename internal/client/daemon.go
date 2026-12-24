@@ -4019,7 +4019,7 @@ func probePublicIP(probeAddr, nid, nodeID, token string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	conn, err := net.DialUDP("udp", nil, raddr)
+	conn, err := dialUDPProtected("udp", nil, raddr)
 	if err != nil {
 		return "", err
 	}
@@ -4057,7 +4057,7 @@ func relayControl(relayAddr string, req interface{}) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	conn, err := net.DialUDP("udp", nil, raddr)
+	conn, err := dialUDPProtected("udp", nil, raddr)
 	if err != nil {
 		return nil, err
 	}

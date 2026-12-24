@@ -644,7 +644,7 @@ func natpmpMap(ctx context.Context, port int, lanIP, gateway string) (natResult,
 
 func natpmpMapAt(ctx context.Context, port int, lanIP, gateway, target string) (natResult, error) {
 	_ = lanIP // NAT-PMP derives the internal client from the source address.
-	d := net.Dialer{Timeout: natProtoTimeout}
+	d := net.Dialer{Timeout: natProtoTimeout, Control: protectSocketControl}
 	conn, err := d.DialContext(ctx, "udp", target)
 	if err != nil {
 		return natResult{}, err
@@ -745,7 +745,7 @@ func pcpMap(ctx context.Context, port int, lanIP, gateway string) (natResult, er
 }
 
 func pcpMapAt(ctx context.Context, port int, lanIP, gateway, target string) (natResult, error) {
-	d := net.Dialer{Timeout: natProtoTimeout}
+	d := net.Dialer{Timeout: natProtoTimeout, Control: protectSocketControl}
 	conn, err := d.DialContext(ctx, "udp", target)
 	if err != nil {
 		return natResult{}, err

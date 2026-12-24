@@ -148,7 +148,7 @@ func newAPIClient(server string, ctx context.Context) *apiClient {
 	// Dial the pinned/cached IP when the URL host is a hostname. The request
 	// URL still carries the hostname, so TLS SNI and certificate verification
 	// are unchanged — only the TCP destination is pinned.
-	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second, Control: protectSocketControl}
 	transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(addr)
 		if err != nil || host == "" {

@@ -532,7 +532,8 @@ func LocalIPForServer(serverAddr string) (string, error) {
 	if strings.TrimSpace(host) == "" {
 		return "", fmt.Errorf("server address %q has no host", serverAddr)
 	}
-	conn, err := net.Dial("udp4", net.JoinHostPort(host, "9"))
+	d := net.Dialer{Control: protectSocketControl}
+	conn, err := d.Dial("udp4", net.JoinHostPort(host, "9"))
 	if err != nil {
 		return "", err
 	}

@@ -1,6 +1,7 @@
 package com.snet.android
 
 import com.snet.android.snetbind.Snetbind
+import com.snet.android.snetbind.SocketProtector
 
 /**
  * Thin Kotlin facade over the gomobile-generated Snetbind class.
@@ -19,6 +20,10 @@ object SnetCore {
     fun getStatus(): String = Snetbind.getStatus()
 
     fun setLocalIPv6(addr: String) = Snetbind.setLocalIPv6(addr)
+
+    fun setSocketProtector(protector: SocketProtector?) = Snetbind.setSocketProtector(protector)
+
+    fun setPhysicalDNS(servers: String) = Snetbind.setPhysicalDNS(servers)
 
     fun appendLog(message: String) = Snetbind.appendLog(message)
 }

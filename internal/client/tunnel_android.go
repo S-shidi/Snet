@@ -4,6 +4,7 @@ package client
 
 import (
 	"fmt"
+	"log"
 
 	"golang.org/x/sys/unix"
 	"golang.zx2c4.com/wireguard/conn"
@@ -51,11 +52,26 @@ func NewTunnelFromFD(fd int, privKeyHex, ip string, port, mtu int) (*Tunnel, err
 	}
 
 	logger := device.NewLogger(device.LogLevelError, "snetd: ")
-	dev := device.NewDevice(t, conn.NewDefaultBind(), logger)
+	bind := conn.NewDefaultBind()
+	dev := device.NewDevice(t, bind, logger)
 	dev.IpcSet(fmt.Sprintf("private_key=%s\nlisten_port=%d\n", privKeyHex, port))
 	if err := dev.Up(); err != nil {
 		t.Close()
 		return nil, fmt.Errorf("wg up: %w", err)
+	}
+	// Keep the WireGuard transport socket outside the Snet VPN even though the
+	// app itself is now routed through it (needed for peer virtual-IP sockets).
+	if peek, ok := bind.(conn.PeekLookAtSocketFd); ok {
+		if fd, err := peek.PeekLookAtSocketFd4(); err == nil {
+			if err := protectAndroidFD(fd); err != nil {
+				log.Printf("protect wg socket4: %v", err)
+			}
+		}
+		if fd, err := peek.PeekLookAtSocketFd6(); err == nil {
+			if err := protectAndroidFD(fd); err != nil {
+				log.Printf("protect wg socket6: %v", err)
+			}
+		}
 	}
 
 	return &Tunnel{dev: dev, tun: t, iface: name, ip: ip, peers: make(map[string]protocol.Node)}, nil

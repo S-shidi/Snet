@@ -308,3 +308,31 @@ func errorJSON(err error) string {
 	}
 	return string(b)
 }
+
+// SocketProtector lets Android mark daemon sockets as bypassing the Snet VPN.
+// It is implemented by the Kotlin VpnService wrapper using
+// VpnService.protect(fd).
+type SocketProtector interface {
+	Protect(fd int32) bool
+}
+
+// SetSocketProtector installs the Android socket protection callback.
+func SetSocketProtector(p SocketProtector) {
+	if p == nil {
+		client.SetAndroidSocketProtector(nil)
+		return
+	}
+	client.SetAndroidSocketProtector(func(fd int) bool { return p.Protect(int32(fd)) })
+}
+
+// SetPhysicalDNS passes the underlying (non-VPN) DNS servers to the daemon.
+// The list is comma-separated IP addresses.
+func SetPhysicalDNS(servers string) {
+	var out []string
+	for _, part := range strings.Split(servers, ",") {
+		if s := strings.TrimSpace(part); s != "" {
+			out = append(out, s)
+		}
+	}
+	client.SetAndroidPhysicalDNS(out)
+}
