@@ -894,7 +894,7 @@ img.console3d {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
   padding: clamp(1rem, 1.8vw, 1.35rem);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
@@ -911,10 +911,11 @@ img.console3d {
 }
 .platform__head {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px 12px;
+  align-items: flex-start;
+  flex-wrap: nowrap;
+  gap: 12px;
   min-width: 0;
+  min-height: 58px;
 }
 .platform__icon {
   display: inline-grid;
@@ -938,6 +939,7 @@ img.console3d {
   display: block;
   font-size: 1.02rem;
   font-weight: 800;
+  line-height: 1.3;
   letter-spacing: -0.01em;
 }
 .platform__file {
@@ -945,11 +947,17 @@ img.console3d {
   margin-top: 2px;
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
+  line-height: 1.45;
   color: var(--ink-3);
   overflow-wrap: anywhere;
 }
+.platform__badge {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+  min-width: 0;
+}
 .badge-detected {
-  margin-left: auto;
   flex: none;
   padding: 4px 10px;
   border: 1px solid var(--accent-line);
@@ -970,6 +978,7 @@ img.console3d {
   align-items: flex-start;
   gap: 12px;
   flex: 1;
+  min-height: 0;
 }
 .platform__desc {
   font-size: var(--fs-sm);
@@ -978,12 +987,14 @@ img.console3d {
 }
 .platform .btn {
   width: 100%;
+  margin-top: auto;
 }
 .qr {
   display: flex;
   align-items: center;
   gap: 10px;
   align-self: stretch;
+  width: 100%;
   padding: 8px 10px;
   border-radius: var(--r);
   background: var(--qr-paper);
@@ -1823,6 +1834,8 @@ pre code {
                 <span class="platform__name">macOS</span>
                 <span class="platform__file">.dmg · Apple Silicon</span>
               </span>
+            </div>
+            <div class="platform__badge">
               <span class="badge-detected" hidden data-zh="推荐 · 你的系统" data-en="Detected">推荐 · 你的系统</span>
             </div>
             <div class="platform__body">
@@ -1841,6 +1854,8 @@ pre code {
                 <span class="platform__name">Windows</span>
                 <span class="platform__file">Snet-Setup.exe</span>
               </span>
+            </div>
+            <div class="platform__badge">
               <span class="badge-detected" hidden data-zh="推荐 · 你的系统" data-en="Detected">推荐 · 你的系统</span>
             </div>
             <div class="platform__body">
@@ -1859,21 +1874,23 @@ pre code {
                 <span class="platform__name">Android</span>
                 <span class="platform__file">.apk · 单网络模式</span>
               </span>
+            </div>
+            <div class="platform__badge">
               <span class="badge-detected" hidden data-zh="推荐 · 你的系统" data-en="Detected">推荐 · 你的系统</span>
             </div>
             <div class="platform__body">
               <p class="platform__desc" data-zh="下载 APK 安装即可；也可直接用手机扫描二维码。" data-en="Install the APK, or just scan the QR code with your phone.">下载 APK 安装即可；也可直接用手机扫描二维码。</p>
+              <a class="qr" href="https://dl.snet.ink/stable/Snet-latest-android.apk" target="_blank" rel="noopener">
+                <img src="data:image/png;base64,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" alt="Android 客户端下载二维码" width="96" height="96" />
+                <span class="qr__label">
+                  <span data-zh="扫码下载 Android 客户端" data-en="Scan to get Android">扫码下载 Android 客户端</span>
+                  <small data-zh="国内直连下载（最新版）" data-en="Direct download · latest build">国内直连下载（最新版）</small>
+                </span>
+              </a>
               <a class="btn btn--primary" href="https://dl.snet.ink/stable/Snet-latest-android.apk">
                 <span data-zh="下载 Android 版" data-en="Get for Android">下载 Android 版</span>
               </a>
             </div>
-            <a class="qr" href="https://dl.snet.ink/stable/Snet-latest-android.apk" target="_blank" rel="noopener">
-              <img src="data:image/png;base64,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" alt="Android 客户端下载二维码" width="96" height="96" />
-              <span class="qr__label">
-                <span data-zh="扫码下载 Android 客户端" data-en="Scan to get Android">扫码下载 Android 客户端</span>
-                <small data-zh="国内直连下载（最新版）" data-en="Direct download · latest build">国内直连下载（最新版）</small>
-              </span>
-            </a>
           </article>
 
           <!-- NAS / Linux -->
@@ -1884,6 +1901,8 @@ pre code {
                 <span class="platform__name">NAS / Linux</span>
                 <span class="platform__file">ghcr.io/s-shidi/snet-client</span>
               </span>
+            </div>
+            <div class="platform__badge">
               <span class="badge-detected" hidden data-zh="推荐 · 你的系统" data-en="Detected">推荐 · 你的系统</span>
             </div>
             <div class="platform__body">
