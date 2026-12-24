@@ -99,13 +99,13 @@ python3 website/build-standalone.py
 
 `.github/workflows/website-oss.yml` 在推送 `website/**` 到 `master`（或手动触发）时，把站点文件同步到 OSS `snet-ink` 桶。
 
-线上入口（主域名）：`https://snet.ink`（CDN 自定义域，HTTPS，HTTP 自动 301 到 HTTPS；`www.snet.ink` 301 跳转到 `https://snet.ink`）。
+线上入口（主域名）：`https://snet.ink`（CDN 自定义域，HTTPS，HTTP 自动 301 到 HTTPS；`www.snet.ink` 302 跳转到 `https://snet.ink`）。
 
 ### 阿里云 OSS + CDN 现状
 
 - 对象存储：阿里云 OSS（标准存储 + 本地冗余），华东1（杭州）。
 - Bucket：官网静态站 `snet-ink`，下载桶 `snet-ink-dl`（公共读 + CORS）。
-- 站点：OSS 静态网站托管 + CDN 自定义域 `snet.ink`（主域名，HTTPS），`www.snet.ink` 配置 301 跳转到 `https://snet.ink`。
+- 站点：OSS 静态网站托管 + CDN 自定义域 `snet.ink`（主域名，HTTPS），`www.snet.ink` 配置 302 跳转到 `https://snet.ink`。
 - 下载：CDN 自定义域 `dl.snet.ink` 回源 `snet-ink-dl`，HTTPS，`/stable/` 不缓存；Android APK 也通过 CDN 正常下载。
 - 证书：VPS 上用 `acme.sh` + Let's Encrypt DNS-01 签发 `snet.ink` / `*.snet.ink` 通配符证书，通过 `ali_cdn` deploy hook 自动部署到 `snet.ink`、`www.snet.ink` 与 `dl.snet.ink`，systemd timer 每日检查续期。
 - 发布：GitHub Actions 在 release 时把 `Snet-*` 产物上传为 `/stable/Snet-latest-*` 固定键，并生成 `version.json` / `SHA256SUMS`。
@@ -153,7 +153,7 @@ python3 website/build-standalone.py
 
 - CDN 加速域名（中国内地，需备案）：
   - `snet.ink`（主域名）→ 源站 `snet-ink` 桶静态网站 endpoint，HTTPS 已开启，`https_force` 301。
-  - `www.snet.ink` → 301 跳转到 `https://snet.ink`（HTTPS 已开启）。
+  - `www.snet.ink` → 302 跳转到 `https://snet.ink`（HTTPS 已开启）。
   - `dl.snet.ink` → 源站 `snet-ink-dl` 桶（公共读），HTTPS 已开启，`https_force` 301；`/stable/` 目录缓存规则应为 0 秒、权重 90、不强制缓存，响应带 `Cache-Control: no-cache`。
 - 云解析：
   - `@`（`snet.ink`）→ 指向 CDN 为 `snet.ink` 分配的 CNAME（或按 CDN 控制台提示配置 A/ALIAS），替换原 A 记录。
@@ -183,7 +183,7 @@ ossutil cp dist/Snet-latest-mac.dmg oss://DL_BUCKET/stable/Snet-latest-mac.dmg -
 - [x] 两个 OSS 桶 + 静态托管配置完成；`DL_BUCKET` 已设公共读并配 CORS
 - [x] CDN 域名 + 通配符证书 + DNS CNAME 生效，HTTP 自动 301 到 HTTPS
 - [x] Secrets/Variables 已配置
-- [x] 推送一次 `website/` 或手动跑 `website-oss`，`https://snet.ink` 正常渲染，`https://www.snet.ink` 301 跳转到主域名
+- [x] 推送一次 `website/` 或手动跑 `website-oss`，`https://snet.ink` 正常渲染，`https://www.snet.ink` 302 跳转到主域名
 - [x] 跑一次 `mirror-downloads`（或发版），`https://dl.snet.ink/stable/Snet-latest-*` 点击即下（含 Android APK）
 - [x] 扫码二维码（指向 APK 直链）可下载
 - [x] `version.json` / `SHA256SUMS` 可访问，且 `v1.6.1+` 客户端检查更新优先命中 `dl.snet.ink`
