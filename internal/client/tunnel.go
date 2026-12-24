@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"os/exec"
 	"sort"
@@ -28,6 +29,16 @@ var ErrRouteConflict = errors.New("route conflict")
 // it to exercise the failure path without touching the host routing table.
 var addSubnetRouteFn = addSubnetRoute
 var removeSubnetRouteFn = removeSubnetRoute
+
+// bsdInetConfigArgs builds the BSD/macOS ifconfig invocation for the virtual
+// IPv4 address. The address and destination must both be set explicitly and
+// the host netmask must use the netmask keyword; passing 255.255.255.255 as
+// the second positional argument is interpreted as a destination address,
+// leaving the interface with a classful /8 route that hijacks other 10.x/8
+// destinations such as delegated target routes.
+func bsdInetConfigArgs(iface, ip string) []string {
+	return []string{iface, "inet", ip, ip, "netmask", "255.255.255.255", "up"}
+}
 
 // Tunnel owns the utun interface and the WireGuard device.
 type Tunnel struct {
@@ -261,6 +272,8 @@ func (t *Tunnel) ApplyPeers(peers []protocol.Node, subnet, relayEP string) error
 		}
 		if err := addPeerRoutes(t.iface, p); err != nil && routeErr == nil {
 			routeErr = err
+		} else if err == nil && len(p.AllowedIPs) > 0 {
+			log.Printf("route apply %s: peer=%s allowed=%v", t.iface, p.ID, p.AllowedIPs)
 		}
 	}
 	// Ensure the tunnel subnet is routed through the interface so that

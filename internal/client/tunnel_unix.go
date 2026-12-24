@@ -18,7 +18,7 @@ func tunDeviceName(_ string) string { return "utun" }
 // configureInterface assigns the private /32 address, MTU and up state on a
 // freshly created TUN interface (BSD ifconfig / iproute2 syntax).
 func configureInterface(iface, ip string, mtu int) error {
-	if err := runCmd("ifconfig", iface, "inet", ip, "255.255.255.255", "up"); err != nil {
+	if err := runCmd("ifconfig", bsdInetConfigArgs(iface, ip)...); err != nil {
 		return fmt.Errorf("ifconfig addr: %w", err)
 	}
 	if err := runCmd("ifconfig", iface, "mtu", fmt.Sprint(mtu)); err != nil {
