@@ -20,8 +20,9 @@ cd Snet
 sudo ./deploy-prod/server/install-cell.sh --domain snet.example.com --email you@example.com
 ```
 
-脚本自动完成：探测公网 IP；从 GHCR 拉取 `snet-{snetserv,relay,edge}` 镜像（默认
-`latest`，可用 `--version v1.6.0` 固定）；创建 `/opt/stacks/snet/{compose.yaml,.env,data}`；
+脚本自动完成：探测公网 IP；拉取 `snet-{snetserv,relay,edge}` 镜像（默认 GHCR、
+`latest`；可用 `--version v1.6.0` 固定；可加 `--registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet`
+切换阿里云 ACR 镜像）；创建 `/opt/stacks/snet/{compose.yaml,.env,data}`；
 随机生成 `SNET_RELAY_SECRET`、`SNET_INTERNAL_ADMIN_TOKEN`、`SNET_EDGE_TOKEN`（`.env`
 权限 `0600`，不打印密钥）；校验 Compose 后拉取并启动；**证书缺失时自动用 certbot
 standalone 签发**（要求域名 A 记录已指向本机、`80/tcp` 空闲）并安装续期 deploy hook；
@@ -37,6 +38,11 @@ standalone 签发**（要求域名 A 记录已指向本机、`80/tcp` 空闲）�
 | `snetserv` | `ghcr.io/s-shidi/snet-snetserv:vX.Y.Z` | 协调 API、设备/网络/IP 分配、成员与公钥、子网路由；内嵌 Hub | `8090/tcp`、`8091/udp`、`51821/udp`、内部 `8096/tcp` |
 | `relay` | `ghcr.io/s-shidi/snet-relay:vX.Y.Z` | Relay v2 中继数据面，直连/打洞失败时回退 | `8092/udp`；指标 `8094/tcp`（仅本机） |
 | `snet-edge` | `ghcr.io/s-shidi/snet-edge:vX.Y.Z` | Go 内嵌 Caddy 的公网 ingress（80/443、TLS 入口） | `80/tcp`、`443/tcp` |
+
+> 镜像同时提供 GHCR（默认）与阿里云 ACR 两个可选源，tag 完全一致且公开可拉取：
+> `crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-{snetserv,relay,edge}:vX.Y.Z`。
+> 安装时加 `--registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet`，或在
+> `.env` 设置 `SNET_REGISTRY=crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet` 即可切换。
 
 ```text
 客户端 ──443/80──► snet-edge (Caddy) ──► snetserv:8090
@@ -58,8 +64,10 @@ WireGuard App ──51821/udp─► snetserv（内嵌 Hub, snet-hub0）
 - TLS 证书（推荐 Let's Encrypt），默认路径：
   - `/etc/letsencrypt/live/snet.example.com/fullchain.pem`
   - `/etc/letsencrypt/live/snet.example.com/privkey.pem`
-- 防火墙放行：`443/tcp`、`80/tcp`、`8090/tcp`、`8091/udp`、`8092/udp`、`51821/udp`。
+- 防火墙放行：`443/tcp`、`80/tcp`、`8090/tcp`、`8091/udp`、`8092/udp`、`51821/udp`、`3478/tcp+udp`、`5349/tcp`、`49160-49200/udp`（TURN）。
   `8094/tcp` 与 `8096/tcp` **不要暴露公网**。
+- `snet-edge` 需要独占 `80/tcp` 与 `443/tcp`：如果宿主机已有 nginx/面板/反向代理占用，先备份并停止禁用；不能释放时只能用 `compose-relay-only.yaml` 部署不含 edge 的 Cell。
+- 公网 IP 为 EIP/NAT（网卡只有内网 IP）时，`install-cell.sh` 会自动检测并写入 `SNET_TURN_LISTEN_IP` / `SNET_TURN_EXTERNAL_IP`；无法自动探测公网 IP 时显式传 `--public-ip <IPv4>`。
 
 ## 手动部署（可选）
 
@@ -94,18 +102,30 @@ SNET_PUBLIC_CREATE_CODE=<你的验证码>
 
 ## DNS 与 TLS
 
+证书需同时供 `snetserv` 与内置 TURN 使用，默认路径固定为：
+
+```text
+/etc/letsencrypt/live/snet.example.com/fullchain.pem
+/etc/letsencrypt/live/snet.example.com/privkey.pem
+```
+
+已有证书（例如由 VPS 上的 `acme.sh` 签发并同步）可直接放到该目录，安装脚本会跳过本地 certbot 签发；`install-cell.sh` 也会生成含 `server` 与 `turn` 重启的 renewal hook。
+
 ```bash
 # 域名 A 记录生效后，用 standalone 方式签发（临时占用 80/tcp）
 sudo certbot certonly --standalone --non-interactive --agree-tos -d snet.example.com
 ```
 
-证书续期后容器不会自动加载新证书，用 deploy hook 重启 server：
+证书续期后容器不会自动加载新证书，用 deploy hook 先重启 server，再重启 edge 与 turn：
 
 ```bash
 sudo tee /etc/letsencrypt/renewal-hooks/deploy/snet-cell.sh >/dev/null <<'EOF'
 #!/bin/sh
 case "${RENEWED_LINEAGE:-}" in
-  /etc/letsencrypt/live/snet.example.com) docker restart snet-server >/dev/null ;;
+  /etc/letsencrypt/live/snet.example.com)
+    docker restart snet-server >/dev/null
+    docker restart snet-edge snet-turn >/dev/null
+    ;;
 esac
 EOF
 sudo chmod 755 /etc/letsencrypt/renewal-hooks/deploy/snet-cell.sh
@@ -139,8 +159,18 @@ curl -fsS -H "X-Internal-Admin-Token: $TOKEN" \
 {"mode":"embedded","peers_count":0,"wgReady":true}
 ```
 
+TURN 验证（公网防火墙需已放行）：
+
+```bash
+# 5349 TCP TLS 证书校验
+openssl s_client -connect snet.example.com:5349 -servername snet.example.com </dev/null
+# 3478 UDP STUN/TURN 需可返回响应；容器日志应显示 relay 内网地址初始化完成
+docker logs --tail 30 snet-turn
+```
+
 若为 `degraded`，检查内核 `wireguard` 模块、容器 `NET_ADMIN`，以及 `51821/udp` 是否被占用
-（`relay` 的基础端口为 `51820`，勿冲突）。
+（`relay` 的基础端口为 `51820`，勿冲突）。`snet-edge` 日志出现连接本机公网域名超时，通常是
+云主机 EIP 无回环访问；当前 Compose 已为 `server` 配置域名网络别名，让 edge 经容器网络访问本机 API。
 
 ## 同机多 Cell
 
@@ -191,7 +221,10 @@ curl -fsS -H "X-Internal-Admin-Token: $TOKEN" \
 
 ## 故障排查
 
-- 镜像拉取失败：确认能访问 `ghcr.io`，并已在目标主机登录（若镜像未公开）。
+- 镜像拉取失败：确认能访问 `ghcr.io` 或阿里云 ACR（`crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com`）；两种公开镜像均无需登录。
 - `docker compose config` 报缺少变量：补齐 `.env` 中的必填项。
 - `certbot` 申请失败：确认 80/tcp 可从公网访问、域名 A 记录已生效。
+- `80/443` 端口被占用：检查宿主机 nginx/面板/反向代理；完整 Cell 需停止并禁用占用进程，或在安装时改用 `compose-relay-only.yaml`。
+- TURN 启动失败或客户端无法中继：确认 `3478/tcp+udp`、`5349/tcp`、`49160-49200/udp` 已放行；EIP/NAT 主机确认 `.env` 中 `SNET_TURN_LISTEN_IP` 为内网 IP、`SNET_TURN_EXTERNAL_IP` 为 `公网/内网`。
+- `snet-edge` 日志反复 `dial tcp <公网IP>:8090: i/o timeout`：云主机公网 IP 不可回环；确认使用包含 `server` 域名网络别名的 Compose 模板，或让 edge 通过本机内网访问 API。
 - Hub `degraded`：确认内核 WireGuard 可用、容器具备 `NET_ADMIN`、Hub UDP 端口未被占用。
