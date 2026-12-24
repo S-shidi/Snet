@@ -5395,13 +5395,15 @@ function fileTransferRequestBannerHTML(nid: string): string {
   if (!backend.fileTransfers) return "";
   const incoming = (fileTransferListsByNid[nid]?.incoming ?? []).filter((tr) => tr.status === "pending");
   if (!incoming.length) return "";
-  return incoming.map((tr) => `<div class="pending-request-banner file-transfer-request-banner">
-      <span class="pending-request-mark">⇄</span>
-      <span class="pending-request-text"><b data-i18n-ignore>${esc(tr.senderName || tr.senderNodeId)}</b> 请求向你发送文件：${fileTransferFilesBriefHTML(tr)}（${fmtBytes(tr.totalBytes)}）</span>
-      <span class="pending-request-actions">
+  return incoming.map((tr) => `<div class="pending-request-banner file-transfer-card file-transfer-request-banner">
+      <div class="file-transfer-banner-top">
+        <span class="pending-request-mark">⇄</span>
+        <span class="pending-request-text"><b data-i18n-ignore>${esc(tr.senderName || tr.senderNodeId)}</b> 请求向你发送文件：${fileTransferFilesBriefHTML(tr)}（${fmtBytes(tr.totalBytes)}）</span>
+      </div>
+      <div class="file-transfer-banner-actions">
         <button type="button" class="btn ghost sm" data-ft-decline="${esc(tr.id)}" data-ft-nid="${esc(nid)}">拒绝</button>
         <button type="button" class="btn sm" data-ft-accept="${esc(tr.id)}" data-ft-nid="${esc(nid)}">接受</button>
-      </span>
+      </div>
     </div>`).join("");
 }
 
@@ -5411,7 +5413,7 @@ function fileTransferActiveBannerHTML(nid: string): string {
   if (!resp) return "";
   const rows: string[] = [];
   const cancelBtn = (id: string) =>
-    `<span class="pending-request-actions"><button type="button" class="btn danger ghost sm" data-ft-cancel="${esc(id)}" data-ft-nid="${esc(nid)}">取消传输</button></span>`;
+    `<button type="button" class="btn danger ghost sm" data-ft-cancel="${esc(id)}" data-ft-nid="${esc(nid)}">取消传输</button>`;
   for (const tr of resp.outgoing ?? []) {
     if (tr.status !== "pending" && tr.status !== "accepted" && tr.status !== "transferring") continue;
     if (fileTransferTransferInOpenSession(nid, tr, false)) continue;
@@ -5420,13 +5422,15 @@ function fileTransferActiveBannerHTML(nid: string): string {
     if (tr.status === "pending") text = `等待对方接受文件传输请求：${name}`;
     else if (tr.status === "accepted") text = `对方已接受，正在准备发送给 ${name}`;
     else text = `正在发送给 ${name}`;
-    rows.push(`<div class="pending-request-banner file-transfer-active-banner">
-        <span class="pending-request-mark">⇄</span>
-        <span class="file-transfer-banner-main">
-          <span class="pending-request-text">${esc(text)}</span>
-          ${fileTransferProgressHTML(tr)}
-        </span>
-        ${cancelBtn(tr.id)}
+    rows.push(`<div class="pending-request-banner file-transfer-card file-transfer-active-banner">
+        <div class="file-transfer-banner-top">
+          <span class="pending-request-mark">⇄</span>
+          <span class="file-transfer-banner-main">
+            <span class="pending-request-text">${esc(text)}</span>
+            ${fileTransferProgressHTML(tr)}
+          </span>
+        </div>
+        <div class="file-transfer-banner-actions">${cancelBtn(tr.id)}</div>
       </div>`);
   }
   for (const tr of resp.incoming ?? []) {
@@ -5436,13 +5440,15 @@ function fileTransferActiveBannerHTML(nid: string): string {
     const text = tr.status === "accepted"
       ? `已接受来自 ${name} 的文件传输，等待对方发送`
       : `正在接收来自 ${name} 的文件`;
-    rows.push(`<div class="pending-request-banner file-transfer-active-banner">
-        <span class="pending-request-mark">⇄</span>
-        <span class="file-transfer-banner-main">
-          <span class="pending-request-text">${esc(text)}</span>
-          ${fileTransferProgressHTML(tr)}
-        </span>
-        ${cancelBtn(tr.id)}
+    rows.push(`<div class="pending-request-banner file-transfer-card file-transfer-active-banner">
+        <div class="file-transfer-banner-top">
+          <span class="pending-request-mark">⇄</span>
+          <span class="file-transfer-banner-main">
+            <span class="pending-request-text">${esc(text)}</span>
+            ${fileTransferProgressHTML(tr)}
+          </span>
+        </div>
+        <div class="file-transfer-banner-actions">${cancelBtn(tr.id)}</div>
       </div>`);
   }
   return rows.join("");
@@ -5477,33 +5483,37 @@ function fileTransferCompletionBannerHTML(nid: string): string {
         const tr = session.current;
         let text = "正在接收来自 " + peerName + " 的文件";
         if (tr.status === "accepted") text = "已接受来自 " + peerName + " 的文件传输，等待对方发送";
-        return `<div class="pending-request-banner file-transfer-active-banner file-transfer-completion-banner file-transfer-completion-incoming">
-            <span class="pending-request-mark">⇄</span>
-            <span class="file-transfer-banner-main">
-              <span class="pending-request-text">${esc(text)}</span>
-              <span class="file-transfer-completion-meta">${fileTransferFilesBriefFromList(files)}</span>
-              ${filesHTML}
-              ${fileTransferProgressHTML(tr)}
-            </span>
-            <span class="pending-request-actions">${cancelBtn}</span>
+        return `<div class="pending-request-banner file-transfer-card file-transfer-active-banner file-transfer-completion-banner file-transfer-completion-incoming">
+            <div class="file-transfer-banner-top">
+              <span class="pending-request-mark">⇄</span>
+              <span class="file-transfer-banner-main">
+                <span class="pending-request-text">${esc(text)}</span>
+                <span class="file-transfer-completion-meta">${fileTransferFilesBriefFromList(files)}</span>
+                ${filesHTML}
+                ${fileTransferProgressHTML(tr)}
+              </span>
+            </div>
+            <div class="file-transfer-banner-actions">${cancelBtn}</div>
           </div>`;
       }
       const savedTransfer = fileTransferLatestCompleted(session);
       const location = savedTransfer ? fileTransferSavedLocation(savedTransfer) : "";
       const canOpen = fileTransferCanOpenDirNow();
       const opening = fileTransferOpenDirBusy.has(key);
-      return `<div class="pending-request-banner file-transfer-active-banner file-transfer-completion-banner file-transfer-completion-incoming${opening ? " is-busy" : ""}">
-          <span class="pending-request-mark">✓</span>
-          <span class="file-transfer-banner-main">
-            <span class="pending-request-text"><span>接收完成</span> · <b data-i18n-ignore>${esc(peerName)}</b> · ${fileTransferFilesBriefFromList(files)}</span>
-            ${filesHTML}
-            ${location ? `<div class="file-transfer-paths file-transfer-completion-paths"><span>已保存到：</span><code title="${esc(location)}">${esc(location)}</code></div>` : ""}
-          </span>
-          <span class="pending-request-actions">
+      return `<div class="pending-request-banner file-transfer-card file-transfer-active-banner file-transfer-completion-banner file-transfer-completion-incoming${opening ? " is-busy" : ""}">
+          <div class="file-transfer-banner-top">
+            <span class="pending-request-mark">✓</span>
+            <span class="file-transfer-banner-main">
+              <span class="pending-request-text"><span>接收完成</span> · <b data-i18n-ignore>${esc(peerName)}</b> · ${fileTransferFilesBriefFromList(files)}</span>
+              ${filesHTML}
+              ${location ? `<div class="file-transfer-paths file-transfer-completion-paths"><span>已保存到：</span><code title="${esc(location)}">${esc(location)}</code></div>` : ""}
+            </span>
+          </div>
+          <div class="file-transfer-banner-actions">
             ${canOpen && savedTransfer ? `<button type="button" class="btn sm" data-ft-open-dir="1" data-ft-done-key="${esc(key)}" ${opening ? "disabled" : ""}>${opening ? `${SPIN} <span>正在打开文件夹…</span>` : "<span>打开文件夹</span>"}</button>` : ""}
             ${location ? `<button type="button" class="btn ghost sm" data-ft-copy-path="1" data-ft-done-key="${esc(key)}">复制路径</button>` : ""}
             ${closeBtn}
-          </span>
+          </div>
         </div>`;
     }
 
@@ -5514,29 +5524,33 @@ function fileTransferCompletionBannerHTML(nid: string): string {
       let text = "正在发送给 " + peerName;
       if (tr.status === "pending") text = "等待对方接受文件传输请求：" + peerName;
       else if (tr.status === "accepted") text = "对方已接受，正在准备发送给 " + peerName;
-      return `<div class="pending-request-banner file-transfer-active-banner file-transfer-completion-banner file-transfer-completion-outgoing">
-          <span class="pending-request-mark">⇄</span>
-          <span class="file-transfer-banner-main">
-            <span class="pending-request-text">${esc(text)}</span>
-            <span class="file-transfer-completion-meta">${fileTransferFilesBriefFromList(files)}</span>
-            ${filesHTML}
-            ${fileTransferProgressHTML(tr)}
-          </span>
-          <span class="pending-request-actions">${cancelBtn}</span>
+      return `<div class="pending-request-banner file-transfer-card file-transfer-active-banner file-transfer-completion-banner file-transfer-completion-outgoing">
+          <div class="file-transfer-banner-top">
+            <span class="pending-request-mark">⇄</span>
+            <span class="file-transfer-banner-main">
+              <span class="pending-request-text">${esc(text)}</span>
+              <span class="file-transfer-completion-meta">${fileTransferFilesBriefFromList(files)}</span>
+              ${filesHTML}
+              ${fileTransferProgressHTML(tr)}
+            </span>
+          </div>
+          <div class="file-transfer-banner-actions">${cancelBtn}</div>
         </div>`;
     }
     const totalBytes = session.transfers.reduce((sum, item) => sum + (Number(item.totalBytes) || 0), 0);
-    return `<div class="pending-request-banner file-transfer-active-banner file-transfer-completion-banner file-transfer-completion-outgoing${busy ? " is-busy" : ""}" data-ft-drop-zone="1" data-ft-drop-nid="${esc(nid)}" data-ft-drop-node="${esc(session.peerNodeId)}" data-ft-drop-key="${esc(key)}">
-        <span class="pending-request-mark">✓</span>
-        <span class="file-transfer-banner-main">
-          <span class="pending-request-text"><span>发送成功</span> · <b data-i18n-ignore>${esc(peerName)}</b> · ${fileTransferFilesBriefFromList(files)}</span>
-          ${filesHTML}
-          <span class="file-transfer-completion-meta"><span>${busy ? "正在准备文件…" : "拖入文件到此处可继续发送"}</span>${totalBytes ? ` · ${fmtBytes(totalBytes)}` : ""}</span>
-        </span>
-        <span class="pending-request-actions">
+    return `<div class="pending-request-banner file-transfer-card file-transfer-active-banner file-transfer-completion-banner file-transfer-completion-outgoing${busy ? " is-busy" : ""}" data-ft-drop-zone="1" data-ft-drop-nid="${esc(nid)}" data-ft-drop-node="${esc(session.peerNodeId)}" data-ft-drop-key="${esc(key)}">
+        <div class="file-transfer-banner-top">
+          <span class="pending-request-mark">✓</span>
+          <span class="file-transfer-banner-main">
+            <span class="pending-request-text"><span>发送成功</span> · <b data-i18n-ignore>${esc(peerName)}</b> · ${fileTransferFilesBriefFromList(files)}</span>
+            ${filesHTML}
+            <span class="file-transfer-completion-meta"><span>${busy ? "正在准备文件…" : "拖入文件到此处可继续发送"}</span>${totalBytes ? ` · ${fmtBytes(totalBytes)}` : ""}</span>
+          </span>
+        </div>
+        <div class="file-transfer-banner-actions">
           <button type="button" class="btn sm" data-ft-continue="${esc(session.peerNodeId)}" data-ft-nid="${esc(nid)}" data-ft-done-key="${esc(key)}" ${busy ? "disabled" : ""}>${busy ? `${SPIN} <span>正在准备文件…</span>` : "<span>继续发送</span>"}</button>
           ${closeBtn}
-        </span>
+        </div>
       </div>`;
   }).join("");
 }
@@ -5828,8 +5842,9 @@ function openFileTransferSendModal(nid: string, targetNodeId: string, sessionId?
   }
   const sendSessionId = String(sessionId || "").trim();
   const targetName = fileTransferNodeDisplayName(nid, targetNodeId);
-  let pickedFiles: File[] = [];
-  let pickedPaths: string[] = [];
+  type PickedItem = { kind: "file"; file: File } | { kind: "path"; path: string };
+  const maxFiles = 64;
+  const pickedItems: PickedItem[] = [];
   openModal({
     title: "发送文件",
     className: "file-transfer-send-modal",
@@ -5859,32 +5874,48 @@ function openFileTransferSendModal(nid: string, targetNodeId: string, sessionId?
       const pathBase = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() || p;
       const removeBtn = (i: number) =>
         `<button type="button" class="ft-picked-remove" data-ft-remove="${i}" title="移除" aria-label="移除">✕</button>`;
+      const pickedKey = (item: PickedItem): string => item.kind === "file"
+        ? `file:${item.file.name}:${item.file.size}:${item.file.lastModified}`
+        : `path:${item.path}`;
       const renderSelected = () => {
-        if (pickedFiles.length) {
-          selected.innerHTML = `<ul class="ft-picked-list">${pickedFiles.map((f, i) =>
-            `<li><span class="ft-picked-name" data-i18n-ignore title="${esc(f.name)}">${esc(f.name)}</span><span class="ft-picked-size">${fmtBytes(f.size)}</span>${removeBtn(i)}</li>`).join("")}</ul>`;
+        if (!pickedItems.length) {
+          selected.innerHTML = `<p class="hint">尚未选择文件</p>`;
           return;
         }
-        if (pickedPaths.length) {
-          selected.innerHTML = `<ul class="ft-picked-list">${pickedPaths.map((p, i) =>
-            `<li><span class="ft-picked-name" data-i18n-ignore title="${esc(p)}">${esc(pathBase(p))}</span><span class="ft-picked-size" data-i18n-ignore title="${esc(p)}">${esc(p)}</span>${removeBtn(i)}</li>`).join("")}</ul>`;
-          return;
-        }
-        selected.innerHTML = `<p class="hint">尚未选择文件</p>`;
+        selected.innerHTML = `<ul class="ft-picked-list">${pickedItems.map((item, i) => {
+          if (item.kind === "file") {
+            return `<li><span class="ft-picked-name" data-i18n-ignore title="${esc(item.file.name)}">${esc(item.file.name)}</span><span class="ft-picked-size">${fmtBytes(item.file.size)}</span>${removeBtn(i)}</li>`;
+          }
+          return `<li><span class="ft-picked-name" data-i18n-ignore title="${esc(item.path)}">${esc(pathBase(item.path))}</span><span class="ft-picked-size" data-i18n-ignore title="${esc(item.path)}">${esc(item.path)}</span>${removeBtn(i)}</li>`;
+        }).join("")}</ul>`;
       };
-      const setPickedFiles = (files: File[]) => {
-        if (!files.length) return;
-        if (files.length > 64) {
+      const appendPicked = (items: PickedItem[]) => {
+        if (!items.length) return;
+        msg.className = "msg";
+        msg.textContent = "";
+        const seen = new Set(pickedItems.map(pickedKey));
+        let overflow = false;
+        for (const item of items) {
+          if (pickedItems.length >= maxFiles) {
+            overflow = true;
+            break;
+          }
+          const key = pickedKey(item);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          pickedItems.push(item);
+        }
+        if (overflow) {
           msg.className = "msg err";
           msg.textContent = "一次最多发送 64 个文件";
-          pickedFiles = files.slice(0, 64);
-        } else {
-          msg.className = "msg";
-          msg.textContent = "";
-          pickedFiles = files;
         }
-        pickedPaths = [];
         renderSelected();
+      };
+      const appendPickedFiles = (files: File[]) => {
+        appendPicked(files.map((file): PickedItem => ({ kind: "file", file })));
+      };
+      const appendPickedPaths = (paths: string[]) => {
+        appendPicked(paths.map((p) => p.trim()).filter(Boolean).map((path): PickedItem => ({ kind: "path", path })));
       };
       const pickFiles = async () => {
         msg.className = "msg";
@@ -5893,11 +5924,7 @@ function openFileTransferSendModal(nid: string, targetNodeId: string, sessionId?
         try {
           const native = backend.pickFileTransferPaths ? await backend.pickFileTransferPaths() : null;
           if (native !== null) {
-            if (native.length) {
-              pickedPaths = native;
-              pickedFiles = [];
-              renderSelected();
-            }
+            if (native.length) appendPickedPaths(native);
           } else {
             input.click();
           }
@@ -5942,29 +5969,28 @@ function openFileTransferSendModal(nid: string, targetNodeId: string, sessionId?
         e.preventDefault();
         e.stopPropagation();
         dropZone.classList.remove("drag-over");
-        setPickedFiles(files);
+        appendPickedFiles(files);
       });
 
       input.addEventListener("change", () => {
         const files = Array.from(input.files ?? []);
         input.value = "";
-        setPickedFiles(files);
+        appendPickedFiles(files);
       });
 
       selected.addEventListener("click", (e) => {
         const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-ft-remove]");
         if (!btn) return;
         const idx = Number(btn.dataset.ftRemove);
-        if (!Number.isFinite(idx)) return;
-        if (pickedFiles.length) pickedFiles.splice(idx, 1);
-        else pickedPaths.splice(idx, 1);
+        if (!Number.isFinite(idx) || idx < 0 || idx >= pickedItems.length) return;
+        pickedItems.splice(idx, 1);
         renderSelected();
       });
 
       sendBtn.addEventListener("click", async () => {
         msg.className = "msg";
         msg.textContent = "";
-        if (!pickedFiles.length && !pickedPaths.length) {
+        if (!pickedItems.length) {
           msg.className = "msg err";
           msg.textContent = "请先选择文件";
           return;
@@ -5972,12 +5998,25 @@ function openFileTransferSendModal(nid: string, targetNodeId: string, sessionId?
         sendBtn.disabled = true;
         pickBtn.disabled = true;
         try {
-          if (pickedFiles.length) {
+          const files = pickedItems.filter((item): item is { kind: "file"; file: File } => item.kind === "file").map((item) => item.file);
+          let stagedPaths: string[] = [];
+          if (files.length) {
             msg.textContent = "正在准备文件…";
-            await stageAndOfferFileTransfer(nid, targetNodeId, pickedFiles, sendSessionId);
-          } else {
-            await offerFileTransferWithPaths(nid, targetNodeId, pickedPaths, sendSessionId);
+            const staged = await backend.stageFileTransferFiles!(files);
+            stagedPaths = staged?.paths ?? [];
+            if (!stagedPaths.length) throw new Error("没有收到文件");
           }
+          const orderedPaths: string[] = [];
+          let stagedIdx = 0;
+          for (const item of pickedItems) {
+            if (item.kind === "file") {
+              const stagedPath = stagedPaths[stagedIdx++];
+              if (stagedPath) orderedPaths.push(stagedPath);
+            } else {
+              orderedPaths.push(item.path);
+            }
+          }
+          await offerFileTransferWithPaths(nid, targetNodeId, orderedPaths, sendSessionId);
           closeModal();
         } catch (err) {
           msg.className = "msg err";
