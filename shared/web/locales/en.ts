@@ -656,6 +656,7 @@ const enMessages: Record<string, string> = {
   "移除": "Remove",
   "请先选择文件": "Select files first",
   "正在准备文件…": "Preparing files…",
+  "正在通过当前传输通道发送文件": "Sending through the current transfer session",
   "文件发送请求已发出，等待对方接受": "File transfer request sent; waiting for recipient to accept",
   "取消文件传输": "Cancel file transfer",
   "确定取消这次文件传输？": "Cancel this file transfer?",

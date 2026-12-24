@@ -5065,14 +5065,21 @@ type FileTransferCompletion = {
   nid: string;
   incoming: boolean;
   peerNodeId: string;
-  transfer: FileTransfer;
+  sessionId: string;
+  transfers: FileTransfer[];
+  current: FileTransfer | null;
 };
 const fileTransferCompletions = new Map<string, FileTransferCompletion>();
+const fileTransferDismissedTransfers = new Set<string>();
 const fileTransferContinueBusy = new Set<string>();
 const fileTransferOpenDirBusy = new Set<string>();
 
 function fileTransferCompletionKey(nid: string, incoming: boolean, peerNodeId: string): string {
   return `${nid}|${incoming ? "in" : "out"}|${peerNodeId}`;
+}
+
+function fileTransferTransferKey(nid: string, id: string): string {
+  return `${nid}|${id}`;
 }
 
 function fileTransferPeerId(tr: FileTransfer, incoming: boolean): string {
@@ -5085,22 +5092,132 @@ function fileTransferSavedLocation(tr: FileTransfer): string {
   return String((tr.localPaths ?? []).find((p) => !!String(p || "").trim()) || "").trim();
 }
 
+function fileTransferLatestCompleted(session: FileTransferCompletion): FileTransfer | null {
+  return session.transfers.length ? session.transfers[session.transfers.length - 1] : null;
+}
+
+function fileTransferSessionFiles(session: FileTransferCompletion): Array<{ name: string; size: number }> {
+  const out: Array<{ name: string; size: number }> = [];
+  for (const tr of session.transfers) {
+    for (const f of tr.files ?? []) out.push({ name: f.name, size: f.size });
+  }
+  if (session.current) {
+    for (const f of session.current.files ?? []) out.push({ name: f.name, size: f.size });
+  }
+  return out;
+}
+
+function fileTransferHeartbeatById(nid: string, transferId: string): void {
+  if (!backend.fileTransferSessionHeartbeat || !nid || !transferId) return;
+  void backend.fileTransferSessionHeartbeat({ nid, transferId }).catch(() => {});
+}
+
+function heartbeatFileTransferSession(session: FileTransferCompletion): void {
+  if (!session.incoming) return;
+  const id = session.current?.id || fileTransferLatestCompleted(session)?.id || "";
+  fileTransferHeartbeatById(session.nid, id);
+}
+
+async function heartbeatFileTransferSessions(): Promise<void> {
+  for (const session of fileTransferCompletions.values()) {
+    if (!session.incoming) continue;
+    const id = session.current?.id || fileTransferLatestCompleted(session)?.id || "";
+    if (!id || !backend.fileTransferSessionHeartbeat) continue;
+    try { await backend.fileTransferSessionHeartbeat({ nid: session.nid, transferId: id }); } catch { /* best effort */ }
+  }
+}
+
 function updateFileTransferCompletion(nid: string, tr: FileTransfer, incoming: boolean): boolean {
   if (!tr.id) return false;
+  if (fileTransferDismissedTransfers.has(fileTransferTransferKey(nid, tr.id))) return false;
   const peerNodeId = fileTransferPeerId(tr, incoming);
   if (!peerNodeId) return false;
   const key = fileTransferCompletionKey(nid, incoming, peerNodeId);
+  const existing = fileTransferCompletions.get(key);
+  const explicitSession = String(tr.sessionId || "").trim();
+  const sameSession = !!existing && (
+    (explicitSession !== "" && explicitSession === existing.sessionId) ||
+    (!!existing.current && existing.current.id === tr.id) ||
+    existing.transfers.some((item) => item.id === tr.id)
+  );
+
   if (tr.status === "completed") {
-    const prev = fileTransferCompletions.get(key);
-    const nextTransfer: FileTransfer = { ...tr };
-    if (prev && JSON.stringify(prev.transfer) === JSON.stringify(nextTransfer)) return false;
-    fileTransferCompletions.set(key, { nid, incoming, peerNodeId, transfer: nextTransfer });
+    const copy: FileTransfer = { ...tr };
+    if (existing && sameSession) {
+      const idx = existing.transfers.findIndex((item) => item.id === tr.id);
+      let changed = false;
+      if (idx >= 0) {
+        if (JSON.stringify(existing.transfers[idx]) !== JSON.stringify(copy)) {
+          existing.transfers[idx] = copy;
+          changed = true;
+        }
+      } else {
+        existing.transfers.push(copy);
+        changed = true;
+      }
+      if (existing.current && existing.current.id === tr.id) {
+        existing.current = null;
+        changed = true;
+      }
+      if (changed && incoming) fileTransferHeartbeatById(nid, tr.id);
+      return changed;
+    }
+    const sessionId = explicitSession || tr.id;
+    fileTransferCompletions.set(key, {
+      nid,
+      incoming,
+      peerNodeId,
+      sessionId,
+      transfers: [copy],
+      current: null,
+    });
+    if (incoming) fileTransferHeartbeatById(nid, tr.id);
     return true;
   }
-  if (tr.status === "pending" || tr.status === "accepted" || tr.status === "transferring" || tr.status === "failed" || tr.status === "declined" || tr.status === "cancelled" || tr.status === "expired") {
-    return fileTransferCompletions.delete(key);
+
+  if (tr.status === "pending" || tr.status === "accepted" || tr.status === "transferring") {
+    if (!existing || !sameSession) return false;
+    if (incoming && tr.status === "pending") return false;
+    const copy: FileTransfer = { ...tr };
+    if (existing.current && JSON.stringify(existing.current) === JSON.stringify(copy)) return false;
+    existing.current = copy;
+    if (incoming && tr.status !== "pending") fileTransferHeartbeatById(nid, tr.id);
+    return true;
+  }
+
+  if (tr.status === "failed" || tr.status === "declined" || tr.status === "cancelled" || tr.status === "expired") {
+    if (existing && existing.current && existing.current.id === tr.id) {
+      existing.current = null;
+      return true;
+    }
   }
   return false;
+}
+
+function fileTransferTransferInOpenSession(nid: string, tr: FileTransfer, incoming: boolean): boolean {
+  const session = fileTransferCompletions.get(fileTransferCompletionKey(nid, incoming, fileTransferPeerId(tr, incoming)));
+  if (!session) return false;
+  if (session.current && session.current.id === tr.id) return true;
+  if (session.transfers.some((item) => item.id === tr.id)) return true;
+  const explicitSession = String(tr.sessionId || "").trim();
+  return explicitSession !== "" && explicitSession === session.sessionId &&
+    (tr.status === "pending" || tr.status === "accepted" || tr.status === "transferring");
+}
+
+function closeFileTransferSession(key: string): void {
+  const session = key ? fileTransferCompletions.get(key) : undefined;
+  if (!session) return;
+  for (const tr of session.transfers) fileTransferDismissedTransfers.add(fileTransferTransferKey(session.nid, tr.id));
+  if (session.current) {
+    fileTransferDismissedTransfers.add(fileTransferTransferKey(session.nid, session.current.id));
+    for (const tr of session.transfers) fileTransferDismissedTransfers.add(fileTransferTransferKey(session.nid, tr.id));
+  }
+  const lastId = session.current?.id || fileTransferLatestCompleted(session)?.id || "";
+  fileTransferCompletions.delete(key);
+  if (backend.fileTransferSessionClose && lastId) {
+    void backend.fileTransferSessionClose({ nid: session.nid, transferId: lastId }).catch(() => {});
+  }
+  syncFileTransferViews(session.nid);
 }
 
 function fileTransferCanOpenDirNow(): boolean {
@@ -5192,11 +5309,26 @@ function fileTransferFilesHTML(tr: FileTransfer): string {
 }
 
 function fileTransferFilesBriefHTML(tr: FileTransfer): string {
-  const files = tr.files ?? [];
+  return fileTransferFilesBriefFromList(tr.files ?? []);
+}
+
+function fileTransferFilesBriefFromList(files: Array<{ name: string; size: number }>): string {
   if (!files.length) return "0 个文件";
   const first = `<span data-i18n-ignore>${esc(files[0].name)}</span>`;
   if (files.length === 1) return first;
   return `${first} 等 ${files.length} 个文件`;
+}
+
+function fileTransferSessionFilesHTML(session: FileTransferCompletion): string {
+  const files = fileTransferSessionFiles(session);
+  if (!files.length) return "";
+  const max = 5;
+  const items = files.slice(0, max).map((f) =>
+    `<li><span class="ft-file-name" data-i18n-ignore title="${esc(f.name)}">${esc(f.name)}</span><span class="ft-file-size">${fmtBytes(f.size)}</span></li>`).join("");
+  const more = files.length > max
+    ? `<li class="ft-file-more">还有 ${files.length - max} 个文件</li>`
+    : "";
+  return `<ul class="file-transfer-files file-transfer-session-files">${items}${more}</ul>`;
 }
 
 function fileTransferItemActionsHTML(nid: string, tr: FileTransfer, incoming: boolean): string {
@@ -5282,6 +5414,7 @@ function fileTransferActiveBannerHTML(nid: string): string {
     `<span class="pending-request-actions"><button type="button" class="btn danger ghost sm" data-ft-cancel="${esc(id)}" data-ft-nid="${esc(nid)}">取消传输</button></span>`;
   for (const tr of resp.outgoing ?? []) {
     if (tr.status !== "pending" && tr.status !== "accepted" && tr.status !== "transferring") continue;
+    if (fileTransferTransferInOpenSession(nid, tr, false)) continue;
     const name = tr.receiverName || tr.receiverNodeId;
     let text = "正在发送";
     if (tr.status === "pending") text = `等待对方接受文件传输请求：${name}`;
@@ -5298,6 +5431,7 @@ function fileTransferActiveBannerHTML(nid: string): string {
   }
   for (const tr of resp.incoming ?? []) {
     if (tr.status !== "accepted" && tr.status !== "transferring") continue;
+    if (fileTransferTransferInOpenSession(nid, tr, true)) continue;
     const name = tr.senderName || tr.senderNodeId;
     const text = tr.status === "accepted"
       ? `已接受来自 ${name} 的文件传输，等待对方发送`
@@ -5318,42 +5452,89 @@ function fileTransferCompletionBannerHTML(nid: string): string {
   if (!backend.fileTransfers) return "";
   const entries = Array.from(fileTransferCompletions.values())
     .filter((item) => item.nid === nid)
-    .sort((a, b) => (b.transfer.createdAt - a.transfer.createdAt) || (b.transfer.id > a.transfer.id ? 1 : -1));
+    .sort((a, b) => {
+      const at = a.current?.createdAt ?? fileTransferLatestCompleted(a)?.createdAt ?? 0;
+      const bt = b.current?.createdAt ?? fileTransferLatestCompleted(b)?.createdAt ?? 0;
+      return bt - at;
+    });
   if (!entries.length) return "";
-  return entries.map((item) => {
-    const tr = item.transfer;
-    const key = fileTransferCompletionKey(nid, item.incoming, item.peerNodeId);
-    const peerName = item.incoming
-      ? (tr.senderName || fileTransferNodeDisplayName(nid, item.peerNodeId) || item.peerNodeId)
-      : (tr.receiverName || fileTransferNodeDisplayName(nid, item.peerNodeId) || item.peerNodeId);
+  return entries.map((session) => {
+    const key = fileTransferCompletionKey(nid, session.incoming, session.peerNodeId);
+    const latest = session.current || fileTransferLatestCompleted(session);
+    if (!latest) return "";
+    const peerName = session.incoming
+      ? (latest.senderName || fileTransferNodeDisplayName(nid, session.peerNodeId) || session.peerNodeId)
+      : (latest.receiverName || fileTransferNodeDisplayName(nid, session.peerNodeId) || session.peerNodeId);
+    const files = fileTransferSessionFiles(session);
+    const filesHTML = fileTransferSessionFilesHTML(session);
     const closeBtn = `<button type="button" class="btn ghost sm" data-ft-done-close="1" data-ft-done-key="${esc(key)}">关闭</button>`;
-    if (item.incoming) {
-      const location = fileTransferSavedLocation(tr);
+    const cancelBtn = session.current
+      ? `<button type="button" class="btn danger ghost sm" data-ft-cancel="${esc(session.current.id)}" data-ft-nid="${esc(nid)}">取消传输</button>`
+      : "";
+
+    if (session.incoming) {
+      if (session.current) {
+        const tr = session.current;
+        let text = "正在接收来自 " + peerName + " 的文件";
+        if (tr.status === "accepted") text = "已接受来自 " + peerName + " 的文件传输，等待对方发送";
+        return `<div class="pending-request-banner file-transfer-active-banner file-transfer-completion-banner file-transfer-completion-incoming">
+            <span class="pending-request-mark">⇄</span>
+            <span class="file-transfer-banner-main">
+              <span class="pending-request-text">${esc(text)}</span>
+              <span class="file-transfer-completion-meta">${fileTransferFilesBriefFromList(files)}</span>
+              ${filesHTML}
+              ${fileTransferProgressHTML(tr)}
+            </span>
+            <span class="pending-request-actions">${cancelBtn}</span>
+          </div>`;
+      }
+      const savedTransfer = fileTransferLatestCompleted(session);
+      const location = savedTransfer ? fileTransferSavedLocation(savedTransfer) : "";
       const canOpen = fileTransferCanOpenDirNow();
       const opening = fileTransferOpenDirBusy.has(key);
       return `<div class="pending-request-banner file-transfer-active-banner file-transfer-completion-banner file-transfer-completion-incoming${opening ? " is-busy" : ""}">
           <span class="pending-request-mark">✓</span>
           <span class="file-transfer-banner-main">
-            <span class="pending-request-text"><span>接收完成</span> · <b data-i18n-ignore>${esc(peerName)}</b> · ${fileTransferFilesBriefHTML(tr)}</span>
+            <span class="pending-request-text"><span>接收完成</span> · <b data-i18n-ignore>${esc(peerName)}</b> · ${fileTransferFilesBriefFromList(files)}</span>
+            ${filesHTML}
             ${location ? `<div class="file-transfer-paths file-transfer-completion-paths"><span>已保存到：</span><code title="${esc(location)}">${esc(location)}</code></div>` : ""}
           </span>
           <span class="pending-request-actions">
-            ${canOpen ? `<button type="button" class="btn sm" data-ft-open-dir="1" data-ft-done-key="${esc(key)}" ${opening ? "disabled" : ""}>${opening ? `${SPIN} <span>正在打开文件夹…</span>` : "<span>打开文件夹</span>"}</button>` : ""}
+            ${canOpen && savedTransfer ? `<button type="button" class="btn sm" data-ft-open-dir="1" data-ft-done-key="${esc(key)}" ${opening ? "disabled" : ""}>${opening ? `${SPIN} <span>正在打开文件夹…</span>` : "<span>打开文件夹</span>"}</button>` : ""}
             ${location ? `<button type="button" class="btn ghost sm" data-ft-copy-path="1" data-ft-done-key="${esc(key)}">复制路径</button>` : ""}
             ${closeBtn}
           </span>
         </div>`;
     }
-    const busyKey = `${nid}|${item.peerNodeId}`;
+
+    const busyKey = `${nid}|${session.peerNodeId}`;
     const busy = fileTransferContinueBusy.has(busyKey);
-    return `<div class="pending-request-banner file-transfer-active-banner file-transfer-completion-banner file-transfer-completion-outgoing${busy ? " is-busy" : ""}" data-ft-drop-zone="1" data-ft-drop-nid="${esc(nid)}" data-ft-drop-node="${esc(item.peerNodeId)}" data-ft-drop-key="${esc(key)}">
+    if (session.current) {
+      const tr = session.current;
+      let text = "正在发送给 " + peerName;
+      if (tr.status === "pending") text = "等待对方接受文件传输请求：" + peerName;
+      else if (tr.status === "accepted") text = "对方已接受，正在准备发送给 " + peerName;
+      return `<div class="pending-request-banner file-transfer-active-banner file-transfer-completion-banner file-transfer-completion-outgoing">
+          <span class="pending-request-mark">⇄</span>
+          <span class="file-transfer-banner-main">
+            <span class="pending-request-text">${esc(text)}</span>
+            <span class="file-transfer-completion-meta">${fileTransferFilesBriefFromList(files)}</span>
+            ${filesHTML}
+            ${fileTransferProgressHTML(tr)}
+          </span>
+          <span class="pending-request-actions">${cancelBtn}</span>
+        </div>`;
+    }
+    const totalBytes = session.transfers.reduce((sum, item) => sum + (Number(item.totalBytes) || 0), 0);
+    return `<div class="pending-request-banner file-transfer-active-banner file-transfer-completion-banner file-transfer-completion-outgoing${busy ? " is-busy" : ""}" data-ft-drop-zone="1" data-ft-drop-nid="${esc(nid)}" data-ft-drop-node="${esc(session.peerNodeId)}" data-ft-drop-key="${esc(key)}">
         <span class="pending-request-mark">✓</span>
         <span class="file-transfer-banner-main">
-          <span class="pending-request-text"><span>发送成功</span> · <b data-i18n-ignore>${esc(peerName)}</b> · ${fileTransferFilesBriefHTML(tr)}</span>
-          <span class="file-transfer-completion-meta"><span>${busy ? "正在准备文件…" : "拖入文件到此处可继续发送"}</span>${tr.totalBytes ? ` · ${fmtBytes(tr.totalBytes)}` : ""}</span>
+          <span class="pending-request-text"><span>发送成功</span> · <b data-i18n-ignore>${esc(peerName)}</b> · ${fileTransferFilesBriefFromList(files)}</span>
+          ${filesHTML}
+          <span class="file-transfer-completion-meta"><span>${busy ? "正在准备文件…" : "拖入文件到此处可继续发送"}</span>${totalBytes ? ` · ${fmtBytes(totalBytes)}` : ""}</span>
         </span>
         <span class="pending-request-actions">
-          <button type="button" class="btn sm" data-ft-continue="${esc(item.peerNodeId)}" data-ft-nid="${esc(nid)}" ${busy ? "disabled" : ""}>${busy ? `${SPIN} <span>正在准备文件…</span>` : "<span>继续发送</span>"}</button>
+          <button type="button" class="btn sm" data-ft-continue="${esc(session.peerNodeId)}" data-ft-nid="${esc(nid)}" data-ft-done-key="${esc(key)}" ${busy ? "disabled" : ""}>${busy ? `${SPIN} <span>正在准备文件…</span>` : "<span>继续发送</span>"}</button>
           ${closeBtn}
         </span>
       </div>`;
@@ -5595,17 +5776,20 @@ async function cancelFileTransferFromUI(nid: string, id: string, btn?: HTMLButto
   }
 }
 
-async function offerFileTransferWithPaths(nid: string, targetNodeId: string, paths: string[]): Promise<FileTransfer> {
+async function offerFileTransferWithPaths(nid: string, targetNodeId: string, paths: string[], sessionId?: string): Promise<FileTransfer> {
   if (!backend.offerFileTransfer) throw new Error("当前客户端不支持文件互传，请更新客户端");
   if (!paths.length) throw new Error("请先选择文件");
-  const offer = await backend.offerFileTransfer({ nid, targetNodeId, paths });
+  const params: { nid: string; targetNodeId: string; paths: string[]; sessionId?: string } = { nid, targetNodeId, paths };
+  const sid = String(sessionId || "").trim();
+  if (sid) params.sessionId = sid;
+  const offer = await backend.offerFileTransfer(params);
   if (offer) addFileTransferToCache(nid, offer);
-  toast("文件发送请求已发出，等待对方接受");
+  toast(sid ? "正在通过当前传输通道发送文件" : "文件发送请求已发出，等待对方接受");
   void refreshFileTransfersForNid(nid);
   return offer;
 }
 
-async function stageAndOfferFileTransfer(nid: string, targetNodeId: string, files: File[]): Promise<FileTransfer> {
+async function stageAndOfferFileTransfer(nid: string, targetNodeId: string, files: File[], sessionId?: string): Promise<FileTransfer> {
   if (!backend.stageFileTransferFiles || !backend.offerFileTransfer) {
     throw new Error("当前客户端不支持文件互传，请更新客户端");
   }
@@ -5614,10 +5798,10 @@ async function stageAndOfferFileTransfer(nid: string, targetNodeId: string, file
   const staged = await backend.stageFileTransferFiles(files);
   const paths = staged?.paths ?? [];
   if (!paths.length) throw new Error("没有收到文件");
-  return offerFileTransferWithPaths(nid, targetNodeId, paths);
+  return offerFileTransferWithPaths(nid, targetNodeId, paths, sessionId);
 }
 
-async function continueFileTransferFromDrop(nid: string, targetNodeId: string, files: File[]): Promise<void> {
+async function continueFileTransferFromDrop(nid: string, targetNodeId: string, files: File[], sessionId?: string): Promise<void> {
   if (!files.length) return;
   if (files.length > 64) {
     toast("一次最多发送 64 个文件", "err");
@@ -5628,7 +5812,7 @@ async function continueFileTransferFromDrop(nid: string, targetNodeId: string, f
   fileTransferContinueBusy.add(busyKey);
   syncFileTransferViews(nid);
   try {
-    await stageAndOfferFileTransfer(nid, targetNodeId, files);
+    await stageAndOfferFileTransfer(nid, targetNodeId, files, sessionId);
   } catch (err) {
     toast(`继续发送失败：${fileTransferErrText(err)}`, "err");
   } finally {
@@ -5637,11 +5821,12 @@ async function continueFileTransferFromDrop(nid: string, targetNodeId: string, f
   }
 }
 
-function openFileTransferSendModal(nid: string, targetNodeId: string): void {
+function openFileTransferSendModal(nid: string, targetNodeId: string, sessionId?: string): void {
   if (!backend.offerFileTransfer || !backend.stageFileTransferFiles) {
     toast("当前客户端不支持文件互传，请更新客户端", "err");
     return;
   }
+  const sendSessionId = String(sessionId || "").trim();
   const targetName = fileTransferNodeDisplayName(nid, targetNodeId);
   let pickedFiles: File[] = [];
   let pickedPaths: string[] = [];
@@ -5789,9 +5974,9 @@ function openFileTransferSendModal(nid: string, targetNodeId: string): void {
         try {
           if (pickedFiles.length) {
             msg.textContent = "正在准备文件…";
-            await stageAndOfferFileTransfer(nid, targetNodeId, pickedFiles);
+            await stageAndOfferFileTransfer(nid, targetNodeId, pickedFiles, sendSessionId);
           } else {
-            await offerFileTransferWithPaths(nid, targetNodeId, pickedPaths);
+            await offerFileTransferWithPaths(nid, targetNodeId, pickedPaths, sendSessionId);
           }
           closeModal();
         } catch (err) {
@@ -8265,23 +8450,20 @@ function bindNetworkDetailEvents() {
     if (ftContinueEl) {
       const nid = ftContinueEl.dataset.ftNid || detailNid || "";
       const nodeId = ftContinueEl.dataset.ftContinue || "";
-      if (nid && nodeId) openFileTransferSendModal(nid, nodeId);
+      const done = fileTransferCompletions.get(ftContinueEl.dataset.ftDoneKey || "");
+      if (nid && nodeId) openFileTransferSendModal(nid, nodeId, done?.sessionId || "");
       return;
     }
     const ftDoneCloseEl = target.closest<HTMLButtonElement>("[data-ft-done-close]");
     if (ftDoneCloseEl) {
-      const key = ftDoneCloseEl.dataset.ftDoneKey || "";
-      const done = key ? fileTransferCompletions.get(key) : undefined;
-      if (done) {
-        fileTransferCompletions.delete(key);
-        syncFileTransferViews(done.nid);
-      }
+      closeFileTransferSession(ftDoneCloseEl.dataset.ftDoneKey || "");
       return;
     }
     const ftCopyPathEl = target.closest<HTMLButtonElement>("[data-ft-copy-path]");
     if (ftCopyPathEl) {
       const done = fileTransferCompletions.get(ftCopyPathEl.dataset.ftDoneKey || "");
-      const location = done ? fileTransferSavedLocation(done.transfer) : "";
+      const savedTransfer = done ? fileTransferLatestCompleted(done) : null;
+      const location = savedTransfer ? fileTransferSavedLocation(savedTransfer) : "";
       if (location) await copyText(location, ftCopyPathEl);
       return;
     }
@@ -8289,12 +8471,13 @@ function bindNetworkDetailEvents() {
     if (ftOpenDirEl) {
       const key = ftOpenDirEl.dataset.ftDoneKey || "";
       const done = key ? fileTransferCompletions.get(key) : undefined;
-      if (!done || !done.incoming || !backend.openFileTransferDir) return;
+      const savedTransfer = done ? fileTransferLatestCompleted(done) : null;
+      if (!done || !done.incoming || !savedTransfer || !backend.openFileTransferDir) return;
       if (fileTransferOpenDirBusy.has(key)) return;
       fileTransferOpenDirBusy.add(key);
       if (detailNid === done.nid) renderNetworkDetail();
       try {
-        await backend.openFileTransferDir({ nid: done.nid, transferId: done.transfer.id });
+        await backend.openFileTransferDir({ nid: done.nid, transferId: savedTransfer.id });
         toast("已打开文件夹");
       } catch (err) {
         toast(`无法打开文件夹：${fileTransferErrText(err)}`, "err");
@@ -8489,7 +8672,8 @@ function bindNetworkDetailEvents() {
     zone.classList.remove("drag-over");
     const nid = zone.dataset.ftDropNid || "";
     const nodeId = zone.dataset.ftDropNode || "";
-    if (nid && nodeId && files.length) void continueFileTransferFromDrop(nid, nodeId, files);
+    const done = fileTransferCompletions.get(zone.dataset.ftDropKey || "");
+    if (nid && nodeId && files.length) void continueFileTransferFromDrop(nid, nodeId, files, done?.sessionId || "");
   });
   document.addEventListener("click", (e) => {
     if (!(e.target as HTMLElement).closest(".detail-more")) {
@@ -8945,6 +9129,9 @@ export async function init(b: Backend) {
   bindNetworkDetailEvents();
   bindEvents();
   if (backend.fileTransferConfig) void loadFileTransferConfig();
+  if (backend.fileTransferSessionHeartbeat) {
+    setInterval(() => { void heartbeatFileTransferSessions(); }, 15000);
+  }
   // Hide logout button on Desktop/Android (not needed without login)
   if (backend.hasDaemonControl) {
     document.documentElement.classList.add("wails-desktop", isWailsWindows() ? "wails-windows" : "wails-macos");

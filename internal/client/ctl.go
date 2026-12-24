@@ -197,6 +197,7 @@ type CtlReq struct {
 	TargetNodeID    string `json:"targetNodeId,omitempty"`
 	// Peer-to-peer file transfer fields.
 	TransferID string   `json:"transferId,omitempty"`
+	SessionID  string   `json:"sessionId,omitempty"`
 	Paths      []string `json:"paths,omitempty"`
 	Dir        string   `json:"dir,omitempty"`
 }
@@ -1263,12 +1264,17 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 	})
 
 	mux.HandleFunc("POST /ctl/file-transfers/offer", func(w http.ResponseWriter, r *http.Request) {
+		// macOS desktop staging and hashing large files can take longer than
+		// the ctl server's default 10s deadline.
+		rc := http.NewResponseController(w)
+		_ = rc.SetReadDeadline(time.Time{})
+		_ = rc.SetWriteDeadline(time.Time{})
 		var req CtlReq
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeCtlErr(w, 400, err)
 			return
 		}
-		resp, err := d.OfferFileTransfer(req.Nid, req.TargetNodeID, req.Paths)
+		resp, err := d.OfferFileTransfer(req.Nid, req.TargetNodeID, req.Paths, req.SessionID)
 		if err != nil {
 			writeCtlErr(w, 500, err)
 			return
@@ -1328,6 +1334,32 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 			return
 		}
 		writeCtlJSON(w, 200, resp)
+	})
+
+	mux.HandleFunc("POST /ctl/file-transfers/session/heartbeat", func(w http.ResponseWriter, r *http.Request) {
+		var req CtlReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.TouchFileTransferSession(req.Nid, req.TransferID); err != nil {
+			writeCtlErr(w, 404, err)
+			return
+		}
+		w.WriteHeader(204)
+	})
+
+	mux.HandleFunc("POST /ctl/file-transfers/session/close", func(w http.ResponseWriter, r *http.Request) {
+		var req CtlReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.CloseFileTransferSession(req.Nid, req.TransferID); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		w.WriteHeader(204)
 	})
 
 	mux.HandleFunc("GET /ctl/screen-share", func(w http.ResponseWriter, r *http.Request) {

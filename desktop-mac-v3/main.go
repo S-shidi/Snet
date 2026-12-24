@@ -39,6 +39,12 @@ func main() {
 	defer release()
 	initLogging()
 	log.Printf("Snet: starting")
+	cleanupFileHelper, err := startFileHelper()
+	if err != nil {
+		log.Printf("Snet: file helper unavailable: %v", err)
+	} else {
+		defer cleanupFileHelper()
+	}
 	svc := &SnetService{}
 	app := application.New(application.Options{
 		Name:        "Snet",

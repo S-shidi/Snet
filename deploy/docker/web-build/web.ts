@@ -256,7 +256,7 @@ const backend: Backend = {
     }
     return JSON.parse(text || "{}");
   },
-  async offerFileTransfer(params: { nid: string; targetNodeId: string; paths: string[] }): Promise<FileTransfer> {
+  async offerFileTransfer(params: { nid: string; targetNodeId: string; paths: string[]; sessionId?: string }): Promise<FileTransfer> {
     return api("/file-transfers/offer", jsonPost("/file-transfers/offer", params));
   },
   async acceptFileTransfer(params: { nid: string; transferId: string }): Promise<FileTransfer> {
@@ -270,6 +270,12 @@ const backend: Backend = {
   },
   async sendFileTransfer(params: { nid: string; transferId: string }): Promise<FileTransfer> {
     return api("/file-transfers/send", jsonPost("/file-transfers/send", params));
+  },
+  async fileTransferSessionHeartbeat(params: { nid: string; transferId: string }): Promise<void> {
+    await api("/file-transfers/session/heartbeat", jsonPost("/file-transfers/session/heartbeat", params));
+  },
+  async fileTransferSessionClose(params: { nid: string; transferId: string }): Promise<void> {
+    await api("/file-transfers/session/close", jsonPost("/file-transfers/session/close", params));
   },
   async fileTransferConfig(): Promise<FileTransferConfig> {
     return api("/file-transfers/config");

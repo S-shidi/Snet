@@ -16,10 +16,13 @@
 - 网络详情页的成员卡片或成员信息弹窗提供「发送文件」入口；只有在线且声明了 `file-transfer` 能力的成员可接收。
 - 网络详情页的「文件互传」入口打开传输中心，可查看收发记录、进度与保存路径。
 - 默认保存目录为系统 `Downloads`（不可写时回退到 daemon 配置目录下的 `downloads`）；接收文件的保存目录在「设置 → 文件互传」中配置，留空恢复默认目录。自定义值保存在客户端配置字段 `fileTransferDir` 中。
-- 传输完成提示条会持续显示本次会话中最近一次成功结果，不随服务端临时终态记录清理或轮询消失，用户可手动关闭；同一对端的后续传输会替换旧提示，刷新页面不会恢复。发送成功提示条支持点击「继续发送」打开选择文件弹窗，也可直接拖入文件向同一接收方再次发起传输。
+- 传输完成提示条会持续显示本次会话中累计成功结果，不随服务端临时终态记录清理或轮询消失，用户可手动关闭；已关闭的 transfer 在当前页面会话内会记录为忽略状态，不会因终态记录保留而重新出现。刷新页面不会恢复旧提示。
+- 首次传输仍需接收方显式「接受」。接受并完成后，只要接收端完成提示条保持打开，前端会持续为本次会话发送心跳，daemon 在 2 分钟 TTL 内保持该 `(网络, 发送方, 会话)` 的本地接收授权；发送端从同一提示条点击「继续发送」或拖入文件时携带同一 `sessionId`，接收端 daemon 自动接受并建立接收监听，不再次弹出审批提示，双方同一提示条累计展示会话内全部文件与进度。
+- 任一方关闭提示条或心跳超时后会话授权失效：接收端立即撤销本地授权，发送端停止携带该 `sessionId`；另一方已打开的提示条保留最后结果，下一次发送重新经过接收方确认。
 - 发送文件弹窗与发送完成提示条均支持拖拽文件上传；弹窗内拖入文件后会直接暂存并作为 offer 发送，一次最多 64 个文件。
 - 接收完成提示条会显示保存位置：桌面端与本机可访问图形界面的 Web 支持一键「打开文件夹」；无法原生打开宿主目录的平台（Docker / 远程 Web / Android 等）隐藏该按钮并降级为显示和复制路径。
-- Web / Docker / Android WebView 通过 `POST /ctl/file-transfers/stage` 把浏览器选择或拖入的文件暂存到 daemon 临时目录，再以本地路径发起 offer；暂存文件两小时后自动清理。macOS 桌面端使用原生文件/文件夹选择框直接取得本地路径。
+- Web / Docker / Android WebView 通过 `POST /ctl/file-transfers/stage` 把浏览器选择或拖入的文件暂存到 daemon 临时目录，再以本地路径发起 offer；暂存文件两小时后自动清理。
+- macOS 桌面端：原生文件选择使用 `POSIX path of` 返回 POSIX 路径；由于 root LaunchDaemon 受 macOS TCC 限制无法直接读写用户的 Downloads/Desktop 等目录，桌面 App 在用户态启动本机 Unix socket 文件助手：发送时由用户态读取选中文件并流式转交 daemon 暂存；接收时 daemon 先落到自身暂存目录并完成校验，再交由文件助手原子写入目标保存目录。daemon 直接可写的目录仍走直接路径。
 - Docker Web 的 `/ctl/` 反向代理已关闭请求体大小限制并延长代理超时，以支持大文件暂存上传。
 - 发送端界面在收到接收方「已接受」状态后自动调用 `/ctl/file-transfers/send` 开始实际传输，并轮询进度直到终态。
 - `GET /ctl/file-transfers/config` 返回 `canOpenDir` 能力字段：macOS 使用 `open`、Windows 使用 `explorer`、有图形会话与 `xdg-open` 的 Linux 使用 `xdg-open`；容器环境、无桌面 Linux 与 Android 返回不支持。
@@ -41,6 +44,8 @@
 | `POST` | `/ctl/file-transfers/decline` | 接收方拒绝待处理请求 |
 | `POST` | `/ctl/file-transfers/cancel` | 发送方或接收方取消非终态传输 |
 | `POST` | `/ctl/file-transfers/send` | 发送方在请求被接受后开始通过隧道发送文件 |
+| `POST` | `/ctl/file-transfers/session/heartbeat` | 接收端完成提示条保持打开时续期持续发送会话授权，`{"nid":"...","transferId":"..."}` |
+| `POST` | `/ctl/file-transfers/session/close` | 关闭完成提示条时撤销持续发送会话授权，`{"nid":"...","transferId":"..."}` |
 
 ## 平台支持
 
@@ -48,7 +53,7 @@
 
 ## 协议
 
-共享协议定义在 `shared/protocol/filetransfer.go`，包括能力/状态常量、文件元数据（含 SHA-256）、offer/accept/update 请求响应以及本机进度字段。服务端对应接口为：
+共享协议定义在 `shared/protocol/filetransfer.go`，包括能力/状态常量、文件元数据（含 SHA-256）、可选持续会话字段 `sessionId`、offer/accept/update 请求响应以及本机进度字段。服务端仅透传并校验 `sessionId` 的长度/格式，是否自动接受由接收端 daemon 本地授权决定。服务端对应接口为：
 
 - `GET/POST /api/v1/networks/{nid}/file-transfers`
 - `GET /api/v1/networks/{nid}/file-transfers/{transferID}`

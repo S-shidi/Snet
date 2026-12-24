@@ -431,6 +431,9 @@ func TestFileTransferDirConfig(t *testing.T) {
 	if _, err := d.SetFileTransferDir(blocker); err == nil {
 		t.Fatal("expected error for non-directory save path")
 	}
+	if _, err := d.SetFileTransferDir("alias Macintosh HD:Users:shidi:Downloads:"); err == nil {
+		t.Fatal("expected error for AppleScript alias directory")
+	}
 	custom := filepath.Join(t.TempDir(), "nested", "receive")
 	updated, err := d.SetFileTransferDir(custom)
 	if err != nil {
@@ -515,5 +518,286 @@ func TestFileTransferOpenDirValidatesLocalCompletedReceive(t *testing.T) {
 	fileTransferCanOpenDir = func() bool { return true }
 	if cfg := d.FileTransferConfig(); !cfg.CanOpenDir {
 		t.Fatalf("config canOpenDir = false when probe enabled: %+v", cfg)
+	}
+}
+
+type fakeMultiFileTransferServer struct {
+	mu        sync.Mutex
+	transfers map[string]*protocol.FileTransfer
+	order     []string
+}
+
+func (f *fakeMultiFileTransferServer) view(tr *protocol.FileTransfer) protocol.FileTransfer {
+	out := *tr
+	out.Files = append([]protocol.FileTransferFile(nil), tr.Files...)
+	if out.Status != protocol.FileTransferAccepted && out.Status != protocol.FileTransferTransferring {
+		out.Port = 0
+		out.Token = ""
+	}
+	if out.Status == protocol.FileTransferCompleted || out.Status == protocol.FileTransferFailed || out.Status == protocol.FileTransferCancelled {
+		out.Port = 0
+		out.Token = ""
+	}
+	return out
+}
+
+func (f *fakeMultiFileTransferServer) handler(nodeForToken map[string]string) http.Handler {
+	mux := http.NewServeMux()
+	nid := "nid"
+	base := "/api/v1/networks/" + nid + "/file-transfers"
+	writeJSON := func(w http.ResponseWriter, v any) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	callerOf := func(r *http.Request) string {
+		auth := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		return nodeForToken[auth]
+	}
+	mux.HandleFunc("POST "+base, func(w http.ResponseWriter, r *http.Request) {
+		var req protocol.FileTransferOfferReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		var total int64
+		for _, file := range req.Files {
+			total += file.Size
+		}
+		f.mu.Lock()
+		id := fmt.Sprintf("ft_multi_%d", len(f.order)+1)
+		tr := &protocol.FileTransfer{
+			ID:             id,
+			NetworkID:      nid,
+			SessionID:      req.SessionID,
+			SenderNodeID:   "send",
+			ReceiverNodeID: req.TargetNodeID,
+			Files:          append([]protocol.FileTransferFile(nil), req.Files...),
+			TotalBytes:     total,
+			Status:         protocol.FileTransferPending,
+			CreatedAt:      time.Now().Unix() + int64(len(f.order)),
+			UpdatedAt:      time.Now().Unix(),
+			ExpiresAt:      time.Now().Add(2 * time.Minute).Unix(),
+		}
+		f.transfers[id] = tr
+		f.order = append(f.order, id)
+		view := f.view(tr)
+		f.mu.Unlock()
+		writeJSON(w, view)
+	})
+	mux.HandleFunc("GET "+base, func(w http.ResponseWriter, r *http.Request) {
+		caller := callerOf(r)
+		f.mu.Lock()
+		resp := protocol.FileTransferListResp{Incoming: []protocol.FileTransfer{}, Outgoing: []protocol.FileTransfer{}}
+		for _, id := range f.order {
+			tr := f.transfers[id]
+			if tr.ReceiverNodeID == caller {
+				resp.Incoming = append(resp.Incoming, f.view(tr))
+			}
+			if tr.SenderNodeID == caller {
+				resp.Outgoing = append(resp.Outgoing, f.view(tr))
+			}
+		}
+		f.mu.Unlock()
+		writeJSON(w, resp)
+	})
+	mux.HandleFunc("GET "+base+"/{id}", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		tr := f.transfers[r.PathValue("id")]
+		if tr == nil {
+			f.mu.Unlock()
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		view := f.view(tr)
+		f.mu.Unlock()
+		writeJSON(w, protocol.FileTransferStateResp{Transfer: &view})
+	})
+	mux.HandleFunc("POST "+base+"/{id}/accept", func(w http.ResponseWriter, r *http.Request) {
+		var req protocol.FileTransferAcceptReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		f.mu.Lock()
+		tr := f.transfers[r.PathValue("id")]
+		if tr == nil || tr.Status != protocol.FileTransferPending {
+			f.mu.Unlock()
+			http.Error(w, "not pending", http.StatusConflict)
+			return
+		}
+		tr.Status = protocol.FileTransferAccepted
+		tr.Port = req.Port
+		tr.Token = req.Token
+		view := f.view(tr)
+		f.mu.Unlock()
+		writeJSON(w, view)
+	})
+	mux.HandleFunc("POST "+base+"/{id}/status", func(w http.ResponseWriter, r *http.Request) {
+		var req protocol.FileTransferUpdateReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		f.mu.Lock()
+		tr := f.transfers[r.PathValue("id")]
+		if tr == nil {
+			f.mu.Unlock()
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		tr.Status = req.Status
+		tr.Reason = req.Reason
+		tr.UpdatedAt = time.Now().Unix()
+		view := f.view(tr)
+		f.mu.Unlock()
+		writeJSON(w, view)
+	})
+	mux.HandleFunc("POST "+base+"/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		if tr := f.transfers[r.PathValue("id")]; tr != nil {
+			tr.Status = protocol.FileTransferCancelled
+		}
+		f.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /api/v1/networks/"+nid+"/peers", func(w http.ResponseWriter, r *http.Request) {
+		caller := callerOf(r)
+		writeJSON(w, protocol.PeersResp{
+			Self:  &protocol.Node{ID: caller, IP: "127.0.0.1"},
+			Peers: []protocol.Node{{ID: "recv", IP: "127.0.0.1"}, {ID: "send", IP: "127.0.0.1"}},
+		})
+	})
+	return mux
+}
+
+func TestFileTransferContinuousSessionAutoAcceptAndClose(t *testing.T) {
+	fake := &fakeMultiFileTransferServer{transfers: make(map[string]*protocol.FileTransfer)}
+	srv := httptest.NewServer(fake.handler(map[string]string{"stok": "send", "rtok": "recv"}))
+	defer srv.Close()
+	sender, recv, recvDir := newFileTransferTestDaemons(t, nil, srv.URL)
+	srcDir := t.TempDir()
+
+	waitFile := func(name string, want []byte) {
+		t.Helper()
+		deadline := time.Now().Add(8 * time.Second)
+		path := filepath.Join(recvDir, name)
+		for {
+			got, err := os.ReadFile(path)
+			if err == nil && string(got) == string(want) {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("file %s did not arrive: %v", name, err)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	waitStatus := func(id, status string) {
+		t.Helper()
+		deadline := time.Now().Add(8 * time.Second)
+		for {
+			fake.mu.Lock()
+			tr := fake.transfers[id]
+			got := ""
+			if tr != nil {
+				got = tr.Status
+			}
+			fake.mu.Unlock()
+			if got == status {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("transfer %s status = %q, want %q", id, got, status)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	runSenderSend := func(id string) {
+		t.Helper()
+		for attempt := 0; attempt < 20; attempt++ {
+			if _, err := sender.StartFileTransfer("nid", id); err == nil {
+				return
+			}
+			time.Sleep(30 * time.Millisecond)
+		}
+		t.Fatalf("start send %s failed", id)
+	}
+
+	// First explicit accept establishes the session.
+	src1 := filepath.Join(srcDir, "first.txt")
+	payload1 := []byte("first continuous file")
+	if err := os.WriteFile(src1, payload1, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	offer1, err := sender.OfferFileTransfer("nid", "recv", []string{src1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := recv.AcceptFileTransfer("nid", offer1.ID); err != nil {
+		t.Fatal(err)
+	}
+	runSenderSend(offer1.ID)
+	waitStatus(offer1.ID, protocol.FileTransferCompleted)
+	waitFile("first.txt", payload1)
+	if err := recv.TouchFileTransferSession("nid", offer1.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// A continuation carrying the session ID is auto-accepted by the receiver.
+	src2 := filepath.Join(srcDir, "second.txt")
+	payload2 := []byte("second continuous file")
+	if err := os.WriteFile(src2, payload2, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	offer2, err := sender.OfferFileTransfer("nid", "recv", []string{src2}, offer1.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if offer2.SessionID != offer1.ID {
+		t.Fatalf("continuation session = %q, want %q", offer2.SessionID, offer1.ID)
+	}
+	list, err := recv.ListFileTransfers("nid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundAccepted := false
+	for _, tr := range list.Incoming {
+		if tr.ID == offer2.ID && tr.Status == protocol.FileTransferAccepted && tr.Port != 0 && tr.Token != "" {
+			foundAccepted = true
+		}
+	}
+	if !foundAccepted {
+		t.Fatalf("continuation was not auto-accepted: %+v", list.Incoming)
+	}
+	runSenderSend(offer2.ID)
+	waitStatus(offer2.ID, protocol.FileTransferCompleted)
+	waitFile("second.txt", payload2)
+
+	// Closing the receiver prompt revokes the grant; the next offer waits for
+	// explicit approval again.
+	if err := recv.CloseFileTransferSession("nid", offer2.ID); err != nil {
+		t.Fatal(err)
+	}
+	src3 := filepath.Join(srcDir, "third.txt")
+	payload3 := []byte("third requires approval")
+	if err := os.WriteFile(src3, payload3, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	offer3, err := sender.OfferFileTransfer("nid", "recv", []string{src3}, offer1.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err = recv.ListFileTransfers("nid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundPending := false
+	for _, tr := range list.Incoming {
+		if tr.ID == offer3.ID && tr.Status == protocol.FileTransferPending {
+			foundPending = true
+		}
+	}
+	if !foundPending {
+		t.Fatalf("closed session should require approval: %+v", list.Incoming)
 	}
 }

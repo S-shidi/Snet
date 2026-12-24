@@ -28,6 +28,8 @@ type fileTransferItem struct {
 	id          string
 	nid         string
 	outgoing    bool
+	peerNodeID  string
+	sessionID   string
 	localPaths  []string
 	files       []protocol.FileTransferFile
 	total       int64
@@ -43,13 +45,75 @@ type fileTransferItem struct {
 	conn        net.Conn
 }
 
-type fileTransferManager struct {
-	mu    sync.Mutex
-	items map[string]*fileTransferItem
+type fileTransferGrant struct {
+	nid       string
+	senderID  string
+	sessionID string
+	expiresAt time.Time
 }
 
+type fileTransferManager struct {
+	mu     sync.Mutex
+	items  map[string]*fileTransferItem
+	grants map[string]*fileTransferGrant
+}
+
+const fileTransferSessionGrantTTL = 2 * time.Minute
+
 func newFileTransferManager() *fileTransferManager {
-	return &fileTransferManager{items: make(map[string]*fileTransferItem)}
+	return &fileTransferManager{
+		items:  make(map[string]*fileTransferItem),
+		grants: make(map[string]*fileTransferGrant),
+	}
+}
+
+func fileTransferGrantKey(nid, senderID, sessionID string) string {
+	return nid + "|" + senderID + "|" + sessionID
+}
+
+func (m *fileTransferManager) touchGrantLocked(nid, senderID, sessionID string, now time.Time) {
+	if nid == "" || senderID == "" || sessionID == "" {
+		return
+	}
+	m.grants[fileTransferGrantKey(nid, senderID, sessionID)] = &fileTransferGrant{
+		nid: nid, senderID: senderID, sessionID: sessionID,
+		expiresAt: now.Add(fileTransferSessionGrantTTL),
+	}
+}
+
+func (m *fileTransferManager) removeGrantLocked(nid, senderID, sessionID string) {
+	if nid == "" || sessionID == "" {
+		return
+	}
+	if senderID != "" {
+		delete(m.grants, fileTransferGrantKey(nid, senderID, sessionID))
+		return
+	}
+	prefix := nid + "|"
+	suffix := "|" + sessionID
+	for key := range m.grants {
+		if strings.HasPrefix(key, prefix) && strings.HasSuffix(key, suffix) {
+			delete(m.grants, key)
+		}
+	}
+}
+
+func (m *fileTransferManager) grantValid(nid, senderID, sessionID string) bool {
+	if nid == "" || senderID == "" || sessionID == "" {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := fileTransferGrantKey(nid, senderID, sessionID)
+	g := m.grants[key]
+	if g == nil {
+		return false
+	}
+	if !time.Now().Before(g.expiresAt) {
+		delete(m.grants, key)
+		return false
+	}
+	return true
 }
 
 func (m *fileTransferManager) get(id string) *fileTransferItem {
@@ -100,6 +164,7 @@ func (m *fileTransferManager) closeAll() {
 	for _, it := range m.items {
 		items = append(items, it)
 	}
+	m.grants = make(map[string]*fileTransferGrant)
 	m.mu.Unlock()
 	for _, it := range items {
 		m.stop(it.id)
@@ -256,32 +321,58 @@ func (d *Daemon) FileTransferConfig() FileTransferConfig {
 	return FileTransferConfig{Dir: dir, Custom: custom != "", DefaultDir: def, CanOpenDir: fileTransferCanOpenDir()}
 }
 
+func (d *Daemon) prepareDirectFileTransferSaveDir(dir string) error {
+	if st, err := os.Stat(dir); err == nil {
+		if !st.IsDir() {
+			return fmt.Errorf("保存目录不是文件夹：%s", dir)
+		}
+	} else if os.IsNotExist(err) {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return fmt.Errorf("无法创建保存目录：%w", err)
+		}
+	} else {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".snet-write-*")
+	if err != nil {
+		return fmt.Errorf("保存目录不可写：%w", err)
+	}
+	name := f.Name()
+	_ = f.Close()
+	_ = os.Remove(name)
+	return nil
+}
+
+func (d *Daemon) ensureWritableFileTransferDir(dir string) error {
+	err := d.prepareDirectFileTransferSaveDir(dir)
+	if err == nil {
+		return nil
+	}
+	if herr := d.prepareFileTransferDirViaDesktop(dir); herr == nil {
+		return nil
+	}
+	return err
+}
+
 func (d *Daemon) SetFileTransferDir(dir string) (FileTransferConfig, error) {
 	dir = strings.TrimSpace(dir)
 	if dir != "" {
+		if strings.HasPrefix(strings.ToLower(dir), "alias ") || strings.Contains(dir, "\r") || strings.Contains(dir, "\n") {
+			return FileTransferConfig{}, errors.New("无效的保存目录路径，请重新选择文件夹")
+		}
+		if strings.HasPrefix(dir, "~/") {
+			if home, err := os.UserHomeDir(); err == nil && home != "" {
+				dir = filepath.Join(home, dir[2:])
+			}
+		}
 		abs, err := filepath.Abs(dir)
 		if err != nil {
 			return FileTransferConfig{}, err
 		}
 		dir = abs
-		if st, err := os.Stat(dir); err == nil {
-			if !st.IsDir() {
-				return FileTransferConfig{}, fmt.Errorf("保存目录不是文件夹：%s", dir)
-			}
-		} else if os.IsNotExist(err) {
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				return FileTransferConfig{}, fmt.Errorf("无法创建保存目录：%w", err)
-			}
-		} else {
+		if err := d.ensureWritableFileTransferDir(dir); err != nil {
 			return FileTransferConfig{}, err
 		}
-		f, err := os.CreateTemp(dir, ".snet-write-*")
-		if err != nil {
-			return FileTransferConfig{}, fmt.Errorf("保存目录不可写：%w", err)
-		}
-		name := f.Name()
-		_ = f.Close()
-		_ = os.Remove(name)
 	}
 	d.mu.Lock()
 	d.cfg.FileTransferDir = dir
@@ -443,7 +534,7 @@ func (d *Daemon) StageFileTransferFile(r io.Reader, filename string) (string, in
 	return path, n, nil
 }
 
-func (d *Daemon) OfferFileTransfer(nid, targetNodeID string, paths []string) (protocol.FileTransfer, error) {
+func (d *Daemon) OfferFileTransfer(nid, targetNodeID string, paths []string, sessionID ...string) (protocol.FileTransfer, error) {
 	snap, err := d.networkAPISnapshotContext(nil, nid)
 	if err != nil {
 		return protocol.FileTransfer{}, err
@@ -452,7 +543,15 @@ func (d *Daemon) OfferFileTransfer(nid, targetNodeID string, paths []string) (pr
 	if targetNodeID == "" {
 		return protocol.FileTransfer{}, errors.New("请选择接收设备")
 	}
+	sid := ""
+	if len(sessionID) > 0 {
+		sid = strings.TrimSpace(sessionID[0])
+	}
 	paths = normalizePaths(paths)
+	paths, err = d.stageFileTransferPathsForSend(paths)
+	if err != nil {
+		return protocol.FileTransfer{}, err
+	}
 	files, total, err := d.buildFileTransferFiles(paths)
 	if err != nil {
 		return protocol.FileTransfer{}, err
@@ -460,6 +559,7 @@ func (d *Daemon) OfferFileTransfer(nid, targetNodeID string, paths []string) (pr
 	tr, err := snap.api.CreateFileTransfer(nid, snap.token, protocol.FileTransferOfferReq{
 		TargetNodeID: targetNodeID,
 		Files:        files,
+		SessionID:    sid,
 	})
 	if err != nil {
 		return protocol.FileTransfer{}, err
@@ -471,6 +571,11 @@ func (d *Daemon) OfferFileTransfer(nid, targetNodeID string, paths []string) (pr
 	it.total = total
 	it.status = tr.Status
 	it.errMsg = ""
+	it.peerNodeID = targetNodeID
+	it.sessionID = tr.SessionID
+	if it.sessionID == "" {
+		it.sessionID = tr.ID
+	}
 	d.fileTransfers.mu.Unlock()
 	d.fileTransfers.applyLocal(&tr)
 	return tr, nil
@@ -487,6 +592,12 @@ func (d *Daemon) ListFileTransfers(nid string) (protocol.FileTransferListResp, e
 	}
 	for i := range resp.Incoming {
 		tr := &resp.Incoming[i]
+		if tr.Status == protocol.FileTransferPending && tr.SessionID != "" &&
+			d.fileTransfers.grantValid(nid, tr.SenderNodeID, tr.SessionID) {
+			if accepted, aerr := d.acceptFileTransferSnapshot(snap, *tr); aerr == nil {
+				*tr = accepted
+			}
+		}
 		if tr.Status == protocol.FileTransferDeclined || tr.Status == protocol.FileTransferCancelled || tr.Status == protocol.FileTransferExpired || tr.Status == protocol.FileTransferFailed {
 			d.fileTransfers.stop(tr.ID)
 		}
@@ -532,7 +643,14 @@ func (d *Daemon) AcceptFileTransfer(nid, id string) (protocol.FileTransfer, erro
 	if state.Transfer == nil {
 		return protocol.FileTransfer{}, errors.New("文件传输不存在")
 	}
-	tr := *state.Transfer
+	return d.acceptFileTransferSnapshot(snap, *state.Transfer)
+}
+
+func (d *Daemon) acceptFileTransferSnapshot(snap networkAPISnapshot, tr protocol.FileTransfer) (protocol.FileTransfer, error) {
+	id := strings.TrimSpace(tr.ID)
+	if id == "" {
+		return protocol.FileTransfer{}, errors.New("文件传输不存在")
+	}
 	if snap.nodeID != "" && tr.ReceiverNodeID != snap.nodeID {
 		return protocol.FileTransfer{}, errors.New("只有接收方可以接受该文件传输")
 	}
@@ -540,6 +658,7 @@ func (d *Daemon) AcceptFileTransfer(nid, id string) (protocol.FileTransfer, erro
 		return protocol.FileTransfer{}, fmt.Errorf("文件传输状态为 %s，无法接受", tr.Status)
 	}
 
+	nid := tr.NetworkID
 	d.mu.RLock()
 	ip := ""
 	if nc := d.cfg.Networks[nid]; nc != nil {
@@ -562,7 +681,7 @@ func (d *Daemon) AcceptFileTransfer(nid, id string) (protocol.FileTransfer, erro
 	}
 	token := hex.EncodeToString(raw[:])
 	saveDir := d.fileTransferBaseDir()
-	if err := os.MkdirAll(saveDir, 0o755); err != nil {
+	if err := d.ensureWritableFileTransferDir(saveDir); err != nil {
 		_ = ln.Close()
 		return protocol.FileTransfer{}, fmt.Errorf("无法创建保存目录：%w", err)
 	}
@@ -576,8 +695,14 @@ func (d *Daemon) AcceptFileTransfer(nid, id string) (protocol.FileTransfer, erro
 	ctx, cancel := context.WithCancel(d.ctx)
 	d.fileTransfers.stop(id)
 	it := d.fileTransfers.ensure(id, nid, false)
+	sessionID := accepted.SessionID
+	if sessionID == "" {
+		sessionID = id
+	}
 	d.fileTransfers.mu.Lock()
 	it.outgoing = false
+	it.peerNodeID = tr.SenderNodeID
+	it.sessionID = sessionID
 	it.files = append([]protocol.FileTransferFile(nil), tr.Files...)
 	it.total = tr.TotalBytes
 	it.bytesDone = 0
@@ -594,6 +719,52 @@ func (d *Daemon) AcceptFileTransfer(nid, id string) (protocol.FileTransfer, erro
 	go d.serveFileTransferListener(ctx, snap, it, ln, token, tr)
 	d.fileTransfers.applyLocal(&accepted)
 	return accepted, nil
+}
+
+// TouchFileTransferSession keeps a receiver-side continuous-send grant alive
+// while the receiving UI's completion prompt remains open.
+func (d *Daemon) TouchFileTransferSession(nid, id string) error {
+	nid = strings.TrimSpace(nid)
+	id = strings.TrimSpace(id)
+	it := d.fileTransfers.get(id)
+	if it == nil || it.outgoing || it.nid != nid {
+		return errors.New("文件传输会话不存在")
+	}
+	d.fileTransfers.mu.Lock()
+	status := it.status
+	senderID := it.peerNodeID
+	sessionID := it.sessionID
+	if sessionID == "" {
+		sessionID = it.id
+	}
+	if status == protocol.FileTransferAccepted || status == protocol.FileTransferTransferring || status == protocol.FileTransferCompleted {
+		d.fileTransfers.touchGrantLocked(nid, senderID, sessionID, time.Now())
+	}
+	d.fileTransfers.mu.Unlock()
+	return nil
+}
+
+// CloseFileTransferSession revokes a continuous-send grant when the receiver
+// closes its completion prompt.
+func (d *Daemon) CloseFileTransferSession(nid, id string) error {
+	nid = strings.TrimSpace(nid)
+	id = strings.TrimSpace(id)
+	it := d.fileTransfers.get(id)
+	if it == nil || it.nid != nid {
+		return nil
+	}
+	d.fileTransfers.mu.Lock()
+	sessionID := it.sessionID
+	if sessionID == "" {
+		sessionID = it.id
+	}
+	senderID := ""
+	if !it.outgoing {
+		senderID = it.peerNodeID
+	}
+	d.fileTransfers.removeGrantLocked(nid, senderID, sessionID)
+	d.fileTransfers.mu.Unlock()
+	return nil
 }
 
 func writeFileTransferHTTP(conn net.Conn, status int, body string) {
@@ -755,12 +926,29 @@ func (d *Daemon) handleFileTransferConn(ctx context.Context, snap networkAPISnap
 	if saveDir == "" {
 		saveDir = d.fileTransferBaseDir()
 	}
-	if err := os.MkdirAll(saveDir, 0o755); err != nil {
-		d.failFileTransfer(snap, it, "无法创建保存目录", err.Error())
-		writeFileTransferHTTP(conn, http.StatusInternalServerError, "save dir unavailable")
-		return false
+	useDesktopHelper := false
+	directErr := d.prepareDirectFileTransferSaveDir(saveDir)
+	if directErr != nil {
+		if helperErr := d.prepareFileTransferDirViaDesktop(saveDir); helperErr == nil {
+			useDesktopHelper = true
+		} else {
+			d.failFileTransfer(snap, it, "无法创建保存目录", directErr.Error())
+			writeFileTransferHTTP(conn, http.StatusInternalServerError, "save dir unavailable")
+			return false
+		}
 	}
-	tmpDir, err := os.MkdirTemp(saveDir, ".snet-ft-")
+	var tmpDir string
+	if useDesktopHelper {
+		root := d.fileTransferStagingRoot()
+		if merr := os.MkdirAll(root, 0o700); merr != nil {
+			d.failFileTransfer(snap, it, "无法创建临时文件", merr.Error())
+			writeFileTransferHTTP(conn, http.StatusInternalServerError, "temp dir unavailable")
+			return false
+		}
+		tmpDir, err = os.MkdirTemp(root, "recv-")
+	} else {
+		tmpDir, err = os.MkdirTemp(saveDir, ".snet-ft-")
+	}
 	if err != nil {
 		d.failFileTransfer(snap, it, "无法创建临时文件", err.Error())
 		writeFileTransferHTTP(conn, http.StatusInternalServerError, "temp dir unavailable")
@@ -849,28 +1037,48 @@ func (d *Daemon) handleFileTransferConn(ctx context.Context, snap networkAPISnap
 		d.fileTransfers.mu.Unlock()
 		return false
 	}
-	reserved := map[string]bool{}
 	destPaths := make([]string, 0, len(files))
-	moved := make([]string, 0, len(files))
-	for i, f := range files {
-		dest := uniqueDestination(saveDir, f.Name, reserved)
-		if err := os.Rename(tmpPaths[i], dest); err != nil {
+	if useDesktopHelper {
+		names := make([]string, len(files))
+		for i, f := range files {
+			names[i] = f.Name
+		}
+		saved, err := d.saveReceivedFilesViaDesktop(saveDir, names, tmpPaths)
+		if err != nil {
 			d.fileTransfers.mu.Unlock()
-			for _, p := range moved {
-				_ = os.Remove(p)
-			}
 			d.failFileTransfer(snap, it, "无法保存文件", err.Error())
 			writeFileTransferHTTP(conn, http.StatusInternalServerError, "save failed")
 			return false
 		}
-		moved = append(moved, dest)
-		destPaths = append(destPaths, dest)
+		destPaths = append(destPaths, saved...)
+	} else {
+		reserved := map[string]bool{}
+		moved := make([]string, 0, len(files))
+		for i, f := range files {
+			dest := uniqueDestination(saveDir, f.Name, reserved)
+			if err := os.Rename(tmpPaths[i], dest); err != nil {
+				d.fileTransfers.mu.Unlock()
+				for _, p := range moved {
+					_ = os.Remove(p)
+				}
+				d.failFileTransfer(snap, it, "无法保存文件", err.Error())
+				writeFileTransferHTTP(conn, http.StatusInternalServerError, "save failed")
+				return false
+			}
+			moved = append(moved, dest)
+			destPaths = append(destPaths, dest)
+		}
 	}
 	it.status = protocol.FileTransferCompleted
 	it.destPaths = destPaths
 	it.currentFile = ""
 	it.errMsg = ""
 	it.bytesDone = offer.TotalBytes
+	sessionID := it.sessionID
+	if sessionID == "" {
+		sessionID = it.id
+	}
+	d.fileTransfers.touchGrantLocked(it.nid, it.peerNodeID, sessionID, time.Now())
 	d.fileTransfers.mu.Unlock()
 	_, _ = snap.api.UpdateFileTransferStatus(it.nid, snap.token, it.id, protocol.FileTransferUpdateReq{Status: protocol.FileTransferCompleted})
 	writeFileTransferHTTP(conn, http.StatusOK, "ok")
@@ -926,6 +1134,12 @@ func (d *Daemon) OpenFileTransferDir(nid, id string) error {
 	}
 	if !fileTransferCanOpenDir() {
 		return errors.New("当前环境不支持直接打开文件夹，请复制路径")
+	}
+	if handled, err := d.openFileTransferDirViaDesktop(abs); handled {
+		if err != nil {
+			return fmt.Errorf("打开文件夹失败：%w", err)
+		}
+		return nil
 	}
 	if err := openFileTransferPath(abs); err != nil {
 		return fmt.Errorf("打开文件夹失败：%w", err)

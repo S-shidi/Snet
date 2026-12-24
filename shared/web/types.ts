@@ -279,6 +279,7 @@ export type FileTransferFile = { name: string; size: number; mime?: string; sha2
 export type FileTransfer = {
   id: string;
   networkId: string;
+  sessionId?: string;
   senderNodeId: string;
   senderName?: string;
   receiverNodeId: string;
@@ -407,11 +408,13 @@ export interface Backend {
   fileTransfers?(nid: string): Promise<FileTransferListResp>;
   fileTransferGet?(nid: string, id: string): Promise<FileTransferStateResp>;
   stageFileTransferFiles?(files: File[]): Promise<{ paths: string[] }>;
-  offerFileTransfer?(params: { nid: string; targetNodeId: string; paths: string[] }): Promise<FileTransfer>;
+  offerFileTransfer?(params: { nid: string; targetNodeId: string; paths: string[]; sessionId?: string }): Promise<FileTransfer>;
   acceptFileTransfer?(params: { nid: string; transferId: string }): Promise<FileTransfer>;
   declineFileTransfer?(params: { nid: string; transferId: string }): Promise<void>;
   cancelFileTransfer?(params: { nid: string; transferId: string }): Promise<void>;
   sendFileTransfer?(params: { nid: string; transferId: string }): Promise<FileTransfer>;
+  fileTransferSessionHeartbeat?(params: { nid: string; transferId: string }): Promise<void>;
+  fileTransferSessionClose?(params: { nid: string; transferId: string }): Promise<void>;
   fileTransferConfig?(): Promise<FileTransferConfig>;
   setFileTransferConfig?(dir: string): Promise<FileTransferConfig>;
   openFileTransferDir?(params: { nid: string; transferId: string }): Promise<void>;

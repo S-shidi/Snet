@@ -587,7 +587,7 @@ return out`
 }
 
 func pickDirectoryWithNativeDialog() (string, error) {
-	script := `choose folder`
+	script := `POSIX path of (choose folder)`
 	out, err := exec.Command("osascript", "-e", script).Output()
 	if err != nil {
 		if isUserCanceledDialog(err) {

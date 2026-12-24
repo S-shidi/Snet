@@ -9,6 +9,9 @@ const (
 	FileTransferMaxFiles = 64
 	// FileTransferMaxNameBytes bounds one filename stored in metadata.
 	FileTransferMaxNameBytes = 255
+	// FileTransferMaxSessionIDBytes bounds an optional continuous-transfer
+	// session identifier. The server only stores and relays it.
+	FileTransferMaxSessionIDBytes = 128
 	// FileTransferOfferTimeout is how long a pending offer waits for the
 	// receiver to accept or decline.
 	FileTransferOfferTimeout = 120 // seconds
@@ -44,6 +47,7 @@ type FileTransferFile struct {
 type FileTransfer struct {
 	ID             string             `json:"id"`
 	NetworkID      string             `json:"networkId"`
+	SessionID      string             `json:"sessionId,omitempty"`
 	SenderNodeID   string             `json:"senderNodeId"`
 	SenderName     string             `json:"senderName,omitempty"`
 	ReceiverNodeID string             `json:"receiverNodeId"`
@@ -67,9 +71,12 @@ type FileTransfer struct {
 }
 
 // FileTransferOfferReq creates a pending transfer offer for a target member.
+// SessionID continues a receiver-approved transfer session; the receiver's
+// daemon decides locally whether that session is still open.
 type FileTransferOfferReq struct {
 	TargetNodeID string             `json:"targetNodeId"`
 	Files        []FileTransferFile `json:"files"`
+	SessionID    string             `json:"sessionId,omitempty"`
 }
 
 // FileTransferAcceptReq is sent by the receiver after its temporary listener

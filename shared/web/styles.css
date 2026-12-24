@@ -2953,6 +2953,8 @@ html.wails-macos.screen-viewer-route .screen-viewer-title {
 .file-transfer-completion-paths { margin: 0; }
 .file-transfer-completion-banner.is-busy { opacity: .88; }
 .file-transfer-completion-banner .file-transfer-progress { margin: 0; }
+.file-transfer-banner-main .file-transfer-session-files { margin-top: 2px; }
+.file-transfer-banner-main .file-transfer-session-files li { font-size: 11px; }
 
 .file-transfer-progress { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .file-transfer-progress-meta {
@@ -3035,6 +3037,12 @@ html.wails-macos.screen-viewer-route .screen-viewer-title {
 }
 .settings-card .file-transfer-config {
   padding: 14px 16px; border: 0; border-radius: 0; background: transparent; gap: 10px;
+}
+.settings-shell .settings-card .file-transfer-config {
+  padding: 9px 0; gap: 10px;
+}
+.settings-shell .settings-card .file-transfer-config .settings-note {
+  margin: 6px 0 0; padding: 0;
 }
 .settings-card .file-transfer-config-title { font-size: 13px; font-weight: 550; }
 .file-transfer-config-title { color: var(--text); font-size: 12.5px; font-weight: 600; }
