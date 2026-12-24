@@ -2484,6 +2484,9 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
 }
 .member-section .member-card:first-child { border-top: 0; }
 .member-section .member-card-head { min-height: 32px; padding: 7px 0; }
+/* Keep the left-side member list name aligned with the target-route list
+   typography (12px regular) instead of the card-grid title size. */
+.member-section .member-card-name { font-size: 12px; font-weight: 400; }
 .member-section .member-card-foot {
   margin-top: 0;
   padding-top: 0;
@@ -3006,6 +3009,13 @@ html.wails-macos.screen-viewer-route .screen-viewer-title {
 .file-transfer-banner-main .file-transfer-session-files li { font-size: 11px; }
 
 .file-transfer-progress { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.file-transfer-progress.retrying .file-transfer-progress-label { color: var(--warn); }
+.file-transfer-progress-note {
+  color: var(--dim); font-size: 11px; line-height: 1.45; overflow-wrap: anywhere;
+}
+.file-transfer-progress.retrying .file-transfer-progress-track > span {
+  background: repeating-linear-gradient(135deg, var(--warn) 0 8px, rgba(217,161,58,.55) 8px 16px);
+}
 .file-transfer-progress-meta {
   display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
   color: var(--dim); font-size: 11.5px; line-height: 1.4;

@@ -5435,26 +5435,93 @@ function fileTransferStatusPill(status: string): string {
   }
 }
 
+const fileTransferProgressSamples = new Map<string, { bytes: number; at: number }>();
+
+function fileTransferAnnotateProgress(nid: string, tr: FileTransfer): FileTransfer {
+  const copy: FileTransfer = { ...tr };
+  const key = `${nid}|${tr.id}`;
+  const active = tr.status === "transferring" || tr.status === "accepted";
+  const done = Math.max(0, Number(tr.bytesDone) || 0);
+  const total = Math.max(0, Number(tr.totalBytes) || 0);
+  if (!active) {
+    fileTransferProgressSamples.delete(key);
+    delete copy.speedBps;
+    delete copy.etaSeconds;
+    return copy;
+  }
+  const now = Date.now();
+  const prev = fileTransferProgressSamples.get(key);
+  if (!prev) {
+    fileTransferProgressSamples.set(key, { bytes: done, at: now });
+    return copy;
+  }
+  const elapsed = now - prev.at;
+  if (elapsed >= 400) {
+    if (done > prev.bytes) {
+      const bps = (done - prev.bytes) * 1000 / elapsed;
+      if (bps > 0) {
+        copy.speedBps = bps;
+        if (tr.status === "transferring" && total > done) copy.etaSeconds = (total - done) / bps;
+      }
+    }
+    if (done !== prev.bytes || elapsed >= 3000) fileTransferProgressSamples.set(key, { bytes: done, at: now });
+  }
+  return copy;
+}
+
+function fmtFileTransferEta(seconds?: number): string {
+  const s = Number(seconds);
+  if (!Number.isFinite(s) || s < 0) return "";
+  if (s < 1) return "即将完成";
+  if (s < 60) return `约 ${Math.ceil(s)} 秒`;
+  if (s < 3600) return `约 ${Math.floor(s / 60)} 分 ${Math.ceil(s % 60)} 秒`;
+  return `约 ${Math.floor(s / 3600)} 小时 ${Math.floor((s % 3600) / 60)} 分`;
+}
+
 function fileTransferProgressHTML(tr: FileTransfer): string {
   const total = Math.max(0, Number(tr.totalBytes) || 0);
   const done = Math.max(0, Number(tr.bytesDone) || 0);
   const active = tr.status === "transferring" || tr.status === "accepted" || tr.status === "completed" || (tr.status === "failed" && done > 0);
   if (!active) return "";
   const pct = total > 0 ? Math.min(100, Math.max(0, Math.round((done / total) * 100))) : (tr.status === "completed" ? 100 : 0);
+  const retrying = !!tr.retrying && tr.status === "transferring";
   let label = "传输中";
-  if (tr.status === "completed") label = "传输完成";
-  else if (tr.status === "failed") label = "传输中断";
+  if (tr.status === "completed") label = tr.resumedFrom && tr.resumedFrom > 0 ? "传输完成（已恢复传输）" : "传输完成";
+  else if (tr.status === "failed") label = tr.retryable ? "传输中断，可重试" : "传输中断";
   else if (tr.status === "accepted") label = "等待开始传输";
+  else if (retrying) label = `正在重试（第 ${Math.max(1, Number(tr.retryCount) || 1)} 次）`;
   else if (tr.currentFile) label = "";
   const labelHTML = label
     ? esc(label)
     : `正在传输：<b data-i18n-ignore>${esc(tr.currentFile || "")}</b>`;
-  return `<div class="file-transfer-progress">
+  const notes: string[] = [];
+  if (retrying) {
+    const waitMs = Number(tr.retryInMs) || 0;
+    notes.push(waitMs > 0 ? `连接中断，${Math.max(1, Math.ceil(waitMs / 1000))} 秒后自动重试` : "连接中断，正在自动重试");
+  } else if (tr.status === "transferring" && tr.resumedFrom && tr.resumedFrom > 0) {
+    notes.push(`已恢复传输（从 ${fmtBytes(tr.resumedFrom)} 处继续）`);
+  }
+  if (tr.status === "failed" && tr.retryable && (Number(tr.retryCount) || 0) > 0) {
+    notes.push(`已自动重试 ${Number(tr.retryCount)} 次`);
+  }
+  const speedParts: string[] = [];
+  if (tr.status === "transferring" && tr.speedBps && tr.speedBps > 0) {
+    speedParts.push(fmtSpeed(tr.speedBps));
+    if (tr.etaSeconds && tr.etaSeconds > 0) {
+      const eta = fmtFileTransferEta(tr.etaSeconds);
+      if (eta) speedParts.push(`剩余 ${eta}`);
+    }
+  }
+  const noteHTML = notes.length
+    ? `<div class="file-transfer-progress-note">${notes.map((n) => `<span>${esc(n)}</span>`).join(" · ")}</div>`
+    : "";
+  return `<div class="file-transfer-progress${retrying ? " retrying" : ""}">
       <div class="file-transfer-progress-meta">
         <span class="file-transfer-progress-label">${labelHTML}</span>
-        <span class="file-transfer-progress-bytes">${fmtBytes(done)} / ${fmtBytes(total)}${total > 0 ? ` · ${pct}%` : ""}</span>
+        <span class="file-transfer-progress-bytes">${fmtBytes(done)} / ${fmtBytes(total)}${total > 0 ? ` · ${pct}%` : ""}${speedParts.length ? ` · ${esc(speedParts.join(" · "))}` : ""}</span>
       </div>
       <div class="file-transfer-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${pct}%"></span></div>
+      ${noteHTML}
     </div>`;
 }
 
@@ -5510,6 +5577,9 @@ function fileTransferItemActionsHTML(nid: string, tr: FileTransfer, incoming: bo
   if (tr.status === "pending" || tr.status === "accepted" || tr.status === "transferring") {
     return `<div class="file-transfer-item-actions"><button type="button" class="btn danger ghost sm" data-ft-cancel="${id}" data-ft-nid="${n}">取消传输</button></div>`;
   }
+  if (tr.status === "failed" && tr.retryable) {
+    return `<div class="file-transfer-item-actions"><button type="button" class="btn sm" data-ft-retry="${id}" data-ft-nid="${n}">重试</button></div>`;
+  }
   return "";
 }
 
@@ -5517,6 +5587,9 @@ function fileTransferItemHTML(nid: string, tr: FileTransfer, incoming: boolean):
   const peerName = incoming ? (tr.senderName || tr.senderNodeId) : (tr.receiverName || tr.receiverNodeId);
   const statusLabel = fileTransferStatusLabel(tr.status, incoming);
   const reason = tr.error || tr.reason || "";
+  const retryMeta = (Number(tr.retryCount) || 0) > 0
+    ? `<div class="file-transfer-progress-note"><span>已自动重试 ${Number(tr.retryCount)} 次${tr.resumedFrom && tr.resumedFrom > 0 ? ` · 恢复位置 ${fmtBytes(tr.resumedFrom)}` : ""}</span></div>`
+    : "";
   const reasonHTML = reason
     ? `<div class="file-transfer-reason${tr.status === "failed" ? " err" : ""}"><span data-i18n-ignore>${esc(reason)}</span></div>`
     : "";
@@ -5534,6 +5607,7 @@ function fileTransferItemHTML(nid: string, tr: FileTransfer, incoming: boolean):
       </div>
       <ul class="file-transfer-files">${fileTransferFilesHTML(tr)}</ul>
       ${fileTransferProgressHTML(tr)}
+      ${retryMeta}
       ${saveHTML}
       ${reasonHTML}
       ${pathsHTML}
@@ -5662,12 +5736,14 @@ function fileTransferCompletionBannerHTML(nid: string): string {
               <span class="pending-request-text"><span>${esc(statusLabel)}</span> · <b data-i18n-ignore>${esc(peerName)}</b> · ${fileTransferFilesBriefFromList(files)}</span>
               ${filesHTML}
               ${fileTransferProgressHTML(tr)}
+              ${!session.incoming && (Number(tr.retryCount) || 0) > 0 ? `<div class="file-transfer-progress-note"><span>已自动重试 ${Number(tr.retryCount)} 次${tr.resumedFrom && tr.resumedFrom > 0 ? ` · 恢复位置 ${fmtBytes(tr.resumedFrom)}` : ""}</span></div>` : ""}
               ${reason ? `<div class="file-transfer-reason${isFailed ? " err" : ""}"><span data-i18n-ignore>${esc(reason)}</span></div>` : ""}
               ${location && session.incoming ? `<div class="file-transfer-paths file-transfer-completion-paths"><span>已保存到：</span><code title="${esc(location)}">${esc(location)}</code></div>` : ""}
             </span>
           </div>
           <div class="file-transfer-banner-actions">
             ${canContinue ? `<button type="button" class="btn sm" data-ft-continue="${esc(session.peerNodeId)}" data-ft-nid="${esc(nid)}" data-ft-done-key="${esc(key)}" ${busy ? "disabled" : ""}>${busy ? `${SPIN} <span>正在准备文件…</span>` : "<span>继续发送</span>"}</button>` : ""}
+            ${!session.incoming && tr.status === "failed" && tr.retryable ? `<button type="button" class="btn sm" data-ft-retry="${esc(tr.id)}" data-ft-nid="${esc(nid)}">重试</button>` : ""}
             ${canOpen ? `<button type="button" class="btn sm" data-ft-open-dir="1" data-ft-done-key="${esc(key)}" ${opening ? "disabled" : ""}>${opening ? `${SPIN} <span>正在打开文件夹…</span>` : "<span>打开文件夹</span>"}</button>` : ""}
             ${location && session.incoming ? `<button type="button" class="btn ghost sm" data-ft-copy-path="1" data-ft-done-key="${esc(key)}">复制路径</button>` : ""}
             ${closeBtn}
@@ -5808,19 +5884,21 @@ function syncFileTransferViews(nid: string): void {
 function replaceFileTransferInCache(nid: string, tr: FileTransfer, incomingHint?: boolean): void {
   const cur = fileTransferListsByNid[nid] ?? { incoming: [], outgoing: [] };
   const incoming = incomingHint === true || ((incomingHint === undefined) && (cur.incoming ?? []).some((item) => item.id === tr.id));
-  const update = (list?: FileTransfer[]) => (list ?? []).map((item) => item.id === tr.id ? { ...item, ...tr } : item);
+  const annotated = fileTransferAnnotateProgress(nid, tr);
+  const update = (list?: FileTransfer[]) => (list ?? []).map((item) => item.id === tr.id ? { ...item, ...annotated } : item);
   fileTransferListsByNid[nid] = { incoming: update(cur.incoming), outgoing: update(cur.outgoing) };
-  updateFileTransferCompletion(nid, tr, incoming);
+  updateFileTransferCompletion(nid, annotated, incoming);
   syncFileTransferViews(nid);
 }
 
 function addFileTransferToCache(nid: string, tr: FileTransfer): void {
+  const annotated = fileTransferAnnotateProgress(nid, tr);
   const cur = fileTransferListsByNid[nid] ?? { incoming: [], outgoing: [] };
   fileTransferListsByNid[nid] = {
     incoming: cur.incoming ?? [],
-    outgoing: [tr, ...(cur.outgoing ?? []).filter((item) => item.id !== tr.id)],
+    outgoing: [annotated, ...(cur.outgoing ?? []).filter((item) => item.id !== tr.id)],
   };
-  updateFileTransferCompletion(nid, tr, false);
+  updateFileTransferCompletion(nid, annotated, false);
   syncFileTransferViews(nid);
 }
 
@@ -5833,8 +5911,8 @@ function markFileTransferStatusInCache(nid: string, id: string, status: string):
 }
 
 function applyFileTransferListResponse(nid: string, resp: FileTransferListResp): void {
-  const incomingList = resp.incoming ?? [];
-  const outgoingList = resp.outgoing ?? [];
+  const incomingList = (resp.incoming ?? []).map((tr) => fileTransferAnnotateProgress(nid, tr));
+  const outgoingList = (resp.outgoing ?? []).map((tr) => fileTransferAnnotateProgress(nid, tr));
   const next: FileTransferListResp = { incoming: incomingList, outgoing: outgoingList };
   const before = JSON.stringify(fileTransferListsByNid[nid] ?? null);
   fileTransferListsByNid[nid] = next;
@@ -5980,6 +6058,33 @@ async function cancelFileTransferFromUI(nid: string, id: string, btn?: HTMLButto
     await refreshFileTransfersForNid(nid);
   } catch (err) {
     toast(`取消失败：${fileTransferErrText(err)}`, "err");
+  } finally {
+    fileTransferActionBusy.delete(key);
+    if (btn) btn.disabled = false;
+    syncFileTransferViews(nid);
+  }
+}
+
+async function retryFileTransferFromUI(nid: string, id: string, btn?: HTMLButtonElement | null): Promise<void> {
+  if (!backend.retryFileTransfer) {
+    toast("当前客户端不支持手动重试，请更新客户端", "err");
+    return;
+  }
+  const key = fileTransferBusyKey(nid, id, "retry");
+  if (fileTransferActionBusy.has(key)) return;
+  fileTransferActionBusy.add(key);
+  if (btn) btn.disabled = true;
+  try {
+    const updated = await backend.retryFileTransfer({ nid, transferId: id });
+    // Allow auto-send again once the receiver accepts the retried request.
+    fileTransferAutoSendTried.delete(`${nid}|${id}`);
+    fileTransferAutoSendNotified.delete(`${nid}|${id}`);
+    fileTransferAutoSendAt[`${nid}|${id}`] = 0;
+    if (updated) replaceFileTransferInCache(nid, updated, false);
+    toast("已重新发起文件传输请求，等待接收方接受");
+    await refreshFileTransfersForNid(nid);
+  } catch (err) {
+    toast(`重试失败：${fileTransferErrText(err)}`, "err");
   } finally {
     fileTransferActionBusy.delete(key);
     if (btn) btn.disabled = false;
@@ -6303,6 +6408,13 @@ function bindFileTransferCenterEvents(modal: HTMLElement): void {
       const nid = cancel.dataset.ftNid || fileTransferCenterNid || "";
       const id = cancel.dataset.ftCancel || "";
       if (nid && id) await cancelFileTransferFromUI(nid, id, cancel);
+      return;
+    }
+    const retry = target.closest<HTMLButtonElement>("[data-ft-retry]");
+    if (retry) {
+      const nid = retry.dataset.ftNid || fileTransferCenterNid || "";
+      const id = retry.dataset.ftRetry || "";
+      if (nid && id) await retryFileTransferFromUI(nid, id, retry);
       return;
     }
     if (target.closest("#ft-center-refresh")) {
@@ -8914,6 +9026,13 @@ function bindNetworkDetailEvents() {
       const nid = ftCancelEl.dataset.ftNid || detailNid || "";
       const id = ftCancelEl.dataset.ftCancel || "";
       if (nid && id) void cancelFileTransferFromUI(nid, id, ftCancelEl);
+      return;
+    }
+    const ftRetryEl = target.closest<HTMLButtonElement>("[data-ft-retry]");
+    if (ftRetryEl) {
+      const nid = ftRetryEl.dataset.ftNid || detailNid || "";
+      const id = ftRetryEl.dataset.ftRetry || "";
+      if (nid && id) void retryFileTransferFromUI(nid, id, ftRetryEl);
       return;
     }
     const ftContinueEl = target.closest<HTMLButtonElement>("[data-ft-continue]");

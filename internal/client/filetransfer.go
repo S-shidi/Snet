@@ -25,29 +25,43 @@ import (
 )
 
 type fileTransferItem struct {
-	id           string
-	nid          string
-	outgoing     bool
-	peerNodeID   string
-	sessionID    string
-	localPaths   []string
-	files        []protocol.FileTransferFile
-	total        int64
-	bytesDone    int64
-	currentFile  string
-	saveDir      string
-	destPaths    []string
-	status       string
-	errMsg       string
-	used         bool
-	cancel       context.CancelFunc
-	listener     net.Listener
-	conn         net.Conn
-	createdAt    time.Time
-	terminalAt   time.Time
-	lastActivity time.Time
-	stagedDirs   []string
-	tmpDir       string
+	id              string
+	nid             string
+	outgoing        bool
+	peerNodeID      string
+	sessionID       string
+	protocolVersion int
+	localPaths      []string
+	localMtimes     []time.Time
+	files           []protocol.FileTransferFile
+	total           int64
+	bytesDone       int64
+	currentFile     string
+	saveDir         string
+	destPaths       []string
+	status          string
+	errMsg          string
+	used            bool
+	cancel          context.CancelFunc
+	listener        net.Listener
+	conn            net.Conn
+	createdAt       time.Time
+	terminalAt      time.Time
+	lastActivity    time.Time
+	lastDataAt      time.Time
+	stagedDirs      []string
+	tmpDir          string
+	recvPrepared    bool
+	useDesktop      bool
+	uploadMu        sync.Mutex
+
+	// Local-only retry/resume state, surfaced to the UI through applyLocal.
+	retrying     bool
+	retryCount   int
+	retryInMs    int64
+	resumeOffset int64
+	resumedFrom  int64
+	retryable    bool
 }
 
 type fileTransferGrant struct {
@@ -152,10 +166,16 @@ func (m *fileTransferManager) stop(id string) {
 	ln := it.listener
 	conn := it.conn
 	dirs := append([]string(nil), it.stagedDirs...)
+	if it.tmpDir != "" {
+		dirs = append(dirs, it.tmpDir)
+		it.tmpDir = ""
+	}
 	it.cancel = nil
 	it.listener = nil
 	it.conn = nil
 	it.stagedDirs = nil
+	it.retrying = false
+	it.retryInMs = 0
 	m.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -202,6 +222,12 @@ func (m *fileTransferManager) applyLocal(tr *protocol.FileTransfer) {
 	}
 	if it.outgoing {
 		tr.LocalPaths = append([]string(nil), it.localPaths...)
+		tr.Retrying = it.retrying
+		tr.RetryCount = it.retryCount
+		tr.RetryInMs = it.retryInMs
+		tr.ResumeOffset = it.resumeOffset
+		tr.ResumedFrom = it.resumedFrom
+		tr.Retryable = it.retryable
 	} else if it.saveDir != "" {
 		tr.SaveDir = it.saveDir
 	}
@@ -587,19 +613,29 @@ func (d *Daemon) OfferFileTransfer(nid, targetNodeID string, paths []string, ses
 		return protocol.FileTransfer{}, fmt.Errorf("本次传输总大小超过上限（%s）", formatFileTransferBytes(limits.MaxTotalBytes))
 	}
 	tr, err := snap.api.CreateFileTransfer(nid, snap.token, protocol.FileTransferOfferReq{
-		TargetNodeID: targetNodeID,
-		Files:        files,
-		SessionID:    sid,
+		TargetNodeID:    targetNodeID,
+		Files:           files,
+		SessionID:       sid,
+		ProtocolVersion: protocol.FileTransferProtocolResume,
 	})
 	if err != nil {
 		removeFileTransferDirs(stagedDirs)
 		log.Printf("file-transfer offer failed network=%s target=%s files=%d bytes=%d: %v", nid, targetNodeID, len(files), total, err)
 		return protocol.FileTransfer{}, err
 	}
-	log.Printf("file-transfer offer %s network=%s target=%s files=%d bytes=%d session=%s", tr.ID, nid, targetNodeID, len(files), total, sid)
+	log.Printf("file-transfer offer %s network=%s target=%s files=%d bytes=%d session=%s protocol=%d", tr.ID, nid, targetNodeID, len(files), total, sid, tr.ProtocolVersion)
+	mtimes := make([]time.Time, len(paths))
+	for i, p := range paths {
+		if st, serr := os.Stat(p); serr == nil {
+			mtimes[i] = st.ModTime()
+		}
+	}
 	it := d.fileTransfers.ensure(tr.ID, nid, true)
 	d.fileTransfers.mu.Lock()
+	it.outgoing = true
+	it.protocolVersion = tr.ProtocolVersion
 	it.localPaths = append([]string(nil), paths...)
+	it.localMtimes = mtimes
 	it.files = append([]protocol.FileTransferFile(nil), tr.Files...)
 	it.total = total
 	it.status = tr.Status
@@ -611,6 +647,12 @@ func (d *Daemon) OfferFileTransfer(nid, targetNodeID string, paths []string, ses
 	}
 	it.createdAt = time.Now()
 	it.terminalAt = time.Time{}
+	it.retrying = false
+	it.retryCount = 0
+	it.retryInMs = 0
+	it.resumeOffset = 0
+	it.resumedFrom = 0
+	it.retryable = false
 	it.stagedDirs = append([]string(nil), stagedDirs...)
 	d.fileTransfers.mu.Unlock()
 	d.fileTransfers.applyLocal(&tr)
@@ -644,7 +686,15 @@ func (d *Daemon) ListFileTransfers(nid string) (protocol.FileTransferListResp, e
 	}
 	for i := range resp.Outgoing {
 		tr := &resp.Outgoing[i]
-		if tr.Status == protocol.FileTransferDeclined || tr.Status == protocol.FileTransferCancelled || tr.Status == protocol.FileTransferExpired || tr.Status == protocol.FileTransferFailed {
+		stop := tr.Status == protocol.FileTransferDeclined || tr.Status == protocol.FileTransferCancelled || tr.Status == protocol.FileTransferExpired
+		if tr.Status == protocol.FileTransferFailed {
+			d.fileTransfers.mu.Lock()
+			it := d.fileTransfers.items[tr.ID]
+			keep := it != nil && it.outgoing && it.retryable
+			d.fileTransfers.mu.Unlock()
+			stop = !keep
+		}
+		if stop {
 			d.fileTransfers.stop(tr.ID)
 		}
 		d.fileTransfers.applyLocal(tr)
@@ -708,7 +758,7 @@ func (d *Daemon) acceptFileTransferSnapshot(snap networkAPISnapshot, tr protocol
 	if listenIP == "" {
 		return protocol.FileTransfer{}, errors.New("网络虚拟 IP 不可用，请先连接网络")
 	}
-	ln, err := net.Listen("tcp4", net.JoinHostPort(listenIP, "0"))
+	ln, err := fileTransferListen("tcp4", net.JoinHostPort(listenIP, "0"))
 	if err != nil {
 		return protocol.FileTransfer{}, fmt.Errorf("无法在虚拟网卡上监听：%w", err)
 	}
@@ -749,8 +799,14 @@ func (d *Daemon) acceptFileTransferSnapshot(snap networkAPISnapshot, tr protocol
 	if sessionID == "" {
 		sessionID = id
 	}
+	version := accepted.ProtocolVersion
+	if version < protocol.FileTransferProtocolResume {
+		version = protocol.FileTransferProtocolLegacy
+	}
+	now := time.Now()
 	d.fileTransfers.mu.Lock()
 	it.outgoing = false
+	it.protocolVersion = version
 	it.peerNodeID = tr.SenderNodeID
 	it.sessionID = sessionID
 	it.files = append([]protocol.FileTransferFile(nil), tr.Files...)
@@ -766,13 +822,19 @@ func (d *Daemon) acceptFileTransferSnapshot(snap networkAPISnapshot, tr protocol
 	it.listener = ln
 	it.conn = nil
 	it.tmpDir = ""
-	it.destPaths = nil
+	it.recvPrepared = false
+	it.useDesktop = false
 	it.terminalAt = time.Time{}
-	it.createdAt = time.Now()
-	it.lastActivity = it.createdAt
+	it.createdAt = now
+	it.lastActivity = now
+	it.lastDataAt = now
+	it.retryable = false
+	it.retrying = false
 	d.fileTransfers.mu.Unlock()
 
-	go d.serveFileTransferListener(ctx, snap, it, ln, token, tr)
+	offerForServe := tr
+	offerForServe.ProtocolVersion = version
+	go d.serveFileTransferListener(ctx, snap, it, ln, token, offerForServe)
 	d.fileTransfers.applyLocal(&accepted)
 	return accepted, nil
 }
@@ -873,14 +935,25 @@ func (d *Daemon) serveFileTransferListener(ctx context.Context, snap networkAPIS
 	markRemoteTerminal := func(status, reason string) {
 		now := time.Now()
 		d.fileTransfers.mu.Lock()
-		it.status = status
-		it.errMsg = reason
-		it.terminalAt = now
+		if !isTerminalFileTransfer(it.status) {
+			it.status = status
+			it.errMsg = reason
+			it.terminalAt = now
+		}
 		conn := it.conn
+		tmpDir := it.tmpDir
+		it.tmpDir = ""
+		it.recvPrepared = false
+		dirs := append([]string(nil), it.stagedDirs...)
+		it.stagedDirs = nil
 		d.fileTransfers.mu.Unlock()
 		if conn != nil {
 			_ = conn.Close()
 		}
+		if tmpDir != "" {
+			dirs = append(dirs, tmpDir)
+		}
+		removeFileTransferDirs(dirs)
 		stopAccept()
 		_ = ln.Close()
 	}
@@ -901,6 +974,17 @@ func (d *Daemon) serveFileTransferListener(ctx context.Context, snap networkAPIS
 				markRemoteTerminal(st.Status, st.Reason)
 				return
 			}
+			if offer.ProtocolVersion >= protocol.FileTransferProtocolResume {
+				d.fileTransfers.mu.Lock()
+				status := it.status
+				lastData := it.lastDataAt
+				d.fileTransfers.mu.Unlock()
+				if status == protocol.FileTransferTransferring && !lastData.IsZero() && time.Since(lastData) > fileTransferRetryWindow {
+					d.failFileTransfer(snap, it, "等待发送端重连超时", "发送端长时间未重新连接，已中止接收")
+					markRemoteTerminal(protocol.FileTransferFailed, "等待发送端重连超时")
+					return
+				}
+			}
 		case r := <-acceptCh:
 			if r.err != nil {
 				return
@@ -914,7 +998,13 @@ func (d *Daemon) serveFileTransferListener(ctx context.Context, snap networkAPIS
 			conn := r.conn
 			go func() {
 				defer func() { <-sem }()
-				if !d.handleFileTransferConn(serveCtx, snap, it, conn, token, offer) {
+				keep := true
+				if offer.ProtocolVersion >= protocol.FileTransferProtocolResume {
+					keep = d.handleFileTransferConnV2(serveCtx, snap, it, conn, token, offer)
+				} else {
+					keep = d.handleFileTransferConn(serveCtx, snap, it, conn, token, offer)
+				}
+				if !keep {
 					stopAccept()
 					_ = ln.Close()
 				}
@@ -1067,7 +1157,7 @@ func (d *Daemon) handleFileTransferConn(ctx context.Context, snap networkAPISnap
 	it.currentFile = ""
 	it.terminalAt = time.Time{}
 	d.fileTransfers.mu.Unlock()
-	log.Printf("file-transfer receive start %s network=%s sender=%s files=%d bytes=%d saveDir=%s", it.id, it.nid, it.peerNodeID, len(files), offer.TotalBytes, saveDir)
+	log.Printf("file-transfer receive start %s network=%s sender=%s files=%d bytes=%d saveDirBase=%s", it.id, it.nid, it.peerNodeID, len(files), offer.TotalBytes, filepath.Base(saveDir))
 	if _, err := snap.api.UpdateFileTransferStatus(it.nid, snap.token, it.id, protocol.FileTransferUpdateReq{Status: protocol.FileTransferTransferring}); err != nil {
 		log.Printf("file-transfer receive status %s network=%s: %v", it.id, it.nid, err)
 	}
@@ -1212,7 +1302,16 @@ func (d *Daemon) failFileTransfer(snap networkAPISnapshot, it *fileTransferItem,
 	it.status = protocol.FileTransferFailed
 	it.errMsg = errMsg
 	it.terminalAt = time.Now()
+	it.retrying = false
+	it.retryInMs = 0
+	it.retryable = false
+	tmpDir := it.tmpDir
+	it.tmpDir = ""
+	it.recvPrepared = false
 	d.fileTransfers.mu.Unlock()
+	if tmpDir != "" {
+		removeFileTransferDirs([]string{tmpDir})
+	}
 	log.Printf("file-transfer receive failed %s network=%s sender=%s: %s (%s)", it.id, it.nid, it.peerNodeID, reason, errMsg)
 	_, _ = snap.api.UpdateFileTransferStatus(it.nid, snap.token, it.id, protocol.FileTransferUpdateReq{Status: protocol.FileTransferFailed, Reason: reason})
 }
@@ -1361,6 +1460,9 @@ func (d *Daemon) StartFileTransfer(nid, id string) (protocol.FileTransfer, error
 	if tr.Status != protocol.FileTransferAccepted && tr.Status != protocol.FileTransferTransferring {
 		return protocol.FileTransfer{}, fmt.Errorf("文件传输状态为 %s，无法发送", tr.Status)
 	}
+	if tr.ProtocolVersion < protocol.FileTransferProtocolResume {
+		tr.ProtocolVersion = protocol.FileTransferProtocolLegacy
+	}
 	if tr.Port <= 0 || tr.Token == "" {
 		return protocol.FileTransfer{}, errors.New("缺少接收端临时端点信息")
 	}
@@ -1393,14 +1495,24 @@ func (d *Daemon) StartFileTransfer(nid, id string) (protocol.FileTransfer, error
 	}
 	ctx, cancel := context.WithCancel(d.ctx)
 	it.cancel = cancel
+	it.protocolVersion = tr.ProtocolVersion
 	it.status = protocol.FileTransferTransferring
 	it.bytesDone = 0
 	it.currentFile = ""
 	it.errMsg = ""
 	it.terminalAt = time.Time{}
 	it.lastActivity = time.Now()
+	it.retrying = false
+	it.retryCount = 0
+	it.retryInMs = 0
+	it.resumeOffset = 0
+	it.resumedFrom = 0
+	it.retryable = false
 	paths := append([]string(nil), it.localPaths...)
 	files := append([]protocol.FileTransferFile(nil), it.files...)
+	if len(files) == 0 {
+		files = append([]protocol.FileTransferFile(nil), tr.Files...)
+	}
 	d.fileTransfers.mu.Unlock()
 
 	if _, err := snap.api.UpdateFileTransferStatus(nid, snap.token, id, protocol.FileTransferUpdateReq{Status: protocol.FileTransferTransferring}); err != nil {
@@ -1416,12 +1528,20 @@ func (d *Daemon) StartFileTransfer(nid, id string) (protocol.FileTransfer, error
 	}
 	d.fileTransfers.applyLocal(&tr)
 	tr.Status = protocol.FileTransferTransferring
-	log.Printf("file-transfer send start %s network=%s receiver=%s files=%d bytes=%d", tr.ID, nid, tr.ReceiverNodeID, len(files), tr.TotalBytes)
+	log.Printf("file-transfer send start %s network=%s receiver=%s files=%d bytes=%d protocol=%d", tr.ID, nid, tr.ReceiverNodeID, len(files), tr.TotalBytes, tr.ProtocolVersion)
 	go d.runFileTransferSend(ctx, cancel, snap, tr, it, paths, files)
 	return tr, nil
 }
 
 func (d *Daemon) runFileTransferSend(ctx context.Context, cancel context.CancelFunc, snap networkAPISnapshot, tr protocol.FileTransfer, it *fileTransferItem, paths []string, files []protocol.FileTransferFile) {
+	if tr.ProtocolVersion >= protocol.FileTransferProtocolResume {
+		d.runFileTransferSendV2(ctx, cancel, snap, tr, it, paths, files)
+		return
+	}
+	d.runFileTransferSendV1(ctx, cancel, snap, tr, it, paths, files)
+}
+
+func (d *Daemon) runFileTransferSendV1(ctx context.Context, cancel context.CancelFunc, snap networkAPISnapshot, tr protocol.FileTransfer, it *fileTransferItem, paths []string, files []protocol.FileTransferFile) {
 	defer cancel()
 	cleanupStaged := func() {
 		d.fileTransfers.mu.Lock()
@@ -1486,17 +1606,23 @@ func (d *Daemon) runFileTransferSend(ctx context.Context, cancel context.CancelF
 					continue
 				}
 				d.fileTransfers.mu.Lock()
-				if !isTerminalFileTransfer(it.status) {
+				alreadyTerminal := isTerminalFileTransfer(it.status)
+				var dirs []string
+				if !alreadyTerminal {
 					it.status = st.Status
 					it.errMsg = st.Reason
 					it.terminalAt = time.Now()
 					it.cancel = nil
+					it.retrying = false
+					it.retryInMs = 0
+					dirs = append([]string(nil), it.stagedDirs...)
+					it.stagedDirs = nil
 				}
-				dirs := append([]string(nil), it.stagedDirs...)
-				it.stagedDirs = nil
 				d.fileTransfers.mu.Unlock()
-				removeFileTransferDirs(dirs)
-				log.Printf("file-transfer send aborted remotely %s network=%s receiver=%s status=%s reason=%s", tr.ID, tr.NetworkID, tr.ReceiverNodeID, st.Status, st.Reason)
+				if !alreadyTerminal {
+					removeFileTransferDirs(dirs)
+					log.Printf("file-transfer send aborted remotely %s network=%s receiver=%s status=%s reason=%s", tr.ID, tr.NetworkID, tr.ReceiverNodeID, st.Status, st.Reason)
+				}
 				cancel()
 				return
 			}

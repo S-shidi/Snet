@@ -283,6 +283,7 @@ export type FileTransfer = {
   id: string;
   networkId: string;
   sessionId?: string;
+  protocolVersion?: number;
   senderNodeId: string;
   senderName?: string;
   receiverNodeId: string;
@@ -301,6 +302,15 @@ export type FileTransfer = {
   localPaths?: string[];
   saveDir?: string;
   error?: string;
+  retrying?: boolean;
+  retryCount?: number;
+  retryInMs?: number;
+  resumeOffset?: number;
+  resumedFrom?: number;
+  retryable?: boolean;
+  /** UI-only progress estimates derived while polling. */
+  speedBps?: number;
+  etaSeconds?: number;
 };
 export type FileTransferListResp = { incoming?: FileTransfer[]; outgoing?: FileTransfer[] };
 export type FileTransferStateResp = { transfer?: FileTransfer };
@@ -418,6 +428,7 @@ export interface Backend {
   declineFileTransfer?(params: { nid: string; transferId: string }): Promise<void>;
   cancelFileTransfer?(params: { nid: string; transferId: string }): Promise<void>;
   sendFileTransfer?(params: { nid: string; transferId: string }): Promise<FileTransfer>;
+  retryFileTransfer?(params: { nid: string; transferId: string }): Promise<FileTransfer>;
   fileTransferSessionHeartbeat?(params: { nid: string; transferId: string }): Promise<void>;
   fileTransferSessionClose?(params: { nid: string; transferId: string }): Promise<void>;
   fileTransferConfig?(): Promise<FileTransferConfig>;

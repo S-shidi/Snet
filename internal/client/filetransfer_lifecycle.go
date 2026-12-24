@@ -40,6 +40,21 @@ const (
 	fileTransferMaxHeaderBytes     = 16 << 10
 )
 
+var (
+	// Automatic reconnect window and attempt cap for v2 transfers.
+	fileTransferRetryWindow      = 10 * time.Minute
+	fileTransferRetryMaxAttempts = 64
+	// fileTransferListen is overridable in tests to inject connection faults.
+	fileTransferListen = func(network, address string) (net.Listener, error) {
+		return net.Listen(network, address)
+	}
+	// Backoff schedule for automatic reconnects after a transient failure.
+	fileTransferRetryDelays = []time.Duration{
+		1 * time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second,
+		15 * time.Second, 30 * time.Second,
+	}
+)
+
 type fileTransferLimits struct {
 	MaxFileBytes  int64
 	MaxTotalBytes int64

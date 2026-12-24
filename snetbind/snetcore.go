@@ -35,7 +35,7 @@ const (
 var (
 	mu             sync.Mutex
 	logOnce        sync.Once
-	androidLogFile *os.File
+	androidLogFile io.Writer
 	daemon         *client.Daemon
 	ctlToken       string
 	proxySrv       *http.Server
@@ -71,11 +71,7 @@ func Start(configDir string, tunFD int32, ctlPort int32) string {
 	// process restart before the user exports diagnostics.
 	logOnce.Do(func() {
 		writers := []io.Writer{client.LogWriter(), os.Stderr}
-		if f, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
-			if info, statErr := f.Stat(); statErr == nil && info.Size() > 8<<20 {
-				_ = f.Truncate(0)
-				_, _ = f.Seek(0, 0)
-			}
+		if f, err := newCappedFileWriter(logPath, 8<<20); err == nil {
 			androidLogFile = f
 			writers = append(writers, f)
 		}

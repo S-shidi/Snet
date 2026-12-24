@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/S-shidi/snet/shared/buildinfo"
+	"github.com/S-shidi/snet/shared/protocol"
 )
 
 const (
@@ -46,9 +47,9 @@ func PlatformKind() string {
 // peers can decide which member actions to show.
 func ClientCapabilities() []string {
 	if PlatformKind() == "android" {
-		return []string{"file-transfer", "screen-share"}
+		return []string{protocol.FileTransferCapability, protocol.FileTransferCapabilityV2, "screen-share"}
 	}
-	return []string{"file-transfer"}
+	return []string{protocol.FileTransferCapability, protocol.FileTransferCapabilityV2}
 }
 
 // TargetKind returns the hardware target ID embedded at build time, e.g.

@@ -31,6 +31,7 @@ var diagnosticRedactors = []struct {
 }{
 	{regexp.MustCompile(`(?i)(authorization\s*[:=]\s*bearer\s+)\S+`), "${1}<redacted>"},
 	{regexp.MustCompile(`(?i)(x-ctl-token\s*[:=]\s*)\S+`), "${1}<redacted>"},
+	{regexp.MustCompile(`(?i)(x-file-transfer-token\s*[:=]\s*)\S+`), "${1}<redacted>"},
 	{regexp.MustCompile(`(?i)((?:password|passwd|private[_-]?key|recovery[_-]?token|api[_-]?key)\s*["']?\s*[:=]\s*["']?)\S+`), "${1}<redacted>"},
 	{regexp.MustCompile(`snet://[^\s]+`), "snet://<redacted>"},
 	{regexp.MustCompile(`https?://[^\s]+invite[^\s]+`), "<invite-url-redacted>"},

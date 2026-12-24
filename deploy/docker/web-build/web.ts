@@ -271,6 +271,9 @@ const backend: Backend = {
   async sendFileTransfer(params: { nid: string; transferId: string }): Promise<FileTransfer> {
     return api("/file-transfers/send", jsonPost("/file-transfers/send", params));
   },
+  async retryFileTransfer(params: { nid: string; transferId: string }): Promise<FileTransfer> {
+    return api("/file-transfers/retry", jsonPost("/file-transfers/retry", params));
+  },
   async fileTransferSessionHeartbeat(params: { nid: string; transferId: string }): Promise<void> {
     await api("/file-transfers/session/heartbeat", jsonPost("/file-transfers/session/heartbeat", params));
   },

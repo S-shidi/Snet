@@ -12,9 +12,9 @@ import (
 )
 
 func TestSanitizeDiagnosticTextRedactsSecretsAndKeepsTail(t *testing.T) {
-	raw := "Authorization: Bearer abc.def.ghi\npassword=supersecret\nsnet://invite-token\nnormal line\n"
+	raw := "Authorization: Bearer abc.def.ghi\npassword=supersecret\nsnet://invite-token\nX-File-Transfer-Token: ft-secret-0123456789\nnormal line\n"
 	got := sanitizeDiagnosticText(raw)
-	for _, banned := range []string{"abc.def.ghi", "supersecret", "invite-token"} {
+	for _, banned := range []string{"abc.def.ghi", "supersecret", "invite-token", "ft-secret-0123456789"} {
 		if strings.Contains(got, banned) {
 			t.Fatalf("sanitized log still contains %q: %q", banned, got)
 		}

@@ -584,6 +584,12 @@ func (c *apiClient) CancelFileTransfer(nid, token, id string) error {
 	return c.do(http.MethodPost, "/api/v1/networks/"+nid+"/file-transfers/"+id+"/cancel", token, nil, nil)
 }
 
+func (c *apiClient) RetryFileTransfer(nid, token, id string) (protocol.FileTransfer, error) {
+	var out protocol.FileTransfer
+	err := c.do(http.MethodPost, "/api/v1/networks/"+nid+"/file-transfers/"+id+"/retry", token, nil, &out)
+	return out, err
+}
+
 func (c *apiClient) UpdateFileTransferStatus(nid, token, id string, req protocol.FileTransferUpdateReq) (protocol.FileTransfer, error) {
 	var out protocol.FileTransfer
 	err := c.do(http.MethodPost, "/api/v1/networks/"+nid+"/file-transfers/"+id+"/status", token, req, &out)

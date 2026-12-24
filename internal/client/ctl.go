@@ -1363,6 +1363,20 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		w.WriteHeader(204)
 	})
 
+	mux.HandleFunc("POST /ctl/file-transfers/retry", func(w http.ResponseWriter, r *http.Request) {
+		var req CtlReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		resp, err := d.RetryFileTransfer(req.Nid, req.TransferID)
+		if err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		writeCtlJSON(w, 200, resp)
+	})
+
 	mux.HandleFunc("POST /ctl/file-transfers/send", func(w http.ResponseWriter, r *http.Request) {
 		var req CtlReq
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
