@@ -46,9 +46,9 @@ func PlatformKind() string {
 // peers can decide which member actions to show.
 func ClientCapabilities() []string {
 	if PlatformKind() == "android" {
-		return []string{"screen-share"}
+		return []string{"file-transfer", "screen-share"}
 	}
-	return nil
+	return []string{"file-transfer"}
 }
 
 // TargetKind returns the hardware target ID embedded at build time, e.g.

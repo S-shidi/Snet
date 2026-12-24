@@ -1,7 +1,7 @@
 /* ── Web adapter: fetch HTTP → shared UI ────────────────────────
  * Thin adapter: provides Backend + auth flow, delegates UI to shared/ui.ts.
  */
-import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq, NetworkCreationPolicy, NetworkService, ScreenShareStateResp, ScreenShareStartResp, ScreenShareICEResp, ScreenShareJoinResp, ScreenShareEvent, ScreenShareSignalReq, ScreenShareRequest, ScreenShareRequestsResp } from "../../../shared/web/types.js";
+import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq, NetworkCreationPolicy, NetworkService, ScreenShareStateResp, ScreenShareStartResp, ScreenShareICEResp, ScreenShareJoinResp, ScreenShareEvent, ScreenShareSignalReq, ScreenShareRequest, ScreenShareRequestsResp, FileTransfer, FileTransferListResp, FileTransferStateResp, FileTransferConfig } from "../../../shared/web/types.js";
 import { init, showFirstRunGate } from "../../../shared/web/ui.js";
 import { LEGAL_VERSION, writeLocalLegalAcceptance, clearLocalLegalAcceptance } from "../../../shared/web/legal.js";
 import { initI18n } from "../../../shared/web/i18n.js";
@@ -18,6 +18,10 @@ function requestTimeoutMs(path: string, method = "GET"): number {
       path.startsWith("/upgrade/")) return 60000;
   if (path.startsWith("/screen-share/events")) return 15000;
   if (path.startsWith("/screen-share")) return 15000;
+  if (path === "/file-transfers/stage") return 0;
+  // Hashing local files for offer metadata can take a while for large files.
+  if (path === "/file-transfers/offer") return 0;
+  if (path.startsWith("/file-transfers")) return 15000;
   if (method === "GET" &&
       (path.startsWith("/netinfo") || path.startsWith("/peers") ||
        path.startsWith("/ingress") || path.startsWith("/services") ||
@@ -37,7 +41,7 @@ async function abortableFetch(url: string, init: RequestInit, timeoutMs: number)
     if (external.aborted) controller.abort();
     else external.addEventListener("abort", onExternalAbort, { once: true });
   }
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
     return await fetch(url, { ...init, signal: controller.signal });
   } catch (e) {
@@ -46,7 +50,7 @@ async function abortableFetch(url: string, init: RequestInit, timeoutMs: number)
     }
     throw e;
   } finally {
-    clearTimeout(timer);
+    if (timer !== null) clearTimeout(timer);
     external?.removeEventListener("abort", onExternalAbort);
   }
 }
@@ -227,6 +231,66 @@ const backend: Backend = {
     }));
   },
 
+  async fileTransfers(nid: string): Promise<FileTransferListResp> {
+    return api("/file-transfers?nid=" + encodeURIComponent(nid));
+  },
+  async fileTransferGet(nid: string, id: string): Promise<FileTransferStateResp> {
+    return api("/file-transfers/state?nid=" + encodeURIComponent(nid) + "&id=" + encodeURIComponent(id));
+  },
+  async stageFileTransferFiles(files: File[]): Promise<{ paths: string[] }> {
+    const fd = new FormData();
+    for (const file of files) fd.append("files", file, file.name);
+    const headers: Record<string, string> = {};
+    if (authToken) headers.Authorization = "Bearer " + authToken;
+    const res = await abortableFetch(NS + "/file-transfers/stage", { method: "POST", headers, body: fd }, 0);
+    const text = await res.text();
+    if (!res.ok) {
+      if (res.status === 401) {
+        authToken = null;
+        localStorage.removeItem("snet_token");
+        if (!isWailsDesktop()) showPage("login-page");
+      }
+      let msg = "HTTP " + res.status;
+      try { const j = JSON.parse(text); if (j.error) msg = j.error; } catch {}
+      throw new Error(msg);
+    }
+    return JSON.parse(text || "{}");
+  },
+  async offerFileTransfer(params: { nid: string; targetNodeId: string; paths: string[] }): Promise<FileTransfer> {
+    return api("/file-transfers/offer", jsonPost("/file-transfers/offer", params));
+  },
+  async acceptFileTransfer(params: { nid: string; transferId: string }): Promise<FileTransfer> {
+    return api("/file-transfers/accept", jsonPost("/file-transfers/accept", params));
+  },
+  async declineFileTransfer(params: { nid: string; transferId: string }): Promise<void> {
+    await api("/file-transfers/decline", jsonPost("/file-transfers/decline", params));
+  },
+  async cancelFileTransfer(params: { nid: string; transferId: string }): Promise<void> {
+    await api("/file-transfers/cancel", jsonPost("/file-transfers/cancel", params));
+  },
+  async sendFileTransfer(params: { nid: string; transferId: string }): Promise<FileTransfer> {
+    return api("/file-transfers/send", jsonPost("/file-transfers/send", params));
+  },
+  async fileTransferConfig(): Promise<FileTransferConfig> {
+    return api("/file-transfers/config");
+  },
+  async setFileTransferConfig(dir: string): Promise<FileTransferConfig> {
+    return api("/file-transfers/config", jsonPost("/file-transfers/config", { dir }));
+  },
+  async pickFileTransferPaths(): Promise<string[] | null> {
+    if (!isWailsDesktop()) return null;
+    const res = await fetch("/desktop/file-transfer/pick-files", { method: "POST" });
+    const text = await res.text();
+    if (!res.ok) throw new Error(text || ("选择文件失败: HTTP " + res.status));
+    try { return (JSON.parse(text)?.paths ?? []) as string[]; } catch { return []; }
+  },
+  async pickFileTransferDir(): Promise<string | null> {
+    if (!isWailsDesktop()) return null;
+    const res = await fetch("/desktop/file-transfer/pick-dir", { method: "POST" });
+    const text = await res.text();
+    if (!res.ok) throw new Error(text || ("选择保存目录失败: HTTP " + res.status));
+    try { return String(JSON.parse(text)?.dir ?? ""); } catch { return ""; }
+  },
   async screenShareState(nid: string): Promise<ScreenShareStateResp> {
     return api("/screen-share?nid=" + encodeURIComponent(nid));
   },

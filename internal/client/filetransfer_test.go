@@ -1,0 +1,453 @@
+package client
+
+import (
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/S-shidi/snet/shared/protocol"
+)
+
+type fakeFileTransferServer struct {
+	mu         sync.Mutex
+	transfer   protocol.FileTransfer
+	status     string
+	tamperHash bool
+}
+
+func (f *fakeFileTransferServer) viewLocked(caller string) protocol.FileTransfer {
+	tr := f.transfer
+	if caller != "stok" && caller != "rtok" {
+		// ignore
+	}
+	if tr.Status != protocol.FileTransferAccepted && tr.Status != protocol.FileTransferTransferring {
+		tr.Port = 0
+		tr.Token = ""
+	}
+	if tr.Status == protocol.FileTransferCompleted || tr.Status == protocol.FileTransferFailed || tr.Status == protocol.FileTransferCancelled {
+		tr.Port = 0
+		tr.Token = ""
+	}
+	return tr
+}
+
+func (f *fakeFileTransferServer) handler(nodeForToken map[string]string) http.Handler {
+	mux := http.NewServeMux()
+	nid := "nid"
+	base := "/api/v1/networks/" + nid + "/file-transfers"
+	writeJSON := func(w http.ResponseWriter, v any) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	callerOf := func(r *http.Request) string {
+		auth := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		return nodeForToken[auth]
+	}
+	mux.HandleFunc("POST "+base, func(w http.ResponseWriter, r *http.Request) {
+		caller := callerOf(r)
+		if caller != "send" {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		var req protocol.FileTransferOfferReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		var total int64
+		for i := range req.Files {
+			if f.tamperHash {
+				req.Files[i].SHA256 = strings.Repeat("0", 64)
+			}
+			total += req.Files[i].Size
+		}
+		f.mu.Lock()
+		f.transfer = protocol.FileTransfer{
+			ID:             "ft_test",
+			NetworkID:      nid,
+			SenderNodeID:   "send",
+			ReceiverNodeID: req.TargetNodeID,
+			Files:          req.Files,
+			TotalBytes:     total,
+			Status:         protocol.FileTransferPending,
+			CreatedAt:      time.Now().Unix(),
+			UpdatedAt:      time.Now().Unix(),
+			ExpiresAt:      time.Now().Add(2 * time.Minute).Unix(),
+		}
+		view := f.transfer
+		f.mu.Unlock()
+		writeJSON(w, view)
+	})
+	mux.HandleFunc("GET "+base+"/{id}", func(w http.ResponseWriter, r *http.Request) {
+		caller := callerOf(r)
+		f.mu.Lock()
+		view := f.viewLocked(caller)
+		f.mu.Unlock()
+		writeJSON(w, protocol.FileTransferStateResp{Transfer: &view})
+	})
+	mux.HandleFunc("POST "+base+"/{id}/accept", func(w http.ResponseWriter, r *http.Request) {
+		if callerOf(r) != "recv" {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		var req protocol.FileTransferAcceptReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		f.mu.Lock()
+		if f.transfer.Status != protocol.FileTransferPending {
+			f.mu.Unlock()
+			http.Error(w, "not pending", http.StatusConflict)
+			return
+		}
+		f.transfer.Status = protocol.FileTransferAccepted
+		f.transfer.Port = req.Port
+		f.transfer.Token = req.Token
+		view := f.transfer
+		f.mu.Unlock()
+		writeJSON(w, view)
+	})
+	mux.HandleFunc("POST "+base+"/{id}/status", func(w http.ResponseWriter, r *http.Request) {
+		var req protocol.FileTransferUpdateReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		f.mu.Lock()
+		f.transfer.Status = req.Status
+		f.status = req.Status
+		view := f.viewLocked(callerOf(r))
+		f.mu.Unlock()
+		writeJSON(w, view)
+	})
+	mux.HandleFunc("POST "+base+"/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		f.transfer.Status = protocol.FileTransferCancelled
+		f.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /api/v1/networks/"+nid+"/peers", func(w http.ResponseWriter, r *http.Request) {
+		caller := callerOf(r)
+		writeJSON(w, protocol.PeersResp{
+			Self:   &protocol.Node{ID: caller, IP: "127.0.0.1"},
+			Peers:  []protocol.Node{{ID: "recv", IP: "127.0.0.1"}, {ID: "send", IP: "127.0.0.1"}},
+			Subnet: "10.0.0.0/24",
+		})
+	})
+	return mux
+}
+
+func TestFileTransferEndToEndOverLoopback(t *testing.T) {
+	fake := &fakeFileTransferServer{}
+	srv := httptest.NewServer(fake.handler(map[string]string{
+		"stok": "send",
+		"rtok": "recv",
+	}))
+	defer srv.Close()
+
+	recvDir := t.TempDir()
+	recv, _ := newTestDaemon(t)
+	if recv.cfg.Networks == nil {
+		recv.cfg.Networks = map[string]*NetworkCfg{}
+	}
+	recv.cfg.Networks["nid"] = &NetworkCfg{NodeID: "recv", Token: "rtok", IP: "127.0.0.1", SnetServURL: srv.URL}
+	if _, err := recv.SetFileTransferDir(recvDir); err != nil {
+		t.Fatal(err)
+	}
+
+	sender, _ := newTestDaemon(t)
+	if sender.cfg.Networks == nil {
+		sender.cfg.Networks = map[string]*NetworkCfg{}
+	}
+	sender.cfg.Networks["nid"] = &NetworkCfg{NodeID: "send", Token: "stok", IP: "127.0.0.1", SnetServURL: srv.URL}
+
+	srcDir := t.TempDir()
+	srcPath := filepath.Join(srcDir, "photo.jpg")
+	payload := []byte(strings.Repeat("snet-file-transfer-payload-", 4096))
+	if err := os.WriteFile(srcPath, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	emptyPath := filepath.Join(srcDir, "empty.txt")
+	if err := os.WriteFile(emptyPath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	offer, err := sender.OfferFileTransfer("nid", "recv", []string{srcPath, emptyPath})
+	if err != nil {
+		t.Fatalf("offer: %v", err)
+	}
+	if offer.ID != "ft_test" || offer.Status != protocol.FileTransferPending || offer.LocalPaths == nil || len(offer.Files) != 2 {
+		t.Fatalf("offer = %+v", offer)
+	}
+	accepted, err := recv.AcceptFileTransfer("nid", offer.ID)
+	if err != nil {
+		t.Fatalf("accept: %v", err)
+	}
+	if accepted.Port == 0 || accepted.Token == "" {
+		t.Fatalf("accepted = %+v", accepted)
+	}
+
+	// A wrong token must be rejected without consuming the one-time token or
+	// tearing down the listener.
+	wrongReq, _ := http.NewRequest(http.MethodPost, fmt.Sprintf("http://127.0.0.1:%d/upload?transfer=ft_test", accepted.Port), strings.NewReader("x"))
+	wrongReq.Header.Set("X-File-Transfer-Token", "wrong-token-0123456789")
+	resp, err := http.DefaultClient.Do(wrongReq)
+	if err != nil {
+		t.Fatalf("wrong token request: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("wrong token status = %d", resp.StatusCode)
+	}
+
+	if _, err := sender.StartFileTransfer("nid", offer.ID); err != nil {
+		t.Fatalf("start send: %v", err)
+	}
+	deadline := time.Now().Add(8 * time.Second)
+	for {
+		fake.mu.Lock()
+		status := fake.transfer.Status
+		fake.mu.Unlock()
+		dest := filepath.Join(recvDir, "photo.jpg")
+		done, _ := os.ReadFile(dest)
+		emptyInfo, emptyErr := os.Stat(filepath.Join(recvDir, "empty.txt"))
+		if status == protocol.FileTransferCompleted && string(done) == string(payload) && emptyErr == nil && emptyInfo.Size() == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("transfer did not complete: status=%s err=%v", status, err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func newFileTransferTestDaemons(t *testing.T, fake *fakeFileTransferServer, srvURL string) (sender, recv *Daemon, recvDir string) {
+	t.Helper()
+	recvDir = t.TempDir()
+	recv, _ = newTestDaemon(t)
+	if recv.cfg.Networks == nil {
+		recv.cfg.Networks = map[string]*NetworkCfg{}
+	}
+	recv.cfg.Networks["nid"] = &NetworkCfg{NodeID: "recv", Token: "rtok", IP: "127.0.0.1", SnetServURL: srvURL}
+	if _, err := recv.SetFileTransferDir(recvDir); err != nil {
+		t.Fatal(err)
+	}
+	sender, _ = newTestDaemon(t)
+	if sender.cfg.Networks == nil {
+		sender.cfg.Networks = map[string]*NetworkCfg{}
+	}
+	sender.cfg.Networks["nid"] = &NetworkCfg{NodeID: "send", Token: "stok", IP: "127.0.0.1", SnetServURL: srvURL}
+	_ = fake
+	return sender, recv, recvDir
+}
+
+func TestFileTransferChecksumFailureLeavesNoFile(t *testing.T) {
+	fake := &fakeFileTransferServer{tamperHash: true}
+	srv := httptest.NewServer(fake.handler(map[string]string{"stok": "send", "rtok": "recv"}))
+	defer srv.Close()
+	sender, recv, recvDir := newFileTransferTestDaemons(t, fake, srv.URL)
+
+	srcPath := filepath.Join(t.TempDir(), "doc.txt")
+	if err := os.WriteFile(srcPath, []byte("hello world"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	offer, err := sender.OfferFileTransfer("nid", "recv", []string{srcPath})
+	if err != nil {
+		t.Fatalf("offer: %v", err)
+	}
+	if len(offer.Files) != 1 || len(offer.Files[0].SHA256) != 64 {
+		t.Fatalf("offer should include sha256: %+v", offer.Files)
+	}
+	if _, err := recv.AcceptFileTransfer("nid", offer.ID); err != nil {
+		t.Fatalf("accept: %v", err)
+	}
+	if _, err := sender.StartFileTransfer("nid", offer.ID); err != nil {
+		t.Fatalf("start send: %v", err)
+	}
+	deadline := time.Now().Add(8 * time.Second)
+	for {
+		fake.mu.Lock()
+		status := fake.transfer.Status
+		fake.mu.Unlock()
+		if status == protocol.FileTransferFailed {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("checksum rejection did not fail transfer: status=%s", status)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if entries, err := os.ReadDir(recvDir); err != nil {
+		t.Fatal(err)
+	} else if len(entries) != 0 {
+		t.Fatalf("failed transfer left files in save dir: %v", entries)
+	}
+	res, err := recv.GetFileTransfer("nid", offer.ID)
+	if err != nil || res.Transfer == nil {
+		t.Fatalf("get failed state: %+v err=%v", res, err)
+	}
+	if res.Transfer.Error == "" || !strings.Contains(res.Transfer.Error, "校验失败") {
+		t.Fatalf("receiver error = %q", res.Transfer.Error)
+	}
+	// Path sanitization and collision naming must stay inside the save folder.
+	if got := sanitizeTransferFileName("../../etc/passwd"); got != "passwd" {
+		t.Fatalf("sanitize = %q", got)
+	}
+	dest := uniqueDestination(recvDir, "doc.txt", map[string]bool{})
+	if filepath.Dir(dest) != recvDir {
+		t.Fatalf("dest escaped save dir: %q", dest)
+	}
+}
+
+func TestFileTransferCancelClosesListener(t *testing.T) {
+	fake := &fakeFileTransferServer{}
+	srv := httptest.NewServer(fake.handler(map[string]string{"stok": "send", "rtok": "recv"}))
+	defer srv.Close()
+	sender, recv, _ := newFileTransferTestDaemons(t, fake, srv.URL)
+	srcPath := filepath.Join(t.TempDir(), "a.txt")
+	if err := os.WriteFile(srcPath, []byte("abc"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	offer, err := sender.OfferFileTransfer("nid", "recv", []string{srcPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted, err := recv.AcceptFileTransfer("nid", offer.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := recv.CancelFileTransfer("nid", offer.ID); err != nil {
+		t.Fatalf("cancel: %v", err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		conn, err := net.DialTimeout("tcp4", fmt.Sprintf("127.0.0.1:%d", accepted.Port), 150*time.Millisecond)
+		if err != nil {
+			break
+		}
+		_ = conn.Close()
+		if time.Now().After(deadline) {
+			t.Fatalf("receiver listener still open after cancel on port %d", accepted.Port)
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	fake.mu.Lock()
+	status := fake.transfer.Status
+	fake.mu.Unlock()
+	if status != protocol.FileTransferCancelled {
+		t.Fatalf("server status = %s", status)
+	}
+}
+
+func TestFileTransferCancelActiveConnectionDoesNotSave(t *testing.T) {
+	fake := &fakeFileTransferServer{}
+	srv := httptest.NewServer(fake.handler(map[string]string{"stok": "send", "rtok": "recv"}))
+	defer srv.Close()
+	sender, recv, recvDir := newFileTransferTestDaemons(t, fake, srv.URL)
+	srcPath := filepath.Join(t.TempDir(), "big.bin")
+	payload := []byte(strings.Repeat("active-cancel-payload-", 4096))
+	if err := os.WriteFile(srcPath, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	offer, err := sender.OfferFileTransfer("nid", "recv", []string{srcPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted, err := recv.AcceptFileTransfer("nid", offer.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := net.DialTimeout("tcp4", fmt.Sprintf("127.0.0.1:%d", accepted.Port), 2*time.Second)
+	if err != nil {
+		t.Fatalf("dial receiver: %v", err)
+	}
+	if _, err := fmt.Fprintf(conn, "POST /upload?transfer=%s HTTP/1.1\r\nHost: test\r\nX-File-Transfer-Token: %s\r\nContent-Length: %d\r\nConnection: close\r\n\r\n",
+		offer.ID, accepted.Token, len(payload)); err != nil {
+		t.Fatalf("write headers: %v", err)
+	}
+	if _, err := conn.Write(payload[:len(payload)/2]); err != nil {
+		t.Fatalf("write partial body: %v", err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		fake.mu.Lock()
+		status := fake.transfer.Status
+		fake.mu.Unlock()
+		if status == protocol.FileTransferTransferring {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("receiver never entered transferring: status=%s", status)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := recv.CancelFileTransfer("nid", offer.ID); err != nil {
+		t.Fatalf("cancel: %v", err)
+	}
+	_ = conn.Close()
+	deadline = time.Now().Add(3 * time.Second)
+	for {
+		if entries, err := os.ReadDir(recvDir); err == nil && len(entries) == 0 {
+			it := recv.fileTransfers.get(offer.ID)
+			if it != nil {
+				recv.fileTransfers.mu.Lock()
+				listening := it.listener != nil || it.conn != nil
+				recv.fileTransfers.mu.Unlock()
+				if !listening {
+					break
+				}
+			}
+		}
+		if time.Now().After(deadline) {
+			entries, _ := os.ReadDir(recvDir)
+			t.Fatalf("cancelled active transfer left files or open connection: %v", entries)
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	res, err := recv.GetFileTransfer("nid", offer.ID)
+	if err != nil || res.Transfer == nil || res.Transfer.Status != protocol.FileTransferCancelled {
+		t.Fatalf("cancelled state = %+v err=%v", res.Transfer, err)
+	}
+}
+
+func TestFileTransferDirConfig(t *testing.T) {
+	d, _ := newTestDaemon(t)
+	cfg := d.FileTransferConfig()
+	if cfg.Dir == "" || cfg.Custom {
+		t.Fatalf("default config = %+v", cfg)
+	}
+	blocker := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.SetFileTransferDir(blocker); err == nil {
+		t.Fatal("expected error for non-directory save path")
+	}
+	custom := filepath.Join(t.TempDir(), "nested", "receive")
+	updated, err := d.SetFileTransferDir(custom)
+	if err != nil {
+		t.Fatalf("set custom dir: %v", err)
+	}
+	abs, _ := filepath.Abs(custom)
+	if !updated.Custom || updated.Dir != abs {
+		t.Fatalf("updated config = %+v", updated)
+	}
+	if st, err := os.Stat(abs); err != nil || !st.IsDir() {
+		t.Fatalf("custom dir not created: %v", err)
+	}
+	cleared, err := d.SetFileTransferDir("")
+	if err != nil {
+		t.Fatalf("clear dir: %v", err)
+	}
+	if cleared.Custom || cleared.Dir != cleared.DefaultDir {
+		t.Fatalf("cleared config = %+v", cleared)
+	}
+}

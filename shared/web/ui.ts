@@ -4,7 +4,7 @@
  * Platform adapters (Desktop/Web/Android) provide a Backend implementation
  * and call init() to wire everything up.
  */
-import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo, type WireGuardExport, type NetInfoDetail, type PeersResp, type CreateResp, type JoinResp, type PeerDirect, type NetInfo, type NetNode, type RelayRoute, type IngressRoute, type CreateIngressReq, type NetworkCreationPolicy, type NetworkService, type ICEServer, type ScreenShareInfo, type ScreenShareEvent, type ScreenShareRequest, type ScreenShareRequestsResp } from "./types.js";
+import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo, type WireGuardExport, type NetInfoDetail, type PeersResp, type CreateResp, type JoinResp, type PeerDirect, type NetInfo, type NetNode, type RelayRoute, type IngressRoute, type CreateIngressReq, type NetworkCreationPolicy, type NetworkService, type ICEServer, type ScreenShareInfo, type ScreenShareEvent, type ScreenShareRequest, type ScreenShareRequestsResp, type FileTransfer, type FileTransferListResp, type FileTransferConfig } from "./types.js";
 import { $, esc, SPIN, fmtBytes, onlineCount, toast, copyText, renderQR, loadQR, openModal, closeModal, confirmDialog, initTabs, displayDeviceID } from "./utils.js";
 import { domainRouteCheck, routeCheck, subnetCheck, subnetWidgetHTML, subnetWidgetInit } from "./subnet.js";
 import { getLocalePreference, setLocale } from "./i18n.js";
@@ -924,7 +924,9 @@ async function bootApp(): Promise<void> {
     document.body.classList.remove("app-booting");
     renderAll();
     refreshScreenShareRequests();
+    refreshFileTransfers();
     window.setInterval(() => { if (!document.hidden) refreshScreenShareRequests(); }, 2000);
+    window.setInterval(() => { if (!document.hidden) refreshFileTransfers(); }, 1500);
     startBackgroundRefresh(true);
     void checkForUpdatesOnce();
   })().finally(() => {
@@ -950,7 +952,10 @@ async function refreshReady(): Promise<void> {
     notifyAndroidNetworkConfig();
     syncAndroidVpnState();
     void checkForUpdatesOnce();
-    if (status) startBackgroundRefresh();
+    if (status) {
+      startBackgroundRefresh();
+      void refreshFileTransfers();
+    }
   } while (refreshAgain);
   refreshing = false;
 }
@@ -982,6 +987,7 @@ async function refresh(force = false): Promise<void> {
   notifyAndroidNetworkConfig();
   syncAndroidVpnState();
   startBackgroundRefresh(true);
+  void refreshFileTransfers();
   void checkForUpdatesOnce();
 }
 
@@ -1428,6 +1434,7 @@ const ICON_EDIT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 const ICON_INFO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></svg>';
 const ICON_WG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M12 3 5 6v5c0 4.4 2.9 8.4 7 10 4.1-1.6 7-5.6 7-10V6l-7-3Z"/><circle cx="12" cy="11" r="2"/><path d="M12 13v3"/></svg>';
 const ICON_TRANSFER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M4 7h14"/><path d="m15 4 3 3-3 3"/><path d="M20 17H6"/><path d="m9 14-3 3 3 3"/></svg>';
+const ICON_FILE_TRANSFER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7Z"/><path d="M14 2v5h5"/><path d="M9 13h6"/><path d="M9 17h4"/></svg>';
 const ICON_HUB = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M17.5 19a4.5 4.5 0 0 0 .5-8.97A6.5 6.5 0 0 0 5.2 12.2 3.5 3.5 0 0 0 6.5 19h11Z"/></svg>';
 const ICON_DNS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>';
 const ICON_LAN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4"/><path d="M6 16v-2h12v2"/></svg>';
@@ -5031,6 +5038,677 @@ function handleNativeScreenShareEvent(payload?: unknown): void {
 }
 (globalThis as any).snetOnScreenShareEvent = handleNativeScreenShareEvent;
 
+/* ── Peer-to-peer file transfer ─────────────────────────────── */
+const fileTransferListsByNid: Record<string, FileTransferListResp> = {};
+const fileTransferSeq: Record<string, number> = {};
+const fileTransferBaseline = new Set<string>();
+const fileTransferKnownPending = new Set<string>();
+const fileTransferAutoSendTried = new Set<string>();
+const fileTransferAutoSendAt: Record<string, number> = {};
+const fileTransferAutoSendNotified = new Set<string>();
+const fileTransferActionBusy = new Set<string>();
+let fileTransferPolling = false;
+let fileTransferCenterNid: string | null = null;
+let fileTransferConfigState: FileTransferConfig | null = null;
+let lastFileTransferCenterListHTML = "";
+
+function fileTransferErrText(err: unknown): string {
+  return String(err).replace(/^Error:\s*/, "");
+}
+
+function fileTransferNodeDisplayName(nid: string, nodeId: string): string {
+  const r = peerDetails[nid];
+  const self = r?.self;
+  if (self && self.id === nodeId) {
+    return selfAwareDeviceName(self, true) || localDeviceName() || nodeId;
+  }
+  const peer = r?.peers?.find((p) => p.id === nodeId);
+  if (peer) {
+    return selfAwareDeviceName(peer, false) || displayDeviceID(peer.deviceId) || nodeId;
+  }
+  const ownerNode = (ownerInfo[nid]?.nodes ?? []).find((nd) => nd.id === nodeId);
+  if (ownerNode) {
+    return ownerNode.deviceName || displayDeviceID(ownerNode.deviceId) || nodeId;
+  }
+  return nodeId;
+}
+
+function fileTransferBusyKey(nid: string, id: string, action: string): string {
+  return `${nid}|${id}|${action}`;
+}
+
+function fileTransferStatusLabel(status: string, incoming: boolean): string {
+  switch (status) {
+    case "pending": return incoming ? "等待你接受" : "等待对方接受";
+    case "accepted": return incoming ? "已接受，等待对方发送" : "对方已接受，准备发送";
+    case "transferring": return incoming ? "正在接收" : "正在发送";
+    case "completed": return "已完成";
+    case "declined": return "已拒绝";
+    case "cancelled": return "已取消";
+    case "expired": return "已超时";
+    case "failed": return "传输失败";
+    default: return status;
+  }
+}
+
+function fileTransferStatusPill(status: string): string {
+  switch (status) {
+    case "pending": return "warn";
+    case "accepted":
+    case "transferring": return "accent";
+    case "completed": return "ok";
+    case "failed": return "err";
+    default: return "off";
+  }
+}
+
+function fileTransferProgressHTML(tr: FileTransfer): string {
+  const total = Math.max(0, Number(tr.totalBytes) || 0);
+  const done = Math.max(0, Number(tr.bytesDone) || 0);
+  const active = tr.status === "transferring" || tr.status === "accepted" || tr.status === "completed" || (tr.status === "failed" && done > 0);
+  if (!active) return "";
+  const pct = total > 0 ? Math.min(100, Math.max(0, Math.round((done / total) * 100))) : (tr.status === "completed" ? 100 : 0);
+  let label = "传输中";
+  if (tr.status === "completed") label = "传输完成";
+  else if (tr.status === "failed") label = "传输中断";
+  else if (tr.status === "accepted") label = "等待开始传输";
+  else if (tr.currentFile) label = "";
+  const labelHTML = label
+    ? esc(label)
+    : `正在传输：<b data-i18n-ignore>${esc(tr.currentFile || "")}</b>`;
+  return `<div class="file-transfer-progress">
+      <div class="file-transfer-progress-meta">
+        <span class="file-transfer-progress-label">${labelHTML}</span>
+        <span class="file-transfer-progress-bytes">${fmtBytes(done)} / ${fmtBytes(total)}${total > 0 ? ` · ${pct}%` : ""}</span>
+      </div>
+      <div class="file-transfer-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${pct}%"></span></div>
+    </div>`;
+}
+
+function fileTransferFilesHTML(tr: FileTransfer): string {
+  const files = tr.files ?? [];
+  const max = 5;
+  const items = files.slice(0, max).map((f) =>
+    `<li><span class="ft-file-name" data-i18n-ignore title="${esc(f.name)}">${esc(f.name)}</span><span class="ft-file-size">${fmtBytes(f.size)}</span></li>`).join("");
+  const more = files.length > max
+    ? `<li class="ft-file-more">还有 ${files.length - max} 个文件</li>`
+    : "";
+  return items + more;
+}
+
+function fileTransferFilesBriefHTML(tr: FileTransfer): string {
+  const files = tr.files ?? [];
+  if (!files.length) return "0 个文件";
+  const first = `<span data-i18n-ignore>${esc(files[0].name)}</span>`;
+  if (files.length === 1) return first;
+  return `${first} 等 ${files.length} 个文件`;
+}
+
+function fileTransferItemActionsHTML(nid: string, tr: FileTransfer, incoming: boolean): string {
+  const id = esc(tr.id);
+  const n = esc(nid);
+  if (incoming) {
+    if (tr.status === "pending") {
+      return `<div class="file-transfer-item-actions">
+          <button type="button" class="btn ghost sm" data-ft-decline="${id}" data-ft-nid="${n}">拒绝</button>
+          <button type="button" class="btn sm" data-ft-accept="${id}" data-ft-nid="${n}">接受</button>
+        </div>`;
+    }
+    if (tr.status === "accepted" || tr.status === "transferring") {
+      return `<div class="file-transfer-item-actions"><button type="button" class="btn danger ghost sm" data-ft-cancel="${id}" data-ft-nid="${n}">取消传输</button></div>`;
+    }
+    return "";
+  }
+  if (tr.status === "pending" || tr.status === "accepted" || tr.status === "transferring") {
+    return `<div class="file-transfer-item-actions"><button type="button" class="btn danger ghost sm" data-ft-cancel="${id}" data-ft-nid="${n}">取消传输</button></div>`;
+  }
+  return "";
+}
+
+function fileTransferItemHTML(nid: string, tr: FileTransfer, incoming: boolean): string {
+  const peerName = incoming ? (tr.senderName || tr.senderNodeId) : (tr.receiverName || tr.receiverNodeId);
+  const statusLabel = fileTransferStatusLabel(tr.status, incoming);
+  const reason = tr.error || tr.reason || "";
+  const reasonHTML = reason
+    ? `<div class="file-transfer-reason${tr.status === "failed" ? " err" : ""}"><span data-i18n-ignore>${esc(reason)}</span></div>`
+    : "";
+  const destPaths = incoming ? (tr.localPaths ?? []) : [];
+  const pathsHTML = destPaths.length
+    ? `<div class="file-transfer-paths"><span>已保存到：</span>${destPaths.map((p) => `<code>${esc(p)}</code>`).join("")}</div>`
+    : "";
+  const saveHTML = incoming && tr.saveDir
+    ? `<div class="file-transfer-save-dir"><span>保存目录：</span><code>${esc(tr.saveDir)}</code></div>`
+    : "";
+  return `<div class="file-transfer-item status-${esc(tr.status)}">
+      <div class="file-transfer-item-head">
+        <div class="file-transfer-item-title"><span>${incoming ? "接收" : "发送"}</span><span class="file-transfer-item-peer">${incoming ? "来自" : "发送给"} <b data-i18n-ignore>${esc(peerName)}</b></span></div>
+        <span class="pill ${fileTransferStatusPill(tr.status)}">${esc(statusLabel)}</span>
+      </div>
+      <ul class="file-transfer-files">${fileTransferFilesHTML(tr)}</ul>
+      ${fileTransferProgressHTML(tr)}
+      ${saveHTML}
+      ${reasonHTML}
+      ${pathsHTML}
+      ${fileTransferItemActionsHTML(nid, tr, incoming)}
+    </div>`;
+}
+
+function fileTransferListHTML(nid: string): string {
+  const resp = fileTransferListsByNid[nid];
+  if (!resp) return `<p class="hint file-transfer-empty">正在加载传输记录…</p>`;
+  const rows: Array<{ tr: FileTransfer; incoming: boolean }> = [];
+  for (const tr of resp.incoming ?? []) rows.push({ tr, incoming: true });
+  for (const tr of resp.outgoing ?? []) rows.push({ tr, incoming: false });
+  rows.sort((a, b) => (b.tr.createdAt - a.tr.createdAt) || (b.tr.id > a.tr.id ? 1 : -1));
+  if (!rows.length) return `<p class="hint file-transfer-empty">暂无文件传输记录</p>`;
+  return `<div class="file-transfer-list">${rows.map(({ tr, incoming }) => fileTransferItemHTML(nid, tr, incoming)).join("")}</div>`;
+}
+
+function fileTransferRequestBannerHTML(nid: string): string {
+  if (!backend.fileTransfers) return "";
+  const incoming = (fileTransferListsByNid[nid]?.incoming ?? []).filter((tr) => tr.status === "pending");
+  if (!incoming.length) return "";
+  return incoming.map((tr) => `<div class="pending-request-banner file-transfer-request-banner">
+      <span class="pending-request-mark">⇄</span>
+      <span class="pending-request-text"><b data-i18n-ignore>${esc(tr.senderName || tr.senderNodeId)}</b> 请求向你发送文件：${fileTransferFilesBriefHTML(tr)}（${fmtBytes(tr.totalBytes)}）</span>
+      <span class="pending-request-actions">
+        <button type="button" class="btn ghost sm" data-ft-decline="${esc(tr.id)}" data-ft-nid="${esc(nid)}">拒绝</button>
+        <button type="button" class="btn sm" data-ft-accept="${esc(tr.id)}" data-ft-nid="${esc(nid)}">接受</button>
+      </span>
+    </div>`).join("");
+}
+
+function fileTransferActiveBannerHTML(nid: string): string {
+  if (!backend.fileTransfers) return "";
+  const resp = fileTransferListsByNid[nid];
+  if (!resp) return "";
+  const rows: string[] = [];
+  const cancelBtn = (id: string) =>
+    `<span class="pending-request-actions"><button type="button" class="btn danger ghost sm" data-ft-cancel="${esc(id)}" data-ft-nid="${esc(nid)}">取消传输</button></span>`;
+  for (const tr of resp.outgoing ?? []) {
+    if (tr.status !== "pending" && tr.status !== "accepted" && tr.status !== "transferring") continue;
+    const name = tr.receiverName || tr.receiverNodeId;
+    let text = "正在发送";
+    if (tr.status === "pending") text = `等待对方接受文件传输请求：${name}`;
+    else if (tr.status === "accepted") text = `对方已接受，正在准备发送给 ${name}`;
+    else text = `正在发送给 ${name}`;
+    rows.push(`<div class="pending-request-banner file-transfer-active-banner">
+        <span class="pending-request-mark">⇄</span>
+        <span class="file-transfer-banner-main">
+          <span class="pending-request-text">${esc(text)}</span>
+          ${fileTransferProgressHTML(tr)}
+        </span>
+        ${cancelBtn(tr.id)}
+      </div>`);
+  }
+  for (const tr of resp.incoming ?? []) {
+    if (tr.status !== "accepted" && tr.status !== "transferring") continue;
+    const name = tr.senderName || tr.senderNodeId;
+    const text = tr.status === "accepted"
+      ? `已接受来自 ${name} 的文件传输，等待对方发送`
+      : `正在接收来自 ${name} 的文件`;
+    rows.push(`<div class="pending-request-banner file-transfer-active-banner">
+        <span class="pending-request-mark">⇄</span>
+        <span class="file-transfer-banner-main">
+          <span class="pending-request-text">${esc(text)}</span>
+          ${fileTransferProgressHTML(tr)}
+        </span>
+        ${cancelBtn(tr.id)}
+      </div>`);
+  }
+  return rows.join("");
+}
+
+function fileTransferConfigHTML(): string {
+  if (!backend.fileTransferConfig) return "";
+  const cfg = fileTransferConfigState;
+  // Show only an explicit custom path; leave the input blank when the
+  // platform default is active so saving an empty value resets it.
+  const dir = cfg?.custom ? (cfg.dir || "") : "";
+  const hint = cfg ? (cfg.custom ? "使用自定义保存目录" : "使用默认保存目录") : "正在读取保存目录…";
+  return `<div class="file-transfer-config">
+      <div class="file-transfer-config-title">接收文件的保存目录</div>
+      <div class="file-transfer-config-row">
+        <input id="ft-save-dir-input" class="form-control" type="text" value="${esc(dir)}" placeholder="${esc(cfg?.defaultDir || "留空使用默认目录")}" autocomplete="off" />
+      </div>
+      <div class="file-transfer-config-actions">
+        ${backend.pickFileTransferDir ? `<button type="button" class="btn ghost sm" id="ft-save-dir-pick">选择文件夹</button>` : ""}
+        <button type="button" class="btn sm" id="ft-save-dir-save">保存目录</button>
+        <span class="hint">${esc(hint)}</span>
+      </div>
+      ${cfg?.defaultDir ? `<p class="settings-note muted">默认目录：<code>${esc(cfg.defaultDir)}</code></p>` : ""}
+    </div>`;
+}
+
+function renderFileTransferCenterConfig(): void {
+  const section = document.getElementById("ft-config-section");
+  if (!section) return;
+  const active = document.activeElement as HTMLElement | null;
+  if (active && active.id === "ft-save-dir-input" && section.contains(active)) return;
+  section.innerHTML = fileTransferConfigHTML();
+}
+
+function renderFileTransferCenterList(): void {
+  if (!fileTransferCenterNid) return;
+  const box = document.getElementById("ft-center-list");
+  if (!box) return;
+  const html = fileTransferListHTML(fileTransferCenterNid);
+  if (html === lastFileTransferCenterListHTML) return;
+  lastFileTransferCenterListHTML = html;
+  box.innerHTML = html;
+}
+
+async function loadFileTransferConfig(): Promise<void> {
+  if (!backend.fileTransferConfig) return;
+  try {
+    fileTransferConfigState = await backend.fileTransferConfig();
+    renderFileTransferCenterConfig();
+  } catch { /* best effort */ }
+}
+
+function syncFileTransferViews(nid: string): void {
+  if (fileTransferCenterNid === nid) renderFileTransferCenterList();
+  if (detailNid === nid) renderNetworkDetail();
+}
+
+function replaceFileTransferInCache(nid: string, tr: FileTransfer): void {
+  const cur = fileTransferListsByNid[nid] ?? { incoming: [], outgoing: [] };
+  const update = (list?: FileTransfer[]) => (list ?? []).map((item) => item.id === tr.id ? { ...item, ...tr } : item);
+  fileTransferListsByNid[nid] = { incoming: update(cur.incoming), outgoing: update(cur.outgoing) };
+  syncFileTransferViews(nid);
+}
+
+function addFileTransferToCache(nid: string, tr: FileTransfer): void {
+  const cur = fileTransferListsByNid[nid] ?? { incoming: [], outgoing: [] };
+  fileTransferListsByNid[nid] = {
+    incoming: cur.incoming ?? [],
+    outgoing: [tr, ...(cur.outgoing ?? []).filter((item) => item.id !== tr.id)],
+  };
+  syncFileTransferViews(nid);
+}
+
+function markFileTransferStatusInCache(nid: string, id: string, status: string): void {
+  const cur = fileTransferListsByNid[nid];
+  if (!cur) return;
+  const update = (list?: FileTransfer[]) => (list ?? []).map((item) => item.id === id ? { ...item, status } : item);
+  fileTransferListsByNid[nid] = { incoming: update(cur.incoming), outgoing: update(cur.outgoing) };
+  syncFileTransferViews(nid);
+}
+
+function applyFileTransferListResponse(nid: string, resp: FileTransferListResp): void {
+  const next: FileTransferListResp = { incoming: resp.incoming ?? [], outgoing: resp.outgoing ?? [] };
+  const before = JSON.stringify(fileTransferListsByNid[nid] ?? null);
+  fileTransferListsByNid[nid] = next;
+  const pending = next.incoming.filter((tr) => tr.status === "pending");
+  if (!fileTransferBaseline.has(nid)) {
+    fileTransferBaseline.add(nid);
+    for (const tr of pending) fileTransferKnownPending.add(`${nid}|${tr.id}`);
+  } else {
+    for (const tr of pending) {
+      const key = `${nid}|${tr.id}`;
+      if (!fileTransferKnownPending.has(key)) {
+        fileTransferKnownPending.add(key);
+        toast("收到新的文件传输请求", "warn");
+      }
+    }
+    const pendingKeys = new Set(pending.map((tr) => `${nid}|${tr.id}`));
+    for (const key of Array.from(fileTransferKnownPending)) {
+      if (key.startsWith(nid + "|") && !pendingKeys.has(key)) fileTransferKnownPending.delete(key);
+    }
+  }
+  for (const tr of next.outgoing) {
+    if (tr.status === "accepted") void autoSendAcceptedFileTransfer(nid, tr);
+  }
+  if (fileTransferCenterNid === nid) renderFileTransferCenterList();
+  if (JSON.stringify(next) !== before && detailNid === nid) renderNetworkDetail();
+}
+
+function refreshFileTransfers(): void {
+  if (!backend.fileTransfers || !status) return;
+  const nets = (status.networks ?? []).filter((n) => n.active !== false && n.serverState !== "gone");
+  if (!nets.length || fileTransferPolling) return;
+  fileTransferPolling = true;
+  void Promise.all(nets.map(async (net) => {
+    const nid = net.networkId;
+    const seq = (fileTransferSeq[nid] || 0) + 1;
+    fileTransferSeq[nid] = seq;
+    try {
+      const resp = await backend.fileTransfers!(nid);
+      if (fileTransferSeq[nid] !== seq) return;
+      applyFileTransferListResponse(nid, resp);
+    } catch { /* transient daemon/network error */ }
+  })).finally(() => { fileTransferPolling = false; });
+}
+
+async function refreshFileTransfersForNid(nid: string): Promise<void> {
+  if (!backend.fileTransfers || !status || !nid) return;
+  const seq = (fileTransferSeq[nid] || 0) + 1;
+  fileTransferSeq[nid] = seq;
+  try {
+    const resp = await backend.fileTransfers(nid);
+    if (fileTransferSeq[nid] !== seq) return;
+    applyFileTransferListResponse(nid, resp);
+  } catch { /* transient */ }
+}
+
+async function autoSendAcceptedFileTransfer(nid: string, tr: FileTransfer): Promise<void> {
+  if (!backend.sendFileTransfer) return;
+  const key = `${nid}|${tr.id}`;
+  if (fileTransferAutoSendTried.has(key)) return;
+  const now = Date.now();
+  if (now - (fileTransferAutoSendAt[key] || 0) < 5000) return;
+  fileTransferAutoSendAt[key] = now;
+  fileTransferAutoSendTried.add(key);
+  try {
+    const updated = await backend.sendFileTransfer({ nid, transferId: tr.id });
+    if (updated) replaceFileTransferInCache(nid, updated);
+    void refreshFileTransfersForNid(nid);
+  } catch (err) {
+    fileTransferAutoSendTried.delete(key);
+    if (!fileTransferAutoSendNotified.has(key)) {
+      fileTransferAutoSendNotified.add(key);
+      toast(`开始发送失败：${fileTransferErrText(err)}`, "err");
+    }
+  }
+}
+
+async function acceptFileTransferFromUI(nid: string, id: string, btn?: HTMLButtonElement | null): Promise<void> {
+  if (!backend.acceptFileTransfer) return;
+  const key = fileTransferBusyKey(nid, id, "accept");
+  if (fileTransferActionBusy.has(key)) return;
+  fileTransferActionBusy.add(key);
+  if (btn) btn.disabled = true;
+  try {
+    const updated = await backend.acceptFileTransfer({ nid, transferId: id });
+    if (updated) replaceFileTransferInCache(nid, updated);
+    toast("已接受文件传输，等待对方发送");
+    await refreshFileTransfersForNid(nid);
+  } catch (err) {
+    toast(`接受失败：${fileTransferErrText(err)}`, "err");
+  } finally {
+    fileTransferActionBusy.delete(key);
+    if (btn) btn.disabled = false;
+    syncFileTransferViews(nid);
+  }
+}
+
+async function declineFileTransferFromUI(nid: string, id: string, btn?: HTMLButtonElement | null): Promise<void> {
+  if (!backend.declineFileTransfer) return;
+  const key = fileTransferBusyKey(nid, id, "decline");
+  if (fileTransferActionBusy.has(key)) return;
+  fileTransferActionBusy.add(key);
+  if (btn) btn.disabled = true;
+  try {
+    await backend.declineFileTransfer({ nid, transferId: id });
+    markFileTransferStatusInCache(nid, id, "declined");
+    toast("已拒绝文件传输");
+    await refreshFileTransfersForNid(nid);
+  } catch (err) {
+    toast(`拒绝失败：${fileTransferErrText(err)}`, "err");
+  } finally {
+    fileTransferActionBusy.delete(key);
+    if (btn) btn.disabled = false;
+    syncFileTransferViews(nid);
+  }
+}
+
+async function cancelFileTransferFromUI(nid: string, id: string, btn?: HTMLButtonElement | null): Promise<void> {
+  if (!backend.cancelFileTransfer) return;
+  const key = fileTransferBusyKey(nid, id, "cancel");
+  if (fileTransferActionBusy.has(key)) return;
+  if (!(await confirmDialog("取消文件传输", "确定取消这次文件传输？", true))) return;
+  fileTransferActionBusy.add(key);
+  if (btn) btn.disabled = true;
+  try {
+    await backend.cancelFileTransfer({ nid, transferId: id });
+    markFileTransferStatusInCache(nid, id, "cancelled");
+    toast("已取消文件传输");
+    await refreshFileTransfersForNid(nid);
+  } catch (err) {
+    toast(`取消失败：${fileTransferErrText(err)}`, "err");
+  } finally {
+    fileTransferActionBusy.delete(key);
+    if (btn) btn.disabled = false;
+    syncFileTransferViews(nid);
+  }
+}
+
+function openFileTransferSendModal(nid: string, targetNodeId: string): void {
+  if (!backend.offerFileTransfer || !backend.stageFileTransferFiles) {
+    toast("当前客户端不支持文件互传，请更新客户端", "err");
+    return;
+  }
+  const targetName = fileTransferNodeDisplayName(nid, targetNodeId);
+  let pickedFiles: File[] = [];
+  let pickedPaths: string[] = [];
+  openModal({
+    title: "发送文件",
+    className: "file-transfer-send-modal",
+    body: `<div class="file-transfer-send">
+        <div class="file-transfer-target"><span>发送给</span><b data-i18n-ignore>${esc(targetName)}</b></div>
+        <div class="file-transfer-pick-row">
+          <button type="button" class="btn sm" id="ft-pick-btn">选择文件</button>
+          <span class="hint">可多选，一次最多 64 个文件</span>
+        </div>
+        <input id="ft-file-input" type="file" multiple hidden />
+        <div id="ft-selected" class="file-transfer-selected"><p class="hint">尚未选择文件</p></div>
+        <p class="msg" id="ft-offer-msg"></p>
+      </div>`,
+    footer: `<button data-close class="btn ghost" type="button">取消</button><button id="ft-offer-send" class="btn" type="button">发送</button>`,
+    onBody: (modal) => {
+      const pickBtn = modal.querySelector<HTMLButtonElement>("#ft-pick-btn")!;
+      const input = modal.querySelector<HTMLInputElement>("#ft-file-input")!;
+      const selected = modal.querySelector<HTMLElement>("#ft-selected")!;
+      const msg = modal.querySelector<HTMLElement>("#ft-offer-msg")!;
+      const sendBtn = modal.querySelector<HTMLButtonElement>("#ft-offer-send")!;
+
+      const pathBase = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() || p;
+      const removeBtn = (i: number) =>
+        `<button type="button" class="ft-picked-remove" data-ft-remove="${i}" title="移除" aria-label="移除">✕</button>`;
+      const renderSelected = () => {
+        if (pickedFiles.length) {
+          selected.innerHTML = `<ul class="ft-picked-list">${pickedFiles.map((f, i) =>
+            `<li><span class="ft-picked-name" data-i18n-ignore title="${esc(f.name)}">${esc(f.name)}</span><span class="ft-picked-size">${fmtBytes(f.size)}</span>${removeBtn(i)}</li>`).join("")}</ul>`;
+          return;
+        }
+        if (pickedPaths.length) {
+          selected.innerHTML = `<ul class="ft-picked-list">${pickedPaths.map((p, i) =>
+            `<li><span class="ft-picked-name" data-i18n-ignore title="${esc(p)}">${esc(pathBase(p))}</span><span class="ft-picked-size" data-i18n-ignore title="${esc(p)}">${esc(p)}</span>${removeBtn(i)}</li>`).join("")}</ul>`;
+          return;
+        }
+        selected.innerHTML = `<p class="hint">尚未选择文件</p>`;
+      };
+
+      pickBtn.addEventListener("click", async () => {
+        msg.className = "msg";
+        msg.textContent = "";
+        pickBtn.disabled = true;
+        try {
+          const native = backend.pickFileTransferPaths ? await backend.pickFileTransferPaths() : null;
+          if (native !== null) {
+            if (native.length) {
+              pickedPaths = native;
+              pickedFiles = [];
+              renderSelected();
+            }
+          } else {
+            input.click();
+          }
+        } catch (err) {
+          msg.className = "msg err";
+          msg.textContent = `选择文件失败：${fileTransferErrText(err)}`;
+        } finally {
+          pickBtn.disabled = false;
+        }
+      });
+
+      input.addEventListener("change", () => {
+        const files = Array.from(input.files ?? []);
+        input.value = "";
+        if (files.length > 64) {
+          msg.className = "msg err";
+          msg.textContent = "一次最多发送 64 个文件";
+          pickedFiles = files.slice(0, 64);
+        } else {
+          msg.className = "msg";
+          msg.textContent = "";
+          pickedFiles = files;
+        }
+        pickedPaths = [];
+        renderSelected();
+      });
+
+      selected.addEventListener("click", (e) => {
+        const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-ft-remove]");
+        if (!btn) return;
+        const idx = Number(btn.dataset.ftRemove);
+        if (!Number.isFinite(idx)) return;
+        if (pickedFiles.length) pickedFiles.splice(idx, 1);
+        else pickedPaths.splice(idx, 1);
+        renderSelected();
+      });
+
+      sendBtn.addEventListener("click", async () => {
+        msg.className = "msg";
+        msg.textContent = "";
+        if (!pickedFiles.length && !pickedPaths.length) {
+          msg.className = "msg err";
+          msg.textContent = "请先选择文件";
+          return;
+        }
+        sendBtn.disabled = true;
+        pickBtn.disabled = true;
+        try {
+          let paths = pickedPaths;
+          if (pickedFiles.length) {
+            msg.textContent = "正在准备文件…";
+            const staged = await backend.stageFileTransferFiles!(pickedFiles);
+            paths = staged?.paths ?? [];
+            if (!paths.length) throw new Error("没有收到文件");
+          }
+          const offer = await backend.offerFileTransfer!({ nid, targetNodeId, paths });
+          if (offer) addFileTransferToCache(nid, offer);
+          toast("文件发送请求已发出，等待对方接受");
+          closeModal();
+          void refreshFileTransfersForNid(nid);
+        } catch (err) {
+          msg.className = "msg err";
+          msg.textContent = fileTransferErrText(err);
+          sendBtn.disabled = false;
+          pickBtn.disabled = false;
+        }
+      });
+
+      renderSelected();
+    },
+  });
+}
+
+function bindFileTransferCenterEvents(modal: HTMLElement): void {
+  modal.addEventListener("click", async (e) => {
+    const target = e.target as HTMLElement;
+    const accept = target.closest<HTMLButtonElement>("[data-ft-accept]");
+    if (accept) {
+      const nid = accept.dataset.ftNid || fileTransferCenterNid || "";
+      const id = accept.dataset.ftAccept || "";
+      if (nid && id) await acceptFileTransferFromUI(nid, id, accept);
+      return;
+    }
+    const decline = target.closest<HTMLButtonElement>("[data-ft-decline]");
+    if (decline) {
+      const nid = decline.dataset.ftNid || fileTransferCenterNid || "";
+      const id = decline.dataset.ftDecline || "";
+      if (nid && id) await declineFileTransferFromUI(nid, id, decline);
+      return;
+    }
+    const cancel = target.closest<HTMLButtonElement>("[data-ft-cancel]");
+    if (cancel) {
+      const nid = cancel.dataset.ftNid || fileTransferCenterNid || "";
+      const id = cancel.dataset.ftCancel || "";
+      if (nid && id) await cancelFileTransferFromUI(nid, id, cancel);
+      return;
+    }
+    if (target.closest("#ft-center-refresh")) {
+      const nid = fileTransferCenterNid;
+      if (nid) {
+        await refreshFileTransfersForNid(nid);
+        await loadFileTransferConfig();
+      }
+      return;
+    }
+    const pickDir = target.closest<HTMLButtonElement>("#ft-save-dir-pick");
+    if (pickDir) {
+      if (!backend.pickFileTransferDir) return;
+      pickDir.disabled = true;
+      try {
+        const dir = await backend.pickFileTransferDir();
+        if (dir) {
+          const input = modal.querySelector<HTMLInputElement>("#ft-save-dir-input");
+          if (input) {
+            input.value = dir;
+            input.focus();
+          }
+        } else if (dir === null) {
+          toast("请直接在输入框中填写后台服务的保存目录", "warn");
+        }
+      } catch (err) {
+        toast(`选择保存目录失败：${fileTransferErrText(err)}`, "err");
+      } finally {
+        pickDir.disabled = false;
+      }
+      return;
+    }
+    const saveDir = target.closest<HTMLButtonElement>("#ft-save-dir-save");
+    if (saveDir) {
+      if (!backend.setFileTransferConfig) return;
+      const input = modal.querySelector<HTMLInputElement>("#ft-save-dir-input");
+      if (!input) return;
+      const dir = input.value.trim();
+      saveDir.disabled = true;
+      try {
+        const cfg = await backend.setFileTransferConfig(dir);
+        fileTransferConfigState = cfg;
+        renderFileTransferCenterConfig();
+        toast("保存目录已更新");
+      } catch (err) {
+        toast(`保存目录设置失败：${fileTransferErrText(err)}`, "err");
+        saveDir.disabled = false;
+      }
+      return;
+    }
+  });
+}
+
+function openFileTransferCenterModal(nid: string): void {
+  if (!backend.fileTransfers) {
+    toast("当前客户端不支持文件互传，请更新客户端", "err");
+    return;
+  }
+  const net = (status?.networks ?? []).find((n) => n.networkId === nid);
+  fileTransferCenterNid = nid;
+  lastFileTransferCenterListHTML = "";
+  openModal({
+    title: "文件互传",
+    wide: true,
+    className: "file-transfer-modal",
+    body: `<div class="file-transfer-center">
+        <div class="file-transfer-center-network" data-i18n-ignore>${esc(net?.name || nid)}</div>
+        <div id="ft-config-section">${fileTransferConfigHTML()}</div>
+        <div id="ft-center-list">${fileTransferListHTML(nid)}</div>
+      </div>`,
+    footer: `<button type="button" id="ft-center-refresh" class="btn ghost">刷新</button><button data-close class="btn" type="button">关闭</button>`,
+    onBody: (modal) => {
+      bindFileTransferCenterEvents(modal);
+      void loadFileTransferConfig();
+      void refreshFileTransfersForNid(nid);
+    },
+    onClose: () => {
+      if (fileTransferCenterNid === nid) fileTransferCenterNid = null;
+      lastFileTransferCenterListHTML = "";
+    },
+  });
+}
+
 type ScreenViewerState = {
   nid: string;
   nodeId: string;
@@ -6004,6 +6682,11 @@ function nodeHasScreenShareCapability(nd: NetNode): boolean {
   return caps.some((c) => String(c).toLowerCase() === "screen-share") || String(nd.platform || "").toLowerCase() === "android";
 }
 
+function nodeHasFileTransferCapability(nd: NetNode): boolean {
+  const caps = nd.capabilities ?? [];
+  return caps.some((c) => String(c).toLowerCase() === "file-transfer");
+}
+
 type MemberView = {
   nd: NetNode;
   isSelf: boolean;
@@ -6024,6 +6707,7 @@ type MemberView = {
   dnsUrl: string;
   wgExport?: WireGuardExport;
   canScreenShare: boolean;
+  canFileTransfer: boolean;
   canRename: boolean;
   canEditIP: boolean;
   canTest: boolean;
@@ -6085,6 +6769,7 @@ function memberViewFor(n: NetInfo, r: PeersResp, canManage: boolean, selfRole: s
     nd, isSelf, online, state, label, pathHTML, crown, statusDot, shownDeviceName, deviceName, hubName,
     public4, public6, showPublic6, last, fqdn, dnsUrl, wgExport,
     canScreenShare: !isSelf && connected && online && nodeHasScreenShareCapability(nd),
+    canFileTransfer: !isSelf && connected && online && !!backend.offerFileTransfer && nodeHasFileTransferCapability(nd),
     canRename: !nd.isHub && (canManage || isSelf),
     canEditIP: canManage && !nd.isHub,
     canTest: !isSelf && canManage,
@@ -6095,6 +6780,9 @@ function memberViewFor(n: NetInfo, r: PeersResp, canManage: boolean, selfRole: s
 function memberRowHTML(n: NetInfo, vm: MemberView): string {
   const nd = vm.nd;
   const fullName = vm.shownDeviceName || vm.deviceName || "成员";
+  const fileBtn = vm.canFileTransfer
+    ? `<button type="button" class="member-card-file-btn" data-file-send="${esc(nd.id)}" data-file-send-nid="${esc(n.networkId)}" title="发送文件" aria-label="向 ${esc(fullName)} 发送文件">${ICON_FILE_TRANSFER}</button>`
+    : "";
   return `<article class="member-card${vm.isSelf ? " self" : ""}${vm.online ? "" : " offline"}" data-member-id="${esc(nd.id)}">
       <div class="member-card-head">
         <div class="member-card-name">
@@ -6104,6 +6792,7 @@ function memberRowHTML(n: NetInfo, vm: MemberView): string {
         </div>
         <div class="member-card-status">${vm.pathHTML}</div>
         <div class="member-card-right">
+          ${fileBtn}
           <button type="button" class="member-card-ip-btn" data-copy-ip="${esc(nd.ip || "")}" title="${nd.ip ? "点击复制虚拟 IP" : "无虚拟 IP"}" ${nd.ip ? "" : "disabled"}><code class="member-card-ip">${esc(nd.ip || "-")}</code></button>
         </div>
       </div>
@@ -6123,6 +6812,11 @@ function memberInfoCopyRow(label: string, value: string, copyAttr: string, copyV
 function memberInfoActionsHTML(n: NetInfo, vm: MemberView): string {
   const nd = vm.nd;
   const buttons: string[] = [];
+  if (vm.canFileTransfer) {
+    buttons.push(`<button type="button" class="btn ghost sm member-interact-btn" data-file-send="${esc(nd.id)}" data-file-send-nid="${esc(n.networkId)}" title="向该成员发送文件">
+      ${ICON_FILE_TRANSFER}<span>发送文件</span>
+    </button>`);
+  }
   if (vm.canScreenShare) {
     buttons.push(`<button type="button" class="btn ghost sm member-interact-btn" data-view-screen="${esc(nd.id)}" data-view-nid="${esc(n.networkId)}" title="请求查看该成员的屏幕">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="14" height="14" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
@@ -6250,6 +6944,14 @@ function bindMemberInfoActions(body: HTMLElement, nid: string, nodeId: string): 
       if (dns) await copyText(dns, copyDns);
       return;
     }
+    const sendFile = target.closest<HTMLButtonElement>("[data-file-send]");
+    if (sendFile) {
+      const targetNid = sendFile.dataset.fileSendNid || nid;
+      const targetNodeId = sendFile.dataset.fileSend || nodeId;
+      closeModal();
+      openFileTransferSendModal(targetNid, targetNodeId);
+      return;
+    }
     const viewScreen = target.closest<HTMLButtonElement>("[data-view-screen]");
     if (viewScreen) {
       closeModal();
@@ -6321,7 +7023,11 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
   const invite = canManage
     ? `<button type="button" class="btn ghost sm detail-action-label" data-detail-act="invite" title="邀请成员" aria-label="邀请成员">${ICON_INVITE}<span>邀请</span></button>`
     : "";
-  if (!r) return detailCardHTML({ card: "members", title: "成员", hint: "加载中…", actions: `<div class="detail-head-actions">${invite}</div>`, body: `<p class="hint member-empty">${peerErrors[n.networkId] ? "该网络已失效或加载失败" : "正在获取成员信息…"}</p>`, className: "member-section" });
+  const center = backend.fileTransfers
+    ? `<button type="button" class="btn ghost sm detail-action-label" data-file-transfer-center="${esc(n.networkId)}" title="文件互传与传输中心" aria-label="文件互传与传输中心">${ICON_FILE_TRANSFER}<span>文件互传</span></button>`
+    : "";
+  const actions = `<div class="detail-head-actions">${center}${invite}</div>`;
+  if (!r) return detailCardHTML({ card: "members", title: "成员", hint: "加载中…", actions, body: `<p class="hint member-empty">${peerErrors[n.networkId] ? "该网络已失效或加载失败" : "正在获取成员信息…"}</p>`, className: "member-section" });
   const self = r.self;
 
   // A stopped network has no live tunnel, so peer snapshots from before the
@@ -6329,9 +7035,9 @@ function memberCardsHTML(n: NetInfo, r: PeersResp | undefined, canManage: boolea
   const connected = n.active === true && n.serverState !== "gone";
   const list = sortMemberList(self ? [self, ...(r.peers ?? [])] : (r.peers ?? []), self, connected)
     .filter((nd) => !nd.isHub);
-  if (!list.length) return detailCardHTML({ card: "members", title: "成员", hint: "0 位", actions: `<div class="detail-head-actions">${invite}</div>`, body: `<p class="hint member-empty">暂无成员信息</p>`, className: "member-section" });
+  if (!list.length) return detailCardHTML({ card: "members", title: "成员", hint: "0 位", actions, body: `<p class="hint member-empty">暂无成员信息</p>`, className: "member-section" });
   const cards = list.map((nd) => memberRowHTML(n, memberViewFor(n, r, canManage, selfRole, nd))).join("");
-  return detailCardHTML({ card: "members", title: "成员", hint: `${list.length} 位`, actions: `<div class="detail-head-actions">${invite}</div>`, body: `<div class="member-grid">${cards}</div>`, className: "member-section" });
+  return detailCardHTML({ card: "members", title: "成员", hint: `${list.length} 位`, actions, body: `<div class="member-grid">${cards}</div>`, className: "member-section" });
 }
 
 function openRenameDeviceModal(current: string, target?: { nid: string; nodeId: string }) {
@@ -7008,6 +7714,7 @@ function networkDetailHTML(n: NetInfo): string {
       ${canManage ? `<button type="button" data-detail-act="wg-export">${ICON_WG}<span>生成 WireGuard 配置</span></button>` : ""}
       ${canManage ? `<button type="button" data-detail-act="settings">${ICON_CONFIG}<span>编辑网络</span></button>` : ""}
       ${canManage ? `<button type="button" data-detail-act="transfer">${ICON_TRANSFER}<span>移交网络</span></button>` : ""}
+      ${backend.fileTransfers ? `<button type="button" data-detail-act="file-transfer">${ICON_FILE_TRANSFER}<span>文件互传</span></button>` : ""}
       ${canManage ? detailFeatureRow("hub", "中继HUB", hubOn, ICON_HUB) : ""}
       ${canManage ? detailFeatureRow("dns", ".snet 域名", dnsOn, ICON_DNS) : ""}
       ${status?.lanNatSupported && backend.setLANNAT ? detailFeatureRow("lan-nat", "LAN NAT", !!n.lanNat, ICON_LAN, n.lanNatError) : ""}
@@ -7037,6 +7744,8 @@ function networkDetailHTML(n: NetInfo): string {
       </div>
     </div>
   </div>
+  ${fileTransferRequestBannerHTML(n.networkId)}
+  ${fileTransferActiveBannerHTML(n.networkId)}
   ${screenShareActiveBannerHTML(n.networkId, n, r)}
   ${screenShareRequestBannerHTML(n.networkId)}
   ${screenShareApprovalBannerHTML(n.networkId, r)}
@@ -7131,6 +7840,7 @@ async function openNetworkDetail(nid: string) {
     if (services) servicesInfo[nid] = services;
     delete peerErrors[nid];
     renderNetworkDetail();
+    void refreshFileTransfersForNid(nid);
   } catch {
     peerErrors[nid] = "该网络已失效或加载失败";
     renderNetworkDetail();
@@ -7252,6 +7962,10 @@ function bindNetworkDetailEvents() {
         void openTransferModal(detailNid);
         return;
       }
+      if (act === "file-transfer") {
+        openFileTransferCenterModal(detailNid);
+        return;
+      }
       if (act === "ingress") {
         void openIngressModal(detailNid);
         return;
@@ -7299,6 +8013,40 @@ function bindNetworkDetailEvents() {
       const nid = memberInfoEl.dataset.memberNid || detailNid || "";
       const nodeId = memberInfoEl.dataset.memberInfo || "";
       if (nid && nodeId) openMemberInfoModal(nid, nodeId);
+      return;
+    }
+    const fileTransferCenterEl = target.closest<HTMLButtonElement>("[data-file-transfer-center]");
+    if (fileTransferCenterEl) {
+      const nid = fileTransferCenterEl.dataset.fileTransferCenter || detailNid || "";
+      if (nid) openFileTransferCenterModal(nid);
+      return;
+    }
+    const sendFileEl = target.closest<HTMLButtonElement>("[data-file-send]");
+    if (sendFileEl) {
+      const nid = sendFileEl.dataset.fileSendNid || detailNid || "";
+      const nodeId = sendFileEl.dataset.fileSend || "";
+      if (nid && nodeId) openFileTransferSendModal(nid, nodeId);
+      return;
+    }
+    const ftAcceptEl = target.closest<HTMLButtonElement>("[data-ft-accept]");
+    if (ftAcceptEl) {
+      const nid = ftAcceptEl.dataset.ftNid || detailNid || "";
+      const id = ftAcceptEl.dataset.ftAccept || "";
+      if (nid && id) void acceptFileTransferFromUI(nid, id, ftAcceptEl);
+      return;
+    }
+    const ftDeclineEl = target.closest<HTMLButtonElement>("[data-ft-decline]");
+    if (ftDeclineEl) {
+      const nid = ftDeclineEl.dataset.ftNid || detailNid || "";
+      const id = ftDeclineEl.dataset.ftDecline || "";
+      if (nid && id) void declineFileTransferFromUI(nid, id, ftDeclineEl);
+      return;
+    }
+    const ftCancelEl = target.closest<HTMLButtonElement>("[data-ft-cancel]");
+    if (ftCancelEl) {
+      const nid = ftCancelEl.dataset.ftNid || detailNid || "";
+      const id = ftCancelEl.dataset.ftCancel || "";
+      if (nid && id) void cancelFileTransferFromUI(nid, id, ftCancelEl);
       return;
     }
     const viewScreenEl = target.closest<HTMLButtonElement>("[data-view-screen]");
@@ -7450,6 +8198,7 @@ function bindNetworkDetailEvents() {
         case "wg-export": await openWireGuardExportModal(nid); break;
         case "invite": await openInviteModal(nid); break;
         case "settings": await openNetworkSettings(nid); break;
+        case "file-transfer": openFileTransferCenterModal(nid); break;
         case "hub": await openNetworkFeatureModal(nid, "hub"); break;
         case "dns": await openNetworkFeatureModal(nid, "dns"); break;
         case "my-screen-share": await openNetworkFeatureModal(nid, "my-screen-share"); break;

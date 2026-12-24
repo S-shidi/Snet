@@ -195,6 +195,10 @@ type CtlReq struct {
 	RequireApproval bool   `json:"requireApproval,omitempty"`
 	RequestID       string `json:"requestId,omitempty"`
 	TargetNodeID    string `json:"targetNodeId,omitempty"`
+	// Peer-to-peer file transfer fields.
+	TransferID string   `json:"transferId,omitempty"`
+	Paths      []string `json:"paths,omitempty"`
+	Dir        string   `json:"dir,omitempty"`
 }
 
 // CtlJoinReq is the request body of the join endpoint. An invite link is the
@@ -1159,6 +1163,158 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 			return
 		}
 		writeCtlJSON(w, 200, services)
+	})
+
+	mux.HandleFunc("GET /ctl/file-transfers/config", func(w http.ResponseWriter, r *http.Request) {
+		writeCtlJSON(w, 200, d.FileTransferConfig())
+	})
+
+	mux.HandleFunc("POST /ctl/file-transfers/config", func(w http.ResponseWriter, r *http.Request) {
+		var req CtlReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		cfg, err := d.SetFileTransferDir(req.Dir)
+		if err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		writeCtlJSON(w, 200, cfg)
+	})
+
+	mux.HandleFunc("GET /ctl/file-transfers", func(w http.ResponseWriter, r *http.Request) {
+		nid := strings.TrimSpace(r.URL.Query().Get("nid"))
+		resp, err := d.ListFileTransfers(nid)
+		if err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		writeCtlJSON(w, 200, resp)
+	})
+
+	mux.HandleFunc("GET /ctl/file-transfers/state", func(w http.ResponseWriter, r *http.Request) {
+		nid := strings.TrimSpace(r.URL.Query().Get("nid"))
+		id := strings.TrimSpace(r.URL.Query().Get("id"))
+		resp, err := d.GetFileTransfer(nid, id)
+		if err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		writeCtlJSON(w, 200, resp)
+	})
+
+	mux.HandleFunc("POST /ctl/file-transfers/stage", func(w http.ResponseWriter, r *http.Request) {
+		// Browser uploads can take much longer than the ctl server's default
+		// 10s read deadline.
+		rc := http.NewResponseController(w)
+		_ = rc.SetReadDeadline(time.Time{})
+		_ = rc.SetWriteDeadline(time.Time{})
+		mr, err := r.MultipartReader()
+		if err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		paths := make([]string, 0, 4)
+		for {
+			part, err := mr.NextPart()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				writeCtlErr(w, 400, err)
+				return
+			}
+			if part.FileName() == "" {
+				_ = part.Close()
+				continue
+			}
+			if len(paths) >= protocol.FileTransferMaxFiles {
+				_ = part.Close()
+				writeCtlErr(w, 400, fmt.Errorf("一次最多发送 %d 个文件", protocol.FileTransferMaxFiles))
+				return
+			}
+			path, _, err := d.StageFileTransferFile(part, part.FileName())
+			_ = part.Close()
+			if err != nil {
+				writeCtlErr(w, 500, err)
+				return
+			}
+			paths = append(paths, path)
+		}
+		if len(paths) == 0 {
+			writeCtlErr(w, 400, errors.New("没有收到文件"))
+			return
+		}
+		writeCtlJSON(w, 200, map[string]any{"paths": paths})
+	})
+
+	mux.HandleFunc("POST /ctl/file-transfers/offer", func(w http.ResponseWriter, r *http.Request) {
+		var req CtlReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		resp, err := d.OfferFileTransfer(req.Nid, req.TargetNodeID, req.Paths)
+		if err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		writeCtlJSON(w, 200, resp)
+	})
+
+	mux.HandleFunc("POST /ctl/file-transfers/accept", func(w http.ResponseWriter, r *http.Request) {
+		var req CtlReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		resp, err := d.AcceptFileTransfer(req.Nid, req.TransferID)
+		if err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		writeCtlJSON(w, 200, resp)
+	})
+
+	mux.HandleFunc("POST /ctl/file-transfers/decline", func(w http.ResponseWriter, r *http.Request) {
+		var req CtlReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.DeclineFileTransfer(req.Nid, req.TransferID); err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		w.WriteHeader(204)
+	})
+
+	mux.HandleFunc("POST /ctl/file-transfers/cancel", func(w http.ResponseWriter, r *http.Request) {
+		var req CtlReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.CancelFileTransfer(req.Nid, req.TransferID); err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		w.WriteHeader(204)
+	})
+
+	mux.HandleFunc("POST /ctl/file-transfers/send", func(w http.ResponseWriter, r *http.Request) {
+		var req CtlReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		resp, err := d.StartFileTransfer(req.Nid, req.TransferID)
+		if err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		writeCtlJSON(w, 200, resp)
 	})
 
 	mux.HandleFunc("GET /ctl/screen-share", func(w http.ResponseWriter, r *http.Request) {

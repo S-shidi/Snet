@@ -336,6 +336,8 @@ type Daemon struct {
 	// config dir. Explicit path keeps daemons running without $HOME
 	// (e.g. launchd) functional.
 	configPath string
+	// fileTransfers owns active local file-transfer listeners and progress.
+	fileTransfers *fileTransferManager
 	// logFilePath is the daemon log file selected by the process (for example
 	// the Windows service daemon.log or -log-file). /ctl/logs tails this path
 	// before falling back to legacy names and the in-memory ring.
@@ -535,6 +537,7 @@ func NewDaemonAt(cfg *Config, configPath string) *Daemon {
 	}
 	return &Daemon{
 		cfg:                  cfg,
+		fileTransfers:        newFileTransferManager(),
 		configPath:           configPath,
 		apiManager:           NewAPIManager(ctx),
 		nets:                 make(map[string]*netRuntime),
@@ -6192,6 +6195,9 @@ func (d *Daemon) Claim(nid string) error {
 // daemon shutdown.
 func (d *Daemon) Close() {
 	d.cancel()
+	if d.fileTransfers != nil {
+		d.fileTransfers.closeAll()
+	}
 	d.mu.Lock()
 	if d.retryStop != nil {
 		close(d.retryStop)

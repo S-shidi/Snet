@@ -181,6 +181,10 @@ type Config struct {
 	// server so the user does not re-enter them for every create, until the
 	// server rotates its policy/code.
 	CreateCodes map[string]SavedCreateCode `json:"createCodes,omitempty"`
+
+	// FileTransferDir overrides where received files are saved. Empty uses the
+	// platform default (Downloads when present, otherwise <config dir>/downloads).
+	FileTransferDir string `json:"fileTransferDir,omitempty"`
 }
 
 // RelayAllowed reports whether this device may act as a relay gateway.

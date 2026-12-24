@@ -552,6 +552,44 @@ func (c *apiClient) SetServices(nid, token string, services []NetworkService) ([
 // SetRelayCapability reports whether this node is able to act as a relay
 // gateway for the network. relayErr carries the reason when the local
 // gateway setup failed.
+func (c *apiClient) ListFileTransfers(nid, token string) (protocol.FileTransferListResp, error) {
+	var out protocol.FileTransferListResp
+	err := c.do(http.MethodGet, "/api/v1/networks/"+nid+"/file-transfers", token, nil, &out)
+	return out, err
+}
+
+func (c *apiClient) CreateFileTransfer(nid, token string, req protocol.FileTransferOfferReq) (protocol.FileTransfer, error) {
+	var out protocol.FileTransfer
+	err := c.do(http.MethodPost, "/api/v1/networks/"+nid+"/file-transfers", token, req, &out)
+	return out, err
+}
+
+func (c *apiClient) GetFileTransfer(nid, token, id string) (protocol.FileTransferStateResp, error) {
+	var out protocol.FileTransferStateResp
+	err := c.do(http.MethodGet, "/api/v1/networks/"+nid+"/file-transfers/"+id, token, nil, &out)
+	return out, err
+}
+
+func (c *apiClient) AcceptFileTransfer(nid, token, id string, req protocol.FileTransferAcceptReq) (protocol.FileTransfer, error) {
+	var out protocol.FileTransfer
+	err := c.do(http.MethodPost, "/api/v1/networks/"+nid+"/file-transfers/"+id+"/accept", token, req, &out)
+	return out, err
+}
+
+func (c *apiClient) DeclineFileTransfer(nid, token, id string) error {
+	return c.do(http.MethodPost, "/api/v1/networks/"+nid+"/file-transfers/"+id+"/decline", token, nil, nil)
+}
+
+func (c *apiClient) CancelFileTransfer(nid, token, id string) error {
+	return c.do(http.MethodPost, "/api/v1/networks/"+nid+"/file-transfers/"+id+"/cancel", token, nil, nil)
+}
+
+func (c *apiClient) UpdateFileTransferStatus(nid, token, id string, req protocol.FileTransferUpdateReq) (protocol.FileTransfer, error) {
+	var out protocol.FileTransfer
+	err := c.do(http.MethodPost, "/api/v1/networks/"+nid+"/file-transfers/"+id+"/status", token, req, &out)
+	return out, err
+}
+
 func (c *apiClient) ScreenShareState(nid, token string) (protocol.ScreenShareStateResp, error) {
 	var out protocol.ScreenShareStateResp
 	err := c.do(http.MethodGet, "/api/v1/networks/"+nid+"/screen-share", token, nil, &out)

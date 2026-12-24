@@ -418,6 +418,26 @@ func (p *ctlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(st)
 		return
 	}
+	if r.URL.Path == "/desktop/file-transfer/pick-files" && r.Method == http.MethodPost {
+		paths, err := pickFilesWithNativeDialog()
+		if err != nil {
+			http.Error(w, "选择文件失败: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"paths": paths})
+		return
+	}
+	if r.URL.Path == "/desktop/file-transfer/pick-dir" && r.Method == http.MethodPost {
+		dir, err := pickDirectoryWithNativeDialog()
+		if err != nil {
+			http.Error(w, "选择保存目录失败: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"dir": dir})
+		return
+	}
 	if r.URL.Path == "/desktop/open-url" && r.Method == http.MethodPost {
 		var req struct {
 			URL string `json:"url"`
@@ -528,4 +548,52 @@ func (p *ctlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r.Header.Set("X-Ctl-Token", token)
 	r.Header.Del("X-Snet-Web")
 	p.proxy.ServeHTTP(w, r)
+}
+
+func isUserCanceledDialog(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		msg += " " + strings.ToLower(string(exitErr.Stderr))
+	}
+	return strings.Contains(msg, "user canceled") || strings.Contains(msg, "user cancelled") || strings.Contains(msg, "(-128)")
+}
+
+func pickFilesWithNativeDialog() ([]string, error) {
+	script := `set chosen to choose file with multiple selections allowed
+set out to ""
+repeat with f in chosen
+  set out to out & (POSIX path of f) & linefeed
+end repeat
+return out`
+	out, err := exec.Command("osascript", "-e", script).Output()
+	if err != nil {
+		if isUserCanceledDialog(err) {
+			return []string{}, nil
+		}
+		return nil, err
+	}
+	paths := make([]string, 0, 4)
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			paths = append(paths, line)
+		}
+	}
+	return paths, nil
+}
+
+func pickDirectoryWithNativeDialog() (string, error) {
+	script := `choose folder`
+	out, err := exec.Command("osascript", "-e", script).Output()
+	if err != nil {
+		if isUserCanceledDialog(err) {
+			return "", nil
+		}
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
 }

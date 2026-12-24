@@ -32,6 +32,7 @@ Snet 是一个开箱即用的私有网络。离开公司或家之后，你仍然
 - **P2P 优先，按需中继**：LAN、IPv6、NAT 打洞优先；同 LAN 直连失败时自动尝试公网 hairpin，最后回退 Relay v2。
 - **路径与地址可见**：成员卡片展示真实公网地址、直连 / 中继状态、NAT 类型和子网路由。
 - **成员连通性测试**：在网络详情对任意成员执行「测试」，通过隧道内 UDP 测试包报告响应速度与丢包，不依赖系统 ICMP。
+- **文件互传**：在网络内把文件直接通过 WireGuard 隧道发送给其他在线设备；文件内容不经协调服务端，接收方显式接受后传输，支持多文件、SHA-256 校验、进度展示、取消/拒绝与可配置保存目录，详见 [`docs/FILE-TRANSFER.md`](docs/FILE-TRANSFER.md)。
 - **标准 WireGuard 接入**：一键生成 `.conf` 和二维码，手机、软路由、任何标准 WireGuard 客户端都能直接导入。
 - **`.snet` 域名**：启用后按 `<设备名>.<子域>.snet` 解析网络成员；macOS 写入系统 split-DNS resolver，Linux 优先使用 `resolvectl`，无 systemd-resolved 时自动启用内置本地拆分 DNS 代理，避免影响普通域名解析。
 - **中继HUB / 原生网关**：无需改造现有 LAN，通过中继HUB或委派路由访问内网网段；网络创建者可在「网络详情 → 更多 → 中继HUB」启用或关闭中继HUB，关闭会移除 Hub 节点并停用依赖它的公网访问。
@@ -209,6 +210,7 @@ macOS / Windows 的完整打包流程见 [`docs/MAC-DEV-NOTES.md`](docs/MAC-DEV-
 - [snetctl 命令行](docs/SNETCTL.md)
 - [硬件固件构建与刷机](docs/HARDWARE.md)
 - [硬件固件构建框架](scripts/hardware/README.md)
+- [文件互传](docs/FILE-TRANSFER.md)
 - [网络排障](docs/NETWORK-TROUBLESHOOTING.md)
 - [在线状态逻辑](docs/ONLINE-STATUS-LOGIC.md)
 - [文档索引](docs/README.md)

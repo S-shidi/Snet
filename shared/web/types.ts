@@ -275,6 +275,33 @@ export type ScreenShareRequest = {
   reason?: string;
 };
 export type ScreenShareRequestsResp = { incoming?: ScreenShareRequest[]; outgoing?: ScreenShareRequest[] };
+export type FileTransferFile = { name: string; size: number; mime?: string; sha256?: string };
+export type FileTransfer = {
+  id: string;
+  networkId: string;
+  senderNodeId: string;
+  senderName?: string;
+  receiverNodeId: string;
+  receiverName?: string;
+  files: FileTransferFile[];
+  totalBytes: number;
+  status: string;
+  reason?: string;
+  createdAt: number;
+  updatedAt: number;
+  expiresAt: number;
+  port?: number;
+  token?: string;
+  bytesDone?: number;
+  currentFile?: string;
+  localPaths?: string[];
+  saveDir?: string;
+  error?: string;
+};
+export type FileTransferListResp = { incoming?: FileTransfer[]; outgoing?: FileTransfer[] };
+export type FileTransferStateResp = { transfer?: FileTransfer };
+export type FileTransferConfig = { dir: string; custom?: boolean; defaultDir?: string };
+
 export type CreateResp = { networkId: string; ip: string; pairingCode: string; link: string };
 
 /** Public network-creation policy fetched before showing the create form. */
@@ -376,6 +403,19 @@ export interface Backend {
   wireguardExports(nid: string): Promise<WireGuardExport[]>;
   /** Update network settings (owner only) */
   updateSettings(params: { nid: string; name: string; subnet: string; approvalRequired: boolean | null; dnsLabel?: string; dnsEnabled?: boolean | null }): Promise<void>;
+  /** Peer-to-peer file transfer over the WireGuard tunnel. */
+  fileTransfers?(nid: string): Promise<FileTransferListResp>;
+  fileTransferGet?(nid: string, id: string): Promise<FileTransferStateResp>;
+  stageFileTransferFiles?(files: File[]): Promise<{ paths: string[] }>;
+  offerFileTransfer?(params: { nid: string; targetNodeId: string; paths: string[] }): Promise<FileTransfer>;
+  acceptFileTransfer?(params: { nid: string; transferId: string }): Promise<FileTransfer>;
+  declineFileTransfer?(params: { nid: string; transferId: string }): Promise<void>;
+  cancelFileTransfer?(params: { nid: string; transferId: string }): Promise<void>;
+  sendFileTransfer?(params: { nid: string; transferId: string }): Promise<FileTransfer>;
+  fileTransferConfig?(): Promise<FileTransferConfig>;
+  setFileTransferConfig?(dir: string): Promise<FileTransferConfig>;
+  pickFileTransferPaths?(): Promise<string[] | null>;
+  pickFileTransferDir?(): Promise<string | null>;
   /** Android screen sharing (ephemeral WebRTC mesh, max 4 viewers). */
   screenShareState?(nid: string): Promise<ScreenShareStateResp>;
   screenShareStart?(nid: string, requireApproval?: boolean): Promise<ScreenShareStartResp>;
