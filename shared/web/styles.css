@@ -3369,3 +3369,21 @@ html.wails-macos .modal.fullscreen .modal-head-row {
   .settings-tabs { scroll-behavior: auto; }
   .settings-tab { transition: none; }
 }
+
+/* ── Notifications ────────────────────────────────────────────── */
+.network-tab-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 16px; height: 16px; padding: 0 4px; margin-left: 2px;
+  border-radius: 999px; background: var(--warn); color: #1b1408;
+  font-size: 10px; font-weight: 700; line-height: 1;
+}
+.notify-pending-pill { border-color: rgba(217,161,58,.38); background: rgba(217,161,58,.12); color: var(--warn); }
+.pending-request-banner.notification-focus {
+  animation: snet-notification-focus 1.2s ease-out 2;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(110, 146, 255, .18);
+}
+@keyframes snet-notification-focus {
+  from { box-shadow: 0 0 0 0 rgba(110, 146, 255, .42); }
+  to { box-shadow: 0 0 0 8px rgba(110, 146, 255, 0); }
+}

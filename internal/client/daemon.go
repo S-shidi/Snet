@@ -338,6 +338,9 @@ type Daemon struct {
 	configPath string
 	// fileTransfers owns active local file-transfer listeners and progress.
 	fileTransfers *fileTransferManager
+	// notify tracks actionable requests and short-lived results for native
+	// notifications across desktop, Android and Web clients.
+	notify *notificationCenter
 	// serviceProbeMu guards short-lived quick-service TCP reachability probes.
 	serviceProbeMu    sync.Mutex
 	serviceProbeCache map[string]serviceProbeCacheEntry
@@ -549,6 +552,7 @@ func NewDaemonAt(cfg *Config, configPath string) *Daemon {
 	return &Daemon{
 		cfg:                  cfg,
 		fileTransfers:        newFileTransferManager(),
+		notify:               newNotificationCenter(),
 		configPath:           configPath,
 		apiManager:           NewAPIManager(ctx),
 		nets:                 make(map[string]*netRuntime),
@@ -1610,6 +1614,11 @@ func (d *Daemon) pendingLoop(pendingID string, stop chan struct{}) {
 			delete(d.pendingRuns, pendingID)
 			_ = d.save()
 			d.mu.Unlock()
+			name := pj.Name
+			if name == "" {
+				name = status.Name
+			}
+			d.emitNetworkJoinResult(status.NetworkID, name, pendingID, "approved", "")
 			d.reconcileOwnershipAsync(status.NetworkID)
 			// Report the relay gateway capability for the newly joined network.
 			d.publishRelayCapabilityAsync()
@@ -1620,6 +1629,7 @@ func (d *Daemon) pendingLoop(pendingID string, stop chan struct{}) {
 			pj.Err = "创建者已拒绝加入请求"
 			_ = d.save()
 			d.mu.Unlock()
+			d.emitNetworkJoinResult(pj.NetworkID, pj.Name, pendingID, "denied", pj.Err)
 			log.Printf("pending %s denied", pendingID)
 			return
 		case "gone":
@@ -1629,6 +1639,7 @@ func (d *Daemon) pendingLoop(pendingID string, stop chan struct{}) {
 			pj.Err = "加入请求已过期"
 			_ = d.save()
 			d.mu.Unlock()
+			d.emitNetworkJoinResult(pj.NetworkID, pj.Name, pendingID, "expired", pj.Err)
 			return
 		}
 		d.mu.Unlock()
@@ -1935,6 +1946,7 @@ func (d *Daemon) Start() error {
 
 	startPlatformFileTransferFirewall()
 	go d.fileTransferMaintenanceLoop()
+	go d.notificationLoop()
 	go d.startNetworks()
 	return nil
 }

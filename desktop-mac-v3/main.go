@@ -23,6 +23,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 )
 
 //go:embed all:frontend/dist
@@ -46,7 +47,11 @@ func main() {
 		defer cleanupFileHelper()
 	}
 	svc := &SnetService{}
+	notificationService := notifications.New()
 	app := application.New(application.Options{
+		Services: []application.Service{
+			application.NewService(notificationService),
+		},
 		Name:        "Snet",
 		Description: "SNET macOS client",
 		Assets: application.AssetOptions{
@@ -78,6 +83,8 @@ func main() {
 		},
 	})
 	installScreenShareWindow(app, window)
+	notifier := newDesktopNotifier(app, window, notificationService)
+	notificationService.OnNotificationResponse(notifier.handleResponse)
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		log.Printf("Snet: window closing, hiding instead")
 		e.Cancel()
@@ -95,6 +102,7 @@ func main() {
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		log.Printf("Snet: application started")
 		showWindow(window)
+		go notifier.run()
 		// Install the native title-bar drag handle once AppKit has created the
 		// NSWindow. Dispatch from a goroutine so InvokeSync can never wait on
 		// the main thread that is currently delivering this callback.

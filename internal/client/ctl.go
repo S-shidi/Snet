@@ -425,6 +425,8 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		writeCtlJSON(w, 200, resp)
 	})
 
+	d.registerNotificationCtl(mux)
+
 	mux.HandleFunc("POST /ctl/upgrade/download", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Version        string `json:"version"`

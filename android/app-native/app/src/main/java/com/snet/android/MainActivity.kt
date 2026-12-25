@@ -58,6 +58,9 @@ class MainActivity : AppCompatActivity() {
     private var pendingShareNid: String = ""
     private var pendingShareApproval: Boolean = false
     private var pendingShareRequestId: String = ""
+    private var pendingNotificationPayload: String = ""
+    private var notificationDeliverAttempts = 0
+    private val notificationDeliveryRunnable = Runnable { deliverPendingNotification() }
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private val fileChooserLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val cb = fileChooserCallback
@@ -154,6 +157,7 @@ class MainActivity : AppCompatActivity() {
 
         webView = findViewById(R.id.webview)
         configureWebView()
+        captureNotificationIntent(intent)
         // Load the local shell first. Starting the Go control plane can take a
         // few seconds on a cold device; waiting for it here left the WebView
         // black until SnetCore.start() returned. The shell retries its status
@@ -295,6 +299,11 @@ class MainActivity : AppCompatActivity() {
                 view: WebView,
                 request: WebResourceRequest
             ): WebResourceResponse? = assetLoader.shouldInterceptRequest(request.url)
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                scheduleNotificationDelivery()
+            }
         }
 
         webView.webChromeClient = object : WebChromeClient() {
@@ -794,9 +803,57 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        if (intent != null) setIntent(intent)
+        captureNotificationIntent(intent)
+        scheduleNotificationDelivery()
+    }
+
+    private fun captureNotificationIntent(intent: Intent?) {
+        if (intent == null) return
+        val itemJson = intent.getStringExtra(SnetRequestNotifications.EXTRA_ITEM_JSON)?.trim().orEmpty()
+        if (itemJson.isEmpty()) return
+        val openAction = intent.getStringExtra(SnetRequestNotifications.EXTRA_OPEN_ACTION)?.trim().orEmpty().ifEmpty { "open" }
+        intent.removeExtra(SnetRequestNotifications.EXTRA_ITEM_JSON)
+        intent.removeExtra(SnetRequestNotifications.EXTRA_OPEN_ACTION)
+        try {
+            val item = JSONObject(itemJson)
+            pendingNotificationPayload = JSONObject()
+                .put("item", item)
+                .put("action", openAction)
+                .toString()
+            notificationDeliverAttempts = 0
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun scheduleNotificationDelivery() {
+        if (pendingNotificationPayload.isEmpty()) return
+        mainHandler.removeCallbacks(notificationDeliveryRunnable)
+        mainHandler.postDelayed(notificationDeliveryRunnable, 200)
+    }
+
+    private fun deliverPendingNotification() {
+        val payload = pendingNotificationPayload
+        if (payload.isEmpty() || !::webView.isInitialized || isFinishing || isDestroyed) return
+        val script = "(function(){try{if(typeof window.snetOpenNotification==='function'){" +
+            "window.snetOpenNotification(JSON.parse(" + JSONObject.quote(payload) + "));return 'ok';}}catch(e){}return 'wait';})()"
+        webView.evaluateJavascript(script) { result ->
+            if (result != null && result.contains("ok")) {
+                if (pendingNotificationPayload == payload) pendingNotificationPayload = ""
+            } else if (notificationDeliverAttempts < 60) {
+                notificationDeliverAttempts++
+                mainHandler.removeCallbacks(notificationDeliveryRunnable)
+                mainHandler.postDelayed(notificationDeliveryRunnable, 200)
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         SnetVpnService.setActivityForeground(true, this)
+        scheduleNotificationDelivery()
         ScreenShareService.setEventListener { payload ->
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
@@ -836,6 +893,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         ScreenShareService.setEventListener(null)
         mainHandler.removeCallbacks(restartVpnRunnable)
+        mainHandler.removeCallbacks(notificationDeliveryRunnable)
         webView.destroy()
         super.onDestroy()
     }

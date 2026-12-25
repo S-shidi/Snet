@@ -365,10 +365,56 @@ export type UpgradeProgress = {
   error?: string;
 };
 
+
+export type NotificationSettings = {
+  enabled: boolean;
+  fileTransfer: boolean;
+  screenShare: boolean;
+  networkApproval: boolean;
+  results: boolean;
+  onlyWhenAway: boolean;
+  sound: boolean;
+};
+export type NotificationItem = {
+  id: string;
+  kind: string;
+  state: "pending" | "result" | "resolved";
+  nid: string;
+  networkName?: string;
+  peerId?: string;
+  peerName?: string;
+  requestId?: string;
+  transferId?: string;
+  fileCount?: number;
+  totalBytes?: number;
+  fileNames?: string[];
+  outcome?: string;
+  reason?: string;
+  createdAt?: number;
+  expiresAt?: number;
+  title: string;
+  body: string;
+  actions?: string[];
+};
+export type NotificationEvent = { seq: number; type: "added" | "resolved"; item: NotificationItem };
+export type NotificationSnapshot = {
+  seq: number;
+  active: NotificationItem[];
+  recent: NotificationItem[];
+  settings: NotificationSettings;
+};
+
 /* ── Backend interface: platform adapters implement this ──────── */
 export interface Backend {
   /** Get daemon status (returns null on failure) */
   status(): Promise<DaemonStatus | null>;
+  /** Actionable request/result notifications across networks */
+  notificationRequests?(): Promise<NotificationSnapshot>;
+  notificationEvents?(after: number, wait?: number, signal?: AbortSignal): Promise<NotificationEvent[]>;
+  notificationAction?(params: { id: string; action: string }): Promise<void>;
+  notificationSettings?(): Promise<NotificationSettings>;
+  setNotificationSettings?(patch: Partial<NotificationSettings>): Promise<NotificationSettings>;
+  notificationTest?(): Promise<void>;
   /** Record acceptance of the user/privacy agreement in the local daemon. */
   acceptLegal?(version: string, platform: string): Promise<void>;
   /** Public ingress routes for a network (owner only) */

@@ -4,7 +4,7 @@
  * Platform adapters (Desktop/Web/Android) provide a Backend implementation
  * and call init() to wire everything up.
  */
-import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo, type WireGuardExport, type NetInfoDetail, type PeersResp, type CreateResp, type JoinResp, type PeerDirect, type NetInfo, type NetNode, type RelayRoute, type IngressRoute, type CreateIngressReq, type NetworkCreationPolicy, type NetworkService, type ICEServer, type ScreenShareInfo, type ScreenShareEvent, type ScreenShareRequest, type ScreenShareRequestsResp, type FileTransfer, type FileTransferListResp, type FileTransferConfig } from "./types.js";
+import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo, type WireGuardExport, type NetInfoDetail, type PeersResp, type CreateResp, type JoinResp, type PeerDirect, type NetInfo, type NetNode, type RelayRoute, type IngressRoute, type CreateIngressReq, type NetworkCreationPolicy, type NetworkService, type ICEServer, type ScreenShareInfo, type ScreenShareEvent, type ScreenShareRequest, type ScreenShareRequestsResp, type FileTransfer, type FileTransferListResp, type FileTransferConfig, type NotificationSettings, type NotificationItem, type NotificationEvent, type NotificationSnapshot } from "./types.js";
 import { $, esc, SPIN, fmtBytes, onlineCount, toast, copyText, renderQR, loadQR, openModal, closeModal, confirmDialog, initTabs, displayDeviceID, registerDismissHandler, dismissTransientUI } from "./utils.js";
 import { domainRouteCheck, routeCheck, subnetCheck, subnetWidgetHTML, subnetWidgetInit } from "./subnet.js";
 import { getLocalePreference, setLocale } from "./i18n.js";
@@ -1325,12 +1325,14 @@ function netCard(n: { networkId: string; name?: string; ip?: string; subnet?: st
   const tx = Object.values(peers).reduce((a, p) => a + (p.TxBytes ?? 0), 0);
   const rx = Object.values(peers).reduce((a, p) => a + (p.RxBytes ?? 0), 0);
   const pendingPill = !gone && pendingCount > 0 ? `<button class="pill pending" data-act="show-pending" title="点击查看待批准请求">待批准 (${pendingCount})</button>` : "";
+  const notifyPending = !gone ? pendingNotificationCount(n.networkId) : 0;
+  const notifyPill = notifyPending > 0 ? `<span class="pill warn notify-pending-pill" title="文件互传、远程屏幕或网络审批待处理请求">待处理 (${notifyPending})</span>` : "";
   const err = gone ? `<p class="msg">${esc(n.error || "该网络已在服务端被删除")}</p>` : n.error ? `<p class="msg">${esc(n.error)}</p>` : "";
   return `
   <div class="net" data-nid="${esc(n.networkId)}" data-owner="${n.owner ? "1" : "0"}" ${gone ? 'data-gone="1"' : ""}>
     <div class="net-row">
       <div class="net-main">
-        <div class="net-name">${esc(n.name || n.networkId)} ${sharePill} ${pendingPill}</div>
+        <div class="net-name">${esc(n.name || n.networkId)} ${sharePill} ${pendingPill} ${notifyPill}</div>
         <div class="net-meta">
           <span>IP <code>${esc(n.ip ?? "-")}</code></span>
           <span>网段 <code>${esc(n.subnet ?? "-")}</code></span>
@@ -1516,8 +1518,10 @@ function renderNetworkTabs(nets: NetInfo[]) {
       ? `<span class="network-owner-mark" title="我创建的网络" aria-label="我创建的网络">${ICON_CROWN}</span>`
       : "";
     const name = n.name || n.networkId;
-    const title = n.owner ? `${state.label} · 我创建的网络 · ${name}` : `${state.label} · ${name}`;
-    return `<button type="button" class="network-tab${owner}${active}" data-nid="${esc(n.networkId)}" title="${esc(title)}"><span class="network-dot ${state.cls}"></span>${crown}${esc(name)}</button>`;
+    const pendingRequests = pendingNotificationCount(n.networkId);
+    const badge = pendingRequests > 0 ? `<span class="network-tab-badge" aria-label="${pendingRequests} 个待处理请求">${pendingRequests > 99 ? "99+" : pendingRequests}</span>` : "";
+    const title = `${n.owner ? `我创建的网络 · ` : ""}${state.label}${pendingRequests > 0 ? ` · ${pendingRequests} 个待处理请求` : ""} · ${name}`;
+    return `<button type="button" class="network-tab${owner}${active}" data-nid="${esc(n.networkId)}" title="${esc(title)}"><span class="network-dot ${state.cls}"></span>${crown}${esc(name)}${badge}</button>`;
   }).join("") + pending.map((p) => {
     const active = p.pendingId === detailPendingId ? " active" : "";
     const dot = p.error ? "err" : "warn";
@@ -4092,6 +4096,328 @@ function initSettingsNavigation(modal: HTMLElement): void {
   setActive(activeId);
 }
 
+function isDesktopNativeClient(): boolean {
+  return backend.hasDaemonControl && !isAndroidClient();
+}
+
+type NotificationSettingsState = NotificationSettings;
+const defaultNotificationSettings: NotificationSettingsState = {
+  enabled: true, fileTransfer: true, screenShare: true, networkApproval: true,
+  results: true, onlyWhenAway: true, sound: true,
+};
+let notificationSettingsState: NotificationSettingsState = { ...defaultNotificationSettings };
+let browserNotifySeq = 0;
+let browserNotifyFeedStarted = false;
+const browserNotifications = new Map<string, Notification>();
+
+function notificationSettingsHTML(): string {
+  const row = (id: string, key: keyof NotificationSettings, title: string, desc: string) => `<div class="settings-row">
+      <div class="settings-row-main"><div class="settings-row-title">${title}</div><div class="settings-row-desc">${desc}</div></div>
+      <label class="switch"><input id="${id}" data-notify-setting="${key}" type="checkbox" ${notificationSettingsState[key] ? "checked" : ""} /><span class="slider"></span></label>
+    </div>`;
+  const browserContext = !isAndroidClient() && !isDesktopNativeClient();
+  const hasBrowserNotify = typeof window !== "undefined" && "Notification" in window;
+  const canBrowserNotify = browserContext && hasBrowserNotify;
+  const permissionDesc = !browserContext
+    ? "系统通知权限由操作系统管理"
+    : hasBrowserNotify
+      ? "浏览器通知需要手动授权"
+      : "当前浏览器环境不支持系统通知（需要 HTTPS 或 localhost）";
+  return `<section class="settings-group" id="settings-notifications" data-settings-tab="general" data-settings-label="通用">
+    <div class="settings-group-head"><h3>通知</h3><span>文件互传、远程屏幕与网络审批</span></div>
+    <div class="settings-card">
+      ${row("s-notify-enabled", "enabled", "系统通知", "在窗口隐藏、最小化或应用切到后台时提醒新请求")}
+      ${row("s-notify-file-transfer", "fileTransfer", "文件互传", "收到发送文件请求时提醒")}
+      ${row("s-notify-screen-share", "screenShare", "远程屏幕", "收到查看屏幕或观看共享请求时提醒")}
+      ${row("s-notify-network-approval", "networkApproval", "网络审批", "收到加入网络审批请求时提醒")}
+      ${row("s-notify-results", "results", "处理结果与完成提醒", "文件传输完成/失败、审批结果等状态提醒")}
+      ${row("s-notify-only-away", "onlyWhenAway", "仅离开应用时通知", "前台正在查看应用时只使用应用内横幅")}
+      ${row("s-notify-sound", "sound", "提示音", "系统通知使用默认提示音")}
+      <div class="settings-row">
+        <div class="settings-row-main">
+          <div class="settings-row-title">通知权限与测试</div>
+          <div class="settings-row-desc" id="s-notify-permission-state">${permissionDesc}</div>
+        </div>
+        <div class="settings-row-actions">
+          ${canBrowserNotify ? `<button id="s-notify-permission" class="btn ghost sm" type="button">启用浏览器通知</button>` : ""}
+          ${backend.notificationTest ? `<button id="s-notify-test" class="btn ghost sm" type="button">测试通知</button>` : ""}
+        </div>
+      </div>
+    </div>
+  </section>`;
+}
+
+async function loadNotificationSettingsInto(root?: ParentNode): Promise<void> {
+  if (backend.notificationSettings) {
+    try {
+      notificationSettingsState = await backend.notificationSettings();
+    } catch { /* keep last known */ }
+  }
+  const scope = root ?? document;
+  scope.querySelectorAll<HTMLInputElement>("[data-notify-setting]").forEach((el) => {
+    const key = el.dataset.notifySetting as keyof NotificationSettings;
+    if (key in notificationSettingsState) el.checked = !!notificationSettingsState[key];
+  });
+  updateNotificationPermissionText(scope);
+}
+
+function updateNotificationPermissionText(scope: ParentNode = document): void {
+  const el = scope.querySelector<HTMLElement>("#s-notify-permission-state");
+  if (!el) return;
+  const browserContext = !isAndroidClient() && !isDesktopNativeClient();
+  if (!browserContext) return;
+  if (typeof window === "undefined" || !("Notification" in window)) {
+    el.textContent = "当前浏览器环境不支持系统通知（需要 HTTPS 或 localhost）";
+    return;
+  }
+  const perm = Notification.permission;
+  el.textContent = perm === "granted" ? "浏览器通知已授权" : perm === "denied" ? "浏览器通知已被拒绝，请在浏览器站点设置中允许" : "浏览器通知需要手动授权";
+}
+
+function bindNotificationSettingsEvents(root: HTMLElement): void {
+  root.querySelectorAll<HTMLInputElement>("[data-notify-setting]").forEach((input) => {
+    input.addEventListener("change", async () => {
+      const key = input.dataset.notifySetting as keyof NotificationSettings;
+      const prev = notificationSettingsState[key];
+      const patch: Partial<NotificationSettings> = { [key]: input.checked };
+      notificationSettingsState = { ...notificationSettingsState, [key]: input.checked };
+      if (!backend.setNotificationSettings) return;
+      try {
+        notificationSettingsState = await backend.setNotificationSettings(patch);
+        if (!notificationSettingsState.sound) browserNotifications.forEach((n) => n.close());
+      } catch (e) {
+        notificationSettingsState = { ...notificationSettingsState, [key]: prev };
+        input.checked = prev;
+        toast(`保存通知设置失败：${String(e).replace(/^Error:\s*/, "")}`, "err");
+      }
+    });
+  });
+  root.querySelector<HTMLButtonElement>("#s-notify-permission")?.addEventListener("click", async () => {
+    if (typeof window === "undefined" || !("Notification" in window)) return;
+    try {
+      await Notification.requestPermission();
+    } catch { /* ignore */ }
+    updateNotificationPermissionText(root);
+  });
+  root.querySelector<HTMLButtonElement>("#s-notify-test")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget as HTMLButtonElement;
+    btn.disabled = true;
+    try {
+      if (backend.notificationTest) await backend.notificationTest();
+      toast("已发送测试通知");
+    } catch (err) {
+      toast(`发送测试通知失败：${String(err).replace(/^Error:\s*/, "")}`, "err");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
+function notificationCategoryAllowed(settings: NotificationSettings, item: NotificationItem): boolean {
+  if (!settings.enabled) return false;
+  if (item.kind === "notification-test") return true;
+  const isResult = item.kind.endsWith("-result");
+  if (isResult && !settings.results) return false;
+  if (item.kind.startsWith("file-transfer")) return settings.fileTransfer;
+  if (item.kind.startsWith("screen-share")) return settings.screenShare;
+  if (item.kind.startsWith("network-approval")) return settings.networkApproval;
+  return true;
+}
+
+function showBrowserNotification(item: NotificationItem, forceForeground = false): void {
+  if (isAndroidClient() || isDesktopNativeClient()) return;
+  if (typeof window === "undefined" || !("Notification" in window)) return;
+  if (Notification.permission !== "granted") return;
+  if (!notificationCategoryAllowed(notificationSettingsState, item)) return;
+  if (item.kind !== "notification-test" && notificationSettingsState.onlyWhenAway && !document.hidden && document.hasFocus()) return;
+  if (item.kind === "notification-test" && !forceForeground && notificationSettingsState.onlyWhenAway && !document.hidden && document.hasFocus()) return;
+  try {
+    browserNotifications.get(item.id)?.close();
+    const n = new Notification(item.title || "Snet", {
+      body: item.body || "",
+      tag: item.id,
+      silent: !notificationSettingsState.sound,
+    });
+    n.onclick = () => {
+      try { window.focus(); } catch { /* ignore */ }
+      n.close();
+      browserNotifications.delete(item.id);
+      void focusNotificationItem(item);
+    };
+    n.onclose = () => { browserNotifications.delete(item.id); };
+    browserNotifications.set(item.id, n);
+  } catch { /* browser may reject notifications in this context */ }
+}
+
+function startNotificationFeed(): void {
+  if (browserNotifyFeedStarted || isAndroidClient() || isDesktopNativeClient()) return;
+  if (!backend.notificationRequests || !backend.notificationEvents) return;
+  browserNotifyFeedStarted = true;
+  void (async () => {
+    try {
+      const snap = await backend.notificationRequests!();
+      browserNotifySeq = Number(snap.seq) || 0;
+      if (snap.settings) notificationSettingsState = snap.settings;
+    } catch { /* start from seq 0 if snapshot fails */ }
+    const run = async () => {
+      let failures = 0;
+      while (true) {
+        const controller = new AbortController();
+        try {
+          const events = await backend.notificationEvents!(browserNotifySeq, 6, controller.signal) || [];
+          failures = 0;
+          for (const ev of events) {
+            if (ev.seq > browserNotifySeq) browserNotifySeq = ev.seq;
+            if (ev.type === "resolved") {
+              const n = browserNotifications.get(ev.item.id);
+              if (n) {
+                n.close();
+                browserNotifications.delete(ev.item.id);
+              }
+              continue;
+            }
+            if (ev.type === "added") {
+              const test = ev.item.kind === "notification-test";
+              showBrowserNotification(ev.item, test);
+            }
+          }
+        } catch (err) {
+          if ((err as Error)?.name === "AbortError") return;
+          failures++;
+          await sleep(Math.min(5000, 800 * failures));
+        }
+      }
+    };
+    void run();
+  })();
+}
+
+let activeNotificationItems: NotificationItem[] = [];
+let notificationSnapshotPolling = false;
+let notificationSnapshotKnown = new Set<string>();
+let notificationSnapshotInitialized = false;
+
+function pendingNotificationCount(nid: string): number {
+  return activeNotificationItems.filter((item) => item.state === "pending" && item.nid === nid && item.kind !== "notification-test").length;
+}
+
+function pendingNotificationSignature(): string {
+  return activeNotificationItems.map((item) => `${item.kind}:${item.nid}:${item.requestId || item.transferId || item.id}`).join("|");
+}
+
+function refreshNotificationSnapshot(): void {
+  if (!backend.notificationRequests || notificationSnapshotPolling) return;
+  notificationSnapshotPolling = true;
+  void backend.notificationRequests().then((snap) => {
+    const next = (snap?.active ?? []).filter((item) => item.state === "pending");
+    const before = pendingNotificationSignature();
+    activeNotificationItems = next;
+    const changed = before !== pendingNotificationSignature();
+    if (snap?.settings) notificationSettingsState = snap.settings;
+    if (!notificationSnapshotInitialized) {
+      notificationSnapshotInitialized = true;
+      notificationSnapshotKnown = new Set(next.map((item) => item.id));
+    } else {
+      for (const item of next) {
+        if (notificationSnapshotKnown.has(item.id)) continue;
+        notificationSnapshotKnown.add(item.id);
+        if (item.kind === "file-transfer-request" || item.kind === "notification-test") continue;
+        if (!document.hidden && document.hasFocus() && detailNid !== item.nid) {
+          toast(`${item.title}：${item.body}`, "warn");
+        }
+      }
+      for (const id of Array.from(notificationSnapshotKnown)) {
+        if (!next.some((item) => item.id === id)) notificationSnapshotKnown.delete(id);
+      }
+    }
+    if (changed && appReady) {
+      renderNetworks();
+      if (detailNid) renderNetworkDetail();
+    }
+  }).catch(() => { /* daemon may still be starting */ }).finally(() => {
+    notificationSnapshotPolling = false;
+  });
+}
+
+function startNotificationSnapshotPoll(): void {
+  if (!backend.notificationRequests) return;
+  void refreshNotificationSnapshot();
+  window.setInterval(() => {
+    if (!document.hidden) void refreshNotificationSnapshot();
+  }, 2000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) void refreshNotificationSnapshot();
+  });
+}
+
+function locateNotificationRequest(item: NotificationItem, attempt = 0): void {
+  const nid = String(item?.nid || "").trim();
+  const requestId = String(item?.requestId || item?.transferId || "").trim();
+  if (!nid || !requestId) return;
+  const selector = `[data-notify-nid="${CSS.escape(nid)}"][data-notify-request="${CSS.escape(requestId)}"]`;
+  const target = document.querySelector<HTMLElement>(selector);
+  if (target) {
+    target.scrollIntoView({ block: "center", behavior: "smooth" });
+    target.classList.add("notification-focus");
+    window.setTimeout(() => target.classList.remove("notification-focus"), 4000);
+    return;
+  }
+  if (attempt < 20) window.setTimeout(() => locateNotificationRequest(item, attempt + 1), 150);
+}
+
+async function focusNotificationItem(item: NotificationItem, action = ""): Promise<void> {
+  const nid = String(item?.nid || "").trim();
+  if (!nid) return;
+  let net = (status?.networks ?? []).find((n) => n.networkId === nid);
+  if (!net) {
+    await refresh(true);
+    net = (status?.networks ?? []).find((n) => n.networkId === nid);
+  }
+  if (!net) {
+    const pid = String(item.requestId || "").trim();
+    if (pid && (status?.pendingJoins ?? []).some((p) => p.pendingId === pid)) {
+      openPendingDetail(pid);
+      return;
+    }
+    if (item.state === "result" || item.kind.endsWith("-result")) return;
+    toast("对应网络已不存在", "err");
+    return;
+  }
+  try {
+    await openNetworkDetail(nid);
+    if (item.kind === "file-transfer-result") {
+      openFileTransferCenterModal(nid);
+    } else {
+      void refreshFileTransfersForNid(nid);
+      refreshScreenShareRequests();
+      if (item.kind === "network-approval") void refreshOwnerInfo(true);
+      renderNetworkDetail();
+      locateNotificationRequest(item);
+    }
+    if (item.kind === "screen-share-request" && (action === "approve" || action === "approve-screen-request")) {
+      await approveIncomingScreenShareRequest(nid, String(item.requestId || ""));
+    }
+  } catch { /* ignore navigation failure */ }
+  void refreshNotificationSnapshot();
+}
+
+function installNotificationOpenBridge(): void {
+  const open = (payload: unknown) => {
+    if (!payload || typeof payload !== "object") return;
+    const raw = payload as { item?: NotificationItem; data?: NotificationItem; kind?: string; nid?: string; action?: string };
+    const item = (raw.item || raw.data || raw) as NotificationItem;
+    if (item && item.nid) void focusNotificationItem(item, String(raw.action || ""));
+  };
+  window.addEventListener("snet-notification-open", (ev) => {
+    open((ev as CustomEvent).detail);
+  });
+  (globalThis as any).snetOpenNotification = open;
+  const wailsRuntime = (globalThis as unknown as { wails?: { Events?: { On?: (name: string, cb: (ev: unknown) => void) => void } } }).wails;
+  if (wailsRuntime?.Events && typeof wailsRuntime.Events.On === "function") {
+    try { wailsRuntime.Events.On("snet-notification-open", (ev: unknown) => open(ev)); } catch { /* ignore */ }
+  }
+}
+
 function openSettingsModal() {
   const nat = status?.natMapping;
   const natEnabled = nat?.enabled !== false;
@@ -4179,6 +4505,8 @@ function openSettingsModal() {
           </div>
         </div>
       </section>
+
+      ${backend.notificationRequests || backend.notificationSettings ? notificationSettingsHTML() : ""}
 
       ${backend.fileTransferConfig ? `<section class="settings-group" id="ft-settings-group" data-settings-tab="file-transfer" data-settings-label="文件互传">
         <div class="settings-group-head"><h3>文件互传</h3><span>接收文件与拖拽发送</span></div>
@@ -4341,6 +4669,10 @@ function openSettingsModal() {
     </div></div>`,
     onBody: (body) => {
       initSettingsNavigation(body);
+      if (body.querySelector("#settings-notifications")) {
+        bindNotificationSettingsEvents(body);
+        void loadNotificationSettingsInto(body);
+      }
       const msg = body.querySelector<HTMLElement>("#s-msg")!;
       renderAboutUpdateState(body);
       void checkForUpdatesOnce().then(() => renderAboutUpdateState(body));
@@ -4881,7 +5213,7 @@ function pendingBannersHTML(nid: string, pending: NetInfoDetail["pending"]): str
   }
   return [...latest.values()].map((p) => {
     const label = p.deviceName || displayDeviceID(p.deviceId) || p.publicKey.slice(0, 12);
-    return `<div class="pending-request-banner">
+    return `<div class="pending-request-banner" data-notify-nid="${esc(nid)}" data-notify-request="${esc(p.id)}" data-notify-kind="network-approval">
       <span class="pending-request-mark">!</span>
       <span class="pending-request-text"><b>${esc(label)}</b> 请求加入网络，等待你的批准</span>
       <span class="pending-request-actions">
@@ -5084,7 +5416,7 @@ function removeIncomingScreenShareRequest(nid: string, requestId: string): void 
 }
 
 function refreshScreenShareRequests(): void {
-  if (!isAndroidClient() || !backend.screenShareRequests || !status) return;
+  if (!backend.screenShareRequests || !status) return;
   const nets = (status.networks ?? []).filter((n) => n.active !== false && n.serverState !== "gone");
   if (!nets.length) return;
   if (screenShareRequestPolling) return;
@@ -5115,16 +5447,33 @@ function refreshScreenShareRequests(): void {
   })).finally(() => { screenShareRequestPolling = false; });
 }
 
+async function approveIncomingScreenShareRequest(nid: string, requestId: string, approveRequestEl?: HTMLButtonElement | null): Promise<void> {
+  if (!nid || !requestId) return;
+  if (approveRequestEl) approveRequestEl.disabled = true;
+  markScreenShareRequestProcessing(nid, requestId);
+  removeIncomingScreenShareRequest(nid, requestId);
+  if (detailNid === nid) renderNetworkDetail();
+  try {
+    await backend.approveScreenShareRequest?.({ nid, requestId });
+    toast("已同意查看屏幕请求");
+    if (detailNid === nid) renderNetworkDetail();
+  } catch (e) {
+    clearScreenShareRequestProcessing(nid, requestId);
+    refreshScreenShareRequests();
+    toast(`同意失败：${String(e).replace(/^Error:\s*/, "")}`, "err");
+  }
+}
+
 function screenShareRequestBannerHTML(nid: string): string {
   const incoming = (screenShareRequestsByNid[nid]?.incoming ?? [])
     .filter((req) => !isScreenShareRequestProcessing(nid, req.id));
   if (!incoming.length) return "";
-  return incoming.map((req) => `<div class="pending-request-banner screen-share-request-banner">
+  return incoming.map((req) => `<div class="pending-request-banner screen-share-request-banner" data-notify-nid="${esc(nid)}" data-notify-request="${esc(req.id)}" data-notify-kind="screen-share-request">
     <span class="pending-request-mark">!</span>
     <span class="pending-request-text"><b>${esc(req.requesterName || req.requesterNodeId)}</b> 请求查看你的屏幕</span>
     <span class="pending-request-actions">
       <button type="button" class="btn ghost sm" data-share-request-deny="${esc(req.id)}" data-share-request-nid="${esc(nid)}">拒绝</button>
-      <button type="button" class="btn sm" data-share-request-approve="${esc(req.id)}" data-share-request-nid="${esc(nid)}">同意</button>
+      ${isAndroidClient() ? `<button type="button" class="btn sm" data-share-request-approve="${esc(req.id)}" data-share-request-nid="${esc(nid)}">同意</button>` : `<span class="hint">此设备暂不支持共享屏幕</span>`}
     </span>
   </div>`).join("");
 }
@@ -5221,7 +5570,7 @@ function screenShareApprovalBannerHTML(nid: string, r: PeersResp | undefined): s
   if (!data || data.nid !== nid || !data.pending.length) return "";
   return data.pending.map((p) => {
     const label = p.deviceName || p.nodeId;
-    return `<div class="pending-request-banner screen-share-approval-banner">
+    return `<div class="pending-request-banner screen-share-approval-banner" data-notify-nid="${esc(nid)}" data-notify-request="${esc(p.nodeId)}" data-notify-kind="screen-share-viewer">
       <span class="pending-request-mark">!</span>
       <span class="pending-request-text"><b>${esc(label)}</b> 请求观看你的屏幕，等待你的批准</span>
       <span class="pending-request-actions">
@@ -5744,7 +6093,7 @@ function fileTransferRequestBannerHTML(nid: string): string {
   if (!backend.fileTransfers) return "";
   const incoming = (fileTransferListsByNid[nid]?.incoming ?? []).filter((tr) => tr.status === "pending");
   if (!incoming.length) return "";
-  return incoming.map((tr) => `<div class="pending-request-banner file-transfer-card file-transfer-request-banner">
+  return incoming.map((tr) => `<div class="pending-request-banner file-transfer-card file-transfer-request-banner" data-notify-nid="${esc(nid)}" data-notify-request="${esc(tr.id)}" data-notify-kind="file-transfer-request">
       <div class="file-transfer-banner-top">
         <span class="pending-request-mark">⇄</span>
         <span class="pending-request-text"><b data-i18n-ignore>${esc(tr.senderName || tr.senderNodeId)}</b> 请求向你发送文件：${fileTransferFilesBriefHTML(tr)}（${fmtBytes(tr.totalBytes)}）</span>
@@ -9327,21 +9676,7 @@ function bindNetworkDetailEvents() {
     if (approveRequestEl) {
       const nid = approveRequestEl.dataset.shareRequestNid || detailNid || "";
       const requestId = approveRequestEl.dataset.shareRequestApprove || "";
-      if (nid && requestId) {
-        approveRequestEl.disabled = true;
-        markScreenShareRequestProcessing(nid, requestId);
-        removeIncomingScreenShareRequest(nid, requestId);
-        detailNid && renderNetworkDetail();
-        try {
-          await backend.approveScreenShareRequest?.({ nid, requestId });
-          toast("已同意查看屏幕请求");
-          detailNid && renderNetworkDetail();
-        } catch (e) {
-          clearScreenShareRequestProcessing(nid, requestId);
-          refreshScreenShareRequests();
-          toast(`同意失败：${String(e).replace(/^Error:\s*/, "")}`, "err");
-        }
-      }
+      if (nid && requestId) await approveIncomingScreenShareRequest(nid, requestId, approveRequestEl);
       return;
     }
     const denyRequestEl = target.closest<HTMLButtonElement>("[data-share-request-deny]");
@@ -9967,6 +10302,10 @@ export async function init(b: Backend) {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) cancelServiceProbes();
   });
+  installNotificationOpenBridge();
+  startNotificationFeed();
+  startNotificationSnapshotPoll();
+  void loadNotificationSettingsInto();
   const dismissOnWindowLeave = () => dismissTransientUI();
   window.addEventListener("pagehide", dismissOnWindowLeave);
   window.addEventListener("beforeunload", dismissOnWindowLeave);

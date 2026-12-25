@@ -194,7 +194,6 @@ class ScreenShareService : Service() {
                     val path = if (approve) "/ctl/screen-share/approve-viewer" else "/ctl/screen-share/deny-viewer"
                     ctlText("POST", path, JSONObject().put("nid", nid).put("nodeId", viewerId))
                     pendingRequests.remove(viewerId)
-                    cancelViewerRequestNotification(viewerId)
                     notifyEvent("viewer-request-resolved", viewerId)
                 } catch (t: Throwable) {
                     Log.w(TAG, "approval action failed: ${t.message}")
@@ -592,7 +591,6 @@ class ScreenShareService : Service() {
                             val name = ev.optString("deviceName")
                             if (viewerId.isNotEmpty()) {
                                 pendingRequests[viewerId] = name
-                                postViewerRequestNotification(viewerId, name)
                                 notifyEvent("viewer-request", viewerId, name)
                             }
                         }
@@ -600,7 +598,6 @@ class ScreenShareService : Service() {
                             val viewerId = ev.optString("viewerId")
                             if (viewerId.isNotEmpty()) {
                                 pendingRequests.remove(viewerId)
-                                cancelViewerRequestNotification(viewerId)
                                 notifyEvent("viewer-request-resolved", viewerId)
                             }
                         }

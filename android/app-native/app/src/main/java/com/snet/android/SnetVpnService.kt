@@ -108,17 +108,22 @@ class SnetVpnService : VpnService() {
                     return
                 }
             }
-            requestTicks++
-            if (requestTicks >= 2) {
-                requestTicks = 0
-                if (!activityForeground) pollScreenShareRequests()
-            }
             watchdog.postDelayed(this, 2000)
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
+            SnetRequestNotifications.ACTION_NOTIFICATION_ACTION -> {
+                val itemId = intent.getStringExtra(SnetRequestNotifications.EXTRA_ITEM_ID).orEmpty().trim()
+                val action = intent.getStringExtra(SnetRequestNotifications.EXTRA_ACTION).orEmpty().trim()
+                if (itemId.isNotEmpty() && action.isNotEmpty()) {
+                    Thread({
+                        SnetRequestNotifications.performAction(applicationContext, itemId, action)
+                    }, "snet-notify-action").start()
+                }
+                return START_STICKY
+            }
             ACTION_DENY_SCREEN_REQUEST -> {
                 val nid = intent.getStringExtra(EXTRA_SCREEN_REQUEST_NID).orEmpty().trim()
                 val requestId = intent.getStringExtra(EXTRA_SCREEN_REQUEST_ID).orEmpty().trim()
@@ -214,6 +219,8 @@ class SnetVpnService : VpnService() {
         }
 
         isRunning = true
+        SnetRequestNotifications.onForegroundChanged(this, activityForeground)
+        SnetRequestNotifications.start(this)
         inactiveChecks = 0
         v6Ticks = 0
         routeTicks = 0
@@ -815,6 +822,7 @@ class SnetVpnService : VpnService() {
         tun?.close()
         tun = null
         isRunning = false
+        SnetRequestNotifications.stop()
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
@@ -883,16 +891,7 @@ class SnetVpnService : VpnService() {
 
         fun setActivityForeground(foreground: Boolean, context: Context? = null) {
             activityForeground = foreground
-            if (foreground && context != null) {
-                try {
-                    val manager = context.getSystemService(NotificationManager::class.java)
-                    for (id in shownRequestNotifications.keys.toList()) {
-                        manager?.cancel(NOTIFICATION_SCREEN_REQUEST_BASE + (id.hashCode() and 0x0FFF))
-                    }
-                    shownRequestNotifications.clear()
-                } catch (_: Throwable) {
-                }
-            }
+            SnetRequestNotifications.onForegroundChanged(context, foreground)
         }
 
         @Volatile

@@ -1,7 +1,7 @@
 /* ── Web adapter: fetch HTTP → shared UI ────────────────────────
  * Thin adapter: provides Backend + auth flow, delegates UI to shared/ui.ts.
  */
-import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq, NetworkCreationPolicy, NetworkService, ServiceProbeTarget, ServiceProbeResp, ScreenShareStateResp, ScreenShareStartResp, ScreenShareICEResp, ScreenShareJoinResp, ScreenShareEvent, ScreenShareSignalReq, ScreenShareRequest, ScreenShareRequestsResp, FileTransfer, FileTransferListResp, FileTransferStateResp, FileTransferConfig } from "../../../shared/web/types.js";
+import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq, NetworkCreationPolicy, NetworkService, ServiceProbeTarget, ServiceProbeResp, ScreenShareStateResp, ScreenShareStartResp, ScreenShareICEResp, ScreenShareJoinResp, ScreenShareEvent, ScreenShareSignalReq, ScreenShareRequest, ScreenShareRequestsResp, FileTransfer, FileTransferListResp, FileTransferStateResp, FileTransferConfig, NotificationSettings, NotificationItem, NotificationEvent, NotificationSnapshot } from "../../../shared/web/types.js";
 import { init, showFirstRunGate } from "../../../shared/web/ui.js";
 import { LEGAL_VERSION, writeLocalLegalAcceptance, clearLocalLegalAcceptance } from "../../../shared/web/legal.js";
 import { initI18n } from "../../../shared/web/i18n.js";
@@ -17,6 +17,7 @@ function requestTimeoutMs(path: string, method = "GET"): number {
       path === "/create-policy" || path === "/verify-create-code" ||
       path.startsWith("/upgrade/")) return 60000;
   if (path.startsWith("/screen-share/events")) return 15000;
+  if (path.startsWith("/notifications/events")) return 16000;
   if (path.startsWith("/screen-share")) return 15000;
   if (path === "/file-transfers/stage") return 0;
   // Hashing local files for offer metadata can take a while for large files.
@@ -155,6 +156,25 @@ const backend: Backend = {
 
   async status(): Promise<DaemonStatus | null> {
     try { return await api("/status"); } catch { return null; }
+  },
+
+  async notificationRequests(): Promise<NotificationSnapshot> {
+    return api("/notifications/requests");
+  },
+  async notificationEvents(after: number, wait = 6, signal?: AbortSignal): Promise<NotificationEvent[]> {
+    return api("/notifications/events?after=" + encodeURIComponent(String(after)) + "&wait=" + encodeURIComponent(String(wait)), { signal });
+  },
+  async notificationAction(params: { id: string; action: string }): Promise<void> {
+    await api("/notifications/action", jsonPost("/notifications/action", { id: params.id, action: params.action }));
+  },
+  async notificationSettings(): Promise<NotificationSettings> {
+    return api("/notifications/settings");
+  },
+  async setNotificationSettings(patch: Partial<NotificationSettings>): Promise<NotificationSettings> {
+    return api("/notifications/settings", jsonPost("/notifications/settings", patch as Record<string, unknown>));
+  },
+  async notificationTest(): Promise<void> {
+    await api("/notifications/test", { method: "POST" });
   },
 
   async acceptLegal(version: string, platform: string): Promise<void> {

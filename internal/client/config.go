@@ -192,6 +192,10 @@ type Config struct {
 	FileTransferMaxFileBytes  int64 `json:"fileTransferMaxFileBytes,omitempty"`
 	FileTransferMaxTotalBytes int64 `json:"fileTransferMaxTotalBytes,omitempty"`
 	FileTransferMinFreeBytes  int64 `json:"fileTransferMinFreeBytes,omitempty"`
+
+	// Notifications stores shared request/result notification preferences for
+	// desktop, Android and Web adapters. Missing fields keep defaults.
+	Notifications NotificationPrefs `json:"notifications,omitempty"`
 }
 
 // RelayAllowed reports whether this device may act as a relay gateway.
