@@ -192,6 +192,27 @@ export function closeModal() {
   cb?.();
 }
 
+type DismissHandler = () => void;
+const dismissHandlers = new Set<DismissHandler>();
+
+/** Register cleanup for a transient overlay that is not rendered in
+ * #modal-root (e.g. a custom prompt or zoomed preview). */
+export function registerDismissHandler(handler: DismissHandler): () => void {
+  dismissHandlers.add(handler);
+  return () => dismissHandlers.delete(handler);
+}
+
+/** Dismiss every transient overlay on window hide / close / page leave so a
+ * hidden desktop WebView does not restore an old dialog when shown again. */
+export function dismissTransientUI() {
+  closeModal();
+  for (const layer of [...confirmLayers]) layer.done(false);
+  for (const handler of [...dismissHandlers]) {
+    try { handler(); } catch { /* ignore */ }
+  }
+  document.querySelectorAll<HTMLElement>("body > .modal-backdrop, .qr-zoom-backdrop").forEach((el) => el.remove());
+}
+
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeModal();
 });

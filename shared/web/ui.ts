@@ -5,7 +5,7 @@
  * and call init() to wire everything up.
  */
 import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo, type WireGuardExport, type NetInfoDetail, type PeersResp, type CreateResp, type JoinResp, type PeerDirect, type NetInfo, type NetNode, type RelayRoute, type IngressRoute, type CreateIngressReq, type NetworkCreationPolicy, type NetworkService, type ICEServer, type ScreenShareInfo, type ScreenShareEvent, type ScreenShareRequest, type ScreenShareRequestsResp, type FileTransfer, type FileTransferListResp, type FileTransferConfig } from "./types.js";
-import { $, esc, SPIN, fmtBytes, onlineCount, toast, copyText, renderQR, loadQR, openModal, closeModal, confirmDialog, initTabs, displayDeviceID } from "./utils.js";
+import { $, esc, SPIN, fmtBytes, onlineCount, toast, copyText, renderQR, loadQR, openModal, closeModal, confirmDialog, initTabs, displayDeviceID, registerDismissHandler, dismissTransientUI } from "./utils.js";
 import { domainRouteCheck, routeCheck, subnetCheck, subnetWidgetHTML, subnetWidgetInit } from "./subnet.js";
 import { getLocalePreference, setLocale } from "./i18n.js";
 import { initFloatingScrollbars } from "./scrollbar.js";
@@ -3520,7 +3520,7 @@ function openServicesModal(nid: string) {
           renderNetworkDetail();
           void refreshServicesInfo(true).then(() => {
             renderNetworkDetail();
-            if (detailNid === nid) probeNetworkServices(nid, true);
+            if (detailNid === nid) scheduleServiceProbe(nid, true);
           }).catch(() => {});
         } catch (e) {
           msgEl.className = "msg err";
@@ -3596,10 +3596,16 @@ function promptCreateCode(server: string, opts: { title?: string; confirmText?: 
           <button type="button" class="btn" id="m-code-confirm">${esc(confirmText)}</button>
         </div>
       </div>`;
+    let settled = false;
+    let unregisterDismiss = () => {};
     const done = (value: string | null) => {
+      if (settled) return;
+      settled = true;
+      unregisterDismiss();
       backdrop.remove();
       resolve(value);
     };
+    unregisterDismiss = registerDismissHandler(() => done(null));
     const input = backdrop.querySelector<HTMLInputElement>("#m-code-prompt")!;
     const error = backdrop.querySelector<HTMLElement>("#m-code-error")!;
     const submit = () => {
@@ -6269,11 +6275,6 @@ function openFileTransferSendModal(nid: string, targetNodeId: string, sessionId?
           <span class="ft-target-icon" aria-hidden="true">${targetIcon}</span>
           <span class="ft-target-copy"><span class="ft-target-label">发送给</span><b data-i18n-ignore>${esc(targetName)}</b></span>
         </div>
-        <div class="file-transfer-pick-row">
-          <button type="button" class="btn sm ft-pick-btn" id="ft-pick-btn">${pickIcon}<span>选择文件</span></button>
-          <span class="hint">支持多选，一次最多 64 个文件</span>
-          <button type="button" class="btn ghost sm ft-clear-btn" id="ft-clear-btn" hidden>清空</button>
-        </div>
         <input id="ft-file-input" type="file" multiple hidden />
         <div id="ft-drop-zone" class="file-transfer-dropzone" role="button" tabindex="0" aria-label="拖拽文件到这里，或点击选择文件">
           <span class="ft-dropzone-icon" aria-hidden="true">${pickIcon}</span>
@@ -6285,7 +6286,10 @@ function openFileTransferSendModal(nid: string, targetNodeId: string, sessionId?
         <div class="ft-selected-panel">
           <div class="ft-selected-head">
             <span class="ft-selected-summary" id="ft-selected-summary">尚未选择文件</span>
-            <span class="hint" id="ft-selected-hint">点击选择或拖入文件</span>
+            <span class="ft-selected-actions">
+              <span class="hint" id="ft-selected-hint">点击选择或拖入文件</span>
+              <button type="button" class="btn ghost sm ft-clear-btn" id="ft-clear-btn" hidden>清空</button>
+            </span>
           </div>
           <div id="ft-selected" class="file-transfer-selected"></div>
         </div>
@@ -6294,7 +6298,6 @@ function openFileTransferSendModal(nid: string, targetNodeId: string, sessionId?
     footer: `<button data-close class="btn ghost" type="button">取消</button><button id="ft-offer-send" class="btn" type="button">发送</button>`,
     onBody: (modal) => {
       const sendArea = modal.querySelector<HTMLElement>(".file-transfer-send")!;
-      const pickBtn = modal.querySelector<HTMLButtonElement>("#ft-pick-btn")!;
       const clearBtn = modal.querySelector<HTMLButtonElement>("#ft-clear-btn")!;
       const input = modal.querySelector<HTMLInputElement>("#ft-file-input")!;
       const dropZone = modal.querySelector<HTMLElement>("#ft-drop-zone")!;
@@ -6362,7 +6365,6 @@ function openFileTransferSendModal(nid: string, targetNodeId: string, sessionId?
       const pickFiles = async () => {
         msg.className = "msg";
         msg.textContent = "";
-        pickBtn.disabled = true;
         try {
           const native = backend.pickFileTransferPaths ? await backend.pickFileTransferPaths() : null;
           if (native !== null) {
@@ -6373,13 +6375,10 @@ function openFileTransferSendModal(nid: string, targetNodeId: string, sessionId?
         } catch (err) {
           msg.className = "msg err";
           msg.textContent = `选择文件失败：${fileTransferErrText(err)}`;
-        } finally {
-          pickBtn.disabled = false;
         }
       };
       const dragHasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
 
-      pickBtn.addEventListener("click", () => { void pickFiles(); });
       dropZone.addEventListener("click", (e) => {
         if ((e.target as HTMLElement).closest("[data-ft-remove]")) return;
         void pickFiles();
@@ -6445,7 +6444,6 @@ function openFileTransferSendModal(nid: string, targetNodeId: string, sessionId?
           return;
         }
         sendBtn.disabled = true;
-        pickBtn.disabled = true;
         try {
           const files = pickedItems.filter((item): item is { kind: "file"; file: File } => item.kind === "file").map((item) => item.file);
           let stagedPaths: string[] = [];
@@ -6471,7 +6469,6 @@ function openFileTransferSendModal(nid: string, targetNodeId: string, sessionId?
           msg.className = "msg err";
           msg.textContent = fileTransferErrText(err);
           sendBtn.disabled = false;
-          pickBtn.disabled = false;
         }
       });
 
@@ -7542,11 +7539,13 @@ function serviceProbeReason(code?: string, raw?: string): string {
   }
 }
 
-function serviceTopologyStatus(n: NetInfo, r: PeersResp | undefined, routes: RelayRoute[] | undefined, svc: NetworkService): ServiceStatus & { reachable: boolean; ip: string; port: number } {
+type ServiceTopology = ServiceStatus & { reachable: boolean; ip: string; port: number; settled: boolean };
+
+function serviceTopologyStatus(n: NetInfo, r: PeersResp | undefined, routes: RelayRoute[] | undefined, svc: NetworkService): ServiceTopology {
   const ip = String(svc.targetIp || "").trim();
   const port = servicePort(svc);
-  const fail = (state: ServiceReachState, label: string, reason: string): ServiceStatus & { reachable: boolean; ip: string; port: number } =>
-    ({ ok: false, state, label, reason, reachable: false, ip, port });
+  const fail = (state: ServiceReachState, label: string, reason: string): ServiceTopology =>
+    ({ ok: false, state, label, reason, reachable: false, ip, port, settled: true });
 
   if (!isDnsReadyForServices(n, r)) return fail("unreachable", "不可用", "中继 HUB 或 .snet 域名未开启");
   const connected = n.active === true && n.serverState !== "gone";
@@ -7594,17 +7593,19 @@ function serviceTopologyStatus(n: NetInfo, r: PeersResp | undefined, routes: Rel
       return fail("no-relay", "不可达", targetNode.relayError ? `目标路由网关不可用：${targetNode.relayError}` : "目标路由网关未允许中继");
     }
     if (route.localState === "self") {
-      return { ok: true, state: "direct", label: "可用", reason: "", reachable: true, ip, port };
+      return { ok: true, state: "direct", label: "可用", reason: "", reachable: true, ip, port, settled: true };
     }
   }
-  if (isSelf) return { ok: true, state: "direct", label: "可用", reason: "", reachable: true, ip, port };
+  if (isSelf) return { ok: true, state: "direct", label: "可用", reason: "", reachable: true, ip, port, settled: true };
 
   const directMap: Record<string, PeerDirect> = n.relayPath?.peerDirect ?? {};
   const relayReady = (n.relayPath?.relayReady ?? 0) > 0;
+  const relayV2 = n.relayPath?.mode === "relay-v2";
   const pd = directMap[targetNode.id];
   const path = effectivePath(pd, relayReady);
-  if (path === "direct") return { ok: true, state: "direct", label: "可用", reason: "", reachable: true, ip, port };
-  if (path === "relay") return { ok: true, state: "relay", label: "可用（中继）", reason: "目标设备经中继", reachable: true, ip, port };
+  const settled = !relayV2 || (!!pd && (path === "direct" || path === "relay"));
+  if (path === "direct") return { ok: true, state: "direct", label: "可用", reason: "", reachable: true, ip, port, settled };
+  if (path === "relay") return { ok: true, state: "relay", label: "可用（中继）", reason: "目标设备经中继", reachable: true, ip, port, settled };
   return {
     ok: true,
     state: "relay",
@@ -7613,6 +7614,7 @@ function serviceTopologyStatus(n: NetInfo, r: PeersResp | undefined, routes: Rel
     reachable: true,
     ip,
     port,
+    settled,
   };
 }
 
@@ -7746,13 +7748,93 @@ function probeNetworkServices(nid: string, force = true): void {
   queueServiceProbes(nid, targets, force);
 }
 
+// PathManager reports relay fallback after ~30s; allow one polling cycle on
+// top so a relay-only peer is not probed while still marked discovering/probing.
+const SERVICE_PROBE_MAX_WAIT_MS = 40000;
+const SERVICE_PROBE_RETRY_MS = 500;
+type ServiceProbeRequest = { force: boolean; startedAt: number; notBefore: number; timer: number | null };
+const serviceProbeRequests = new Map<string, ServiceProbeRequest>();
+
+function clearServiceProbeSchedule(nid?: string): void {
+  if (nid) {
+    const req = serviceProbeRequests.get(nid);
+    if (req?.timer) window.clearTimeout(req.timer);
+    serviceProbeRequests.delete(nid);
+    return;
+  }
+  for (const req of serviceProbeRequests.values()) {
+    if (req.timer) window.clearTimeout(req.timer);
+  }
+  serviceProbeRequests.clear();
+}
+
+// Probe only after member data is available and every reachable service
+// target has a settled direct/relay path. Running while the path is still
+// discovering/probing caches a premature unreachable result that survives
+// until the next manual refresh.
+function serviceProbeTargetsSettled(nid: string): boolean {
+  const n = (status?.networks ?? []).find((x) => x.networkId === nid);
+  if (!n || n.serverState === "gone") return true;
+  const r = peerDetails[nid];
+  if (!r) return false;
+  const services = servicesInfo[nid];
+  if (!services?.length) return true;
+  const routes = serviceRoutesForNetwork(n);
+  for (const svc of services) {
+    const topo = serviceTopologyStatus(n, r, routes, svc);
+    if (topo.reachable && !topo.settled) return false;
+  }
+  return true;
+}
+
+function scheduleServiceProbe(nid: string, force = true, delayMs = 0): void {
+  if (!backend.probeServices || !nid) return;
+  const existing = serviceProbeRequests.get(nid);
+  if (existing) {
+    existing.force = existing.force || force;
+    if (delayMs > 0) existing.notBefore = Math.max(existing.notBefore, Date.now() + delayMs);
+    return;
+  }
+  const now = Date.now();
+  const req: ServiceProbeRequest = {
+    force,
+    startedAt: now,
+    notBefore: now + Math.max(0, delayMs),
+    timer: null,
+  };
+  serviceProbeRequests.set(nid, req);
+  const check = () => {
+    const cur = serviceProbeRequests.get(nid);
+    if (!cur) return;
+    cur.timer = null;
+    if (detailNid !== nid) {
+      serviceProbeRequests.delete(nid);
+      return;
+    }
+    const t = Date.now();
+    if (document.hidden) {
+      cur.timer = window.setTimeout(check, 1000);
+      return;
+    }
+    if (t < cur.notBefore) {
+      cur.timer = window.setTimeout(check, Math.min(1000, cur.notBefore - t));
+      return;
+    }
+    if (!serviceProbeTargetsSettled(nid) && t - cur.startedAt < SERVICE_PROBE_MAX_WAIT_MS) {
+      cur.timer = window.setTimeout(check, SERVICE_PROBE_RETRY_MS);
+      return;
+    }
+    const forceNow = cur.force;
+    serviceProbeRequests.delete(nid);
+    probeNetworkServices(nid, forceNow);
+  };
+  req.timer = window.setTimeout(check, Math.max(0, delayMs));
+}
+
 function scheduleStartupServiceProbe(nid: string): void {
   if (!nid) return;
   const delay = isAndroidClient() ? 1500 : 250;
-  window.setTimeout(() => {
-    if (detailNid !== nid || document.hidden) return;
-    probeNetworkServices(nid, true);
-  }, delay);
+  scheduleServiceProbe(nid, true, delay);
 }
 
 function serviceSummaryHTML(n: NetInfo, services: NetworkService[] | undefined, canManage: boolean, r: PeersResp | undefined, routes: RelayRoute[] | undefined): string {
@@ -8589,9 +8671,14 @@ function openWireGuardConfigModal(nid: string, nodeID: string, exp?: WireGuardEx
         const overlay = document.createElement("div");
         overlay.className = "qr-zoom-backdrop";
         overlay.innerHTML = '<div class="qr-zoom-panel"><button type="button" class="qr-zoom-close" aria-label="关闭">×</button><div class="qr" id="wg-qr-zoom-canvas"></div></div>';
+        let unregisterDismiss = () => {};
+        const close = () => {
+          unregisterDismiss();
+          overlay.remove();
+        };
+        unregisterDismiss = registerDismissHandler(close);
         document.body.appendChild(overlay);
         renderQR(overlay.querySelector<HTMLElement>("#wg-qr-zoom-canvas")!, cfg);
-        const close = () => overlay.remove();
         overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
         overlay.querySelector<HTMLButtonElement>(".qr-zoom-close")?.addEventListener("click", close);
       };
@@ -8947,6 +9034,7 @@ function renderNetworkDetail() {
 async function openNetworkDetail(nid: string) {
   const n = (status?.networks ?? []).find((x) => x.networkId === nid);
   if (!n || n.serverState === "gone") return;
+  if (detailNid && detailNid !== nid) clearServiceProbeSchedule(detailNid);
   detailPendingId = null;
   detailNid = nid;
   detailMoreOpen = false;
@@ -8986,6 +9074,7 @@ function openPendingDetail(pid: string) {
 }
 
 function closeNetworkDetail() {
+  if (detailNid) clearServiceProbeSchedule(detailNid);
   detailNid = null;
   detailPendingId = null;
   detailMoreOpen = false;
@@ -9027,7 +9116,8 @@ function bindNetworkDetailEvents() {
           btn.setAttribute("aria-label", label);
         }
         if (key === "services" && !next && detailNid) {
-          window.setTimeout(() => { if (detailNid) probeNetworkServices(detailNid, true); }, 0);
+          const nid = detailNid;
+          window.setTimeout(() => { if (detailNid === nid) scheduleServiceProbe(nid, true); }, 0);
         }
         return;
       }
@@ -9878,6 +9968,14 @@ export async function init(b: Backend) {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) cancelServiceProbes();
   });
+  const dismissOnWindowLeave = () => dismissTransientUI();
+  window.addEventListener("pagehide", dismissOnWindowLeave);
+  window.addEventListener("beforeunload", dismissOnWindowLeave);
+  window.addEventListener("snet-window-hidden", dismissOnWindowLeave);
+  const wailsRuntime = (globalThis as unknown as { wails?: { Events?: { On?: (name: string, cb: () => void) => void } } }).wails;
+  if (wailsRuntime?.Events && typeof wailsRuntime.Events.On === "function") {
+    try { wailsRuntime.Events.On("snet-window-hidden", dismissOnWindowLeave); } catch { /* ignore */ }
+  }
   // Hide logout button on Desktop/Android (not needed without login)
   if (backend.hasDaemonControl) {
     document.documentElement.classList.add("wails-desktop", isWailsWindows() ? "wails-windows" : "wails-macos");

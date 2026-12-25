@@ -73,7 +73,14 @@ func main() {
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		log.Printf("Snet: window closing, hiding instead")
 		e.Cancel()
+		window.EmitEvent("snet-window-hidden")
 		window.Hide()
+	})
+	window.RegisterHook(events.Common.WindowHide, func(*application.WindowEvent) {
+		window.EmitEvent("snet-window-hidden")
+	})
+	window.RegisterHook(events.Common.WindowMinimise, func(*application.WindowEvent) {
+		window.EmitEvent("snet-window-hidden")
 	})
 	statusItem, allowRelayItem, networkItems, routeRoot, ingressRoot, menu := setupSystray(app, window, svc)
 	var trayWatchOnce sync.Once
