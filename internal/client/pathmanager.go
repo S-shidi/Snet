@@ -311,10 +311,15 @@ func (pm *PathManager) UpdatePeersWithContext(peers []protocol.Node, localSubnet
 		} else if dp.pathSince.IsZero() {
 			dp.pathSince = time.Now()
 		}
-		dp.directAddr = peerDirectAddr(p.DirectEndpoint)
-		dp.lanAddr = peerLANAddr(p.DirectEndpoint, nets)
+		egressIP := selfIP
+		if egressIP == nil {
+			egressIP = pm.selfPublicIP
+		}
+		directAddr, lanAddr, directLabel := peerDirectCandidate(p, nets, egressIP)
+		dp.directAddr = directAddr
+		dp.lanAddr = lanAddr
 		if dp.lanAddr == nil && dp.directAddr != nil && dp.relayAddr != nil &&
-			selfIP != nil && dp.relayAddr.IP.Equal(selfIP) {
+			egressIP != nil && dp.relayAddr.IP.Equal(egressIP) {
 			// Persist the same-egress fallback so the ready LAN path is not
 			// cleared on the next peer refresh.
 			dp.lanAddr = cloneUDPAddr(dp.directAddr)
@@ -326,12 +331,12 @@ func (pm *PathManager) UpdatePeersWithContext(peers []protocol.Node, localSubnet
 			dp.lanAddr = cloneUDPAddr(dp.directAddr)
 		}
 		dp.v6Addr = peerV6Addr(p.DirectEndpointV6)
-		sig := p.DirectEndpoint + "|" + p.DirectEndpointV6 + "|" + strconv.FormatBool(p.Online)
+		sig := directLabel + "|" + p.DirectEndpointV6 + "|" + strconv.FormatBool(p.Online)
 		if pm.peerSig[key] != sig {
 			pm.peerSig[key] = sig
 			dp.online = p.Online
 			log.Printf("path %s: peer=%s online=%v directV4=%q directV6=%q v6accepted=%v",
-				pm.nid, p.ID, p.Online, p.DirectEndpoint, p.DirectEndpointV6, dp.v6Addr != nil)
+				pm.nid, p.ID, p.Online, directLabel, p.DirectEndpointV6, dp.v6Addr != nil)
 		}
 		dp.online = p.Online
 		if dp.ready && dp.addr != nil {
@@ -406,6 +411,38 @@ func peerLANAddr(raw string, nets []*net.IPNet) *net.UDPAddr {
 		}
 	}
 	return nil
+}
+
+// peerDirectCandidate returns the peer's dedicated Relay v2 IPv4 direct
+// candidate and its LAN-restricted form. Newer clients advertise DirectEndpoint
+// directly; for older clients (or nodes that temporarily failed to publish it)
+// fall back to LocalEndpoint + the fixed WireGuard-to-direct port offset when
+// the peer is on our local subnet or shares our public egress. The latter
+// keeps same-LAN direct paths working even when the peer only sent
+// LocalEndpoint.
+func peerDirectCandidate(p protocol.Node, nets []*net.IPNet, selfIP net.IP) (*net.UDPAddr, *net.UDPAddr, string) {
+	if direct := peerDirectAddr(p.DirectEndpoint); direct != nil {
+		return direct, peerLANAddr(p.DirectEndpoint, nets), direct.String()
+	}
+	local := peerDirectAddr(p.LocalEndpoint)
+	if local == nil {
+		return nil, nil, p.DirectEndpoint
+	}
+	lan := peerLANAddr(p.LocalEndpoint, nets)
+	if lan == nil {
+		selfV4 := selfIP.To4()
+		peerPublic := nodePublicIPv4(p)
+		if selfV4 == nil || peerPublic == nil || !peerPublic.Equal(selfV4) {
+			return nil, nil, p.DirectEndpoint
+		}
+		lan = local
+	}
+	if lan.Port > 65535-directV4PortOffset {
+		return nil, nil, p.DirectEndpoint
+	}
+	derived := cloneUDPAddr(lan)
+	derived.Port += directV4PortOffset
+	return derived, derived, derived.String()
 }
 
 func peerV6Addr(raw string) *net.UDPAddr {
@@ -2013,11 +2050,7 @@ func (pm *PathManager) DirectEndpoints() (string, string, string) {
 	}
 	var ep4, ep6 string
 	if conn4 != nil {
-		ip := strings.TrimSpace(os.Getenv("SNET_LOCAL_IP"))
-		if ip == "" {
-			ip, _ = LocalIPForServer(pm.serverAddr)
-		}
-		if ip != "" {
+		if ip := directLocalIPv4(pm.serverAddr); ip != "" {
 			ep4 = net.JoinHostPort(ip, strconv.Itoa(conn4.LocalAddr().(*net.UDPAddr).Port))
 		}
 	}
@@ -2033,6 +2066,65 @@ func (pm *PathManager) DirectEndpoints() (string, string, string) {
 		nat = "unknown"
 	}
 	return ep4, ep6, nat
+}
+
+// directLocalIPv4 resolves the physical LAN address advertised with the
+// dedicated direct socket. LocalIPForServer is preferred because it matches the
+// interface the kernel actually uses for outbound traffic; interface
+// enumeration is a fallback for hosts (notably Android under VpnService) where
+// the protected route lookup can transiently fail during network switches.
+func directLocalIPv4(serverAddr string) string {
+	valid := func(raw string) string {
+		ip := net.ParseIP(strings.TrimSpace(raw))
+		if ip == nil {
+			return ""
+		}
+		v4 := ip.To4()
+		if v4 == nil || v4.IsLoopback() || v4.IsLinkLocalUnicast() || v4.IsUnspecified() || v4.IsMulticast() {
+			return ""
+		}
+		return v4.String()
+	}
+	if ip := valid(os.Getenv("SNET_LOCAL_IP")); ip != "" {
+		return ip
+	}
+	if ip, err := LocalIPForServer(serverAddr); err == nil {
+		if v4 := valid(ip); v4 != "" {
+			return v4
+		}
+	}
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return ""
+	}
+	fallback := ""
+	for _, ifc := range ifaces {
+		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 ||
+			ifc.Flags&net.FlagPointToPoint != 0 || isVirtualInterfaceName(ifc.Name) {
+			continue
+		}
+		addrs, err := ifc.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			ipNet, ok := a.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			v4 := valid(ipNet.IP.String())
+			if v4 == "" {
+				continue
+			}
+			if net.ParseIP(v4).IsPrivate() {
+				return v4
+			}
+			if fallback == "" {
+				fallback = v4
+			}
+		}
+	}
+	return fallback
 }
 
 func isVirtualInterfaceName(name string) bool {

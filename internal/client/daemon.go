@@ -382,6 +382,10 @@ type Daemon struct {
 	// flapping between Wi-Fi and cellular does not publish every flip.
 	directPubPending map[string]string
 	directPubAt      map[string]time.Time
+	// directPubSelfAt throttles self-healing republishes when the server's
+	// view of our direct endpoint is missing or stale while our local cache
+	// still matches.
+	directPubSelfAt map[string]time.Time
 	// deviceIDFile is the on-disk stable device identity; empty disables it
 	// (used in tests / read-only environments).
 	deviceIDFile string
@@ -578,6 +582,7 @@ func NewDaemonAt(cfg *Config, configPath string) *Daemon {
 		directPub:            make(map[string]string),
 		directPubPending:     make(map[string]string),
 		directPubAt:          make(map[string]time.Time),
+		directPubSelfAt:      make(map[string]time.Time),
 		nat:                  newNatManager(cfg, ctx),
 		syncKick:             make(map[string]time.Time),
 		endpointPubRunning:   make(map[string]bool),
@@ -3470,7 +3475,7 @@ func (d *Daemon) pollLoop(nid string) {
 			d.mu.Unlock()
 			d.syncSuffixRouteState(nid, nc, st, suffixSameLAN, skipped)
 			d.reportPeerSeen(nid, peers, seenStats, api, token)
-			d.publishDirectEndpoints(nid, api, token, nodeID, pm)
+			d.publishDirectEndpoints(nid, api, token, nodeID, pm, st.Self)
 			d.syncDNSConfigs()
 			continue
 		}
@@ -3536,9 +3541,29 @@ func (d *Daemon) pollLoop(nid string) {
 	}
 }
 
-func (d *Daemon) publishDirectEndpoints(nid string, api *apiClient, token, nodeID string, pm *PathManager) {
+const directPubSelfHealInterval = 10 * time.Second
+
+// directPubNeedsServerSync reports whether the server's self view is missing
+// or has a stale non-empty direct endpoint compared with what this process can
+// publish now. Empty local values intentionally do not force a clear: a
+// transient interface/probe failure must not erase a known-good endpoint.
+func directPubNeedsServerSync(self *protocol.Node, ep4, ep6 string) bool {
+	if self == nil {
+		return false
+	}
+	if ep4 != "" && strings.TrimSpace(self.DirectEndpoint) != ep4 {
+		return true
+	}
+	if ep6 != "" && strings.TrimSpace(self.DirectEndpointV6) != ep6 {
+		return true
+	}
+	return false
+}
+
+func (d *Daemon) publishDirectEndpoints(nid string, api *apiClient, token, nodeID string, pm *PathManager, self *protocol.Node) {
 	ep4, ep6, nat := pm.DirectEndpoints()
 	sig := ep4 + "|" + ep6 + "|" + nat
+	now := time.Now()
 	d.mu.Lock()
 	if d.directPub == nil {
 		d.directPub = make(map[string]string)
@@ -3547,25 +3572,40 @@ func (d *Daemon) publishDirectEndpoints(nid string, api *apiClient, token, nodeI
 		d.directPubPending = make(map[string]string)
 		d.directPubAt = make(map[string]time.Time)
 	}
+	if d.directPubSelfAt == nil {
+		d.directPubSelfAt = make(map[string]time.Time)
+	}
 	if d.directPub[nid] == sig {
 		delete(d.directPubPending, nid)
-		d.mu.Unlock()
-		return
+		if !directPubNeedsServerSync(self, ep4, ep6) {
+			d.mu.Unlock()
+			return
+		}
+		// Local cache says we already sent this signature, but the server
+		// view does not reflect it (server restart/restore, lost update or
+		// endpoint cleared by another path). Republish, throttled so a stale
+		// peers response cannot cause a request on every poll.
+		if last := d.directPubSelfAt[nid]; !last.IsZero() && now.Sub(last) < directPubSelfHealInterval {
+			d.mu.Unlock()
+			return
+		}
+		d.directPubSelfAt[nid] = now
+	} else {
+		// Hold a changed endpoint for a few seconds: a phone roaming between
+		// Wi-Fi and cellular flips the source address repeatedly and publishing
+		// every flip churns the peers' candidate lists for no benefit.
+		if d.directPubPending[nid] != sig {
+			d.directPubPending[nid] = sig
+			d.directPubAt[nid] = now
+			d.mu.Unlock()
+			return
+		}
+		if now.Sub(d.directPubAt[nid]) < 3*time.Second {
+			d.mu.Unlock()
+			return
+		}
+		delete(d.directPubPending, nid)
 	}
-	// Hold a changed endpoint for a few seconds: a phone roaming between
-	// Wi-Fi and cellular flips the source address repeatedly and publishing
-	// every flip churns the peers' candidate lists for no benefit.
-	if d.directPubPending[nid] != sig {
-		d.directPubPending[nid] = sig
-		d.directPubAt[nid] = time.Now()
-		d.mu.Unlock()
-		return
-	}
-	if time.Since(d.directPubAt[nid]) < 3*time.Second {
-		d.mu.Unlock()
-		return
-	}
-	delete(d.directPubPending, nid)
 	d.directPub[nid] = sig
 	d.mu.Unlock()
 	log.Printf("path %s: publish direct endpoints v4=%q v6=%q nat=%s", nid, ep4, ep6, nat)
