@@ -158,9 +158,14 @@ body.network-tab-dragging { user-select: none; cursor: grabbing; }
 }
 .network-tab-add:hover { color: var(--accent); border-color: var(--accent); }
 
-/* macOS Wails: leave room for the traffic lights; dragging is handled by
-   the native overlay below. */
+/* macOS Wails: leave room for the traffic lights while the centered content
+   column is still near the window edge. Once the 552px column has moved past
+   the traffic-light zone, fall back to normal content padding so the brand
+   stays left-aligned with the tabs/content below instead of drifting right. */
 .wails-desktop { --header-left-padding: 96px; }
+.wails-desktop.wails-macos {
+  --header-left-padding: max(var(--content-padding-x), calc(96px - max(0px, (100vw - 552px) / 2)));
+}
 /* Windows has no traffic-light controls on the left, so the brand aligns with
    the network tabs instead of reserving macOS window-control space. */
 .wails-desktop.wails-windows { --header-left-padding: var(--content-padding-x); }
@@ -3300,10 +3305,10 @@ html.wails-macos.screen-viewer-route .screen-viewer-title {
   max-width: 552px;
   margin: 0 auto;
   box-sizing: border-box;
-  padding: 20px var(--content-padding-x) 60px;
+  padding: 20px var(--content-padding-x) calc(28px + env(safe-area-inset-bottom, 0px));
 }
 html.wails-macos .modal.fullscreen .modal-head-row {
-  padding-left: calc(96px + env(safe-area-inset-left, 0px));
+  padding-left: calc(max(var(--content-padding-x), calc(96px - max(0px, (100vw - 552px) / 2))) + env(safe-area-inset-left, 0px));
 }
 .settings-tabs {
   display: flex;
@@ -3354,7 +3359,7 @@ html.wails-macos .modal.fullscreen .modal-head-row {
   .modal.fullscreen .modal-head-row { min-height: 52px; }
   .settings-tabs { gap: 4px; padding-bottom: 8px; }
   .settings-tab { height: 34px; padding: 0 12px; }
-  .settings-content { padding: 16px var(--content-padding-x) 50px; }
+  .settings-content { padding: 16px var(--content-padding-x) calc(24px + env(safe-area-inset-bottom, 0px)); }
   .modal.fullscreen .modal-foot {
     padding: 8px calc(var(--content-padding-x) + env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) calc(var(--content-padding-x) + env(safe-area-inset-left, 0px));
   }

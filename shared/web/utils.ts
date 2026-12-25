@@ -146,15 +146,16 @@ export function openModal(opts: ModalOpts) {
           <div class="modal-head-extra">${opts.headExtra}</div>
         </div>`
     : `<div class="modal-head">${headInner}</div>`;
+  const footerParts: string[] = [];
+  if (opts.footer && opts.footer.trim()) footerParts.push(opts.footer);
+  if (opts.onSave) footerParts.push(`<button id="m-save" class="btn">保存</button>`);
+  const footHTML = footerParts.length ? `<div class="modal-foot">${footerParts.join("")}</div>` : "";
   modalRoot.innerHTML = `
     <div class="modal-backdrop${opts.fullscreen ? " fullscreen" : ""}">
       <div class="modal${opts.wide ? " wide" : ""}${opts.fullscreen ? " fullscreen" : ""}${opts.className ? " " + opts.className : ""}" role="dialog" aria-modal="true">
         ${headHTML}
         <div class="modal-body">${opts.body}</div>
-        <div class="modal-foot">
-          ${opts.footer ?? ""}
-          ${opts.onSave ? `<button id="m-save" class="btn">保存</button>` : ""}
-        </div>
+        ${footHTML}
       </div>
     </div>`;
   modalRoot.hidden = false;

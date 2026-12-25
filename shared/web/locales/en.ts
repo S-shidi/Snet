@@ -648,6 +648,7 @@ const enMessages: Record<string, string> = {
   "请求查看该成员的屏幕": "Request to view this member's screen",
   "发送文件": "Send files",
   "文件互传": "File transfer",
+  "文件互传记录": "File transfer history",
   "文件互传与传输中心": "File transfer & transfer center",
   "向该成员发送文件": "Send files to this member",
   "发送给": "Send to",

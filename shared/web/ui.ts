@@ -4339,7 +4339,6 @@ function openSettingsModal() {
 
       <p class="msg" id="s-msg"></p>
     </div></div>`,
-    footer: `<button data-close class="btn ghost">关闭</button>`,
     onBody: (body) => {
       initSettingsNavigation(body);
       const msg = body.querySelector<HTMLElement>("#s-msg")!;
@@ -6578,7 +6577,7 @@ function openFileTransferCenterModal(nid: string): void {
   fileTransferCenterNid = nid;
   lastFileTransferCenterListHTML = "";
   openModal({
-    title: "文件互传",
+    title: "文件互传记录",
     wide: true,
     className: "file-transfer-modal",
     body: `<div class="file-transfer-center">
@@ -8926,7 +8925,7 @@ function networkDetailHTML(n: NetInfo): string {
       ${canManage ? `<button type="button" data-detail-act="wg-export">${ICON_WG}<span>生成 WireGuard 配置</span></button>` : ""}
       ${canManage ? `<button type="button" data-detail-act="settings">${ICON_CONFIG}<span>编辑网络</span></button>` : ""}
       ${canManage ? `<button type="button" data-detail-act="transfer">${ICON_TRANSFER}<span>移交网络</span></button>` : ""}
-      ${backend.fileTransfers ? `<button type="button" data-detail-act="file-transfer">${ICON_FILE_TRANSFER}<span>文件互传</span></button>` : ""}
+      ${backend.fileTransfers ? `<button type="button" data-detail-act="file-transfer">${ICON_FILE_TRANSFER}<span>文件互传记录</span></button>` : ""}
       ${canManage ? detailFeatureRow("hub", "中继HUB", hubOn, ICON_HUB) : ""}
       ${canManage ? detailFeatureRow("dns", ".snet 域名", dnsOn, ICON_DNS) : ""}
       ${status?.lanNatSupported && backend.setLANNAT ? detailFeatureRow("lan-nat", "LAN NAT", !!n.lanNat, ICON_LAN, n.lanNatError) : ""}
