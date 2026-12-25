@@ -7,6 +7,10 @@ on:
         description: "Optional test release tag (do not start with v)"
         required: false
         default: ""
+      runner:
+        description: "Optional runner label override (default macos-latest)"
+        required: false
+        default: ""
   push:
     branches:
       - feat/per-route-relay-toggle
@@ -16,7 +20,7 @@ on:
 jobs:
   build-mac:
     if: ${{ !(github.ref_type == 'tag' && contains(github.ref_name, '-')) }}
-    runs-on: macos-latest
+    runs-on: ${{ github.event.inputs.runner || 'macos-latest' }}
     permissions:
       contents: write
     steps:
