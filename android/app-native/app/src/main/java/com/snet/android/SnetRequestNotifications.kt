@@ -30,7 +30,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 object SnetRequestNotifications {
     private const val TAG = "SnetRequestNotify"
     private const val CHANNEL_REQUESTS = "snet_requests"
+    private const val CHANNEL_REQUESTS_SILENT = "snet_requests_silent"
     private const val CHANNEL_RESULTS = "snet_results"
+    private const val CHANNEL_RESULTS_SILENT = "snet_results_silent"
     private const val NOTIFY_ID_BASE = 0x70000000
     private const val CTL_BASE = "http://127.0.0.1:8081"
 
@@ -128,9 +130,19 @@ object SnetRequestNotifications {
         requests.description = "文件互传、远程屏幕与网络审批请求"
         requests.enableVibration(true)
         nm.createNotificationChannel(requests)
+        val requestsSilent = NotificationChannel(CHANNEL_REQUESTS_SILENT, "请求与审批（静音）", NotificationManager.IMPORTANCE_HIGH)
+        requestsSilent.description = "文件互传、远程屏幕与网络审批请求（不提示音）"
+        requestsSilent.setSound(null, null)
+        requestsSilent.enableVibration(false)
+        nm.createNotificationChannel(requestsSilent)
         val results = NotificationChannel(CHANNEL_RESULTS, "通知与结果", NotificationManager.IMPORTANCE_DEFAULT)
         results.description = "请求处理结果与完成提醒"
         nm.createNotificationChannel(results)
+        val resultsSilent = NotificationChannel(CHANNEL_RESULTS_SILENT, "通知与结果（静音）", NotificationManager.IMPORTANCE_DEFAULT)
+        resultsSilent.description = "请求处理结果与完成提醒（不提示音）"
+        resultsSilent.setSound(null, null)
+        resultsSilent.enableVibration(false)
+        nm.createNotificationChannel(resultsSilent)
     }
 
     private fun loop(gen: Long) {
@@ -138,26 +150,28 @@ object SnetRequestNotifications {
         while (started && generation == gen) {
             try {
                 val ctx = appContext ?: break
-                if (seq == 0L) {
-                    val snap = JSONObject(ctlGet("/ctl/notifications/requests"))
-                    seq = snap.optLong("seq", 0L)
-                    snap.optJSONObject("settings")?.let { updateSettings(ctx, it) }
-                    synchronized(active) {
-                        active.clear()
-                        val arr = snap.optJSONArray("active") ?: JSONArray()
-                        for (i in 0 until arr.length()) {
-                            val item = arr.optJSONObject(i) ?: continue
-                            val id = item.optString("id").trim()
-                            if (id.isNotEmpty() && item.optString("state") == "pending") active[id] = item
-                        }
-                    }
-                    if (foreground.get()) cancelAllPosted(ctx) else postActivePending(ctx)
+                val snap = JSONObject(ctlGet("/ctl/notifications/requests"))
+                val snapSeq = snap.optLong("seq", 0L)
+                if (seq == 0L || snapSeq < seq) seq = snapSeq
+                snap.optJSONObject("settings")?.let { updateSettings(ctx, it) }
+                val liveIds = HashSet<String>()
+                val liveItems = ArrayList<JSONObject>()
+                val arr = snap.optJSONArray("active") ?: JSONArray()
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    val id = item.optString("id").trim()
+                    if (id.isEmpty() || item.optString("state") != "pending") continue
+                    liveIds.add(id)
+                    liveItems.add(item)
                 }
-                try {
-                    val raw = ctlGet("/ctl/notifications/settings")
-                    updateSettings(ctx, JSONObject(raw))
-                } catch (_: Throwable) {
+                synchronized(active) {
+                    active.clear()
+                    for (item in liveItems) active[item.optString("id").trim()] = item
                 }
+                for (id in posted.keys.toList()) {
+                    if (!liveIds.contains(id)) cancelPosted(ctx, id)
+                }
+                if (foreground.get()) cancelAllPosted(ctx) else postActivePending(ctx)
                 val rawEvents = ctlGet("/ctl/notifications/events?after=$seq&wait=5")
                 failures = 0
                 if (!started || generation != gen) return
@@ -235,6 +249,9 @@ object SnetRequestNotifications {
     }
 
     private fun handleAdded(ctx: Context, item: JSONObject) {
+        val id = item.optString("id").trim()
+        if (id.isEmpty()) return
+        if (item.optString("state") == "pending" && posted.containsKey(id)) return
         if (!allowed(item) || !allowedInForeground(item)) return
         if (!canPostNotifications(ctx)) return
         post(ctx, item)
@@ -252,6 +269,8 @@ object SnetRequestNotifications {
         if (!canPostNotifications(ctx)) return
         val items = synchronized(active) { active.values.map { JSONObject(it.toString()) } }
         for (item in items) {
+            val id = item.optString("id").trim()
+            if (id.isEmpty() || posted.containsKey(id)) continue
             if (!allowed(item) || !allowedInForeground(item)) continue
             post(ctx, item)
         }
@@ -264,7 +283,13 @@ object SnetRequestNotifications {
             val kind = item.optString("kind")
             val isRequest = item.optString("state") == "pending"
             val isResult = item.optString("state") == "result" || kind.endsWith("-result")
-            val channel = if (isRequest) CHANNEL_REQUESTS else CHANNEL_RESULTS
+            val sound = currentSettings().optBoolean("sound", true)
+            val channel = when {
+                isRequest && sound -> CHANNEL_REQUESTS
+                isRequest -> CHANNEL_REQUESTS_SILENT
+                sound -> CHANNEL_RESULTS
+                else -> CHANNEL_RESULTS_SILENT
+            }
             val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             val itemJson = item.toString()
@@ -285,7 +310,7 @@ object SnetRequestNotifications {
                 .setPriority(if (isRequest) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(true)
-                .setSilent(!currentSettings().optBoolean("sound", true))
+                .setSilent(!sound)
                 .setContentIntent(openPi)
 
             when (kind) {

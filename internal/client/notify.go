@@ -208,6 +208,12 @@ func (c *notificationCenter) expireDue(now int64) {
 	c.mu.Unlock()
 }
 
+func (c *notificationCenter) snapshot() NotificationSnapshot {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.snapshotLocked()
+}
+
 func (c *notificationCenter) snapshotLocked() NotificationSnapshot {
 	c.expireDueLocked(time.Now().Unix())
 	active := make([]NotificationItem, 0, len(c.active))
@@ -683,7 +689,7 @@ func (d *Daemon) SetNotificationSettings(patch NotificationSettingsPatch) (Notif
 }
 
 func (d *Daemon) NotificationSnapshot() NotificationSnapshot {
-	snap := d.notify.snapshotLocked()
+	snap := d.notify.snapshot()
 	snap.Settings = d.notificationSettings()
 	return snap
 }

@@ -4118,6 +4118,8 @@ function notificationSettingsHTML(): string {
   const browserContext = !isAndroidClient() && !isDesktopNativeClient();
   const hasBrowserNotify = typeof window !== "undefined" && "Notification" in window;
   const canBrowserNotify = browserContext && hasBrowserNotify;
+  const androidBridge = isAndroidClient() ? (globalThis as any).SnetAndroid : null;
+  const canOpenAndroidNotifySettings = isAndroidClient() && androidBridge && typeof androidBridge.openNotificationSettings === "function";
   const permissionDesc = !browserContext
     ? "系统通知权限由操作系统管理"
     : hasBrowserNotify
@@ -4139,7 +4141,7 @@ function notificationSettingsHTML(): string {
           <div class="settings-row-desc" id="s-notify-permission-state">${permissionDesc}</div>
         </div>
         <div class="settings-row-actions">
-          ${canBrowserNotify ? `<button id="s-notify-permission" class="btn ghost sm" type="button">启用浏览器通知</button>` : ""}
+          ${canBrowserNotify ? `<button id="s-notify-permission" class="btn ghost sm" type="button">启用浏览器通知</button>` : canOpenAndroidNotifySettings ? `<button id="s-notify-permission" class="btn ghost sm" type="button">系统通知设置</button>` : ""}
           ${backend.notificationTest ? `<button id="s-notify-test" class="btn ghost sm" type="button">测试通知</button>` : ""}
         </div>
       </div>
@@ -4193,6 +4195,10 @@ function bindNotificationSettingsEvents(root: HTMLElement): void {
     });
   });
   root.querySelector<HTMLButtonElement>("#s-notify-permission")?.addEventListener("click", async () => {
+    if (isAndroidClient()) {
+      try { (globalThis as any).SnetAndroid?.openNotificationSettings?.(); } catch { /* ignore */ }
+      return;
+    }
     if (typeof window === "undefined" || !("Notification" in window)) return;
     try {
       await Notification.requestPermission();
@@ -4284,6 +4290,12 @@ function startNotificationFeed(): void {
         } catch (err) {
           if ((err as Error)?.name === "AbortError") return;
           failures++;
+          try {
+            const snap = await backend.notificationRequests!();
+            const seq = Number(snap?.seq) || 0;
+            if (seq < browserNotifySeq) browserNotifySeq = seq;
+            if (snap?.settings) notificationSettingsState = snap.settings;
+          } catch { /* daemon may still be restarting */ }
           await sleep(Math.min(5000, 800 * failures));
         }
       }
@@ -4314,6 +4326,7 @@ function refreshNotificationSnapshot(): void {
     activeNotificationItems = next;
     const changed = before !== pendingNotificationSignature();
     if (snap?.settings) notificationSettingsState = snap.settings;
+    if (Number(snap?.seq) < browserNotifySeq) browserNotifySeq = Number(snap?.seq) || 0;
     if (!notificationSnapshotInitialized) {
       notificationSnapshotInitialized = true;
       notificationSnapshotKnown = new Set(next.map((item) => item.id));
