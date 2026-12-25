@@ -14,16 +14,25 @@
 
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; }
-html { scrollbar-width: thin; scrollbar-color: var(--border2) var(--bg); }
-* { scrollbar-width: thin; scrollbar-color: var(--border2) transparent; }
-::-webkit-scrollbar { width: 12px; height: 12px; }
-::-webkit-scrollbar-track { background: var(--bg); }
-::-webkit-scrollbar-thumb {
-  min-height: 32px; border-radius: 999px; border: 3px solid var(--bg);
-  background: var(--border2);
+/* Native scrollbars are hidden: scrolling remains fully functional and a
+   floating overlay indicator is drawn only while scrolling. */
+* { scrollbar-width: none; -ms-overflow-style: none; }
+*::-webkit-scrollbar { width: 0; height: 0; display: none; }
+#floating-scrollbar-layer { position: fixed; inset: 0; z-index: 110; pointer-events: none; }
+.floating-scrollbar-thumb {
+  position: fixed; top: 0; left: 0; z-index: 110; pointer-events: none;
+  width: 6px; height: 6px; border-radius: 999px; opacity: 0;
+  background: rgba(154, 170, 197, .46);
+  box-shadow: 0 0 0 1px rgba(9, 12, 19, .18);
+  transition: opacity .18s ease;
+  will-change: transform, width, height, opacity;
 }
-::-webkit-scrollbar-thumb:hover { background: #46516d; }
-::-webkit-scrollbar-corner { background: var(--bg); }
+.floating-scrollbar-thumb.vertical { width: 6px; min-height: 28px; }
+.floating-scrollbar-thumb.horizontal { height: 6px; min-width: 30px; }
+.floating-scrollbar-thumb.visible { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .floating-scrollbar-thumb { transition: none; }
+}
 
 body {
   background:
@@ -465,7 +474,9 @@ body.empty-mode { overflow: hidden; }
 .detail-head-actions { display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto; }
 .detail-heading { min-width: 0; flex: 1; }
 .detail-conn-switch { flex: none; margin: 0 2px; }
-.detail-head-actions .btn {
+.detail-head-actions .btn,
+.file-transfer-banner-actions .btn,
+.file-transfer-item-actions .btn {
   height: 24px; padding: 0 10px; border-radius: 999px;
   font-size: 12px; line-height: 1;
 }
@@ -2976,10 +2987,9 @@ html.wails-macos.screen-viewer-route .screen-viewer-title {
 .file-transfer-banner-top > .pending-request-text { flex: 1 1 auto; min-width: 0; }
 .file-transfer-banner-actions {
   display: flex; align-items: center; justify-content: flex-start;
-  gap: 6px; flex-wrap: wrap; width: 100%; min-width: 0;
+  gap: 8px; flex-wrap: wrap; width: 100%; min-width: 0;
   padding-left: var(--file-transfer-content-inset, 26px);
 }
-.file-transfer-banner-actions .btn { padding: 3px 9px; font-size: 11px; }
 .file-transfer-active-banner {
   align-items: flex-start;
   border-color: rgba(79,140,255,.36);
@@ -3200,7 +3210,7 @@ html.wails-macos.screen-viewer-route .screen-viewer-title {
   color: var(--faint); font-size: 11.5px; overflow-wrap: anywhere;
 }
 .file-transfer-paths code { display: inline-block; max-width: 100%; }
-.file-transfer-item-actions { display: flex; justify-content: flex-start; gap: 6px; flex-wrap: wrap; }
+.file-transfer-item-actions { display: flex; justify-content: flex-start; gap: 8px; flex-wrap: wrap; }
 .file-transfer-modal .modal-body { max-height: min(72vh, 680px); }
 @media (max-width: 480px) {
   .modal.file-transfer-send-modal { width: 100%; max-width: 100vw; }

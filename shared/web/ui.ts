@@ -8,6 +8,7 @@ import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo
 import { $, esc, SPIN, fmtBytes, onlineCount, toast, copyText, renderQR, loadQR, openModal, closeModal, confirmDialog, initTabs, displayDeviceID } from "./utils.js";
 import { domainRouteCheck, routeCheck, subnetCheck, subnetWidgetHTML, subnetWidgetInit } from "./subnet.js";
 import { getLocalePreference, setLocale } from "./i18n.js";
+import { initFloatingScrollbars } from "./scrollbar.js";
 import { LEGAL_VERSION, LEGAL_TITLE, legalHTML, readLocalLegalAcceptance, writeLocalLegalAcceptance, hasCurrentLegalAcceptance, clearLocalLegalAcceptance } from "./legal.js";
 
 // Optional hook: a platform adapter (Android WebView) can call refresh from
@@ -9864,6 +9865,7 @@ export async function init(b: Backend) {
     initScreenShareViewerRoute();
     return;
   }
+  initFloatingScrollbars();
   await loadQR();
   initTabs();
   bindNetListEvents();

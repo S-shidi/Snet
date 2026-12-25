@@ -1222,7 +1222,7 @@ func (d *Daemon) RetryFileTransfer(nid, id string) (protocol.FileTransfer, error
 	}
 	tr, err := snap.api.RetryFileTransfer(nid, snap.token, id)
 	if err != nil {
-		return protocol.FileTransfer{}, err
+		return protocol.FileTransfer{}, describeFileTransferServerError(err)
 	}
 	now := time.Now()
 	d.fileTransfers.mu.Lock()

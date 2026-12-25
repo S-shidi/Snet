@@ -580,6 +580,36 @@ func (d *Daemon) StageFileTransferFile(r io.Reader, filename string) (string, in
 	return path, n, nil
 }
 
+// describeFileTransferServerError turns common coordination-server HTTP
+// failures into actionable user-facing messages. In particular a 404 means
+// the server predates the file-transfer API rather than a missing local file.
+func describeFileTransferServerError(err error) error {
+	var se *httpStatusErr
+	if !errors.As(err, &se) {
+		return err
+	}
+	msg := strings.TrimSpace(se.msg)
+	switch se.code {
+	case http.StatusNotFound:
+		return errors.New("协调服务器不支持文件互传（HTTP 404），请升级协调服务器")
+	case http.StatusUnauthorized, http.StatusForbidden:
+		if msg != "" {
+			return fmt.Errorf("文件传输鉴权失败：%s", msg)
+		}
+		return errors.New("文件传输鉴权失败，请重新连接网络后重试")
+	case http.StatusTooManyRequests:
+		if msg != "" {
+			return fmt.Errorf("文件传输请求过于频繁：%s", msg)
+		}
+		return errors.New("文件传输请求过于频繁，请稍后再试")
+	case http.StatusConflict:
+		if msg != "" {
+			return fmt.Errorf("文件传输状态冲突：%s", msg)
+		}
+	}
+	return err
+}
+
 func (d *Daemon) OfferFileTransfer(nid, targetNodeID string, paths []string, sessionID ...string) (protocol.FileTransfer, error) {
 	snap, err := d.networkAPISnapshotContext(nil, nid)
 	if err != nil {
@@ -620,6 +650,7 @@ func (d *Daemon) OfferFileTransfer(nid, targetNodeID string, paths []string, ses
 	})
 	if err != nil {
 		removeFileTransferDirs(stagedDirs)
+		err = describeFileTransferServerError(err)
 		log.Printf("file-transfer offer failed network=%s target=%s files=%d bytes=%d: %v", nid, targetNodeID, len(files), total, err)
 		return protocol.FileTransfer{}, err
 	}

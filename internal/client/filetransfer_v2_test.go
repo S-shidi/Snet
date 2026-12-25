@@ -2,6 +2,7 @@ package client
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -796,5 +797,26 @@ func TestFileTransferV2AllEmptyFiles(t *testing.T) {
 		if err != nil || st.Size() != 0 {
 			t.Fatalf("empty file %s: st=%v err=%v", name, st, err)
 		}
+	}
+}
+
+func TestDescribeFileTransferServerError(t *testing.T) {
+	cases := []struct {
+		err  error
+		want string
+	}{
+		{&httpStatusErr{code: http.StatusNotFound, msg: ""}, "不支持文件互传"},
+		{&httpStatusErr{code: http.StatusTooManyRequests, msg: "slow down"}, "过于频繁"},
+		{&httpStatusErr{code: http.StatusConflict, msg: "请求已达上限"}, "状态冲突"},
+	}
+	for _, tc := range cases {
+		got := describeFileTransferServerError(tc.err)
+		if got == nil || !strings.Contains(got.Error(), tc.want) {
+			t.Fatalf("describe(%v) = %v, want contains %q", tc.err, got, tc.want)
+		}
+	}
+	plain := errors.New("plain error")
+	if got := describeFileTransferServerError(plain); got != plain {
+		t.Fatalf("plain error changed: %v", got)
 	}
 }
