@@ -76,3 +76,16 @@ func TestIptablesUsableReportsBrokenBackend(t *testing.T) {
 		t.Fatalf("iptablesBin = %q, want the legacy backend %q", got, legacy)
 	}
 }
+
+func TestIptablesRelayMasqueradeUsesSourceSubnet(t *testing.T) {
+	got := iptablesRelayMasqueradeArgs("10.18.18.0/24")
+	want := []string{"-s", "10.18.18.0/24", "-j", "MASQUERADE"}
+	if len(got) != len(want) {
+		t.Fatalf("args = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("args = %v, want %v", got, want)
+		}
+	}
+}

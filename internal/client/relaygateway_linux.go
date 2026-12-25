@@ -211,7 +211,16 @@ func ensureIPForwarding() error {
 //     is a mesh address (e.g. 10.88.1.7) that the LAN cannot route back to.
 //
 // The rules are idempotent: they are checked before they are added.
-func setupRelayGateway(subnets []string) error {
+// iptablesRelayMasqueradeArgs is the POSTROUTING rule for relayed member
+// traffic. "sub" is the Snet virtual source subnet; packets arriving from a
+// mesh member carry a source address inside it and must be translated before
+// leaving through the gateway's LAN interface. Matching on destination would
+// never match traffic headed to a delegated LAN.
+func iptablesRelayMasqueradeArgs(sub string) []string {
+	return []string{"-s", sub, "-j", "MASQUERADE"}
+}
+
+func setupRelayGateway(plan relayGatewayPlan) error {
 	// On OpenWrt, fw4/nftables is the firewall backend. The scoped route-egress
 	// table (routeegress_linux.go) installs forwarding/NAT for the routes
 	// delegated to this node, so do not require legacy iptables here.
@@ -221,7 +230,7 @@ func setupRelayGateway(subnets []string) error {
 	if err := ensureIPForwarding(); err != nil {
 		return fmt.Errorf("开启 IP 转发失败: %w", err)
 	}
-	for _, raw := range subnets {
+	for _, raw := range plan.Subnets {
 		sub := strings.TrimSpace(raw)
 		if sub == "" {
 			continue
@@ -235,11 +244,10 @@ func setupRelayGateway(subnets []string) error {
 		if err := ensureIptablesRule("filter", "FORWARD", []string{"-d", sub, "-j", "ACCEPT"}); err != nil {
 			return fmt.Errorf("配置 FORWARD 规则失败 (%s): %w", sub, err)
 		}
-		// Traffic from Snet members is addressed to the delegated subnet;
-		// masquerade by destination, not by source. Delete the legacy reversed
-		// rule left behind by older clients before installing the new one.
-		_ = exec.Command(iptablesBin(), "-t", "nat", "-D", "POSTROUTING", "-s", sub, "-j", "MASQUERADE").Run()
-		if err := ensureIptablesRule("nat", "POSTROUTING", []string{"-d", sub, "-j", "MASQUERADE"}); err != nil {
+		// Remove the reversed destination rule left behind by older clients,
+		// then install the source-subnet masquerade rule.
+		_ = exec.Command(iptablesBin(), "-t", "nat", "-D", "POSTROUTING", "-d", sub, "-j", "MASQUERADE").Run()
+		if err := ensureIptablesRule("nat", "POSTROUTING", iptablesRelayMasqueradeArgs(sub)); err != nil {
 			return fmt.Errorf("配置 MASQUERADE 规则失败 (%s): %w", sub, err)
 		}
 	}

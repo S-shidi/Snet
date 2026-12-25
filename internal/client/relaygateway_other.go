@@ -6,7 +6,7 @@ package client
 // this platform. The daemon reports the failure to the coordination server,
 // so the routes delegated to this node stay pending instead of silently
 // blackholing traffic.
-func setupRelayGateway(subnets []string) error {
+func setupRelayGateway(_ relayGatewayPlan) error {
 	return ErrRelayGatewayUnsupported
 }
 

@@ -11,6 +11,17 @@ import (
 // that would silently drop forwarded traffic.
 var ErrRelayGatewayUnsupported = errors.New("当前系统不支持中继网关模式")
 
+// relayGatewayPlan describes the NAT/forwarding context for this device's
+// relay gateway. Subnets are the Snet mesh source subnets that need source
+// NAT; Destinations are the delegated target CIDRs this node serves (used to
+// resolve the real egress interface on multi-homed hosts); TunnelInterfaces
+// are the local Snet TUN interface names that must never receive NAT rules.
+type relayGatewayPlan struct {
+	Subnets          []string
+	Destinations     []string
+	TunnelInterfaces []string
+}
+
 // relayGatewaySubnets returns the VPN subnets that the relay gateway must
 // forward and masquerade. Every active network contributes its own subnet:
 // packets that arrive from the mesh carry a source address inside that

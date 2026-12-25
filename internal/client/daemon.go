@@ -423,6 +423,10 @@ type Daemon struct {
 	relayGatewayKey        string
 	relayGatewaySubnets    []string
 	relayGatewayClean      bool
+	// relayGatewayRoutes caches the active delegated CIDRs served by this
+	// node (target route gateway role), per network, so macOS PF can resolve
+	// the real egress interface for each destination.
+	relayGatewayRoutes map[string][]string
 	// relayErr records why the local relay gateway setup failed (empty when
 	// the gateway is healthy or not enabled). It is reported to the
 	// coordination server so delegated routes stay pending with a reason.
@@ -549,6 +553,7 @@ func NewDaemonAt(cfg *Config, configPath string) *Daemon {
 		lanNATErrs:           make(map[string]string),
 		lanNATRoutes:         make(map[string][]string),
 		relayServed:          make(map[string]string),
+		relayGatewayRoutes:   make(map[string][]string),
 		retryPending:         make(map[string]struct{}),
 		retryAttempts:        make(map[string]int),
 		routeWake:            make(chan struct{}),
@@ -4801,9 +4806,74 @@ func (d *Daemon) runLANNATAsync(seq uint64, specs []lanNATSpec, ifaces []string,
 	log.Printf("LAN NAT active: %s interfaces=%v", lanNATSpecSummary(specs), ifaces)
 }
 
-func (d *Daemon) applyRelayGatewayLocked() {
+// setRelayGatewayRoutesLocked records the active delegated CIDRs served by
+// this node and reapplies the gateway rules when they change, so PF NAT can
+// target the actual egress interface of each destination on macOS.
+func (d *Daemon) setRelayGatewayRoutesLocked(nid string, routes []string) {
+	clean := append([]string(nil), routes...)
+	sort.Strings(clean)
+	clean = dedupeSortedStrings(clean)
+	old := d.relayGatewayRoutes[nid]
+	if equalStringSlices(old, clean) {
+		return
+	}
+	if d.relayGatewayRoutes == nil {
+		d.relayGatewayRoutes = make(map[string][]string)
+	}
+	if len(clean) == 0 {
+		delete(d.relayGatewayRoutes, nid)
+	} else {
+		d.relayGatewayRoutes[nid] = clean
+	}
+	d.applyRelayGatewayLocked()
+}
+
+func dedupeSortedStrings(items []string) []string {
+	if len(items) < 2 {
+		return items
+	}
+	out := items[:1]
+	for _, item := range items[1:] {
+		if item != out[len(out)-1] {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// relayGatewayPlanLocked builds the current relay gateway rule plan. Caller
+// must hold d.mu.
+func (d *Daemon) relayGatewayPlanLocked() relayGatewayPlan {
 	subnets := relayGatewaySubnets(d.cfg.Networks)
 	sort.Strings(subnets)
+	subnets = dedupeSortedStrings(subnets)
+	var destinations []string
+	for _, routes := range d.relayGatewayRoutes {
+		destinations = append(destinations, routes...)
+	}
+	sort.Strings(destinations)
+	destinations = dedupeSortedStrings(destinations)
+	var tunnels []string
+	for _, rt := range d.nets {
+		if rt == nil || rt.tun == nil {
+			continue
+		}
+		if iface := strings.TrimSpace(rt.tun.InterfaceName()); iface != "" {
+			tunnels = append(tunnels, iface)
+		}
+	}
+	sort.Strings(tunnels)
+	tunnels = dedupeSortedStrings(tunnels)
+	return relayGatewayPlan{Subnets: subnets, Destinations: destinations, TunnelInterfaces: tunnels}
+}
+
+func relayGatewayPlanKey(plan relayGatewayPlan) string {
+	return strings.Join(plan.Subnets, ",") + "|" + strings.Join(plan.Destinations, ",") + "|" + strings.Join(plan.TunnelInterfaces, ",")
+}
+
+func (d *Daemon) applyRelayGatewayLocked() {
+	plan := d.relayGatewayPlanLocked()
+	subnets := plan.Subnets
 	if !d.cfg.RelayAllowed() || len(subnets) == 0 {
 		d.relayErr = ""
 		if d.relayGatewayClean {
@@ -4814,16 +4884,16 @@ func (d *Daemon) applyRelayGatewayLocked() {
 			d.relayGatewayClean = true
 			return
 		}
-		old := append([]string(nil), d.relayGatewaySubnets...)
+		oldPlan := relayGatewayPlan{Subnets: append([]string(nil), d.relayGatewaySubnets...)}
 		if lanNATAsync() {
 			d.relayGatewaySeq++
 			seq := d.relayGatewaySeq
 			d.relayGatewayPendingKey = ""
 			d.relayGatewayClean = true
-			go d.runRelayGatewayAsync(seq, old, "", false)
+			go d.runRelayGatewayAsync(seq, oldPlan, "", false)
 			return
 		}
-		_ = teardownRelayGateway(old)
+		_ = teardownRelayGateway(oldPlan.Subnets)
 		d.relayGatewayKey = ""
 		d.relayGatewaySubnets = nil
 		d.relayGatewayClean = true
@@ -4831,7 +4901,7 @@ func (d *Daemon) applyRelayGatewayLocked() {
 		go d.publishRelayCapabilityAsync()
 		return
 	}
-	key := strings.Join(subnets, ",")
+	key := relayGatewayPlanKey(plan)
 	if key == d.relayGatewayKey || key == d.relayGatewayPendingKey {
 		return
 	}
@@ -4840,10 +4910,10 @@ func (d *Daemon) applyRelayGatewayLocked() {
 		d.relayGatewaySeq++
 		seq := d.relayGatewaySeq
 		d.relayGatewayPendingKey = key
-		go d.runRelayGatewayAsync(seq, subnets, key, true)
+		go d.runRelayGatewayAsync(seq, plan, key, true)
 		return
 	}
-	if err := setupRelayGateway(subnets); err != nil {
+	if err := setupRelayGateway(plan); err != nil {
 		d.relayErr = describeRelayGatewayError(err)
 		d.relayGatewayKey = ""
 		d.relayGatewaySubnets = nil
@@ -4853,15 +4923,15 @@ func (d *Daemon) applyRelayGatewayLocked() {
 	}
 	d.relayErr = ""
 	d.relayGatewayKey = key
-	d.relayGatewaySubnets = append([]string(nil), subnets...)
+	d.relayGatewaySubnets = append([]string(nil), plan.Subnets...)
 	d.relayGatewayClean = false
-	log.Printf("relay gateway active: subnets=%v", subnets)
+	log.Printf("relay gateway active: subnets=%v destinations=%v", plan.Subnets, plan.Destinations)
 	go d.publishRelayCapabilityAsync()
 }
 
 // runRelayGatewayAsync applies a relay-gateway PF/IP-forwarding plan outside
 // d.mu. Only the newest plan publishes its result.
-func (d *Daemon) runRelayGatewayAsync(seq uint64, subnets []string, key string, enabled bool) {
+func (d *Daemon) runRelayGatewayAsync(seq uint64, plan relayGatewayPlan, key string, enabled bool) {
 	d.relayGatewayApplyMu.Lock()
 	defer d.relayGatewayApplyMu.Unlock()
 	d.mu.Lock()
@@ -4872,9 +4942,9 @@ func (d *Daemon) runRelayGatewayAsync(seq uint64, subnets []string, key string, 
 	}
 	var err error
 	if enabled {
-		err = setupRelayGateway(subnets)
+		err = setupRelayGateway(plan)
 	} else {
-		err = teardownRelayGateway(subnets)
+		err = teardownRelayGateway(plan.Subnets)
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -4899,9 +4969,9 @@ func (d *Daemon) runRelayGatewayAsync(seq uint64, subnets []string, key string, 
 		return
 	}
 	d.relayGatewayKey = key
-	d.relayGatewaySubnets = append([]string(nil), subnets...)
+	d.relayGatewaySubnets = append([]string(nil), plan.Subnets...)
 	d.relayGatewayClean = false
-	log.Printf("relay gateway active: subnets=%v", subnets)
+	log.Printf("relay gateway active: subnets=%v destinations=%v", plan.Subnets, plan.Destinations)
 	go d.publishRelayCapabilityAsync()
 }
 
@@ -4946,9 +5016,9 @@ func (d *Daemon) publishRelayCapabilityAsync() {
 
 func (d *Daemon) publishRelayCapabilityOnce() {
 	d.mu.Lock()
-	subnets := relayGatewaySubnets(d.cfg.Networks)
-	sort.Strings(subnets)
-	key := strings.Join(subnets, ",")
+	plan := d.relayGatewayPlanLocked()
+	subnets := plan.Subnets
+	key := relayGatewayPlanKey(plan)
 	applied := relayGatewaySupported() && d.cfg.RelayAllowed() && d.relayErr == "" &&
 		len(subnets) > 0 && d.relayGatewayPendingKey == "" && d.relayGatewayKey == key && !d.relayGatewayClean
 	allow := applied
@@ -5383,6 +5453,7 @@ func (d *Daemon) planRelayRoutesLocked(nid string, nc *NetworkCfg, routes []prot
 		}
 		delete(d.learnedRoutePrefixes, nid)
 		delete(d.routePrefixConflicts, nid)
+		d.setRelayGatewayRoutesLocked(nid, nil)
 		d.plannedBasePeers[nid] = cloneProtocolNodes(peers)
 		d.updateLANNATRoutesLocked(nid, nil)
 		return peers, nil, nil
@@ -5425,7 +5496,9 @@ func (d *Daemon) planRelayRoutesLocked(nid string, nc *NetworkCfg, routes []prot
 		}
 	}
 	planner.SetBlockedPrefixes(blocked)
-	d.logRelayGatewayRolesLocked(nc, planner.ServedBySelf(enabled))
+	served := planner.ServedBySelf(enabled)
+	d.setRelayGatewayRoutesLocked(nid, served)
+	d.logRelayGatewayRolesLocked(nc, served)
 	out := planner.Apply(peers, enabled)
 	if conflicts := planner.Conflicts(); len(conflicts) > 0 {
 		if d.routePrefixConflicts == nil {
