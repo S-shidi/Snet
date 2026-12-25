@@ -142,6 +142,7 @@ function showPage(id: string) {
     const el = document.getElementById(p);
     if (el) el.hidden = (p !== id);
   }
+  document.body.classList.toggle("app-active", id === "app");
 }
 
 /* ── Backend implementation ───────────────────────────────────── */

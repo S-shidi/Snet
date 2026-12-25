@@ -4245,6 +4245,7 @@ function openSettingsModal() {
             </div>
             <figure class="about-qq">
               <img src="qq-channel.jpg" alt="Snet 社区 QQ 频道二维码" loading="lazy" />
+              <figcaption class="about-qq-caption">使用QQ扫码加入产品讨论</figcaption>
             </figure>
           </div>
         </div>
@@ -6254,19 +6255,38 @@ function openFileTransferSendModal(nid: string, targetNodeId: string, sessionId?
   type PickedItem = { kind: "file"; file: File } | { kind: "path"; path: string };
   const maxFiles = 64;
   const pickedItems: PickedItem[] = [];
+  const pickIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>';
+  const targetIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2.2"/><path d="M2 20h20"/><path d="M8 16h8"/></svg>';
+  const fileIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>';
+  const folderIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+  const emptyIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>';
   openModal({
     title: "发送文件",
     className: "file-transfer-send-modal",
     body: `<div class="file-transfer-send">
-        <div class="file-transfer-target"><span>发送给</span><b data-i18n-ignore>${esc(targetName)}</b></div>
+        <div class="file-transfer-target">
+          <span class="ft-target-icon" aria-hidden="true">${targetIcon}</span>
+          <span class="ft-target-copy"><span class="ft-target-label">发送给</span><b data-i18n-ignore>${esc(targetName)}</b></span>
+        </div>
         <div class="file-transfer-pick-row">
-          <button type="button" class="btn sm" id="ft-pick-btn">选择文件</button>
-          <span class="hint">可多选，一次最多 64 个文件</span>
+          <button type="button" class="btn sm ft-pick-btn" id="ft-pick-btn">${pickIcon}<span>选择文件</span></button>
+          <span class="hint">支持多选，一次最多 64 个文件</span>
+          <button type="button" class="btn ghost sm ft-clear-btn" id="ft-clear-btn" hidden>清空</button>
         </div>
         <input id="ft-file-input" type="file" multiple hidden />
         <div id="ft-drop-zone" class="file-transfer-dropzone" role="button" tabindex="0" aria-label="拖拽文件到这里，或点击选择文件">
-          <div id="ft-selected" class="file-transfer-selected"><p class="hint">尚未选择文件</p></div>
-          <p class="file-transfer-drop-hint">拖拽文件到这里，或点击选择文件</p>
+          <span class="ft-dropzone-icon" aria-hidden="true">${pickIcon}</span>
+          <span class="ft-dropzone-copy">
+            <span class="ft-dropzone-title">拖拽文件到这里，或点击选择文件</span>
+            <span class="ft-dropzone-sub">支持多选 · 最多 64 个文件</span>
+          </span>
+        </div>
+        <div class="ft-selected-panel">
+          <div class="ft-selected-head">
+            <span class="ft-selected-summary" id="ft-selected-summary">尚未选择文件</span>
+            <span class="hint" id="ft-selected-hint">点击选择或拖入文件</span>
+          </div>
+          <div id="ft-selected" class="file-transfer-selected"></div>
         </div>
         <p class="msg" id="ft-offer-msg"></p>
       </div>`,
@@ -6274,9 +6294,12 @@ function openFileTransferSendModal(nid: string, targetNodeId: string, sessionId?
     onBody: (modal) => {
       const sendArea = modal.querySelector<HTMLElement>(".file-transfer-send")!;
       const pickBtn = modal.querySelector<HTMLButtonElement>("#ft-pick-btn")!;
+      const clearBtn = modal.querySelector<HTMLButtonElement>("#ft-clear-btn")!;
       const input = modal.querySelector<HTMLInputElement>("#ft-file-input")!;
       const dropZone = modal.querySelector<HTMLElement>("#ft-drop-zone")!;
       const selected = modal.querySelector<HTMLElement>("#ft-selected")!;
+      const selectedSummary = modal.querySelector<HTMLElement>("#ft-selected-summary")!;
+      const selectedHint = modal.querySelector<HTMLElement>("#ft-selected-hint")!;
       const msg = modal.querySelector<HTMLElement>("#ft-offer-msg")!;
       const sendBtn = modal.querySelector<HTMLButtonElement>("#ft-offer-send")!;
 
@@ -6288,14 +6311,23 @@ function openFileTransferSendModal(nid: string, targetNodeId: string, sessionId?
         : `path:${item.path}`;
       const renderSelected = () => {
         if (!pickedItems.length) {
-          selected.innerHTML = `<p class="hint">尚未选择文件</p>`;
+          selectedSummary.textContent = "尚未选择文件";
+          selectedHint.textContent = "点击选择或拖入文件";
+          clearBtn.hidden = true;
+          sendBtn.innerHTML = "<span>发送</span>";
+          selected.innerHTML = `<div class="ft-selected-empty">${emptyIcon}<span>尚未选择文件</span></div>`;
           return;
         }
+        const totalFileBytes = pickedItems.reduce((sum, item) => sum + (item.kind === "file" ? item.file.size : 0), 0);
+        selectedSummary.textContent = `已选择 ${pickedItems.length} 个文件${totalFileBytes > 0 ? ` · 共 ${fmtBytes(totalFileBytes)}` : ""}`;
+        selectedHint.textContent = "可继续选择或拖入文件";
+        clearBtn.hidden = false;
+        sendBtn.innerHTML = `<span>发送</span><span class="ft-send-count">${pickedItems.length}</span>`;
         selected.innerHTML = `<ul class="ft-picked-list">${pickedItems.map((item, i) => {
           if (item.kind === "file") {
-            return `<li><span class="ft-picked-name" data-i18n-ignore title="${esc(item.file.name)}">${esc(item.file.name)}</span><span class="ft-picked-size">${fmtBytes(item.file.size)}</span>${removeBtn(i)}</li>`;
+            return `<li class="ft-picked-item"><span class="ft-picked-kind" aria-hidden="true">${fileIcon}</span><span class="ft-picked-copy"><span class="ft-picked-name" data-i18n-ignore title="${esc(item.file.name)}">${esc(item.file.name)}</span><span class="ft-picked-sub">${fmtBytes(item.file.size)}</span></span>${removeBtn(i)}</li>`;
           }
-          return `<li><span class="ft-picked-name" data-i18n-ignore title="${esc(item.path)}">${esc(pathBase(item.path))}</span><span class="ft-picked-size" data-i18n-ignore title="${esc(item.path)}">${esc(item.path)}</span>${removeBtn(i)}</li>`;
+          return `<li class="ft-picked-item"><span class="ft-picked-kind" aria-hidden="true">${folderIcon}</span><span class="ft-picked-copy"><span class="ft-picked-name" data-i18n-ignore title="${esc(item.path)}">${esc(pathBase(item.path))}</span><span class="ft-picked-sub" data-i18n-ignore title="${esc(item.path)}">${esc(item.path)}</span></span>${removeBtn(i)}</li>`;
         }).join("")}</ul>`;
       };
       const appendPicked = (items: PickedItem[]) => {
@@ -6385,6 +6417,13 @@ function openFileTransferSendModal(nid: string, targetNodeId: string, sessionId?
         const files = Array.from(input.files ?? []);
         input.value = "";
         appendPickedFiles(files);
+      });
+
+      clearBtn.addEventListener("click", () => {
+        pickedItems.length = 0;
+        msg.className = "msg";
+        msg.textContent = "";
+        renderSelected();
       });
 
       selected.addEventListener("click", (e) => {
@@ -7598,9 +7637,12 @@ function serviceStatus(n: NetInfo, r: PeersResp | undefined, routes: RelayRoute[
     return { ok: false, state: "checking", label: "待检测", reason: "尚未检测服务端口" };
   }
   if (cached.pending) {
-    return cached.at > 0
-      ? fromCache(cached)
-      : { ok: false, state: "checking", label: "检测中", reason: "正在检测服务端口" };
+    return {
+      ok: false,
+      state: "checking",
+      label: cached.at > 0 ? "检测中" : "待检测",
+      reason: cached.at > 0 ? "正在重新检测服务端口" : "正在检测服务端口",
+    };
   }
   return fromCache(cached);
 }
@@ -7726,7 +7768,8 @@ function serviceSummaryHTML(n: NetInfo, services: NetworkService[] | undefined, 
     const host = serviceDomain(n, svc, r) || svc.label;
     const display = url || host;
     const state = st.state;
-    const icon = st.ok ? arrow : st.state === "checking" ? "…" : cross;
+    const pendingState = st.state === "checking" || st.state === "pending";
+    const icon = st.ok ? arrow : pendingState ? "…" : cross;
     const label = st.label;
     const stateTitle = st.ok
       ? (st.state === "relay" ? `可用（中继）：${st.reason || "目标设备经中继"}` : "可用：服务目标可达")
