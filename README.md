@@ -124,10 +124,10 @@ ACR_REGISTRY/snet-client:latest
 在 `compose.yaml` 中改 `image:`，或设置 `SNET_IMAGE` 即可切换，例如：
 
 ```bash
-export SNET_IMAGE=ACR_REGISTRY/snet-client:v1.6.3
+export SNET_IMAGE=ACR_REGISTRY/snet-client:v1.6.4
 ```
 
-镜像 tag 统一为 `vX.Y.Z`（与 Git tag 相同，带 `v` 前缀），`latest` 跟随最新稳定版。生产环境建议固定版本，例如 `ghcr.io/s-shidi/snet-client:v1.6.3` 或阿里云同 tag 地址。自 `v1.2.4` 起不再提供无 `v` 前缀的镜像 tag，旧 compose 里的 `snet-client:1.2.3` 需改为 `snet-client:v1.6.3`。
+镜像 tag 统一为 `vX.Y.Z`（与 Git tag 相同，带 `v` 前缀），`latest` 跟随最新稳定版。生产环境建议固定版本，例如 `ghcr.io/s-shidi/snet-client:v1.6.4` 或阿里云同 tag 地址。自 `v1.2.4` 起不再提供无 `v` 前缀的镜像 tag，旧 compose 里的 `snet-client:1.2.3` 需改为 `snet-client:v1.6.4`。
 
 Web 控制台：
 

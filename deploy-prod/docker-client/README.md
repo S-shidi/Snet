@@ -46,10 +46,10 @@ sudo modprobe tun
 
 ```bash
 # GHCR（默认）
-export SNET_IMAGE=ghcr.io/s-shidi/snet-client:v1.6.3
+export SNET_IMAGE=ghcr.io/s-shidi/snet-client:v1.6.4
 
 # 或阿里云 ACR（同版本 tag）
-export SNET_IMAGE=ACR_REGISTRY/snet-client:v1.6.3
+export SNET_IMAGE=ACR_REGISTRY/snet-client:v1.6.4
 
 docker pull "$SNET_IMAGE"
 ```
@@ -149,7 +149,7 @@ docker run -d \
   --cap-add NET_ADMIN \
   --device /dev/net/tun:/dev/net/tun \
   -v /opt/snet/data:/etc/snet \
-  ghcr.io/s-shidi/snet-client:v1.6.3
+  ghcr.io/s-shidi/snet-client:v1.6.4
 ```
 
 为什么需要这些参数：
@@ -185,8 +185,8 @@ cd /opt/snet
 services:
   snet:
     # 默认 GHCR；国内可改为阿里云镜像（同 tag）：
-    # image: ACR_REGISTRY/snet-client:v1.6.3
-    image: ${SNET_IMAGE:-ghcr.io/s-shidi/snet-client:v1.6.3}
+    # image: ACR_REGISTRY/snet-client:v1.6.4
+    image: ${SNET_IMAGE:-ghcr.io/s-shidi/snet-client:v1.6.4}
     container_name: snetd
     restart: unless-stopped
     network_mode: host
@@ -202,9 +202,9 @@ services:
 
 ```dotenv
 # 默认 GHCR
-SNET_IMAGE=ghcr.io/s-shidi/snet-client:v1.6.3
+SNET_IMAGE=ghcr.io/s-shidi/snet-client:v1.6.4
 # 或阿里云 ACR
-# SNET_IMAGE=ACR_REGISTRY/snet-client:v1.6.3
+# SNET_IMAGE=ACR_REGISTRY/snet-client:v1.6.4
 ```
 
 启动：
@@ -265,9 +265,9 @@ http://<服务器IP>:8081
 
 ```bash
 # GHCR（默认）
-export SNET_IMAGE=ghcr.io/s-shidi/snet-client:v1.6.3
+export SNET_IMAGE=ghcr.io/s-shidi/snet-client:v1.6.4
 # 或阿里云镜像：
-# export SNET_IMAGE=ACR_REGISTRY/snet-client:v1.6.3
+# export SNET_IMAGE=ACR_REGISTRY/snet-client:v1.6.4
 docker pull "$SNET_IMAGE"
 docker rm -f snetd
 docker run -d \
@@ -300,9 +300,9 @@ docker exec snetd /usr/local/bin/snetd -version
 
 ```bash
 # GHCR（默认）
-IMAGE=ghcr.io/s-shidi/snet-client:v1.6.3
+IMAGE=ghcr.io/s-shidi/snet-client:v1.6.4
 # 或阿里云镜像：
-# IMAGE=ACR_REGISTRY/snet-client:v1.6.3
+# IMAGE=ACR_REGISTRY/snet-client:v1.6.4
 docker pull "$IMAGE"
 docker save "$IMAGE" | gzip -1 > snet-client-v1.3.0.tar.gz
 scp snet-client-v1.3.0.tar.gz root@<目标机器IP>:/tmp/
@@ -314,7 +314,7 @@ scp snet-client-v1.3.0.tar.gz root@<目标机器IP>:/tmp/
 gunzip -c /tmp/snet-client-v1.3.0.tar.gz | docker load
 ```
 
-然后按第 4 节或第 5 节启动即可，镜像名保持完整引用（例如 `ghcr.io/s-shidi/snet-client:v1.6.3`，或阿里云同 tag 地址）。
+然后按第 4 节或第 5 节启动即可，镜像名保持完整引用（例如 `ghcr.io/s-shidi/snet-client:v1.6.4`，或阿里云同 tag 地址）。
 
 ## 10. 卸载
 
