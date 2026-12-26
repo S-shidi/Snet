@@ -4,8 +4,9 @@
 # Minimal usage:
 #   sudo ./deploy-prod/server/install-cell.sh --domain snet.example.com --email you@example.com
 #
-# Everything else is derived automatically: public IP, GHCR images (default
-# registry), secrets, TLS via certbot, compose validation, pull and start.
+# Everything else is derived automatically: public IP, GHCR images (default)
+# or optional Aliyun ACR images (--registry), secrets, TLS via certbot,
+# compose validation, pull and start.
 # Key info is printed on success.
 set -euo pipefail
 
@@ -52,7 +53,9 @@ Required:
 
 Options:
   --name NAME                  Cell/project name (default: snet)
-  --version VERSION            Image tag version (default: latest; pin e.g. v1.3.2)
+  --version VERSION            Image tag version (default: latest; pin e.g. v1.6.1)
+  --registry PREFIX            Image registry prefix (default: ghcr.io/s-shidi;
+                               optional Aliyun ACR: crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet)
   --email EMAIL                Let's Encrypt account email (auto-issued when cert missing)
   --image-snetserv IMAGE       Full snetserv image reference (default: <REGISTRY>/snet-snetserv:vVERSION)
   --image-relay IMAGE          Full relay image reference (default: <REGISTRY>/snet-relay:vVERSION)
@@ -78,7 +81,7 @@ Options:
   --force                      Replace existing compose/.env (backs up .env)
   -h, --help                   Show this help
 
-Image default prefix (registry) can be overridden via SNET_REGISTRY.
+Image default prefix (registry) can also be overridden via --registry or SNET_REGISTRY.
 EOF
 }
 
@@ -87,6 +90,7 @@ while [[ $# -gt 0 ]]; do
     --name) NAME="${2:?missing value}"; shift 2 ;;
     --domain) DOMAIN="${2:?missing value}"; shift 2 ;;
     --version) VERSION="${2:?missing value}"; shift 2 ;;
+    --registry) REGISTRY_PREFIX="${2:?missing value}"; shift 2 ;;
     --email) EMAIL="${2:?missing value}"; shift 2 ;;
     --dir) DIR="${2:?missing value}"; shift 2 ;;
     --public-ip) PUBLIC_IP="${2:?missing value}"; shift 2 ;;
@@ -138,6 +142,7 @@ if ! lsmod 2>/dev/null | grep -q '^wireguard' && ! modprobe wireguard 2>/dev/nul
   echo "warning: kernel wireguard module is not loaded; embedded Hub will be degraded" >&2
 fi
 
+REGISTRY_PREFIX="${REGISTRY_PREFIX%/}"
 # Derive images from the registry prefix and version unless explicitly set.
 SNETSERV_IMAGE="${SNETSERV_IMAGE:-${REGISTRY_PREFIX}/snet-snetserv:${VERSION}}"
 RELAY_IMAGE="${RELAY_IMAGE:-${SNETSERV_IMAGE/\/snet-snetserv:/\/snet-relay:}}"

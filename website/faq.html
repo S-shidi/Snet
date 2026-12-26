@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-lang="zh">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Snet 常见问题（FAQ） · 部署、功能与排障</title>
+  <meta name="description" content="Snet 常见问题：Snet 是什么、与 Tailscale/ZeroTier 的区别、平台支持、自建协调服务端、端口、证书、TURN、文件互传、屏幕共享与排障。" />
+  <meta name="theme-color" content="#08090c" />
+  <script>document.documentElement.classList.add('reveal');</script>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+  <link rel="canonical" href="https://snet.ink/faq.html" />
+  <link rel="stylesheet" href="tokens.css" />
+  <link rel="stylesheet" href="kit.css" />
+  <link rel="stylesheet" href="guide.css" />
+  <link rel="alternate" hreflang="zh-CN" href="https://snet.ink/faq.html" />
+  <link rel="alternate" hreflang="en" href="https://snet.ink/en/faq.html" />
+  <link rel="alternate" hreflang="x-default" href="https://snet.ink/faq.html" />
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "url": "https://snet.ink/faq.html",
+  "inLanguage": "zh-CN",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Snet 是什么？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Snet 是一个基于 WireGuard 的私有组网工具，把电脑、NAS、手机、路由器与内网服务接入同一个虚拟网络。它优先 P2P 直连，失败时回退到 Relay v2 中继，并支持一键自建协调服务端（Cell）。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Snet 和 Tailscale、ZeroTier、NetBird 有什么区别？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "它们都面向私有组网，但 Snet 强调完全自托管协调服务端、Relay v2 与公网 ingress（snet-edge）都运行在自己的服务器上；客户端内置官方默认服务器，也可接入自建 Cell，并支持 OpenWrt/玩客云固件网关。具体功能与平台差异请以各自文档为准。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Snet 是否开源、收费？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "客户端仓库 S-shidi/Snet 采用 BSD-3-Clause 许可；服务端代码与商业授权条款见 S-shidi/Snet-Server 仓库的 LICENSE 与 COMMERCIAL.md。免费下载、部署文档与商业支持/授权请以仓库说明为准。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Snet 支持哪些平台？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "支持 macOS、Windows、Android、Linux/Docker/群晖 NAS，以及玩客云/OpenWrt 固件；桌面端支持多网络并行，Android 目前为单网络模式。iPhone/iPad 没有原生 App，可使用标准 WireGuard 客户端导入配置。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "普通客户端需要公网 IP 吗？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "不需要。客户端可以在 NAT 后使用；自建协调服务端需要可公网访问的域名/IP 与放行端口；公网访问映射还要求目标设备在线并允许公网访问。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "如何让客户端使用自建协调服务器？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "在客户端「设置 → 协调服务器」或创建网络弹窗中填 https://你的域名:8090。若服务端创建策略为 code，创建网络需输入管理员提供的验证码；disabled 模式仅允许管理台创建。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "业务流量会经过协调服务器吗？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "优先 P2P 直连；直连失败时由 Relay v2 转发，流量端到端由 WireGuard 加密，协调服务端不接触业务明文。Android 屏幕共享在直连失败时使用 TURN；文件互传通过 WireGuard 隧道直传，不经过协调服务端。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Snet 支持把 0.0.0.0/0 作为全局出口吗？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "不支持。Snet 面向私有子网与设备互联，支持委派私网网段和单个公网 IP（/32）出口，不提供 0.0.0.0/0 全局默认路由出口。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": ".snet 域名是什么？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "网络可启用可选的 .snet 域名，让成员通过 设备名.子域.snet 解析。它是网络内部域名，不是公网顶级域，仅在相应网络与客户端启用后生效。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "文件互传有什么限制？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "同一网络的在线成员之间通过 WireGuard 隧道直传，接收方显式接受后开始；一次最多 64 个文件，等待接受超时约 120 秒。当前不支持断点续传、跨网络发送或群发。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "屏幕共享怎么用，有什么限制？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Android 成员可向同一网络其他成员共享屏幕，Web/macOS/Windows 可观看；服务端需 server/v1.6.0+ 且配置好 TURN。只传画面，不支持音频、录制或远程控制；每个网络同时仅 1 路共享，最多 4 个观看者，观看需要目标成员同意。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "如何自建一套完整的 Snet 协调服务端（Cell）？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "准备 Linux 主机、Docker Compose v2、可用 wireguard 内核模块与指向主机公网 IP 的域名 A 记录，然后运行 install-cell.sh --domain 你的域名 --email 你的邮箱。脚本会创建 /opt/stacks/<name>、生成密钥和 Compose、拉取镜像并启动 snetserv/relay/edge/TURN；详见 snet.ink/help.html#selfhost 与 GitHub docs/server-deployment.md。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "自建服务端的主机配置要求是什么？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "需要能运行 Docker/Compose 且内核可用 wireguard。实践中 2 vCPU / 1.6GB 内存可运行完整 Cell（含 TURN），但实际容量取决于网络规模、中继与 TURN 使用量，请按监控按需扩容。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "自建服务端需要开放哪些防火墙端口？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "协调 API 8090/tcp、公网探测 8091/udp、Relay v2 8092/udp、内嵌 Hub 51821/udp、TURN 3478/tcp+udp、5349/tcp、49160-49200/udp，以及 80/443/tcp（edge/ACME）。8094/tcp（relay metrics）与 8096/tcp（内部 Admin RPC）只绑定 loopback/管理网，不要暴露公网。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "宿主机已有 nginx 或面板占用 80/443 怎么办？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "完整 Cell 的 snet-edge 需要独占 80/443/tcp。先备份并停止禁用占用服务，或改用不含 edge 的 compose-relay-only.yaml。注意 0 条 ingress 路由时 snet-edge 不监听 80/443 属正常，创建首条公网映射后才会监听。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "TLS 证书如何签发、复用和续期？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "默认读取 /etc/letsencrypt/live/<域名>/fullchain.pem 与 privkey.pem，snetserv 与 TURN 共用该路径。可用 certbot 自动签发，或把已有 acme.sh/VPS 证书同步到该目录。续期后按 server → edge → turn 顺序重启，因为 edge 与 server 共享网络命名空间。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "云主机 EIP/NAT 环境下 TURN 启动失败怎么办？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "网卡只有内网 IP 时，coturn 需要用内网地址监听并做外部地址映射。install-cell.sh 会自动写入 SNET_TURN_LISTEN_IP=<内网IP> 与 SNET_TURN_EXTERNAL_IP=<公网IP>/<内网IP>，并给 server 配置域名网络别名让 edge 访问本机 API；同时确认已放行 TURN 端口。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "本机访问正常，但公网 /healthz 超时怎么办？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "先检查云防火墙/安全组是否放行 TCP 80/443/8090 与 UDP 8091/8092/51821/3478 等端口；再从公网验证 https://域名:8090/healthz、3478 UDP（STUN Binding）与 5349 TLS。8094/8096 不要开放公网。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "创建网络时提示需要验证码或不可用？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "服务端处于 code 创建策略。向管理员获取验证码或邀请链接；管理员可在管理台“服务器 → 创建权限”调整 open/code/disabled，修改即时生效。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "日志显示内嵌 Hub degraded 怎么办？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "确认 modprobe wireguard 成功，并写入 /etc/modules-load.d/wireguard.conf 以便重启自动加载；检查容器是否具备 NET_ADMIN，以及 51821/udp 未被占用。查看 snet-cell-server 启动日志中的 Hub 模式与错误。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Snet 的安全性如何保证？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "客户端之间的数据面通过 WireGuard 端到端加密；协调服务端负责设备身份、网络拓扑、票据和配置；Relay/TURN 只转发加密流量。请保护 .env、token 与私钥，不要提交到仓库或暴露公网。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "协调服务器能看到或保存业务流量内容吗？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "不会解析或保存业务明文。Relay v2 转发的是 WireGuard 加密后的数据面；文件互传走 WireGuard 隧道直传；公网 ingress 由 snet-edge 转发到目标设备；服务端数据库保存网络元数据、设备公钥与路由配置等。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "客户端从哪里下载和检查更新？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "官网首页 https://snet.ink/ 提供各平台入口；稳定下载源为 https://dl.snet.ink/stable/（固定文件名、version.json、SHA256SUMS），GitHub Releases 作为回退。客户端内置更新检查会按来源顺序尝试。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "帮助、部署文档和排障在哪里？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "官网帮助 https://snet.ink/help.html、常见问题 https://snet.ink/faq.html，以及 GitHub 仓库 docs/（如 server-deployment.md、NETWORK-TROUBLESHOOTING.md、SCREEN-SHARING.md）。本页也覆盖常见部署问题。"
+      }
+    }
+  ]
+}
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+  <header class="site-head">
+    <div class="container">
+      <a class="brand" href="index.html" aria-label="Snet">
+        <img class="brand__mark" src="assets/snet-logo.svg" alt="" width="42" height="42" />
+        <span>Snet</span>
+        <small>FAQ</small>
+      </a>
+      <nav class="nav" aria-label="Main">
+        <a href="index.html#capabilities">能力</a>
+        <a href="index.html#scenarios">场景</a>
+        <a href="index.html#download">下载与部署</a>
+        <a href="help.html">帮助与文档</a>
+        <a href="faq.html" aria-current="page">FAQ</a>
+      </nav>
+      <div class="head-actions">
+        <a class="btn btn--ghost" href="en/faq.html" hreflang="en" lang="en">EN</a>
+        <a class="btn btn--primary" href="index.html#download">下载客户端</a>
+      </div>
+    </div>
+  </header>
+  <main id="main">
+    <section class="guide-hero">
+      <div class="container">
+        <span class="eyebrow">SNET · FAQ</span>
+        <h1>Snet 常见问题与排障</h1>
+        <p>关于 Snet 基础定位、功能、自建协调服务端、证书与 TURN、安全和下载的直接回答。</p>
+        <div class="guide-meta">
+          <span>24 个问题</span>
+          <span>更新于 2026-12-24</span>
+          <span>提供英文独立页面</span>
+        </div>
+      </div>
+    </section>
+    <div class="guide container">
+      <aside class="guide__toc">
+        <nav class="toc" aria-label="Contents">
+          <div class="toc__title">CONTENTS</div>
+          <a href="#basics"><span class="toc__num">01</span><span>基础与定位</span></a>
+          <a href="#features"><span class="toc__num">02</span><span>功能与使用</span></a>
+          <a href="#selfhost"><span class="toc__num">03</span><span>自建协调服务端</span></a>
+          <a href="#security"><span class="toc__num">04</span><span>安全与隐私</span></a>
+          <a href="#download"><span class="toc__num">05</span><span>下载与文档</span></a>
+          <div class="toc__group">LINKS</div>
+          <div class="toc__ext">
+            <a href="help.html">帮助与文档 ↗</a>
+            <a href="https://github.com/S-shidi/Snet/blob/master/docs/server-deployment.md" target="_blank" rel="noopener">server-deployment.md ↗</a>
+            <a href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener">GitHub ↗</a>
+          </div>
+        </nav>
+      </aside>
+      <div class="guide__body">
+        <section class="guide-section" id="basics">
+          <h2><span class="section-num">01</span>基础与定位</h2>
+          <div class="faq-item">
+            <h3>Snet 是什么？</h3>
+            <p>Snet 是一个基于 WireGuard 的私有组网工具，把电脑、NAS、手机、路由器与内网服务接入同一个虚拟网络。它优先 P2P 直连，失败时回退到 Relay v2 中继，并支持一键自建协调服务端（Cell）。</p>
+          </div>
+          <div class="faq-item">
+            <h3>Snet 和 Tailscale、ZeroTier、NetBird 有什么区别？</h3>
+            <p>它们都面向私有组网，但 Snet 强调完全自托管协调服务端、Relay v2 与公网 ingress（snet-edge）都运行在自己的服务器上；客户端内置官方默认服务器，也可接入自建 Cell，并支持 OpenWrt/玩客云固件网关。具体功能与平台差异请以各自文档为准。</p>
+          </div>
+          <div class="faq-item">
+            <h3>Snet 是否开源、收费？</h3>
+            <p>客户端仓库 S-shidi/Snet 采用 BSD-3-Clause 许可；服务端代码与商业授权条款见 S-shidi/Snet-Server 仓库的 LICENSE 与 COMMERCIAL.md。免费下载、部署文档与商业支持/授权请以仓库说明为准。</p>
+          </div>
+          <div class="faq-item">
+            <h3>Snet 支持哪些平台？</h3>
+            <p>支持 macOS、Windows、Android、Linux/Docker/群晖 NAS，以及玩客云/OpenWrt 固件；桌面端支持多网络并行，Android 目前为单网络模式。iPhone/iPad 没有原生 App，可使用标准 WireGuard 客户端导入配置。</p>
+          </div>
+          <div class="faq-item">
+            <h3>普通客户端需要公网 IP 吗？</h3>
+            <p>不需要。客户端可以在 NAT 后使用；自建协调服务端需要可公网访问的域名/IP 与放行端口；公网访问映射还要求目标设备在线并允许公网访问。</p>
+          </div>
+        </section>
+        <section class="guide-section" id="features">
+          <h2><span class="section-num">02</span>功能与使用</h2>
+          <div class="faq-item">
+            <h3>如何让客户端使用自建协调服务器？</h3>
+            <p>在客户端「设置 → 协调服务器」或创建网络弹窗中填 https://你的域名:8090。若服务端创建策略为 code，创建网络需输入管理员提供的验证码；disabled 模式仅允许管理台创建。</p>
+          </div>
+          <div class="faq-item">
+            <h3>业务流量会经过协调服务器吗？</h3>
+            <p>优先 P2P 直连；直连失败时由 Relay v2 转发，流量端到端由 WireGuard 加密，协调服务端不接触业务明文。Android 屏幕共享在直连失败时使用 TURN；文件互传通过 WireGuard 隧道直传，不经过协调服务端。</p>
+          </div>
+          <div class="faq-item">
+            <h3>Snet 支持把 0.0.0.0/0 作为全局出口吗？</h3>
+            <p>不支持。Snet 面向私有子网与设备互联，支持委派私网网段和单个公网 IP（/32）出口，不提供 0.0.0.0/0 全局默认路由出口。</p>
+          </div>
+          <div class="faq-item">
+            <h3>.snet 域名是什么？</h3>
+            <p>网络可启用可选的 .snet 域名，让成员通过 设备名.子域.snet 解析。它是网络内部域名，不是公网顶级域，仅在相应网络与客户端启用后生效。</p>
+          </div>
+          <div class="faq-item">
+            <h3>文件互传有什么限制？</h3>
+            <p>同一网络的在线成员之间通过 WireGuard 隧道直传，接收方显式接受后开始；一次最多 64 个文件，等待接受超时约 120 秒。当前不支持断点续传、跨网络发送或群发。</p>
+          </div>
+          <div class="faq-item">
+            <h3>屏幕共享怎么用，有什么限制？</h3>
+            <p>Android 成员可向同一网络其他成员共享屏幕，Web/macOS/Windows 可观看；服务端需 server/v1.6.0+ 且配置好 TURN。只传画面，不支持音频、录制或远程控制；每个网络同时仅 1 路共享，最多 4 个观看者，观看需要目标成员同意。</p>
+          </div>
+        </section>
+        <section class="guide-section" id="selfhost">
+          <h2><span class="section-num">03</span>自建协调服务端</h2>
+          <div class="faq-item">
+            <h3>如何自建一套完整的 Snet 协调服务端（Cell）？</h3>
+            <p>准备 Linux 主机、Docker Compose v2、可用 wireguard 内核模块与指向主机公网 IP 的域名 A 记录，然后运行 install-cell.sh --domain 你的域名 --email 你的邮箱。脚本会创建 /opt/stacks/&lt;name&gt;、生成密钥和 Compose、拉取镜像并启动 snetserv/relay/edge/TURN；详见 snet.ink/help.html#selfhost 与 GitHub docs/server-deployment.md。</p>
+          </div>
+          <div class="faq-item">
+            <h3>自建服务端的主机配置要求是什么？</h3>
+            <p>需要能运行 Docker/Compose 且内核可用 wireguard。实践中 2 vCPU / 1.6GB 内存可运行完整 Cell（含 TURN），但实际容量取决于网络规模、中继与 TURN 使用量，请按监控按需扩容。</p>
+          </div>
+          <div class="faq-item">
+            <h3>自建服务端需要开放哪些防火墙端口？</h3>
+            <p>协调 API 8090/tcp、公网探测 8091/udp、Relay v2 8092/udp、内嵌 Hub 51821/udp、TURN 3478/tcp+udp、5349/tcp、49160-49200/udp，以及 80/443/tcp（edge/ACME）。8094/tcp（relay metrics）与 8096/tcp（内部 Admin RPC）只绑定 loopback/管理网，不要暴露公网。</p>
+          </div>
+          <div class="faq-item">
+            <h3>宿主机已有 nginx 或面板占用 80/443 怎么办？</h3>
+            <p>完整 Cell 的 snet-edge 需要独占 80/443/tcp。先备份并停止禁用占用服务，或改用不含 edge 的 compose-relay-only.yaml。注意 0 条 ingress 路由时 snet-edge 不监听 80/443 属正常，创建首条公网映射后才会监听。</p>
+          </div>
+          <div class="faq-item">
+            <h3>TLS 证书如何签发、复用和续期？</h3>
+            <p>默认读取 /etc/letsencrypt/live/&lt;域名&gt;/fullchain.pem 与 privkey.pem，snetserv 与 TURN 共用该路径。可用 certbot 自动签发，或把已有 acme.sh/VPS 证书同步到该目录。续期后按 server → edge → turn 顺序重启，因为 edge 与 server 共享网络命名空间。</p>
+          </div>
+          <div class="faq-item">
+            <h3>云主机 EIP/NAT 环境下 TURN 启动失败怎么办？</h3>
+            <p>网卡只有内网 IP 时，coturn 需要用内网地址监听并做外部地址映射。install-cell.sh 会自动写入 SNET_TURN_LISTEN_IP=&lt;内网IP&gt; 与 SNET_TURN_EXTERNAL_IP=&lt;公网IP&gt;/&lt;内网IP&gt;，并给 server 配置域名网络别名让 edge 访问本机 API；同时确认已放行 TURN 端口。</p>
+          </div>
+          <div class="faq-item">
+            <h3>本机访问正常，但公网 /healthz 超时怎么办？</h3>
+            <p>先检查云防火墙/安全组是否放行 TCP 80/443/8090 与 UDP 8091/8092/51821/3478 等端口；再从公网验证 https://域名:8090/healthz、3478 UDP（STUN Binding）与 5349 TLS。8094/8096 不要开放公网。</p>
+          </div>
+          <div class="faq-item">
+            <h3>创建网络时提示需要验证码或不可用？</h3>
+            <p>服务端处于 code 创建策略。向管理员获取验证码或邀请链接；管理员可在管理台“服务器 → 创建权限”调整 open/code/disabled，修改即时生效。</p>
+          </div>
+          <div class="faq-item">
+            <h3>日志显示内嵌 Hub degraded 怎么办？</h3>
+            <p>确认 modprobe wireguard 成功，并写入 /etc/modules-load.d/wireguard.conf 以便重启自动加载；检查容器是否具备 NET_ADMIN，以及 51821/udp 未被占用。查看 snet-cell-server 启动日志中的 Hub 模式与错误。</p>
+          </div>
+        </section>
+        <section class="guide-section" id="security">
+          <h2><span class="section-num">04</span>安全与隐私</h2>
+          <div class="faq-item">
+            <h3>Snet 的安全性如何保证？</h3>
+            <p>客户端之间的数据面通过 WireGuard 端到端加密；协调服务端负责设备身份、网络拓扑、票据和配置；Relay/TURN 只转发加密流量。请保护 .env、token 与私钥，不要提交到仓库或暴露公网。</p>
+          </div>
+          <div class="faq-item">
+            <h3>协调服务器能看到或保存业务流量内容吗？</h3>
+            <p>不会解析或保存业务明文。Relay v2 转发的是 WireGuard 加密后的数据面；文件互传走 WireGuard 隧道直传；公网 ingress 由 snet-edge 转发到目标设备；服务端数据库保存网络元数据、设备公钥与路由配置等。</p>
+          </div>
+        </section>
+        <section class="guide-section" id="download">
+          <h2><span class="section-num">05</span>下载与文档</h2>
+          <div class="faq-item">
+            <h3>客户端从哪里下载和检查更新？</h3>
+            <p>官网首页 https://snet.ink/ 提供各平台入口；稳定下载源为 https://dl.snet.ink/stable/（固定文件名、version.json、SHA256SUMS），GitHub Releases 作为回退。客户端内置更新检查会按来源顺序尝试。</p>
+          </div>
+          <div class="faq-item">
+            <h3>帮助、部署文档和排障在哪里？</h3>
+            <p>官网帮助 https://snet.ink/help.html、常见问题 https://snet.ink/faq.html，以及 GitHub 仓库 docs/（如 server-deployment.md、NETWORK-TROUBLESHOOTING.md、SCREEN-SHARING.md）。本页也覆盖常见部署问题。</p>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+  <footer class="site-foot">
+    <div class="container site-foot__grid">
+      <div class="site-foot__brand">
+        <a class="brand" href="index.html" aria-label="Snet">
+          <img class="brand__mark" src="assets/snet-logo.svg" alt="" width="32" height="32" />
+          <span>Snet</span>
+        </a>
+        <p>把你的电脑、NAS、手机与内网服务放进同一个私有网络。</p>
+      </div>
+      <nav class="site-foot__col" aria-label="Product">
+        <h4>产品</h4>
+        <a href="index.html#capabilities">能力</a>
+        <a href="index.html#scenarios">场景</a>
+        <a href="index.html#download">下载与部署</a>
+        <a href="help.html">帮助与文档</a>
+        <a href="faq.html">FAQ</a>
+      </nav>
+      <nav class="site-foot__col" aria-label="Resources">
+        <h4>资源</h4>
+        <a href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/S-shidi/Snet/tree/master/docs" target="_blank" rel="noopener">文档仓库</a>
+        <a href="help.html#install">使用指南</a>
+        <a href="help.html#troubleshoot">排障手册</a>
+      </nav>
+      <nav class="site-foot__col" aria-label="Security">
+        <h4>安全与许可</h4>
+        <a href="https://github.com/S-shidi/Snet/blob/master/SECURITY.md" target="_blank" rel="noopener">安全说明</a>
+        <a href="https://github.com/S-shidi/Snet/blob/master/LICENSE" target="_blank" rel="noopener">License (BSD-3)</a>
+        <a href="https://dl.snet.ink/stable/SHA256SUMS" target="_blank" rel="noopener">SHA256SUMS</a>
+      </nav>
+    </div>
+    <div class="container site-foot__bottom">
+      <span>© <span id="year">2026</span> Snet</span>
+      <span>客户端 BSD-3-Clause</span>
+      <a class="icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">浙ICP备2026115736号-1</a>
+    </div>
+  </footer>
+</body>
+</html>

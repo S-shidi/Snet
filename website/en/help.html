@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Snet Guide &amp; Docs · From first network to self-hosting</title>
+  <meta name="description" content="Snet guide and docs: install, create a network, invite and join, members and connectivity, public access, subnet routes, file transfer, screen sharing, WankeCloud gateway and self-hosting." />
+  <meta name="theme-color" content="#08090c" />
+  <script>document.documentElement.classList.add('reveal');</script>
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml" />
+  <link rel="canonical" href="https://snet.ink/en/help.html" />
+  <link rel="stylesheet" href="../tokens.css" />
+  <link rel="stylesheet" href="../kit.css" />
+  <link rel="stylesheet" href="../guide.css" />
+  <link rel="alternate" hreflang="zh-CN" href="https://snet.ink/help.html" />
+  <link rel="alternate" hreflang="en" href="https://snet.ink/en/help.html" />
+  <link rel="alternate" hreflang="x-default" href="https://snet.ink/help.html" />
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://snet.ink/en/help.html#article",
+      "headline": "Snet Guide & Docs · From first network to self-hosting",
+      "description": "Snet guide and docs: install, create a network, invite and join, members and connectivity, public access, subnet routes, file transfer, screen sharing, WankeCloud gateway and self-hosting.",
+      "inLanguage": "en",
+      "dateModified": "2026-12-24",
+      "author": {
+        "@id": "https://snet.ink/#organization"
+      },
+      "publisher": {
+        "@id": "https://snet.ink/#organization"
+      },
+      "mainEntityOfPage": "https://snet.ink/en/help.html"
+    },
+    {
+      "@type": "HowTo",
+      "name": "Deploy a Snet Cell (self-hosted coordination server)",
+      "description": "Deploy snetserv, relay, snet-edge and TURN with Docker Compose on a Linux host with a public domain.",
+      "step": [
+        {
+          "@type": "HowToStep",
+          "name": "Prepare host & DNS",
+          "text": "Install Docker + Compose v2, enable wireguard, and point the domain A record to the host public IP."
+        },
+        {
+          "@type": "HowToStep",
+          "name": "Run install-cell.sh",
+          "text": "Run install-cell.sh --domain your-domain --email you@example.com; it generates configs, keys and Compose files."
+        },
+        {
+          "@type": "HowToStep",
+          "name": "Configure firewall & certificates",
+          "text": "Open the required ports, issue or sync TLS certificates under /etc/letsencrypt/live/<domain>/, and restart server then edge and turn after renewal."
+        },
+        {
+          "@type": "HowToStep",
+          "name": "Verify deployment",
+          "text": "Check https://your-domain:8090/healthz, local relay /healthz, embedded Hub status, and TURN ports (3478, 5349, 49160-49200)."
+        }
+      ]
+    }
+  ]
+}
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-head">
+    <div class="container">
+      <a class="brand" href="index.html" aria-label="Snet">
+        <img class="brand__mark" src="../assets/snet-logo.svg" alt="" width="42" height="42" />
+        <span>Snet</span>
+        <small>Docs</small>
+      </a>
+
+      <nav class="nav" aria-label="Main">
+        <a href="index.html#capabilities">Capabilities</a>
+        <a href="index.html#scenarios">Use cases</a>
+        <a href="index.html#download">Download &amp; deploy</a>
+        <a href="help.html" aria-current="page">Guide &amp; docs</a>
+      </nav>
+
+      <div class="head-actions">
+        <a class="btn btn--ghost" href="../help.html" hreflang="zh-CN" lang="zh-CN">中文</a>
+        <a class="btn btn--ghost" href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener" aria-label="GitHub">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.72.5.1.68-.22.68-.49l-.01-1.9c-2.78.62-3.37-1.2-3.37-1.2-.46-1.18-1.12-1.5-1.12-1.5-.91-.64.07-.63.07-.63 1.01.07 1.54 1.06 1.54 1.06.9 1.57 2.36 1.12 2.94.86.09-.66.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.05 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.7 0 0 .84-.28 2.75 1.05a9.4 9.4 0 0 1 5 0c1.91-1.33 2.75-1.05 2.75-1.05.55 1.4.2 2.44.1 2.7.64.72 1.03 1.63 1.03 2.75 0 3.92-2.34 4.79-4.57 5.04.36.32.68.94.68 1.9l-.01 2.82c0 .27.18.6.69.49A10.02 10.02 0 0 0 22 12.25C22 6.58 17.52 2 12 2Z"/></svg>
+        </a>
+        <a class="btn btn--primary" href="index.html#download">
+          <span>Download</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="guide-hero">
+      <div class="container">
+        <span class="eyebrow">Guide &amp; docs</span>
+        <h1>From your first network to self-hosting, all in one guide</h1>
+        <p>Step-by-step beginner guides plus advanced feature, deployment and troubleshooting references. Follow the chapters on desktop, mobile or NAS.</p>
+        <div class="guide-meta">
+          <span>10 chapters</span>
+          <span>Desktop, mobile or NAS</span>
+          <span>Client v1.6.1</span>
+        </div>
+      </div>
+    </section>
+
+    <div class="guide container">
+      <aside class="guide__toc">
+        <nav class="toc" aria-label="Contents">
+          <div class="toc__title">Contents</div>
+          <a href="#install"><span class="toc__num">00</span><span>Install &amp; first launch</span></a>
+          <a href="#create"><span class="toc__num">01</span><span>Create a network</span></a>
+          <a href="#invite"><span class="toc__num">02</span><span>Invite &amp; join</span></a>
+          <a href="#members"><span class="toc__num">03</span><span>Members &amp; connectivity</span></a>
+          <a href="#public"><span class="toc__num">04</span><span>Public access</span></a>
+          <a href="#route"><span class="toc__num">05</span><span>Subnet routes &amp; gateway</span></a>
+          <a href="#transfer"><span class="toc__num">06</span><span>File transfer &amp; screen sharing</span></a>
+          <a href="#wankecloud"><span class="toc__num">07</span><span>WankeCloud / OpenWrt gateway</span></a>
+          <a href="#selfhost"><span class="toc__num">08</span><span>Self-host server (Cell)</span></a>
+          <a href="#troubleshoot"><span class="toc__num">09</span><span>Troubleshooting &amp; FAQ</span></a>
+
+          <div class="toc__group">Full docs · GitHub</div>
+          <div class="toc__ext">
+            <a href="https://github.com/S-shidi/Snet/tree/master/docs" target="_blank" rel="noopener">docs/ ↗</a>
+            <a href="https://github.com/S-shidi/Snet/blob/master/docs/server-deployment.md" target="_blank" rel="noopener">Server deploy ↗</a>
+            <a href="https://github.com/S-shidi/Snet/blob/master/docs/NETWORK-TROUBLESHOOTING.md" target="_blank" rel="noopener">Network troubleshooting ↗</a>
+          </div>
+        </nav>
+      </aside>
+
+      <div class="guide__body">
+        <!-- 00. INSTALL -->
+        <section class="guide-section" data-reveal id="install">
+          <h2><span class="section-num">00</span><span>Install &amp; first launch</span></h2>
+          <p class="lead">Before you start, install the Snet client and open its web console.</p>
+          <ol class="steps">
+            <li>
+              <b>Install the client</b>
+              <p>Download the macOS / Windows / Android client from the homepage; use Docker on NAS or Linux, or run the binary with systemd.</p>
+            </li>
+            <li>
+              <b>Open the console</b>
+              <p>The desktop app opens it automatically; or visit http://127.0.0.1:8081 (use host-IP:8081 for Docker / NAS).</p>
+            </li>
+            <li>
+              <b>Finish first launch</b>
+              <p>Accept the user and privacy terms and set an admin password to protect this console. Then create or join a network.</p>
+            </li>
+          </ol>
+          <div class="callout">
+            <b>Three terms</b><br />
+            <span>Creator: the person who starts the network and holds admin rights. Member: an invited device. Virtual IP: each device's address inside the Snet network.</span>
+          </div>
+          <div class="callout callout--accent">
+            <span>The client includes the official default coordination server, so you can create a network right away. For self-hosting, enter your server under create-network or Settings → Coordination server.</span>
+          </div>
+        </section>
+
+        <!-- 01. CREATE -->
+        <section class="guide-section" data-reveal id="create">
+          <h2><span class="section-num">01</span><span>Create a network</span></h2>
+          <p class="lead">The creator manages the network. Each device can create one network per coordination server.</p>
+          <ol class="steps">
+            <li>
+              <b>Tap “+” to open “Add network”</b>
+              <p>Click the + on the right of the network tab strip.</p>
+            </li>
+            <li>
+              <b>Choose “Create new network”</b>
+              <p>Create a default network and invite your other devices.</p>
+            </li>
+            <li>
+              <b>Name it and set options</b>
+              <p>Optionally enable “new members need creator approval” so every join needs your OK.</p>
+            </li>
+            <li>
+              <b>Tap “Create network”</b>
+              <p>On success you get an invite QR code and link — go straight to the next step.</p>
+            </li>
+          </ol>
+          <figure class="figure">
+            <img src="../assets/web-console.png" alt="Snet console preview" width="1084" height="761" loading="lazy" />
+            <figcaption>Snet console: network tabs, member cards, online status and direct/relay paths.</figcaption>
+          </figure>
+          <div class="callout callout--warn">
+            <span>If “Create new network” is disabled or asks for a code, this server restricts creation — ask the admin for an invite link.</span>
+          </div>
+        </section>
+
+        <!-- 02. INVITE -->
+        <section class="guide-section" data-reveal id="invite">
+          <h2><span class="section-num">02</span><span>Invite &amp; join</span></h2>
+          <p class="lead">The creator sends an invite; members scan or paste the link to join the same subnet.</p>
+
+          <div class="flow">
+            <div class="flow__node">
+              <span class="flow__num">1</span>
+              <b>Creator: Invite</b>
+              <small>QR code / link</small>
+            </div>
+            <div class="flow__arrow" aria-hidden="true">→</div>
+            <div class="flow__node">
+              <span class="flow__num">2</span>
+              <b>Send to member</b>
+              <small>Chat / scan</small>
+            </div>
+            <div class="flow__arrow" aria-hidden="true">→</div>
+            <div class="flow__node">
+              <span class="flow__num">3</span>
+              <b>Member: Join</b>
+              <small>Paste the link</small>
+            </div>
+          </div>
+
+          <h3>Creator: send an invite</h3>
+          <ol class="steps">
+            <li>
+              <b>Tap “Invite”</b>
+              <p>Click “Invite” in the network detail or member area.</p>
+            </li>
+            <li>
+              <b>Copy the link or let them scan</b>
+              <p>The dialog shows a QR code and link; tap “Copy invite link” and send it over.</p>
+            </li>
+            <li>
+              <b>Reset the link if needed</b>
+              <p>“Reset invite link” invalidates the old link instantly; existing members are unaffected.</p>
+            </li>
+          </ol>
+
+          <h3>Member: join the network</h3>
+          <ol class="steps">
+            <li>
+              <b>Open “Add network” → “Join network”</b>
+              <p>Click + on the console and choose “Join network”.</p>
+            </li>
+            <li>
+              <b>Paste the invite link</b>
+              <p>Paste the link from the creator; on mobile you can also tap “Scan”.</p>
+            </li>
+            <li>
+              <b>Wait for approval (if enabled)</b>
+              <p>If approval is on, the member shows “Pending”; the creator approves it in the “Pending” list.</p>
+            </li>
+          </ol>
+        </section>
+
+        <!-- 03. MEMBERS -->
+        <section class="guide-section" data-reveal id="members">
+          <h2><span class="section-num">03</span><span>Members, paths &amp; connectivity</span></h2>
+          <p class="lead">After joining, check device status, connection paths and public addresses in the member list, and test connectivity to any member.</p>
+          <div class="ref-grid">
+            <div class="ref-item">
+              <b>Member card</b>
+              <span>Shows online status, identity, name, path and virtual IP; click the name to open member details.</span>
+            </div>
+            <div class="ref-item">
+              <b>Path &amp; NAT</b>
+              <span>Shows direct/relay status, public address and NAT type; the creator sees additional member details.</span>
+            </div>
+            <div class="ref-item">
+              <b>Connectivity test</b>
+              <span>Use “Test connection” in member details: in-tunnel UDP probes report RTT and loss without relying on ICMP.</span>
+            </div>
+            <div class="ref-item">
+              <b>Member actions</b>
+              <span>Depending on role: view screen, rename device, change IP, test connection, generate WireGuard config and remove member.</span>
+            </div>
+          </div>
+          <div class="diagram">
+            <div class="diagram__title">Direct first, relay on demand</div>
+            <div class="diagram__row">
+              <div class="diagram__box"><span>This device</span><small>snetd</small></div>
+              <div class="diagram__link"><span>LAN / IPv6 / hole-punch</span></div>
+              <div class="diagram__box diagram__box--accent"><span>Peer member</span><small>WireGuard</small></div>
+              <div class="diagram__link"><span>fallback</span></div>
+              <div class="diagram__box"><span>Relay v2</span><small>8092/udp</small></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 04. PUBLIC ACCESS -->
+        <section class="guide-section" data-reveal id="public">
+          <h2><span class="section-num">04</span><span>Public access</span></h2>
+          <p class="lead">Want the internet to reach a device in your network (NAS panel, local AI WebUI)? Use public access to map a domain — no router changes.</p>
+          <div class="callout">
+            <span>Only the creator can manage public access, and “Relay HUB” must be enabled first.</span>
+          </div>
+          <ol class="steps">
+            <li>
+              <b>Enable Relay HUB</b>
+              <p>Network detail → More → Relay HUB → Enable. It provides the public relay node for ingress and WireGuard egress.</p>
+            </li>
+            <li>
+              <b>Add a mapping</b>
+              <p>Network detail → Public access → enter Domain (e.g. camera.example.com), choose HTTP/HTTPS, pick Target device, set Port → “Add mapping”.</p>
+            </li>
+            <li>
+              <b>Point the domain</b>
+              <p>CNAME the domain to the coordination server's public host, or point A/AAAA to the server's public IP.</p>
+            </li>
+            <li>
+              <b>Allow on the target device</b>
+              <p>The target shows “waiting for device to allow public access”; once allowed, Snet auto-provisions the certificate and HTTPS.</p>
+            </li>
+          </ol>
+          <div class="diagram">
+            <div class="diagram__title">Public access path</div>
+            <div class="diagram__row">
+              <div class="diagram__box"><span>Public visitor</span><small>Browser / app</small></div>
+              <div class="diagram__link"><span>your domain</span></div>
+              <div class="diagram__box"><span>snet-edge</span><small>80/443 · auto HTTPS</small></div>
+              <div class="diagram__link"><span>Relay HUB</span></div>
+              <div class="diagram__box diagram__box--accent"><span>Target device</span><small>service : port</small></div>
+            </div>
+          </div>
+          <details class="adv">
+            <summary>Advanced: standard WireGuard (iPhone / router)</summary>
+            <div class="adv__body">
+              <p class="muted">The creator generates a QR code or .conf under “Generate WireGuard config”; import it into any standard WireGuard client (iPhone, iPad, router).</p>
+            </div>
+          </details>
+        </section>
+
+        <!-- 05. ROUTES -->
+        <section class="guide-section" data-reveal id="route">
+          <h2><span class="section-num">05</span><span>Subnet routes &amp; gateway</span></h2>
+          <p class="lead">Let remote devices reach a whole LAN subnet (e.g. 192.168.1.0/24) as if they were local.</p>
+          <ol class="steps">
+            <li>
+              <b>Open “Subnet routes”</b>
+              <p>Network detail → “Subnet routes”. Only the creator can delegate routes.</p>
+            </li>
+            <li>
+              <b>Pick the target node</b>
+              <p>Under “Target node”, choose the device that sits on that LAN (the gateway), and make sure it allows relay with a working gateway configuration.</p>
+            </li>
+            <li>
+              <b>Enter the subnet</b>
+              <p>Fill “Target IP / subnet” like 192.168.1.0/24, then “Add delegation”.</p>
+            </li>
+            <li>
+              <b>Access from any member</b>
+              <p>Any member can then reach 192.168.1.x; traffic flows through the gateway into your LAN.</p>
+            </li>
+          </ol>
+          <div class="diagram">
+            <div class="diagram__title">Subnet delegation</div>
+            <div class="diagram__row">
+              <div class="diagram__box"><span>Remote device</span><small>inside the Snet network</small></div>
+              <div class="diagram__link"><span>delegate 192.168.1.0/24</span></div>
+              <div class="diagram__box diagram__box--accent"><span>Gateway device</span><small>on that LAN</small></div>
+              <div class="diagram__link"><span>forward</span></div>
+              <div class="diagram__box"><span>LAN devices</span><small>router / NAS / printer…</small></div>
+            </div>
+          </div>
+          <div class="callout">
+            <span>Notes: subnets conflicting with your local LAN are skipped by default (desktop/Linux can force-override, making that local subnet unreachable); a single public IP (/32) becomes that node's internet exit; 100.64.0.0/10 (carrier CGNAT) is supported.</span>
+          </div>
+          <details class="adv">
+            <summary>Advanced: .snet node names &amp; LAN NAT gateway</summary>
+            <div class="adv__body">
+              <p class="muted">Networks can enable a .snet domain to reach members as &lt;device&gt;.&lt;subdomain&gt;.snet; macOS writes a split-DNS resolver, Linux prefers resolvectl and falls back to a built-in local split-DNS proxy without systemd-resolved.</p>
+              <p class="muted">Linux / Docker / NAS / macOS can also act as a LAN NAT gateway so devices without Snet reach delegated subnets through the gateway.</p>
+            </div>
+          </details>
+        </section>
+
+        <!-- 06. TRANSFER & SCREEN SHARE -->
+        <section class="guide-section" data-reveal id="transfer">
+          <h2><span class="section-num">06</span><span>File transfer &amp; screen sharing</span></h2>
+          <p class="lead">Inside the same network you can also send files straight to another online member, or view an Android member's shared screen.</p>
+
+          <h3>File transfer</h3>
+          <ol class="steps">
+            <li>
+              <b>Pick an online member to send</b>
+              <p>Click “Send file” on a member card or in member details; only online members supporting file-transfer can receive.</p>
+            </li>
+            <li>
+              <b>Receiver accepts explicitly</b>
+              <p>Transfer only starts after the receiver accepts; files go directly through the WireGuard tunnel and never via the coordination server. Up to 64 files per offer, 120s accept timeout.</p>
+            </li>
+            <li>
+              <b>Verify and save</b>
+              <p>The receiver verifies size and SHA-256 for every file and atomically renames only after all pass; defaults to Downloads, configurable in the transfer center.</p>
+            </li>
+          </ol>
+
+          <div class="diagram">
+            <div class="diagram__title">File transfer path</div>
+            <div class="diagram__row">
+              <div class="diagram__box diagram__box--accent"><span>Sender</span><small>pick files · offer</small></div>
+              <div class="diagram__link"><span>WireGuard tunnel</span></div>
+              <div class="diagram__box"><span>Receiver</span><small>accept → transfer → SHA-256 check</small></div>
+            </div>
+          </div>
+
+          <h3>Android screen sharing</h3>
+          <ol class="steps">
+            <li>
+              <b>Viewer requests to watch</b>
+              <p>Members join the same network; the server must be server/v1.6.0+ with TURN configured. Click the Android member's name and choose “View screen”.</p>
+            </li>
+            <li>
+              <b>Target approves and grants capture</b>
+              <p>The Android device approves via the foreground banner or notification, then grants Android MediaProjection permission.</p>
+            </li>
+            <li>
+              <b>WebRTC direct first, TURN fallback</b>
+              <p>Defaults to 720p/30fps and adapts up to 1080p/30fps; viewers support fullscreen, and sharing stops from the notification or top banner.</p>
+            </li>
+          </ol>
+
+          <div class="diagram">
+            <div class="diagram__title">Screen sharing path</div>
+            <div class="diagram__row">
+              <div class="diagram__box diagram__box--accent"><span>Android source</span><small>MediaProjection</small></div>
+              <div class="diagram__link"><span>WebRTC / TURN</span></div>
+              <div class="diagram__box"><span>Viewers</span><small>Web / macOS / Windows</small></div>
+            </div>
+          </div>
+          <div class="callout callout--warn">
+            <span>Screen sharing is video-only for now: no audio, recording, central relay storage or remote control; one stream per network with up to 4 viewers. File transfer supports one receiver at a time, with no resume or cross-network sending.</span>
+          </div>
+        </section>
+
+        <!-- 07. WANKECLOUD -->
+        <section class="guide-section" data-reveal id="wankecloud">
+          <h2><span class="section-num">07</span><span>WankeCloud / OpenWrt gateway</span></h2>
+          <p class="lead">Flash Snet firmware onto a WankeCloud box, put it at home as a gateway, and reach every device at home remotely — without touching the main router.</p>
+          <ol class="steps">
+            <li>
+              <b>Flash the Snet firmware</b>
+              <p>Download or build the WankeCloud Snet firmware and flash it (see the advanced commands below); for OpenWrt devices see scripts/hardware/README.md.</p>
+            </li>
+            <li>
+              <b>Join the network</b>
+              <p>Connect the box to the main router by Ethernet, open http://snet.lan, set a password and join via the invite link.</p>
+            </li>
+            <li>
+              <b>Confirm your home subnet</b>
+              <p>For example the main router is 192.168.1.0/24 (the box's LAN defaults to eth0 DHCP).</p>
+            </li>
+            <li>
+              <b>Delegate the subnet to the box</b>
+              <p>In “Subnet routes”, the creator delegates 192.168.1.0/24 to the WankeCloud node.</p>
+            </li>
+            <li>
+              <b>Reach everything remotely</b>
+              <p>With Snet on your phone/laptop, reach every 192.168.1.x device: router, NAS, camera, printer and more.</p>
+            </li>
+          </ol>
+          <div class="diagram">
+            <div class="diagram__title">Hardware gateway</div>
+            <div class="diagram__row">
+              <div class="diagram__box"><span>Phone / laptop (away)</span><small>on Snet</small></div>
+              <div class="diagram__link"><span>Snet network</span></div>
+              <div class="diagram__box diagram__box--accent"><span>WankeCloud</span><small>Snet firmware · delegates 192.168.1.0/24</small></div>
+              <div class="diagram__link"><span>home LAN</span></div>
+              <div class="diagram__box"><span>Every device</span><small>router / NAS / camera…</small></div>
+            </div>
+          </div>
+          <details class="adv">
+            <summary>Advanced: build / flash commands &amp; factory reset</summary>
+            <div class="adv__body">
+              <div class="code-block">
+                <button type="button" class="copy-btn" data-copy><span>Copy</span></button>
+                <pre><code># Build WankeCloud repacked firmware (armv7)
+bash scripts/hardware/build-wankecloud-repack.sh
+
+# Outputs
+dist/hardware/wankecloud/Snet-v&lt;version&gt;-wankecloud-s805.burn.img(.xz)</code></pre>
+              </div>
+              <p class="muted">Console: http://snet.lan or the device IP. The first upgrade from an old firmware without self-update needs a manual flash; later ones upgrade in-app.</p>
+              <p class="muted">Factory reset: hold the reset button ≥ 8s to clear config, device identity and memberships.</p>
+            </div>
+          </details>
+        </section>
+
+        <!-- 08. SELF-HOST -->
+        <section class="guide-section" data-reveal id="selfhost">
+          <h2><span class="section-num">08</span><span>Self-host server (Cell)</span></h2>
+          <p class="lead">Prefer your own coordination server? One Cell (snetserv / relay / snet-edge / TURN) and one script — own your data.</p>
+          <div class="callout">
+            <b>Prerequisites</b><br />
+            <span>A Linux host with a public IPv4 + Docker Compose v2; wireguard kernel module (modprobe wireguard); a domain A record to this host; 80/443 must be free (stop or move existing nginx/panels first); open 80/443, 8090/tcp, 8091/udp, 8092/udp, 51821/udp, 3478/tcp+udp, 5349/tcp, 49160-49200/udp (never expose 8094/8096).</span>
+          </div>
+          <ol class="steps">
+            <li>
+              <b>Prepare the host</b>
+              <p>Install Docker and Compose v2, then run sudo modprobe wireguard.</p>
+            </li>
+            <li>
+              <b>Point the domain</b>
+              <p>Point the A record of snet.example.com to the server's public IP.</p>
+            </li>
+            <li>
+              <b>One-command deploy</b>
+              <p>Just provide a domain and email; the script sets up directories, keys, public images (GHCR by default; add --registry for Aliyun ACR), a certificate and starts everything.</p>
+              <p class="muted">If 80/443 is occupied by nginx/a reverse proxy, back it up and stop/disable it first; an existing certificate can be placed under /etc/letsencrypt/live/&lt;domain&gt;/ and reused (TURN reads the same path); on renewal restart server first, then edge and turn. On EIP/NAT hosts the script configures TURN internal listening plus public mapping automatically; add --public-ip when auto-detection fails.</p>
+            </li>
+            <li>
+              <b>Connect the client</b>
+              <p>In the client's “Settings → Coordination server”, enter https://your-domain:8090; network creation uses it automatically.</p>
+            </li>
+            <li>
+              <b>Verify</b>
+              <p>If curl https://your-domain:8090/healthz returns OK, deployment succeeded; also check local relay (:8094/healthz), embedded Hub status and TURN ports (3478 / 5349 / 49160-49200).</p>
+            </li>
+          </ol>
+          <div class="code-block">
+            <button type="button" class="copy-btn" data-copy><span>Copy</span></button>
+            <pre><code>git clone https://github.com/S-shidi/Snet.git
+cd Snet
+# Default GHCR; in China add: --registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet
+sudo ./deploy-prod/server/install-cell.sh \
+  --domain snet.example.com \
+  --email you@example.com</code></pre>
+          </div>
+          <p class="muted">The Docker client image is also available on GHCR and Aliyun ACR: use crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-client:latest (same tags as GHCR, public pull).</p>
+          <p class="muted">The three server images (snet-snetserv / snet-relay / snet-edge) are also on Aliyun ACR: append --registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet to the install command (same tags as GHCR, public pull).</p>
+          <div class="diagram">
+            <div class="diagram__title">One Cell · run / back up / upgrade as a unit</div>
+            <div class="diagram__row">
+              <div class="diagram__box diagram__box--accent"><span>One Cell</span><small>core containers + TURN</small></div>
+              <div class="diagram__box"><span>snetserv</span><small>coordination API · Hub</small></div>
+              <div class="diagram__box"><span>relay</span><small>Relay v2</small></div>
+              <div class="diagram__box"><span>snet-edge</span><small>80/443 ingress · TLS</small></div>
+              <div class="diagram__box"><span>turn</span><small>TURN · 3478/5349</small></div>
+            </div>
+          </div>
+          <details class="adv">
+            <summary>Advanced: backup, upgrade &amp; security</summary>
+            <div class="adv__body">
+              <p class="muted">Backup: stop the server before copying /opt/stacks/&lt;name&gt;/data/snet.db, then start it again. Upgrade: change the image tag in .env → docker compose pull → up -d; roll back to the previous tag/digest and restore the database backup if needed.</p>
+              <p class="muted">Cloud NAT note: on EIP/NAT hosts Compose runs TURN with an internal listener plus public address mapping and gives the server a domain network alias so snet-edge can reach the local API; if cloud firewall ports such as 8090 are not opened, public /healthz will time out — allow the required TCP/UDP ports first.</p>
+              <p class="muted">Security: keep .env at 0600; never expose 8094/8096; each Cell has its own keys; rotate relay secrets with SNET_RELAY_SECRET and keep the old one in SNET_RELAY_SECRET_OLD until the 1h ticket TTL expires.</p>
+            </div>
+          </details>
+          <details class="adv">
+            <summary>Field troubleshooting: common deployment issues</summary>
+            <div class="adv__body">
+              <p class="muted">Domain unreachable / certificate issuance fails: confirm the A record points to the server's public IP with no typo (for example server misspelled as servere). If host outbound 443 is proxied or intercepted, automatic public-IP detection fails; pass --public-ip explicitly. After deploy, check .env contains SNET_TURN_IP, SNET_TURN_LISTEN_IP and SNET_TURN_EXTERNAL_IP.</p>
+              <p class="muted">80/443 occupied: back up and stop/disable host nginx, panels or reverse proxies before deploying a full Cell. With zero ingress mappings snet-edge does not listen on 80/443; it starts listening after the first mapping is created.</p>
+              <p class="muted">Works locally but times out publicly: check cloud firewall/security groups allow TCP 80/443/8090/3478/5349 and UDP 3478/8091/8092/51821/49160-49200; never expose 8094/8096. Verify publicly with /healthz, STUN Binding and 5349 TLS.</p>
+              <p class="muted">TURN fails on EIP/NAT hosts: when the NIC only has a private IP, coturn needs private listening plus public/private external mapping. install-cell.sh writes SNET_TURN_LISTEN_IP and SNET_TURN_EXTERNAL_IP automatically; allow 3478/tcp+udp, 5349/tcp and 49160-49200/udp.</p>
+              <p class="muted">snet-edge repeatedly logs dial tcp &lt;public-ip&gt;:8090 i/o timeout: cloud EIPs cannot hairpin to their own public IP. Use the Compose template with the server domain network alias (already included) so edge reaches the local API via the container network.</p>
+              <p class="muted">Renewal breakage / edge disconnected: certificates must live under /etc/letsencrypt/live/&lt;domain&gt;/ (shared by snetserv and TURN); on renewal restart in order server → edge → turn. Edge shares the network namespace with the server, so restarting only the server breaks edge DNS/API access.</p>
+              <p class="muted">Embedded Hub reports degraded: ensure modprobe wireguard succeeds and persist wireguard in /etc/modules-load.d/wireguard.conf; also check container NET_ADMIN and whether 51821/udp is occupied.</p>
+            </div>
+          </details>
+        </section>
+
+        <!-- 09. TROUBLESHOOT -->
+        <section class="guide-section" data-reveal id="troubleshoot">
+          <h2><span class="section-num">09</span><span>Troubleshooting &amp; FAQ</span></h2>
+          <p class="lead">When something goes wrong, check the categories below first; see the full docs in the repository for details.</p>
+          <div class="ref-grid">
+            <div class="ref-item">
+              <b>Self-hosted server deploy fails / unreachable publicly</b>
+              <span>Check in order: DNS, 80/443 availability, cloud firewall ports, wireguard module and certificate paths. On EIP/NAT hosts watch TURN private listening/public mapping, edge hairpin, and renewal restart order; see section 08 “Field troubleshooting”.</span>
+            </div>
+            <div class="ref-item">
+              <b>Creating is disabled / asks for a code</b>
+              <span>A self-hosted server can allow open creation, require a code, or disable it. The client reads the policy; ask the admin for a code or invite link.</span>
+            </div>
+            <div class="ref-item">
+              <b>Stuck on relay / cannot connect</b>
+              <span>Check both sides can reach the coordination server and relay UDP ports, then inspect NAT type and firewalls; Relay HUB can be toggled as needed. Use the connectivity test to separate in-tunnel loss from path issues.</span>
+            </div>
+            <div class="ref-item">
+              <b>Subnet route not working / conflict</b>
+              <span>Ensure the gateway is online, relay is allowed and gateway setup succeeded; conflicting local subnets are skipped by default, desktop/Linux can force-override at the cost of local reachability.</span>
+            </div>
+            <div class="ref-item">
+              <b>Slow update / download failure</b>
+              <span>v1.6.1+ order: dl.snet.ink (HTTPS primary) → OSS default host → GitHub Releases fallback. If all fail, check local DNS/network and system time.</span>
+            </div>
+            <div class="ref-item">
+              <b>Platform differences</b>
+              <span>Android is single-network for now; iPhone/iPad import configs into a standard WireGuard client; Docker/Linux Web shows the docker compose pull command for upgrades.</span>
+            </div>
+            <div class="ref-item">
+              <b>Security &amp; permissions</b>
+              <span>Only the creator manages public access with Relay HUB enabled; the target device must allow before a mapping applies. Never expose 8094/8096, .env or private keys publicly.</span>
+            </div>
+          </div>
+
+          <h3>Full documentation</h3>
+          <div class="doc-index">
+            <a href="https://github.com/S-shidi/Snet/blob/master/docs/server-deployment.md" target="_blank" rel="noopener">
+              <b>Server deployment (Cell)</b>
+              <small>docs/server-deployment.md ↗</small>
+            </a>
+            <a href="https://github.com/S-shidi/Snet/blob/master/docs/NETWORK-TROUBLESHOOTING.md" target="_blank" rel="noopener">
+              <b>Network troubleshooting</b>
+              <small>docs/NETWORK-TROUBLESHOOTING.md ↗</small>
+            </a>
+            <a href="https://github.com/S-shidi/Snet/blob/master/docs/FILE-TRANSFER.md" target="_blank" rel="noopener">
+              <b>File transfer</b>
+              <small>docs/FILE-TRANSFER.md ↗</small>
+            </a>
+            <a href="https://github.com/S-shidi/Snet/blob/master/docs/SCREEN-SHARING.md" target="_blank" rel="noopener">
+              <b>Android screen sharing</b>
+              <small>docs/SCREEN-SHARING.md ↗</small>
+            </a>
+            <a href="https://github.com/S-shidi/Snet/blob/master/docs/SNETCTL.md" target="_blank" rel="noopener">
+              <b>snetctl CLI</b>
+              <small>docs/SNETCTL.md ↗</small>
+            </a>
+            <a href="https://github.com/S-shidi/Snet/blob/master/docs/HARDWARE.md" target="_blank" rel="noopener">
+              <b>Hardware firmware</b>
+              <small>docs/HARDWARE.md ↗</small>
+            </a>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-foot">
+    <div class="container site-foot__grid">
+      <div class="site-foot__brand">
+        <a class="brand" href="index.html" aria-label="Snet">
+          <img class="brand__mark" src="../assets/snet-logo.svg" alt="" width="32" height="32" />
+          <span>Snet</span>
+        </a>
+        <p>Bring your computers, NAS, phones and intranet services into one private network.</p>
+      </div>
+      <nav class="site-foot__col" aria-label="Product">
+        <h4>Product</h4>
+        <a href="index.html#capabilities">Capabilities</a>
+        <a href="index.html#scenarios">Use cases</a>
+        <a href="index.html#download">Download &amp; deploy</a>
+        <a href="help.html">Guide &amp; docs</a>
+      </nav>
+      <nav class="site-foot__col" aria-label="Resources">
+        <h4>Resources</h4>
+        <a href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/S-shidi/Snet/tree/master/docs" target="_blank" rel="noopener">Docs repository</a>
+        <a href="faq.html">FAQ</a>
+        <a href="help.html#install">User guide</a>
+        <a href="help.html#troubleshoot">Troubleshooting</a>
+      </nav>
+      <nav class="site-foot__col" aria-label="Security">
+        <h4>Security &amp; license</h4>
+        <a href="https://github.com/S-shidi/Snet/blob/master/SECURITY.md" target="_blank" rel="noopener">Security</a>
+        <a href="https://github.com/S-shidi/Snet/blob/master/LICENSE" target="_blank" rel="noopener">License (BSD-3)</a>
+        <a href="https://dl.snet.ink/stable/SHA256SUMS" target="_blank" rel="noopener">SHA256SUMS</a>
+      </nav>
+    </div>
+    <div class="container site-foot__bottom">
+      <span>© <span id="year">2026</span> Snet</span>
+      <span>Client BSD-3-Clause</span>
+      <a class="icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">浙ICP备2026115736号-1</a>
+    </div>
+  </footer>
+  <script>
+    document.querySelectorAll("[data-copy]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var wrap = btn.closest(".code-block");
+        var code = wrap ? wrap.querySelector("code") : null;
+        if (!code) return;
+        var text = code.innerText;
+        var done = function () {
+          btn.setAttribute("data-copied", "true");
+          window.setTimeout(function () { btn.removeAttribute("data-copied"); }, 1600);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done, function () {});
+        }
+      });
+    });
+  </script>
+</body>
+</html>

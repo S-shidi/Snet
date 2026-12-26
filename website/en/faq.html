@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Snet FAQ · Common questions and troubleshooting</title>
+  <meta name="description" content="Snet FAQ: basics, features, self-hosting, certificates, TURN, security and downloads." />
+  <meta name="theme-color" content="#08090c" />
+  <script>document.documentElement.classList.add('reveal');</script>
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml" />
+  <link rel="canonical" href="https://snet.ink/en/faq.html" />
+  <link rel="stylesheet" href="../tokens.css" />
+  <link rel="stylesheet" href="../kit.css" />
+  <link rel="stylesheet" href="../guide.css" />
+  <link rel="alternate" hreflang="zh-CN" href="https://snet.ink/faq.html" />
+  <link rel="alternate" hreflang="en" href="https://snet.ink/en/faq.html" />
+  <link rel="alternate" hreflang="x-default" href="https://snet.ink/faq.html" />
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "url": "https://snet.ink/en/faq.html",
+  "inLanguage": "en",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "What is Snet?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Snet is a WireGuard-based private mesh networking tool that connects computers, NAS, phones, routers and intranet services into one virtual network. It prefers direct P2P connections, falls back to Relay v2 when needed, and supports one-command self-hosted coordination servers (Cells)."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How is Snet different from Tailscale, ZeroTier or NetBird?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "All target private mesh networking, but Snet emphasizes a fully self-hosted coordination server, Relay v2 and public ingress (snet-edge) running on your own server. Clients include an official default server and can switch to a self-hosted Cell, and Snet also supports OpenWrt/WankeCloud firmware gateways. Verify feature and platform differences in their respective docs."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is Snet open source or paid?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "The client repository S-shidi/Snet is licensed under BSD-3-Clause. Server code and commercial licensing terms are described in the LICENSE and COMMERCIAL.md files of the S-shidi/Snet-Server repository. Check those files for downloads, commercial support and licensing."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Which platforms does Snet support?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "macOS, Windows, Android, Linux/Docker/Synology NAS, plus WankeCloud/OpenWrt firmware. Desktop clients support multiple networks in parallel; Android is currently single-network. There is no native iPhone/iPad app; import the generated config into a standard WireGuard client."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does a client need a public IP?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. Clients can run behind NAT. A self-hosted coordination server needs a publicly reachable domain/IP and open ports. Public ingress also requires the target device to be online and allow public access."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How do clients use a self-hosted coordination server?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Enter https://your-domain:8090 in Settings → Coordination server or in the create-network dialog. If the server policy is code, creation requires a verification code from the admin; disabled mode allows creation only from the admin console."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does traffic pass through the coordination server?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Direct P2P is preferred. When that fails, Relay v2 forwards end-to-end WireGuard-encrypted traffic; the coordination server does not see plaintext payloads. Android screen sharing uses TURN when direct paths fail, and file transfer goes directly through the WireGuard tunnel rather than the coordination server."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does Snet support a 0.0.0.0/0 global exit?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. Snet targets private subnets and device connectivity. It supports delegated private subnets and a single public /32 egress IP, but not a 0.0.0.0/0 default-route exit."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What is a .snet domain?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "A network can optionally enable a .snet domain so members resolve as device-name.subdomain.snet. It is an internal network name, not a public TLD, and works only when enabled in the network and client."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What are the file transfer limits?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Online members of the same network transfer directly over the WireGuard tunnel after the receiver explicitly accepts. Up to 64 files per offer and about a 120-second accept timeout. Resume, cross-network sends and broadcast are not currently supported."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How does screen sharing work and what are its limits?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "An Android member can share its screen with other members of the same network; Web/macOS/Windows can watch. The server must be server/v1.6.0+ with TURN configured. Video only: no audio, recording or remote control. One stream per network with up to 4 viewers, and the target member must approve viewing."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How do I deploy a complete self-hosted Snet Cell?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Prepare a Linux host with Docker Compose v2, a working wireguard kernel module and a domain A record pointing to the host's public IP, then run install-cell.sh --domain your-domain --email you@example.com. The script creates /opt/stacks/<name>, generates secrets and Compose config, pulls images and starts snetserv/relay/edge/TURN. See snet.ink/help.html#selfhost and GitHub docs/server-deployment.md."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What host resources does a Cell need?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "The host must run Docker/Compose and have a working wireguard kernel module. In practice a 2 vCPU / 1.6GB RAM host runs a complete Cell including TURN, but capacity depends on network size, relay and TURN usage; scale based on monitoring."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Which firewall ports must a self-hosted Cell open?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Coordination API 8090/tcp, probe 8091/udp, Relay v2 8092/udp, embedded Hub 51821/udp, TURN 3478/tcp+udp, 5349/tcp and 49160-49200/udp, plus 80/443/tcp (edge/ACME). Keep 8094/tcp (relay metrics) and 8096/tcp (internal Admin RPC) on loopback/management networks only; never expose them publicly."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "80/443 is already used by nginx or a panel. What should I do?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "A complete Cell's snet-edge needs exclusive use of 80/443/tcp. Back up the existing config and stop/disable the conflicting service, or use compose-relay-only.yaml without edge. Note that with zero ingress routes snet-edge does not listen on 80/443; it starts listening after the first public mapping is created."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How are TLS certificates issued, reused and renewed?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "The default path is /etc/letsencrypt/live/<domain>/fullchain.pem and privkey.pem, shared by snetserv and TURN. Use certbot or sync an existing acme.sh/VPS certificate into that directory. After renewal restart in order server → edge → turn, because edge shares the network namespace with the server."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "TURN fails on a cloud host behind EIP/NAT. What should I do?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "When the NIC only has a private IP, coturn needs to listen privately and map a public external address. install-cell.sh automatically writes SNET_TURN_LISTEN_IP=<private-ip> and SNET_TURN_EXTERNAL_IP=<public-ip>/<private-ip>, and adds a server domain network alias so edge can reach the local API. Also verify TURN ports are open."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Local health works but public /healthz times out. What should I check?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Check cloud firewall/security groups for TCP 80/443/8090 and UDP 8091/8092/51821/3478 and related ports. Then verify from outside: https://your-domain:8090/healthz, 3478 UDP with a STUN Binding request, and 5349 TLS. Do not expose 8094/8096 publicly."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Network creation asks for a verification code or is disabled?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "The server is in code creation mode. Ask the admin for a verification code or invite link. Admins can change open/code/disabled under Server → Creation policy in the admin console, effective immediately."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Logs show the embedded Hub is degraded. What should I do?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Ensure modprobe wireguard succeeds and persist wireguard in /etc/modules-load.d/wireguard.conf so it loads after reboot. Check that the container has NET_ADMIN and that 51821/udp is free. Inspect snet-cell-server logs for Hub mode and errors."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How secure is Snet?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Client data planes are end-to-end encrypted with WireGuard. The coordination server manages device identity, topology, tickets and configuration; Relay/TURN only forward encrypted traffic. Protect .env files, tokens and private keys; never commit or expose them publicly."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can the coordination server see or store business payloads?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "It does not inspect or store plaintext payloads. Relay v2 forwards encrypted WireGuard traffic; file transfer goes directly over the WireGuard tunnel; public ingress is proxied by snet-edge to the target device. The server database stores network metadata, device public keys and routing configuration."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Where do I download clients and updates?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Use the homepage https://snet.ink/ for platform links. Stable downloads live at https://dl.snet.ink/stable/ (fixed filenames, version.json, SHA256SUMS), with GitHub Releases as fallback. The client's built-in update check tries sources in order."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Where are the help, deployment docs and troubleshooting guides?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "See https://snet.ink/help.html, https://snet.ink/faq.html, and the GitHub docs/ directory (for example server-deployment.md, NETWORK-TROUBLESHOOTING.md and SCREEN-SHARING.md). This FAQ also covers common deployment issues."
+      }
+    }
+  ]
+}
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-head">
+    <div class="container">
+      <a class="brand" href="index.html" aria-label="Snet">
+        <img class="brand__mark" src="../assets/snet-logo.svg" alt="" width="42" height="42" />
+        <span>Snet</span>
+        <small>FAQ</small>
+      </a>
+      <nav class="nav" aria-label="Main">
+        <a href="index.html#capabilities">Capabilities</a>
+        <a href="index.html#scenarios">Use cases</a>
+        <a href="index.html#download">Download &amp; deploy</a>
+        <a href="help.html">Guide &amp; docs</a>
+        <a href="faq.html" aria-current="page">FAQ</a>
+      </nav>
+      <div class="head-actions">
+        <a class="btn btn--ghost" href="../faq.html" hreflang="zh-CN" lang="zh-CN">中文</a>
+        <a class="btn btn--primary" href="index.html#download">Download</a>
+      </div>
+    </div>
+  </header>
+  <main id="main">
+    <section class="guide-hero">
+      <div class="container">
+        <span class="eyebrow">SNET · FAQ</span>
+        <h1>Snet frequently asked questions</h1>
+        <p>Direct answers about Snet basics, features, self-hosted Cells, certificates, TURN, security and downloads.</p>
+        <div class="guide-meta">
+          <span>24 questions</span>
+          <span>Last updated 2026-12-24</span>
+          <span>Also available in English</span>
+        </div>
+      </div>
+    </section>
+    <div class="guide container">
+      <aside class="guide__toc">
+        <nav class="toc" aria-label="Contents">
+          <div class="toc__title">CONTENTS</div>
+          <a href="#basics"><span class="toc__num">01</span><span>Basics & positioning</span></a>
+          <a href="#features"><span class="toc__num">02</span><span>Features & usage</span></a>
+          <a href="#selfhost"><span class="toc__num">03</span><span>Self-hosting</span></a>
+          <a href="#security"><span class="toc__num">04</span><span>Security & privacy</span></a>
+          <a href="#download"><span class="toc__num">05</span><span>Download & docs</span></a>
+          <div class="toc__group">LINKS</div>
+          <div class="toc__ext">
+            <a href="help.html">Guide &amp; docs ↗</a>
+            <a href="https://github.com/S-shidi/Snet/blob/master/docs/server-deployment.md" target="_blank" rel="noopener">server-deployment.md ↗</a>
+            <a href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener">GitHub ↗</a>
+          </div>
+        </nav>
+      </aside>
+      <div class="guide__body">
+        <section class="guide-section" id="basics">
+          <h2><span class="section-num">01</span>Basics & positioning</h2>
+          <div class="faq-item">
+            <h3>What is Snet?</h3>
+            <p>Snet is a WireGuard-based private mesh networking tool that connects computers, NAS, phones, routers and intranet services into one virtual network. It prefers direct P2P connections, falls back to Relay v2 when needed, and supports one-command self-hosted coordination servers (Cells).</p>
+          </div>
+          <div class="faq-item">
+            <h3>How is Snet different from Tailscale, ZeroTier or NetBird?</h3>
+            <p>All target private mesh networking, but Snet emphasizes a fully self-hosted coordination server, Relay v2 and public ingress (snet-edge) running on your own server. Clients include an official default server and can switch to a self-hosted Cell, and Snet also supports OpenWrt/WankeCloud firmware gateways. Verify feature and platform differences in their respective docs.</p>
+          </div>
+          <div class="faq-item">
+            <h3>Is Snet open source or paid?</h3>
+            <p>The client repository S-shidi/Snet is licensed under BSD-3-Clause. Server code and commercial licensing terms are described in the LICENSE and COMMERCIAL.md files of the S-shidi/Snet-Server repository. Check those files for downloads, commercial support and licensing.</p>
+          </div>
+          <div class="faq-item">
+            <h3>Which platforms does Snet support?</h3>
+            <p>macOS, Windows, Android, Linux/Docker/Synology NAS, plus WankeCloud/OpenWrt firmware. Desktop clients support multiple networks in parallel; Android is currently single-network. There is no native iPhone/iPad app; import the generated config into a standard WireGuard client.</p>
+          </div>
+          <div class="faq-item">
+            <h3>Does a client need a public IP?</h3>
+            <p>No. Clients can run behind NAT. A self-hosted coordination server needs a publicly reachable domain/IP and open ports. Public ingress also requires the target device to be online and allow public access.</p>
+          </div>
+        </section>
+        <section class="guide-section" id="features">
+          <h2><span class="section-num">02</span>Features & usage</h2>
+          <div class="faq-item">
+            <h3>How do clients use a self-hosted coordination server?</h3>
+            <p>Enter https://your-domain:8090 in Settings → Coordination server or in the create-network dialog. If the server policy is code, creation requires a verification code from the admin; disabled mode allows creation only from the admin console.</p>
+          </div>
+          <div class="faq-item">
+            <h3>Does traffic pass through the coordination server?</h3>
+            <p>Direct P2P is preferred. When that fails, Relay v2 forwards end-to-end WireGuard-encrypted traffic; the coordination server does not see plaintext payloads. Android screen sharing uses TURN when direct paths fail, and file transfer goes directly through the WireGuard tunnel rather than the coordination server.</p>
+          </div>
+          <div class="faq-item">
+            <h3>Does Snet support a 0.0.0.0/0 global exit?</h3>
+            <p>No. Snet targets private subnets and device connectivity. It supports delegated private subnets and a single public /32 egress IP, but not a 0.0.0.0/0 default-route exit.</p>
+          </div>
+          <div class="faq-item">
+            <h3>What is a .snet domain?</h3>
+            <p>A network can optionally enable a .snet domain so members resolve as device-name.subdomain.snet. It is an internal network name, not a public TLD, and works only when enabled in the network and client.</p>
+          </div>
+          <div class="faq-item">
+            <h3>What are the file transfer limits?</h3>
+            <p>Online members of the same network transfer directly over the WireGuard tunnel after the receiver explicitly accepts. Up to 64 files per offer and about a 120-second accept timeout. Resume, cross-network sends and broadcast are not currently supported.</p>
+          </div>
+          <div class="faq-item">
+            <h3>How does screen sharing work and what are its limits?</h3>
+            <p>An Android member can share its screen with other members of the same network; Web/macOS/Windows can watch. The server must be server/v1.6.0+ with TURN configured. Video only: no audio, recording or remote control. One stream per network with up to 4 viewers, and the target member must approve viewing.</p>
+          </div>
+        </section>
+        <section class="guide-section" id="selfhost">
+          <h2><span class="section-num">03</span>Self-hosting</h2>
+          <div class="faq-item">
+            <h3>How do I deploy a complete self-hosted Snet Cell?</h3>
+            <p>Prepare a Linux host with Docker Compose v2, a working wireguard kernel module and a domain A record pointing to the host&#x27;s public IP, then run install-cell.sh --domain your-domain --email you@example.com. The script creates /opt/stacks/&lt;name&gt;, generates secrets and Compose config, pulls images and starts snetserv/relay/edge/TURN. See snet.ink/help.html#selfhost and GitHub docs/server-deployment.md.</p>
+          </div>
+          <div class="faq-item">
+            <h3>What host resources does a Cell need?</h3>
+            <p>The host must run Docker/Compose and have a working wireguard kernel module. In practice a 2 vCPU / 1.6GB RAM host runs a complete Cell including TURN, but capacity depends on network size, relay and TURN usage; scale based on monitoring.</p>
+          </div>
+          <div class="faq-item">
+            <h3>Which firewall ports must a self-hosted Cell open?</h3>
+            <p>Coordination API 8090/tcp, probe 8091/udp, Relay v2 8092/udp, embedded Hub 51821/udp, TURN 3478/tcp+udp, 5349/tcp and 49160-49200/udp, plus 80/443/tcp (edge/ACME). Keep 8094/tcp (relay metrics) and 8096/tcp (internal Admin RPC) on loopback/management networks only; never expose them publicly.</p>
+          </div>
+          <div class="faq-item">
+            <h3>80/443 is already used by nginx or a panel. What should I do?</h3>
+            <p>A complete Cell&#x27;s snet-edge needs exclusive use of 80/443/tcp. Back up the existing config and stop/disable the conflicting service, or use compose-relay-only.yaml without edge. Note that with zero ingress routes snet-edge does not listen on 80/443; it starts listening after the first public mapping is created.</p>
+          </div>
+          <div class="faq-item">
+            <h3>How are TLS certificates issued, reused and renewed?</h3>
+            <p>The default path is /etc/letsencrypt/live/&lt;domain&gt;/fullchain.pem and privkey.pem, shared by snetserv and TURN. Use certbot or sync an existing acme.sh/VPS certificate into that directory. After renewal restart in order server → edge → turn, because edge shares the network namespace with the server.</p>
+          </div>
+          <div class="faq-item">
+            <h3>TURN fails on a cloud host behind EIP/NAT. What should I do?</h3>
+            <p>When the NIC only has a private IP, coturn needs to listen privately and map a public external address. install-cell.sh automatically writes SNET_TURN_LISTEN_IP=&lt;private-ip&gt; and SNET_TURN_EXTERNAL_IP=&lt;public-ip&gt;/&lt;private-ip&gt;, and adds a server domain network alias so edge can reach the local API. Also verify TURN ports are open.</p>
+          </div>
+          <div class="faq-item">
+            <h3>Local health works but public /healthz times out. What should I check?</h3>
+            <p>Check cloud firewall/security groups for TCP 80/443/8090 and UDP 8091/8092/51821/3478 and related ports. Then verify from outside: https://your-domain:8090/healthz, 3478 UDP with a STUN Binding request, and 5349 TLS. Do not expose 8094/8096 publicly.</p>
+          </div>
+          <div class="faq-item">
+            <h3>Network creation asks for a verification code or is disabled?</h3>
+            <p>The server is in code creation mode. Ask the admin for a verification code or invite link. Admins can change open/code/disabled under Server → Creation policy in the admin console, effective immediately.</p>
+          </div>
+          <div class="faq-item">
+            <h3>Logs show the embedded Hub is degraded. What should I do?</h3>
+            <p>Ensure modprobe wireguard succeeds and persist wireguard in /etc/modules-load.d/wireguard.conf so it loads after reboot. Check that the container has NET_ADMIN and that 51821/udp is free. Inspect snet-cell-server logs for Hub mode and errors.</p>
+          </div>
+        </section>
+        <section class="guide-section" id="security">
+          <h2><span class="section-num">04</span>Security & privacy</h2>
+          <div class="faq-item">
+            <h3>How secure is Snet?</h3>
+            <p>Client data planes are end-to-end encrypted with WireGuard. The coordination server manages device identity, topology, tickets and configuration; Relay/TURN only forward encrypted traffic. Protect .env files, tokens and private keys; never commit or expose them publicly.</p>
+          </div>
+          <div class="faq-item">
+            <h3>Can the coordination server see or store business payloads?</h3>
+            <p>It does not inspect or store plaintext payloads. Relay v2 forwards encrypted WireGuard traffic; file transfer goes directly over the WireGuard tunnel; public ingress is proxied by snet-edge to the target device. The server database stores network metadata, device public keys and routing configuration.</p>
+          </div>
+        </section>
+        <section class="guide-section" id="download">
+          <h2><span class="section-num">05</span>Download & docs</h2>
+          <div class="faq-item">
+            <h3>Where do I download clients and updates?</h3>
+            <p>Use the homepage https://snet.ink/ for platform links. Stable downloads live at https://dl.snet.ink/stable/ (fixed filenames, version.json, SHA256SUMS), with GitHub Releases as fallback. The client&#x27;s built-in update check tries sources in order.</p>
+          </div>
+          <div class="faq-item">
+            <h3>Where are the help, deployment docs and troubleshooting guides?</h3>
+            <p>See https://snet.ink/help.html, https://snet.ink/faq.html, and the GitHub docs/ directory (for example server-deployment.md, NETWORK-TROUBLESHOOTING.md and SCREEN-SHARING.md). This FAQ also covers common deployment issues.</p>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+  <footer class="site-foot">
+    <div class="container site-foot__grid">
+      <div class="site-foot__brand">
+        <a class="brand" href="index.html" aria-label="Snet">
+          <img class="brand__mark" src="../assets/snet-logo.svg" alt="" width="32" height="32" />
+          <span>Snet</span>
+        </a>
+        <p>Bring your computers, NAS, phones and intranet services into one private network.</p>
+      </div>
+      <nav class="site-foot__col" aria-label="Product">
+        <h4>Product</h4>
+        <a href="index.html#capabilities">Capabilities</a>
+        <a href="index.html#scenarios">Use cases</a>
+        <a href="index.html#download">Download &amp; deploy</a>
+        <a href="help.html">Guide &amp; docs</a>
+        <a href="faq.html">FAQ</a>
+      </nav>
+      <nav class="site-foot__col" aria-label="Resources">
+        <h4>Resources</h4>
+        <a href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/S-shidi/Snet/tree/master/docs" target="_blank" rel="noopener">Docs repository</a>
+        <a href="help.html#install">User guide</a>
+        <a href="help.html#troubleshoot">Troubleshooting</a>
+      </nav>
+      <nav class="site-foot__col" aria-label="Security">
+        <h4>Security &amp; license</h4>
+        <a href="https://github.com/S-shidi/Snet/blob/master/SECURITY.md" target="_blank" rel="noopener">Security</a>
+        <a href="https://github.com/S-shidi/Snet/blob/master/LICENSE" target="_blank" rel="noopener">License (BSD-3)</a>
+        <a href="https://dl.snet.ink/stable/SHA256SUMS" target="_blank" rel="noopener">SHA256SUMS</a>
+      </nav>
+    </div>
+    <div class="container site-foot__bottom">
+      <span>© <span id="year">2026</span> Snet</span>
+      <span>Client BSD-3-Clause</span>
+      <a class="icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">浙ICP备2026115736号-1</a>
+    </div>
+  </footer>
+</body>
+</html>

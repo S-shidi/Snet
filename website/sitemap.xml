@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://snet.ink/</loc>
+    <lastmod>2026-12-24</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://snet.ink/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://snet.ink/en/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://snet.ink/" />
+  </url>
+  <url>
+    <loc>https://snet.ink/help.html</loc>
+    <lastmod>2026-12-24</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://snet.ink/help.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://snet.ink/en/help.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://snet.ink/help.html" />
+  </url>
+  <url>
+    <loc>https://snet.ink/faq.html</loc>
+    <lastmod>2026-12-24</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.9</priority>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://snet.ink/faq.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://snet.ink/en/faq.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://snet.ink/faq.html" />
+  </url>
+  <url>
+    <loc>https://snet.ink/en/</loc>
+    <lastmod>2026-12-24</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://snet.ink/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://snet.ink/en/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://snet.ink/" />
+  </url>
+  <url>
+    <loc>https://snet.ink/en/help.html</loc>
+    <lastmod>2026-12-24</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://snet.ink/help.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://snet.ink/en/help.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://snet.ink/help.html" />
+  </url>
+  <url>
+    <loc>https://snet.ink/en/faq.html</loc>
+    <lastmod>2026-12-24</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://snet.ink/faq.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://snet.ink/en/faq.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://snet.ink/faq.html" />
+  </url>
+</urlset>

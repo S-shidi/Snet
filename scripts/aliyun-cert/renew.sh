@@ -13,7 +13,7 @@ set -a
 set +a
 : "${Ali_Key:?Ali_Key is required}"
 : "${Ali_Secret:?Ali_Secret is required}"
-DEPLOY_ALI_CDN_DOMAIN="${DEPLOY_ALI_CDN_DOMAIN:-www.snet.ink dl.snet.ink}"
+DEPLOY_ALI_CDN_DOMAIN="${DEPLOY_ALI_CDN_DOMAIN:-snet.ink www.snet.ink dl.snet.ink}"
 export Ali_Key Ali_Secret DEPLOY_ALI_CDN_DOMAIN
 
 exec /root/.acme.sh/acme.sh --cron --home /root/.acme.sh

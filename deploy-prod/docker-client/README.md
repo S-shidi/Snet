@@ -2,6 +2,8 @@
 
 一个容器同时运行 `snetd`、Nginx 和 Snet Web 控制台。部署完成后，用浏览器打开 `http://<服务器IP>:8081` 即可创建或加入网络。
 
+镜像同时提供 **GHCR（默认）** 与 **阿里云 ACR（国内可选源）**，两者 tag 完全一致，均可公开拉取。
+
 > 适合：Linux 服务器、群晖 / 威联通 NAS、软路由等 x86_64 Docker 环境。
 >
 > 镜像架构：`linux/amd64`。ARM 设备需要自行构建镜像。
@@ -35,10 +37,20 @@ sudo modprobe tun
 
 ## 2. 拉取镜像
 
-客户端镜像发布在 GHCR：
+客户端镜像同时发布在 **GHCR** 与 **阿里云 ACR**，二者 tag 一致，任选其一即可；文中下文的 `ghcr.io/s-shidi/snet-client:vX.Y.Z` 都可以直接替换为阿里云镜像地址。
+
+| 镜像源 | 镜像地址 | 说明 |
+|---|---|---|
+| GHCR（默认） | `ghcr.io/s-shidi/snet-client:vX.Y.Z` | GitHub Container Registry |
+| 阿里云 ACR（可选） | `crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-client:vX.Y.Z` | 阿里云容器镜像服务公开源，国内拉取更稳 |
 
 ```bash
-export SNET_IMAGE=ghcr.io/s-shidi/snet-client:v1.3.0
+# GHCR（默认）
+export SNET_IMAGE=ghcr.io/s-shidi/snet-client:v1.6.1
+
+# 或阿里云 ACR（同版本 tag）
+export SNET_IMAGE=crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-client:v1.6.1
+
 docker pull "$SNET_IMAGE"
 ```
 
@@ -137,7 +149,7 @@ docker run -d \
   --cap-add NET_ADMIN \
   --device /dev/net/tun:/dev/net/tun \
   -v /opt/snet/data:/etc/snet \
-  ghcr.io/s-shidi/snet-client:v1.3.0
+  ghcr.io/s-shidi/snet-client:v1.6.1
 ```
 
 为什么需要这些参数：
@@ -172,7 +184,9 @@ cd /opt/snet
 ```yaml
 services:
   snet:
-    image: ${SNET_IMAGE:-ghcr.io/s-shidi/snet-client:v1.3.0}
+    # 默认 GHCR；国内可改为阿里云镜像（同 tag）：
+    # image: crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-client:v1.6.1
+    image: ${SNET_IMAGE:-ghcr.io/s-shidi/snet-client:v1.6.1}
     container_name: snetd
     restart: unless-stopped
     network_mode: host
@@ -184,10 +198,13 @@ services:
       - ./data:/etc/snet
 ```
 
-创建可选 `.env`：
+创建可选 `.env`（镜像源二选一）：
 
 ```dotenv
-SNET_IMAGE=ghcr.io/s-shidi/snet-client:v1.3.0
+# 默认 GHCR
+SNET_IMAGE=ghcr.io/s-shidi/snet-client:v1.6.1
+# 或阿里云 ACR
+# SNET_IMAGE=crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-client:v1.6.1
 ```
 
 启动：
@@ -247,7 +264,10 @@ http://<服务器IP>:8081
 普通 Docker：
 
 ```bash
-export SNET_IMAGE=ghcr.io/s-shidi/snet-client:v1.3.0
+# GHCR（默认）
+export SNET_IMAGE=ghcr.io/s-shidi/snet-client:v1.6.1
+# 或阿里云镜像：
+# export SNET_IMAGE=crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-client:v1.6.1
 docker pull "$SNET_IMAGE"
 docker rm -f snetd
 docker run -d \
@@ -279,7 +299,10 @@ docker exec snetd /usr/local/bin/snetd -version
 在能访问 GHCR 的机器上：
 
 ```bash
-IMAGE=ghcr.io/s-shidi/snet-client:v1.3.0
+# GHCR（默认）
+IMAGE=ghcr.io/s-shidi/snet-client:v1.6.1
+# 或阿里云镜像：
+# IMAGE=crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-client:v1.6.1
 docker pull "$IMAGE"
 docker save "$IMAGE" | gzip -1 > snet-client-v1.3.0.tar.gz
 scp snet-client-v1.3.0.tar.gz root@<目标机器IP>:/tmp/
@@ -291,7 +314,7 @@ scp snet-client-v1.3.0.tar.gz root@<目标机器IP>:/tmp/
 gunzip -c /tmp/snet-client-v1.3.0.tar.gz | docker load
 ```
 
-然后按第 4 节或第 5 节启动即可，镜像名保持 `ghcr.io/s-shidi/snet-client:v1.3.0`。
+然后按第 4 节或第 5 节启动即可，镜像名保持完整引用（例如 `ghcr.io/s-shidi/snet-client:v1.6.1`，或阿里云同 tag 地址）。
 
 ## 10. 卸载
 
