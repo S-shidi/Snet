@@ -46,6 +46,10 @@ jobs:
             echo "::error::release $TAG is still a draft; publish it before mirroring stable assets"
             exit 1
           fi
+          if [ "$(printf '%s' "$info" | python3 -c 'import json,sys; print(str(json.load(sys.stdin).get("isPrerelease", False)).lower())')" = "true" ]; then
+            echo "::notice::release $TAG is a prerelease; skipping stable mirror"
+            exit 0
+          fi
           ready=0
           for i in $(seq 1 20); do
             names=$(gh release view "$TAG" --repo "${{ github.repository }}" --json assets -q '.assets[].name' 2>/dev/null || true)
