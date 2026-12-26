@@ -912,6 +912,7 @@ type AdminPasswordReq struct {
 type AdminLoginReq struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+	TOTP     string `json:"totp,omitempty"`
 }
 
 type AdminLoginResp struct {
