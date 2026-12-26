@@ -229,10 +229,14 @@ export type IngressRoute = {
   enabled: boolean;
   status?: string;
   lastError?: string;
+  authMode?: string;
+  authUser?: string;
+  allowIps?: string[];
   createdAt?: number;
   updatedAt?: number;
 };
-export type CreateIngressReq = { targetNodeId: string; domain: string; scheme?: string; port: number };
+export type CreateIngressReq = { targetNodeId: string; domain: string; scheme?: string; port: number; authMode?: string; authUser?: string; authPassword?: string; allowIps?: string[] };
+export type IngressAuthPatch = { authMode?: string; authUser?: string; authPassword?: string; allowIps?: string[] };
 export type NetworkService = { name: string; label: string; targetIp: string; targetNodeId?: string; port?: number; scheme?: "http" | "https"; domain?: string };
 export type ServiceProbeTarget = { ip: string; port: number };
 export type ServiceProbeResult = { ip: string; port: number; ok: boolean; code?: string; error?: string };
@@ -439,7 +443,7 @@ export interface Backend {
   /** Create a public ingress route (owner only) */
   createIngress?(params: CreateIngressReq & { nid: string }): Promise<IngressRoute>;
   /** Update/delete a public ingress route (owner only) */
-  updateIngress?(params: { nid: string; routeId: string; targetNodeId?: string; enabled?: boolean; domain?: string; scheme?: string; port?: number }): Promise<IngressRoute>;
+  updateIngress?(params: { nid: string; routeId: string; targetNodeId?: string; enabled?: boolean; domain?: string; scheme?: string; port?: number; authMode?: string; authUser?: string; authPassword?: string; allowIps?: string[] }): Promise<IngressRoute>;
   deleteIngress?(params: { nid: string; routeId: string }): Promise<void>;
   /** Permit/deny public ingress for this device (device only) */
   setIngressAllowed?(params: { nid: string; nodeId: string; allow: boolean }): Promise<void>;

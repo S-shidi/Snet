@@ -13,6 +13,7 @@
 | [`MAC-DEV-NOTES.md`](MAC-DEV-NOTES.md) | macOS 客户端开发、签名与 LaunchDaemon |
 | [`NETWORK-TROUBLESHOOTING.md`](NETWORK-TROUBLESHOOTING.md) | 直连、中继、NAT、路由排障；中继HUB 开关；成员测试 UDP `19433` |
 | [`SNETCTL.md`](SNETCTL.md) | `snetctl` 命令、daemon 控制接口与 Hub register |
+| [`INGRESS-AUTH.md`](INGRESS-AUTH.md) | 公网访问基础认证、IP 白名单与 edge 访问日志 |
 | [`FILE-TRANSFER.md`](FILE-TRANSFER.md) | 文件互传行为、保存目录、`/ctl/file-transfers/*` 接口与平台支持 |
 | [`HARDWARE.md`](HARDWARE.md) | OpenWrt 固件构建、设备刷机与一键升级 |
 | [`ONLINE-STATUS-LOGIC.md`](ONLINE-STATUS-LOGIC.md) | 在线状态判定 |

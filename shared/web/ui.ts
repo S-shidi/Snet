@@ -3127,8 +3127,8 @@ function ingressDomainIsCoordination(domain: string, serverUrl: string): boolean
 async function openIngressModal(nid: string) {
   const mine = (status?.networks ?? []).find((n) => n.networkId === nid);
   if (!mine) return;
-  if (!mine.owner) {
-    toast("只有创建者可以管理公网访问", "err");
+  if (!canManageNetwork(mine)) {
+    toast("只有网络所有者或管理员可以管理公网访问", "err");
     return;
   }
   if (!backend.ingressRoutes || !backend.createIngress || !backend.deleteIngress) {
@@ -3168,7 +3168,7 @@ async function openIngressModal(nid: string) {
     return `<div class="settings-row">
       <div class="settings-row-main">
         <div class="settings-row-title">${esc(r.domain)} <span class="pill ${ingressStatusClass(r.status)}">${esc(ingressStatusLabel(r.status))}</span></div>
-        <div class="settings-row-desc">${esc(targetLabel)} · ${esc(r.scheme)}://:${r.port}${r.lastError ? " · " + esc(r.lastError) : ""}</div>
+        <div class="settings-row-desc">${esc(targetLabel)} · ${esc(r.scheme)}://:${r.port}${r.authMode === "basic" ? " · 已启用基础认证" : ""}${r.allowIps?.length ? ` · IP 白名单 ${r.allowIps.length} 条` : ""}${r.lastError ? " · " + esc(r.lastError) : ""}</div>
       </div>
       <div class="settings-row-actions">
         ${backend.updateIngress ? `<button type="button" class="btn ghost sm icon-btn" data-ingress-edit="${esc(r.id)}" title="编辑" aria-label="编辑">${ICON_EDIT}</button>` : ""}
@@ -3202,6 +3202,27 @@ async function openIngressModal(nid: string) {
             <label for="ingress-port">端口</label>
             <input id="ingress-port" class="form-control" type="number" min="1" max="65535" value="8080" />
           </div>
+        </div>
+        <div class="ingress-form-row ingress-form-params">
+          <div class="form-field ingress-field-scheme">
+            <label for="ingress-auth-mode">入口认证</label>
+            <select id="ingress-auth-mode" class="form-control">
+              <option value="none">不启用</option>
+              <option value="basic">基础认证（用户名/密码）</option>
+            </select>
+          </div>
+          <div class="form-field ingress-field-target" id="ingress-auth-user-field" hidden>
+            <label for="ingress-auth-user">认证用户名</label>
+            <input id="ingress-auth-user" class="form-control" type="text" placeholder="例如 alice" autocomplete="off" spellcheck="false" />
+          </div>
+          <div class="form-field ingress-field-port" id="ingress-auth-pass-field" hidden>
+            <label for="ingress-auth-pass">认证密码</label>
+            <input id="ingress-auth-pass" class="form-control" type="password" placeholder="至少 8 位；编辑时留空保持不变" autocomplete="new-password" />
+          </div>
+        </div>
+        <div class="form-field" id="ingress-auth-ip-field">
+          <label for="ingress-allow-ips">IP 白名单（可选，每行一个 IP 或 CIDR）</label>
+          <textarea id="ingress-allow-ips" class="form-control" rows="2" placeholder="例如 203.0.113.10&#10;203.0.113.0/24" spellcheck="false"></textarea>
         </div>
         <div class="settings-actions"><button type="button" class="btn sm" id="ingress-add">添加映射</button><span class="msg" id="ingress-msg" style="margin:0"></span></div>
         <p class="ingress-dns">${publicHost
@@ -3262,6 +3283,20 @@ async function openIngressModal(nid: string) {
       const domain = root.querySelector<HTMLInputElement>("#ingress-domain")!;
       const port = root.querySelector<HTMLInputElement>("#ingress-port")!;
       const msg = root.querySelector<HTMLElement>("#ingress-msg")!;
+      const authMode = root.querySelector<HTMLSelectElement>("#ingress-auth-mode")!;
+      const authUser = root.querySelector<HTMLInputElement>("#ingress-auth-user")!;
+      const authPass = root.querySelector<HTMLInputElement>("#ingress-auth-pass")!;
+      const allowIps = root.querySelector<HTMLTextAreaElement>("#ingress-allow-ips")!;
+      const authUserField = root.querySelector<HTMLElement>("#ingress-auth-user-field")!;
+      const authPassField = root.querySelector<HTMLElement>("#ingress-auth-pass-field")!;
+      const toggleIngressAuthFields = () => {
+        const on = authMode.value === "basic";
+        authUserField.hidden = !on;
+        authPassField.hidden = !on;
+      };
+      authMode.addEventListener("change", toggleIngressAuthFields);
+      toggleIngressAuthFields();
+      const allowIPs = () => allowIps.value.split(/[\n,]+/).map((v) => v.trim()).filter(Boolean);
       let editingId = "";
       root.querySelectorAll<HTMLButtonElement>("[data-ingress-edit]").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -3280,6 +3315,15 @@ async function openIngressModal(nid: string) {
             target.appendChild(opt);
           }
           target.value = route.targetNodeId;
+          const authMode = root.querySelector<HTMLSelectElement>("#ingress-auth-mode")!;
+          const authUser = root.querySelector<HTMLInputElement>("#ingress-auth-user")!;
+          const authPass = root.querySelector<HTMLInputElement>("#ingress-auth-pass")!;
+          const allowIps = root.querySelector<HTMLTextAreaElement>("#ingress-allow-ips")!;
+          authMode.value = route.authMode === "basic" ? "basic" : "none";
+          authUser.value = route.authUser || "";
+          authPass.value = "";
+          allowIps.value = (route.allowIps || []).join("\n");
+          toggleIngressAuthFields();
           if (add) add.textContent = "更新映射";
           msg.className = "msg";
           msg.textContent = "正在编辑已有映射，修改后点击“更新映射”";
@@ -3294,17 +3338,25 @@ async function openIngressModal(nid: string) {
           msg.textContent = "不能使用协调服务器域名或其子域名";
           return;
         }
+        if (authMode.value === "basic" && !editingId && !authPass.value) {
+          msg.className = "msg err"; msg.textContent = "开启基础认证需要设置密码"; return;
+        }
         add.disabled = true;
         msg.className = "msg"; msg.textContent = editingId ? "更新中…" : "添加中…";
         try {
+          const authPayload = {
+            authMode: authMode.value, authUser: authUser.value.trim(), authPassword: authPass.value,
+            allowIps: allowIPs(),
+          };
           if (editingId) {
             await backend.updateIngress!({
               nid, routeId: editingId, targetNodeId: target.value,
               domain: domain.value.trim(), scheme: scheme.value, port: Number(port.value),
+              ...authPayload,
             });
             toast("公网访问已更新");
           } else {
-            await backend.createIngress!({ nid, targetNodeId: target.value, domain: domain.value.trim(), scheme: scheme.value, port: Number(port.value) });
+            await backend.createIngress!({ nid, targetNodeId: target.value, domain: domain.value.trim(), scheme: scheme.value, port: Number(port.value), ...authPayload });
             toast("已添加公网访问");
           }
           await refreshIngressInfo(true);

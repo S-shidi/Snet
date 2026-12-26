@@ -241,7 +241,7 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 	// Timeout configuration to prevent client hangs and connection leaks.
 	// These values are tuned for local control API usage (no network latency).
 	const (
-		readTimeout  = 10 * time.Second // Time to read request headers/body
+		readTimeout = 10 * time.Second // Time to read request headers/body
 		// Remote coordination calls (join/create/check-update) can take up to
 		// the API client's 30s timeout; a shorter local write timeout makes the
 		// Android reverse proxy surface a misleading HTTP 502.
@@ -782,11 +782,15 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 
 	mux.HandleFunc("POST /ctl/ingress", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Nid          string `json:"nid"`
-			TargetNodeID string `json:"targetNodeId"`
-			Domain       string `json:"domain"`
-			Scheme       string `json:"scheme"`
-			Port         int    `json:"port"`
+			Nid          string   `json:"nid"`
+			TargetNodeID string   `json:"targetNodeId"`
+			Domain       string   `json:"domain"`
+			Scheme       string   `json:"scheme"`
+			Port         int      `json:"port"`
+			AuthMode     string   `json:"authMode"`
+			AuthUser     string   `json:"authUser"`
+			AuthPassword string   `json:"authPassword"`
+			AllowIPs     []string `json:"allowIps"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeCtlErr(w, 400, err)
@@ -794,6 +798,7 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		}
 		route, err := d.CreateIngress(req.Nid, protocol.CreateIngressReq{
 			TargetNodeID: req.TargetNodeID, Domain: req.Domain, Scheme: req.Scheme, Port: req.Port,
+			AuthMode: req.AuthMode, AuthUser: req.AuthUser, AuthPassword: req.AuthPassword, AllowIPs: req.AllowIPs,
 		})
 		if err != nil {
 			writeCtlErr(w, 500, err)
@@ -804,13 +809,17 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 
 	mux.HandleFunc("PATCH /ctl/ingress", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Nid          string `json:"nid"`
-			RouteID      string `json:"routeId"`
-			TargetNodeID string `json:"targetNodeId"`
-			Domain       string `json:"domain"`
-			Scheme       string `json:"scheme"`
-			Port         int    `json:"port"`
-			Enabled      *bool  `json:"enabled"`
+			Nid          string   `json:"nid"`
+			RouteID      string   `json:"routeId"`
+			TargetNodeID string   `json:"targetNodeId"`
+			Domain       string   `json:"domain"`
+			Scheme       string   `json:"scheme"`
+			Port         int      `json:"port"`
+			Enabled      *bool    `json:"enabled"`
+			AuthMode     string   `json:"authMode"`
+			AuthUser     string   `json:"authUser"`
+			AuthPassword string   `json:"authPassword"`
+			AllowIPs     []string `json:"allowIps"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeCtlErr(w, 400, err)
@@ -818,6 +827,7 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		}
 		route, err := d.UpdateIngress(req.Nid, req.RouteID, req.TargetNodeID, protocol.UpdateIngressReq{
 			Domain: req.Domain, Scheme: req.Scheme, Port: req.Port, Enabled: req.Enabled,
+			AuthMode: req.AuthMode, AuthUser: req.AuthUser, AuthPassword: req.AuthPassword, AllowIPs: req.AllowIPs,
 		})
 		if err != nil {
 			writeCtlErr(w, 500, err)

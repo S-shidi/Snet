@@ -476,7 +476,7 @@ const backend: Backend = {
     return api("/ingress", jsonPost("/ingress", params));
   },
 
-  async updateIngress(params: { nid: string; routeId: string; enabled?: boolean; domain?: string; scheme?: string; port?: number }): Promise<IngressRoute> {
+  async updateIngress(params: { nid: string; routeId: string; enabled?: boolean; domain?: string; scheme?: string; port?: number; authMode?: string; authUser?: string; authPassword?: string; allowIps?: string[] }): Promise<IngressRoute> {
     return api("/ingress", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
