@@ -8626,7 +8626,32 @@ function memberInfoHTML(n: NetInfo, r: PeersResp, canManage: boolean, selfRole: 
       ${vm.fqdn ? memberInfoCopyRow("域名", vm.fqdn, "data-copy-dns", vm.dnsUrl) : ""}
       ${hubRole}
     </div>
+    ${memberInfoRoleSection(n, vm, selfRole, nd)}
     ${memberInfoActionsHTML(n, vm)}
+  </div>`;
+}
+
+function memberInfoRoleSection(n: NetInfo, vm: MemberView, selfRole: string, nd: NetNode): string {
+  const role = String(vm.isSelf ? selfRole : (nd.role || "member")).trim().toLowerCase();
+  const canAssign = selfRole === "owner" && !vm.isSelf && !nd.isHub && role !== "owner";
+  if (!canAssign) {
+    if (nd.isHub) return "";
+    return `<div class="member-info-section">
+      <div class="member-info-section-title">角色权限</div>
+      <div class="member-info-row"><span class="member-info-label">网络角色</span><span class="member-info-value">${esc(roleLabel(role))}</span></div>
+    </div>`;
+  }
+  const ownerDisabled = !nd.deviceId || nd.deviceId.startsWith("wg-");
+  return `<div class="member-info-section">
+    <div class="member-info-section-title">角色权限</div>
+    <div class="member-info-row">
+      <span class="member-info-label">网络角色</span>
+      <select class="role-select" data-member-role="${esc(nd.id)}" data-cur="${esc(role)}" data-nid="${esc(n.networkId)}">
+        <option value="member" ${role === "member" ? "selected" : ""}>成员</option>
+        <option value="admin" ${role === "admin" ? "selected" : ""}>管理员</option>
+        <option value="owner" ${role === "owner" ? "selected" : ""} ${ownerDisabled ? "disabled" : ""}>创建者（转交所有权）</option>
+      </select>
+    </div>
   </div>`;
 }
 
@@ -8733,6 +8758,39 @@ function bindMemberInfoActions(body: HTMLElement, nid: string, nodeId: string): 
       const removed = await kickMemberFromUI(nid, nodeId, kick.dataset.hub === "1", kick);
       if (removed) closeModal();
       return;
+    }
+  });
+  body.addEventListener("change", async (e) => {
+    const sel = (e.target as HTMLElement).closest<HTMLSelectElement>("[data-member-role]");
+    if (!sel) return;
+    const newRole = sel.value;
+    const oldRole = sel.dataset.cur || "member";
+    if (newRole === oldRole) return;
+    const targetNid = sel.dataset.nid || nid;
+    const targetNode = sel.dataset.memberRole || nodeId;
+    if (!backend.setRole) {
+      sel.value = oldRole;
+      toast("当前平台不支持修改角色", "err");
+      return;
+    }
+    const msg = newRole === "owner"
+      ? "转交网络所有权给该成员？原创建者将变为普通成员。"
+      : `将该成员设为「${roleLabel(newRole)}」？`;
+    if (!(await confirmDialog("修改角色", msg, true))) {
+      sel.value = oldRole;
+      return;
+    }
+    sel.disabled = true;
+    try {
+      const r = await ctlOrClean(targetNid, "修改角色", () => backend.setRole!({ nid: targetNid, nodeId: targetNode, role: newRole }));
+      if (r === null) { sel.disabled = false; sel.value = oldRole; return; }
+      toast("角色已更新");
+      closeModal();
+      await refresh();
+    } catch (err) {
+      toast(String(err), "err");
+      sel.disabled = false;
+      sel.value = oldRole;
     }
   });
 }
