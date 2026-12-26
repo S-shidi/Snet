@@ -1,4 +1,4 @@
-# v1.7.0
+# v1.6.2
 
 ### 文件互传
 
@@ -26,9 +26,9 @@
 
 ### 配套与升级
 
-- 配套版本：`shared/v1.7.0`、客户端 `v1.7.0`、服务端 `server/v1.7.0`。
+- 配套版本：`shared/v1.6.2`、客户端 `v1.6.2`、服务端 `server/v1.6.2`。
 - 客户端发布：Android APK、macOS DMG、Windows 安装包/Setup ZIP/便携包、Linux/macOS 二进制、玩客云 overlay 与校验文件。
-- Docker 镜像：`snet-client:v1.7.0`（GHCR 与 ACR，同步 `latest`）。
-- 服务端镜像：`snet-snetserv:v1.7.0`、`snet-relay:v1.7.0`、`snet-edge:v1.7.0`、`snet-admin-server:v1.7.0`（GHCR 与 ACR，同步 `latest`）。
+- Docker 镜像：`snet-client:v1.6.2`（GHCR 与 ACR，同步 `latest`）。
+- 服务端镜像：`snet-snetserv:v1.6.2`、`snet-relay:v1.6.2`、`snet-edge:v1.6.2`、`snet-admin-server:v1.6.2`（GHCR 与 ACR，同步 `latest`）。
 
-<!-- release-notes-v1.7.0 -->
+<!-- release-notes-v1.6.2 -->
