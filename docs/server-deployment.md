@@ -21,7 +21,7 @@ sudo ./deploy-prod/server/install-cell.sh --domain snet.example.com --email you@
 ```
 
 脚本自动完成：探测公网 IP；拉取 `snet-{snetserv,relay,edge}` 镜像（默认 GHCR、
-`latest`；可用 `--version v1.6.0` 固定；可加 `--registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet`
+`latest`；可用 `--version v1.6.0` 固定；可加 `--registry ACR_REGISTRY`
 切换阿里云 ACR 镜像）；创建 `/opt/stacks/snet/{compose.yaml,.env,data}`；
 随机生成 `SNET_RELAY_SECRET`、`SNET_INTERNAL_ADMIN_TOKEN`、`SNET_EDGE_TOKEN`（`.env`
 权限 `0600`，不打印密钥）；校验 Compose 后拉取并启动；**证书缺失时自动用 certbot
@@ -40,9 +40,9 @@ standalone 签发**（要求域名 A 记录已指向本机、`80/tcp` 空闲）�
 | `snet-edge` | `ghcr.io/s-shidi/snet-edge:vX.Y.Z` | Go 内嵌 Caddy 的公网 ingress（80/443、TLS 入口） | `80/tcp`、`443/tcp` |
 
 > 镜像同时提供 GHCR（默认）与阿里云 ACR 两个可选源，tag 完全一致且公开可拉取：
-> `crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-{snetserv,relay,edge}:vX.Y.Z`。
-> 安装时加 `--registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet`，或在
-> `.env` 设置 `SNET_REGISTRY=crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet` 即可切换。
+> `ACR_REGISTRY/snet-{snetserv,relay,edge}:vX.Y.Z`。
+> 安装时加 `--registry ACR_REGISTRY`，或在
+> `.env` 设置 `SNET_REGISTRY=ACR_REGISTRY` 即可切换。
 
 ```text
 客户端 ──443/80──► snet-edge (Caddy) ──► snetserv:8090
@@ -221,7 +221,7 @@ docker logs --tail 30 snet-turn
 
 ## 故障排查
 
-- 镜像拉取失败：确认能访问 `ghcr.io` 或阿里云 ACR（`crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com`）；两种公开镜像均无需登录。
+- 镜像拉取失败：确认能访问 `ghcr.io` 或阿里云 ACR（`ACR_REGISTRY`）；两种公开镜像均无需登录。
 - `docker compose config` 报缺少变量：补齐 `.env` 中的必填项。
 - `certbot` 申请失败：确认 80/tcp 可从公网访问、域名 A 记录已生效。
 - 域名拼写错误或无解析：确认 A 记录指向服务器公网 IP；例如只存在 `servere.example.com` 而实际使用 `server.example.com` 时，客户端无法连接且证书申请失败。

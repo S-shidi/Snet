@@ -1999,7 +1999,7 @@ services:
   snet:
     # 默认 GHCR；国内可改用阿里云 ACR 镜像（同 tag）：
     image: ghcr.io/s-shidi/snet-client:latest
-    # image: crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-client:latest
+    # image: ACR_REGISTRY/snet-client:latest
     container_name: snetd
     restart: unless-stopped
     network_mode: host
@@ -2058,12 +2058,12 @@ services:
                 <button type="button" class="copy-btn" data-copy><span data-zh="复制" data-en="Copy">复制</span></button>
                 <pre><code>git clone https://github.com/S-shidi/Snet.git
 cd Snet
-# 默认 GHCR；国内可追加：--registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet
+# 默认 GHCR；国内可追加：--registry ACR_REGISTRY
 sudo ./deploy-prod/server/install-cell.sh \
   --domain snet.example.com \
   --email you@example.com</code></pre>
               </div>
-              <p class="deploy-note" data-zh="镜像默认来自 GHCR；使用 --registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet 可切换到阿里云 ACR 镜像（同版本 tag，公开拉取）。" data-en="Images default to GHCR; add --registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet to switch to the Aliyun ACR mirror (same tags, public pull).">镜像默认来自 GHCR；使用 --registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet 可切换到阿里云 ACR 镜像（同版本 tag，公开拉取）。</p>
+              <p class="deploy-note" data-zh="镜像默认来自 GHCR；使用 --registry ACR_REGISTRY 可切换到阿里云 ACR 镜像（同版本 tag，公开拉取）。" data-en="Images default to GHCR; add --registry ACR_REGISTRY to switch to the Aliyun ACR mirror (same tags, public pull).">镜像默认来自 GHCR；使用 --registry ACR_REGISTRY 可切换到阿里云 ACR 镜像（同版本 tag，公开拉取）。</p>
               <div class="deploy-links">
                 <a class="btn btn--primary" href="help.html#selfhost">
                   <span data-zh="查看部署步骤" data-en="Deployment guide">查看部署步骤</span>

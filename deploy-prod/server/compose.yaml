@@ -8,7 +8,7 @@
 #
 # 其余端口、URL、Hub、证书路径都会自动推导。带“高级”注释的变量一般不用改。
 # 仅使用私有管理台（admin-server）时才需要 SNET_INTERNAL_ADMIN_TOKEN。
-# 镜像默认 GHCR；可设置 SNET_REGISTRY=crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet
+# 镜像默认 GHCR；可设置 SNET_REGISTRY=ACR_REGISTRY
 # 切换为阿里云 ACR 镜像（同版本 tag，公开可拉取）。
 # ---------------------------------------------------------------------------
 name: ${SNET_CELL_NAME:-snet}

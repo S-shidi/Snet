@@ -42,14 +42,14 @@ sudo modprobe tun
 | 镜像源 | 镜像地址 | 说明 |
 |---|---|---|
 | GHCR（默认） | `ghcr.io/s-shidi/snet-client:vX.Y.Z` | GitHub Container Registry |
-| 阿里云 ACR（可选） | `crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-client:vX.Y.Z` | 阿里云容器镜像服务公开源，国内拉取更稳 |
+| 阿里云 ACR（可选） | `ACR_REGISTRY/snet-client:vX.Y.Z` | 阿里云容器镜像服务公开源，国内拉取更稳 |
 
 ```bash
 # GHCR（默认）
 export SNET_IMAGE=ghcr.io/s-shidi/snet-client:v1.7.0
 
 # 或阿里云 ACR（同版本 tag）
-export SNET_IMAGE=crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-client:v1.7.0
+export SNET_IMAGE=ACR_REGISTRY/snet-client:v1.7.0
 
 docker pull "$SNET_IMAGE"
 ```
@@ -185,7 +185,7 @@ cd /opt/snet
 services:
   snet:
     # 默认 GHCR；国内可改为阿里云镜像（同 tag）：
-    # image: crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-client:v1.7.0
+    # image: ACR_REGISTRY/snet-client:v1.7.0
     image: ${SNET_IMAGE:-ghcr.io/s-shidi/snet-client:v1.7.0}
     container_name: snetd
     restart: unless-stopped
@@ -204,7 +204,7 @@ services:
 # 默认 GHCR
 SNET_IMAGE=ghcr.io/s-shidi/snet-client:v1.7.0
 # 或阿里云 ACR
-# SNET_IMAGE=crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-client:v1.7.0
+# SNET_IMAGE=ACR_REGISTRY/snet-client:v1.7.0
 ```
 
 启动：
@@ -267,7 +267,7 @@ http://<服务器IP>:8081
 # GHCR（默认）
 export SNET_IMAGE=ghcr.io/s-shidi/snet-client:v1.7.0
 # 或阿里云镜像：
-# export SNET_IMAGE=crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-client:v1.7.0
+# export SNET_IMAGE=ACR_REGISTRY/snet-client:v1.7.0
 docker pull "$SNET_IMAGE"
 docker rm -f snetd
 docker run -d \
@@ -302,7 +302,7 @@ docker exec snetd /usr/local/bin/snetd -version
 # GHCR（默认）
 IMAGE=ghcr.io/s-shidi/snet-client:v1.7.0
 # 或阿里云镜像：
-# IMAGE=crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-client:v1.7.0
+# IMAGE=ACR_REGISTRY/snet-client:v1.7.0
 docker pull "$IMAGE"
 docker save "$IMAGE" | gzip -1 > snet-client-v1.3.0.tar.gz
 scp snet-client-v1.3.0.tar.gz root@<目标机器IP>:/tmp/

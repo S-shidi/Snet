@@ -518,13 +518,13 @@ dist/hardware/wankecloud/Snet-v&lt;version&gt;-wankecloud-s805.burn.img(.xz)</co
             <button type="button" class="copy-btn" data-copy><span>Copy</span></button>
             <pre><code>git clone https://github.com/S-shidi/Snet.git
 cd Snet
-# Default GHCR; in China add: --registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet
+# Default GHCR; in China add: --registry ACR_REGISTRY
 sudo ./deploy-prod/server/install-cell.sh \
   --domain snet.example.com \
   --email you@example.com</code></pre>
           </div>
-          <p class="muted">The Docker client image is also available on GHCR and Aliyun ACR: use crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-client:latest (same tags as GHCR, public pull).</p>
-          <p class="muted">The three server images (snet-snetserv / snet-relay / snet-edge) are also on Aliyun ACR: append --registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet to the install command (same tags as GHCR, public pull).</p>
+          <p class="muted">The Docker client image is also available on GHCR and Aliyun ACR: use ACR_REGISTRY/snet-client:latest (same tags as GHCR, public pull).</p>
+          <p class="muted">The three server images (snet-snetserv / snet-relay / snet-edge) are also on Aliyun ACR: append --registry ACR_REGISTRY to the install command (same tags as GHCR, public pull).</p>
           <div class="diagram">
             <div class="diagram__title">One Cell · run / back up / upgrade as a unit</div>
             <div class="diagram__row">
@@ -540,7 +540,7 @@ sudo ./deploy-prod/server/install-cell.sh \
             <div class="adv__body">
               <p class="muted">Backup: stop the server before copying /opt/stacks/&lt;name&gt;/data/snet.db, then start it again. Upgrade: change the image tag in .env → docker compose pull → up -d; roll back to the previous tag/digest and restore the database backup if needed.</p>
               <p class="muted">Cloud NAT note: on EIP/NAT hosts Compose runs TURN with an internal listener plus public address mapping and gives the server a domain network alias so snet-edge can reach the local API; if cloud firewall ports such as 8090 are not opened, public /healthz will time out — allow the required TCP/UDP ports first.</p>
-              <p class="muted">Security: keep .env at 0600; never expose 8094/8096; each Cell has its own keys; rotate relay secrets with SNET_RELAY_SECRET and keep the old one in SNET_RELAY_SECRET_OLD until the 1h ticket TTL expires.</p>
+              <p class="muted">Security: keep .env at 0600; never expose 8094/8096; each Cell has its own keys; rotate the relay secret in the deployment config and keep the previous value in the old-secret field until the 1h ticket TTL expires (see the server deployment guide for exact variable names).</p>
             </div>
           </details>
           <details class="adv">

@@ -3,7 +3,7 @@ services:
     # Combined image: snetd + nginx + shared/web, supervised by supervisord.
     # Pin a release with SNET_IMAGE=ghcr.io/s-shidi/snet-client:vX.Y.Z
     # Optional Aliyun ACR mirror (same tags, public pull):
-    #   SNET_IMAGE=crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-client:vX.Y.Z
+    #   SNET_IMAGE=ACR_REGISTRY/snet-client:vX.Y.Z
     image: ${SNET_IMAGE:-ghcr.io/s-shidi/snet-client:latest}
     container_name: snetd
     restart: unless-stopped

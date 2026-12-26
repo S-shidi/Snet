@@ -435,7 +435,7 @@ services:
   snet:
     # Default GHCR; in China you can switch to the Aliyun ACR mirror (same tag):
     image: ghcr.io/s-shidi/snet-client:latest
-    # image: crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-client:latest
+    # image: ACR_REGISTRY/snet-client:latest
     container_name: snetd
     restart: unless-stopped
     network_mode: host
@@ -492,12 +492,12 @@ services:
                 <button type="button" class="copy-btn" data-copy><span>Copy</span></button>
                 <pre><code>git clone https://github.com/S-shidi/Snet.git
 cd Snet
-# Default GHCR; in China add: --registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet
+# Default GHCR; in China add: --registry ACR_REGISTRY
 sudo ./deploy-prod/server/install-cell.sh \
   --domain snet.example.com \
   --email you@example.com</code></pre>
               </div>
-              <p class="deploy-note">Images default to GHCR; add --registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet to switch to the Aliyun ACR mirror (same tags, public pull).</p>
+              <p class="deploy-note">Images default to GHCR; add --registry ACR_REGISTRY to switch to the Aliyun ACR mirror (same tags, public pull).</p>
               <div class="deploy-links">
                 <a class="btn btn--primary" href="help.html#selfhost">
                   <span>Deployment guide</span>

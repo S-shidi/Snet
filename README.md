@@ -118,13 +118,13 @@ ghcr.io/s-shidi/snet-client:latest
 也可选阿里云 ACR 镜像（公开拉取，tag 与 GHCR 完全一致，国内访问更稳）：
 
 ```text
-crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-client:latest
+ACR_REGISTRY/snet-client:latest
 ```
 
 在 `compose.yaml` 中改 `image:`，或设置 `SNET_IMAGE` 即可切换，例如：
 
 ```bash
-export SNET_IMAGE=crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-client:v1.7.0
+export SNET_IMAGE=ACR_REGISTRY/snet-client:v1.7.0
 ```
 
 镜像 tag 统一为 `vX.Y.Z`（与 Git tag 相同，带 `v` 前缀），`latest` 跟随最新稳定版。生产环境建议固定版本，例如 `ghcr.io/s-shidi/snet-client:v1.7.0` 或阿里云同 tag 地址。自 `v1.2.4` 起不再提供无 `v` 前缀的镜像 tag，旧 compose 里的 `snet-client:1.2.3` 需改为 `snet-client:v1.7.0`。
@@ -159,13 +159,13 @@ sudo ./deploy-prod/server/install-cell.sh \
   --email you@example.com
 ```
 
-普通用户只需要提供域名和邮箱。脚本自动完成：探测公网 IP；拉取 `snet-{snetserv,relay,edge}` 镜像（默认 GHCR、`latest`；可加 `--registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet` 改用阿里云 ACR 镜像）；创建 `/opt/stacks/snet/{compose.yaml,.env,data}`；生成密钥和创建验证码；自动推导 API/Hub/Relay/证书路径；校验 Compose 后启动；证书缺失时自动签发并安装续期 hook。
+普通用户只需要提供域名和邮箱。脚本自动完成：探测公网 IP；拉取 `snet-{snetserv,relay,edge}` 镜像（默认 GHCR、`latest`；可加 `--registry ACR_REGISTRY` 改用阿里云 ACR 镜像）；创建 `/opt/stacks/snet/{compose.yaml,.env,data}`；生成密钥和创建验证码；自动推导 API/Hub/Relay/证书路径；校验 Compose 后启动；证书缺失时自动签发并安装续期 hook。
 
 > 已有外部 Caddy / Nginx 时可跳过 `snet-edge`：编辑生成的 `compose.yaml`，删除 `edge` 服务以及 `server` 服务里的 `80:80` / `443:443` 端口映射，执行 `docker compose up -d server relay`，再由外部代理把域名转发到 `127.0.0.1:8090`（`snetserv` 自带 TLS）。
 
 `.env` 默认只保留域名、名称、密钥和创建策略；端口、URL、Hub、证书路径、ingress/限流全部走默认值。需要固定版本时加 `--version v1.6.0`。
 
-常用选项：`--name`（默认 `snet`）、`--version`、`--email`、`--registry`（镜像源前缀，默认 `ghcr.io/s-shidi`，可选阿里云 `crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet`）、`--public-create`、`--create-code`、`--no-start`、`--force`。完整说明见 [协调服务端部署](docs/server-deployment.md)。
+常用选项：`--name`（默认 `snet`）、`--version`、`--email`、`--registry`（镜像源前缀，默认 `ghcr.io/s-shidi`，可选阿里云 `ACR_REGISTRY`）、`--public-create`、`--create-code`、`--no-start`、`--force`。完整说明见 [协调服务端部署](docs/server-deployment.md)。
 
 **验证部署**：
 

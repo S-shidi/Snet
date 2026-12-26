@@ -55,7 +55,7 @@ Options:
   --name NAME                  Cell/project name (default: snet)
   --version VERSION            Image tag version (default: latest; pin e.g. v1.7.0)
   --registry PREFIX            Image registry prefix (default: ghcr.io/s-shidi;
-                               optional Aliyun ACR: crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet)
+                               optional Aliyun ACR: ACR_REGISTRY)
   --email EMAIL                Let's Encrypt account email (auto-issued when cert missing)
   --image-snetserv IMAGE       Full snetserv image reference (default: <REGISTRY>/snet-snetserv:vVERSION)
   --image-relay IMAGE          Full relay image reference (default: <REGISTRY>/snet-relay:vVERSION)

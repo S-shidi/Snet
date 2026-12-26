@@ -23,7 +23,7 @@ sudo ./deploy-prod/server/install-cell.sh --domain snet.example.com --email you@
 
 - `--domain`：你的域名（把 `snet.example.com` 替换成真实域名）。
 - `--email`：Let's Encrypt 账号邮箱（可选；省略则用无邮箱方式注册）。
-- `--registry`：镜像仓库前缀（可选；默认 `ghcr.io/s-shidi`，可用阿里云 ACR `crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet`）。
+- `--registry`：镜像仓库前缀（可选；默认 `ghcr.io/s-shidi`，可用阿里云 ACR `ACR_REGISTRY`）。
 
 脚本自动完成：探测公网 IP；拉取镜像（默认 `latest`）；创建
 `/opt/stacks/snet/{compose.yaml,.env,data}`；生成密钥和创建验证码；自动推导
@@ -38,9 +38,9 @@ API/Hub/Relay/证书路径；校验 Compose 后启动；证书缺失时自动签
 
 | 组件 | GHCR | 阿里云 ACR |
 |---|---|---|
-| `snetserv` | `ghcr.io/s-shidi/snet-snetserv:vX.Y.Z` | `crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-snetserv:vX.Y.Z` |
-| `relay` | `ghcr.io/s-shidi/snet-relay:vX.Y.Z` | `crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-relay:vX.Y.Z` |
-| `snet-edge` | `ghcr.io/s-shidi/snet-edge:vX.Y.Z` | `crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet/snet-edge:vX.Y.Z` |
+| `snetserv` | `ghcr.io/s-shidi/snet-snetserv:vX.Y.Z` | `ACR_REGISTRY/snet-snetserv:vX.Y.Z` |
+| `relay` | `ghcr.io/s-shidi/snet-relay:vX.Y.Z` | `ACR_REGISTRY/snet-relay:vX.Y.Z` |
+| `snet-edge` | `ghcr.io/s-shidi/snet-edge:vX.Y.Z` | `ACR_REGISTRY/snet-edge:vX.Y.Z` |
 
 使用阿里云镜像只需在安装时加 `--registry`：
 
@@ -48,10 +48,10 @@ API/Hub/Relay/证书路径；校验 Compose 后启动；证书缺失时自动签
 sudo ./deploy-prod/server/install-cell.sh \
   --domain snet.example.com \
   --email you@example.com \
-  --registry crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet
+  --registry ACR_REGISTRY
 ```
 
-手动部署时在 `.env` 设置 `SNET_REGISTRY=crpi-0ro5v5xbjp4autp9.cn-hangzhou.personal.cr.aliyuncs.com/snet` 即可；不设置时保持 GHCR 默认。
+手动部署时在 `.env` 设置 `SNET_REGISTRY=ACR_REGISTRY` 即可；不设置时保持 GHCR 默认。
 
 ## 手动部署（可选）
 
