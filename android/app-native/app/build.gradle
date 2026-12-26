@@ -13,7 +13,7 @@ android {
         applicationId 'com.snet.android'
         minSdk 26
         targetSdk 34
-        versionCode 45
+        versionCode 46
         versionName snetVersionName
         ndk {
             // The Go AAR is arm64-only; keep WebRTC's other ABI libs out of

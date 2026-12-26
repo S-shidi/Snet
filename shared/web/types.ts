@@ -172,6 +172,23 @@ export type DaemonStatus = {
   /** One-shot message when a joined network was removed server-side. */
   notice?: { seq?: number; text?: string };
 };
+export type AuditEvent = {
+  time: number;
+  action: string;
+  networkId?: string;
+  networkName?: string;
+  nodeId?: string;
+  deviceId?: string;
+  deviceName?: string;
+  actor?: string;
+  actorType?: string;
+  actorRole?: string;
+  remoteIp?: string;
+  result?: string;
+  detail?: string;
+  requestId?: string;
+};
+
 export type NetInfoDetail = {
   id?: string;
   networkId?: string;
@@ -455,6 +472,10 @@ export interface Backend {
   deleteNet(nid: string): Promise<void>;
   /** Get network info (owner detail) */
   netinfo(nid: string, fresh?: boolean): Promise<NetInfoDetail>;
+  /** Fetch the network audit log (owner/admin only). */
+  audit?(nid: string, params?: { limit?: number; before?: number; action?: string; actor?: string; result?: string }): Promise<AuditEvent[]>;
+  /** Export the network audit log as CSV or JSONL (owner/admin only). */
+  auditExport?(nid: string, format: "csv" | "jsonl", params?: { before?: number; action?: string; actor?: string; result?: string }): Promise<string>;
   /** Get peers for a network */
   peers(nid: string, fresh?: boolean): Promise<PeersResp>;
   /** List WireGuard gateway candidates (owner only) */

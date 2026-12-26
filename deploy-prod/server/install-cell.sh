@@ -53,7 +53,7 @@ Required:
 
 Options:
   --name NAME                  Cell/project name (default: snet)
-  --version VERSION            Image tag version (default: latest; pin e.g. v1.6.2)
+  --version VERSION            Image tag version (default: latest; pin e.g. v1.6.3)
   --registry PREFIX            Image registry prefix (default: ghcr.io/s-shidi;
                                optional Aliyun ACR: ACR_REGISTRY)
   --email EMAIL                Let's Encrypt account email (auto-issued when cert missing)

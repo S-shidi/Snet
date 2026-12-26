@@ -851,3 +851,29 @@ func (c *apiClient) UpdateNodePublicKeyByToken(nid, nodeID, token, publicKey str
 	body := protocol.UpdateNodePublicKeyReq{PublicKey: publicKey}
 	return c.do(http.MethodPost, path, token, body, nil)
 }
+
+// NetworkAudit returns the network audit log (owner/admin only).
+func (c *apiClient) NetworkAudit(nid, token string, q url.Values) ([]protocol.AuditEvent, error) {
+	var out []protocol.AuditEvent
+	path := "/api/v1/networks/" + nid + "/audit"
+	if enc := q.Encode(); enc != "" {
+		path += "?" + enc
+	}
+	err := c.do(http.MethodGet, path, token, nil, &out)
+	return out, err
+}
+
+// ExportNetworkAudit returns an audit export body (CSV or JSONL) and its
+// content type. Owner/admin only.
+func (c *apiClient) ExportNetworkAudit(nid, token, format string, q url.Values) (string, string, error) {
+	if q == nil {
+		q = url.Values{}
+	}
+	q.Set("format", format)
+	path := "/api/v1/networks/" + nid + "/audit/export?" + q.Encode()
+	body, hdr, err := c.doText(http.MethodGet, path, token, nil)
+	if err != nil {
+		return "", "", err
+	}
+	return body, hdr.Get("Content-Type"), nil
+}

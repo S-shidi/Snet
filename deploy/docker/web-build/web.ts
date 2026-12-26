@@ -1,7 +1,7 @@
 /* ── Web adapter: fetch HTTP → shared UI ────────────────────────
  * Thin adapter: provides Backend + auth flow, delegates UI to shared/ui.ts.
  */
-import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq, NetworkCreationPolicy, NetworkService, ServiceProbeTarget, ServiceProbeResp, ScreenShareStateResp, ScreenShareStartResp, ScreenShareICEResp, ScreenShareJoinResp, ScreenShareEvent, ScreenShareSignalReq, ScreenShareRequest, ScreenShareRequestsResp, FileTransfer, FileTransferListResp, FileTransferStateResp, FileTransferConfig, NotificationSettings, NotificationItem, NotificationEvent, NotificationSnapshot } from "../../../shared/web/types.js";
+import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq, NetworkCreationPolicy, NetworkService, ServiceProbeTarget, ServiceProbeResp, ScreenShareStateResp, ScreenShareStartResp, ScreenShareICEResp, ScreenShareJoinResp, ScreenShareEvent, ScreenShareSignalReq, ScreenShareRequest, ScreenShareRequestsResp, FileTransfer, FileTransferListResp, FileTransferStateResp, FileTransferConfig, NotificationSettings, NotificationItem, NotificationEvent, NotificationSnapshot, AuditEvent } from "../../../shared/web/types.js";
 import { init, showFirstRunGate } from "../../../shared/web/ui.js";
 import { LEGAL_VERSION, writeLocalLegalAcceptance, clearLocalLegalAcceptance } from "../../../shared/web/legal.js";
 import { initI18n } from "../../../shared/web/i18n.js";
@@ -218,6 +218,28 @@ const backend: Backend = {
   async deleteNet(nid: string): Promise<void> { await api("/delete", jsonPost("/delete", { nid })); },
 
   async netinfo(nid: string, fresh?: boolean): Promise<NetInfoDetail> { return api("/netinfo?nid=" + encodeURIComponent(nid) + (fresh ? "&fresh=1" : "")); },
+  async audit(nid: string, params?: { limit?: number; before?: number; action?: string; actor?: string; result?: string }): Promise<AuditEvent[]> {
+    const q = new URLSearchParams({ nid });
+    if (params?.limit) q.set("limit", String(params.limit));
+    if (params?.before) q.set("before", String(params.before));
+    if (params?.action) q.set("action", params.action);
+    if (params?.actor) q.set("actor", params.actor);
+    if (params?.result) q.set("result", params.result);
+    return api("/audit?" + q.toString());
+  },
+  async auditExport(nid: string, format: "csv" | "jsonl", params?: { before?: number; action?: string; actor?: string; result?: string }): Promise<string> {
+    const q = new URLSearchParams({ nid, format });
+    if (params?.before) q.set("before", String(params.before));
+    if (params?.action) q.set("action", params.action);
+    if (params?.actor) q.set("actor", params.actor);
+    if (params?.result) q.set("result", params.result);
+    const headers: Record<string, string> = {};
+    if (authToken) headers["Authorization"] = "Bearer " + authToken;
+    const res = await abortableFetch(NS + "/audit/export?" + q.toString(), { headers }, 15000);
+    const text = await res.text();
+    if (!res.ok) throw new Error("HTTP " + res.status + (text ? " " + text : ""));
+    return text;
+  },
   async peers(nid: string, fresh?: boolean): Promise<PeersResp> { return api("/peers?nid=" + encodeURIComponent(nid) + (fresh ? "&fresh=1" : "")); },
 
   async gateways(nid: string): Promise<GatewayInfo[]> {

@@ -13,6 +13,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1679,6 +1680,51 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 			return
 		}
 		writeCtlJSON(w, 200, info)
+	})
+
+	mux.HandleFunc("GET /ctl/audit", func(w http.ResponseWriter, r *http.Request) {
+		nid := r.URL.Query().Get("nid")
+		q := url.Values{}
+		for _, key := range []string{"limit", "before", "action", "actor", "result"} {
+			if v := r.URL.Query().Get(key); v != "" {
+				q.Set(key, v)
+			}
+		}
+		entries, err := d.AuditLog(r.Context(), nid, q)
+		if err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		writeCtlJSON(w, 200, entries)
+	})
+
+	mux.HandleFunc("GET /ctl/audit/export", func(w http.ResponseWriter, r *http.Request) {
+		nid := r.URL.Query().Get("nid")
+		format := r.URL.Query().Get("format")
+		if format == "" {
+			format = "jsonl"
+		}
+		q := url.Values{}
+		for _, key := range []string{"before", "action", "actor", "result"} {
+			if v := r.URL.Query().Get(key); v != "" {
+				q.Set(key, v)
+			}
+		}
+		body, ct, err := d.ExportAudit(r.Context(), nid, format, q)
+		if err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		if ct == "" {
+			if format == "csv" {
+				ct = "text/csv; charset=utf-8"
+			} else {
+				ct = "application/x-ndjson; charset=utf-8"
+			}
+		}
+		w.Header().Set("Content-Type", ct)
+		w.Header().Set("Content-Disposition", `attachment; filename="snet-audit-`+nid+`.`+format+`"`)
+		_, _ = w.Write([]byte(body))
 	})
 
 	mux.HandleFunc("GET /ctl/peers", func(w http.ResponseWriter, r *http.Request) {

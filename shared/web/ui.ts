@@ -4,7 +4,7 @@
  * Platform adapters (Desktop/Web/Android) provide a Backend implementation
  * and call init() to wire everything up.
  */
-import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo, type WireGuardExport, type NetInfoDetail, type PeersResp, type CreateResp, type JoinResp, type PeerDirect, type NetInfo, type NetNode, type RelayRoute, type IngressRoute, type CreateIngressReq, type NetworkCreationPolicy, type NetworkService, type ICEServer, type ScreenShareInfo, type ScreenShareEvent, type ScreenShareRequest, type ScreenShareRequestsResp, type FileTransfer, type FileTransferListResp, type FileTransferConfig, type NotificationSettings, type NotificationItem, type NotificationEvent, type NotificationSnapshot } from "./types.js";
+import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo, type WireGuardExport, type NetInfoDetail, type PeersResp, type CreateResp, type JoinResp, type PeerDirect, type NetInfo, type NetNode, type RelayRoute, type IngressRoute, type CreateIngressReq, type NetworkCreationPolicy, type NetworkService, type ICEServer, type ScreenShareInfo, type ScreenShareEvent, type ScreenShareRequest, type ScreenShareRequestsResp, type FileTransfer, type FileTransferListResp, type FileTransferConfig, type NotificationSettings, type NotificationItem, type NotificationEvent, type NotificationSnapshot, type AuditEvent } from "./types.js";
 import { $, esc, SPIN, fmtBytes, onlineCount, toast, copyText, renderQR, loadQR, openModal, closeModal, confirmDialog, initTabs, displayDeviceID, registerDismissHandler, dismissTransientUI } from "./utils.js";
 import { domainRouteCheck, routeCheck, subnetCheck, subnetWidgetHTML, subnetWidgetInit } from "./subnet.js";
 import { getLocalePreference, setLocale } from "./i18n.js";
@@ -1939,6 +1939,87 @@ async function ctlOrClean<T>(nid: string, label: string, fn: () => Promise<T>): 
 }
 
 /* ── Network settings modal ───────────────────────────────────── */
+function auditActionLabel(action: string): string {
+  const map: Record<string, string> = {
+    "network.create": "创建网络",
+    "network.join": "加入网络",
+    "network.approve": "批准加入",
+    "network.deny": "拒绝加入",
+    "network.kick": "移除成员",
+    "network.role": "调整角色",
+    "network.transfer": "移交网络",
+    "network.delete": "删除网络",
+    "network.settings": "修改网络设置",
+    "network.leave": "退出网络",
+    "network.claim": "认领网络",
+    "ingress.create": "创建公网访问",
+    "ingress.update": "修改公网访问",
+    "ingress.delete": "删除公网访问",
+    "ingress.allow": "修改公网访问授权",
+    "hub.enable": "启用中继HUB",
+    "network.audit.export": "导出审计日志",
+  };
+  return map[action] || action || "-";
+}
+
+function downloadAuditText(nid: string, format: "csv" | "jsonl", text: string) {
+  const blob = new Blob([text], { type: format === "csv" ? "text/csv;charset=utf-8" : "application/x-ndjson;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `snet-audit-${nid}.${format}`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function openAuditModal(nid: string) {
+  if (!backend.audit) {
+    toast("当前客户端不支持审计日志", "err");
+    return;
+  }
+  openModal({
+    title: "操作审计",
+    wide: true,
+    body: `<div id="audit-modal-body"><p class="hint">正在加载审计日志…</p></div>`,
+    footer: `<button data-close class="btn ghost">关闭</button><button id="audit-export-csv" class="btn">导出 CSV</button><button id="audit-export-jsonl" class="btn">导出 JSONL</button>`,
+    onBody: (body) => {
+      const host = body.querySelector<HTMLElement>("#audit-modal-body")!;
+      const render = (entries: AuditEvent[]) => {
+        if (!entries.length) {
+          host.innerHTML = `<p class="hint">暂无审计记录</p>`;
+          return;
+        }
+        const rows = entries.map((e) => {
+          const time = e.time ? new Date(e.time * 1000).toLocaleString() : "-";
+          const target = e.deviceName || e.deviceId || e.nodeId || "-";
+          return `<tr><td class="mono" style="white-space:nowrap">${esc(time)}</td><td>${esc(auditActionLabel(e.action))}</td><td>${esc(e.actor || "device")}${e.actorRole ? ` / ${esc(e.actorRole)}` : ""}</td><td>${esc(target)}</td><td>${esc(e.result || "-")}</td><td>${esc(e.detail || "-")}</td></tr>`;
+        }).join("");
+        host.innerHTML = `<div class="tbl-wrap"><table><thead><tr><th>时间</th><th>操作</th><th>执行者</th><th>对象</th><th>结果</th><th>详情</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+      };
+      void backend.audit!(nid, { limit: 200 }).then(render).catch((err) => {
+        host.innerHTML = `<p class="hint">${esc(String(err).replace(/^Error:\s*/, ""))}</p>`;
+      });
+      const exportBtn = (format: "csv" | "jsonl") => {
+        const btn = body.querySelector<HTMLButtonElement>(format === "csv" ? "#audit-export-csv" : "#audit-export-jsonl");
+        if (!btn || !backend.auditExport) return;
+        btn.addEventListener("click", async () => {
+          btn.disabled = true;
+          try {
+            const text = await backend.auditExport!(nid, format);
+            downloadAuditText(nid, format, text);
+          } catch (err) {
+            toast(String(err), "err");
+          } finally {
+            btn.disabled = false;
+          }
+        });
+      };
+      exportBtn("csv");
+      exportBtn("jsonl");
+    },
+  });
+}
+
 async function openNetworkSettings(nid: string) {
   let detail: NetInfoDetail | undefined = ownerInfo[nid];
   if (!detail) {
@@ -2494,6 +2575,7 @@ async function showPending(nid: string) {
 function roleLabel(role: string): string {
   const r = String(role || "").trim().toLowerCase();
   if (r === "owner") return "创建者";
+  if (r === "admin") return "管理员";
   return "成员";
 }
 
@@ -2573,6 +2655,7 @@ async function showMembers(nid: string) {
         ? `<span class="pill role-${esc(role)}">${roleLabel(role)}</span>`
         : `<select data-role="${esc(nd.id)}" data-cur="${esc(role)}" class="role-select">
              <option value="member" ${role === "member" ? "selected" : ""}>成员</option>
+             <option value="admin" ${role === "admin" ? "selected" : ""}>管理员</option>
              <option value="owner" ${role === "owner" ? "selected" : ""}>创建者（转交所有权）</option>
            </select>`;
       const routeCell = nodeRouteCell(r.routes, nd.id);
@@ -5197,13 +5280,18 @@ function networkRole(n: NetInfo): string {
   // the fresh member-safe role first when available.
   const self = peerDetails[n.networkId]?.self;
   const liveRole = String(self?.role || "").trim().toLowerCase();
-  if (liveRole) return liveRole === "owner" ? "owner" : "member";
+  if (liveRole) return liveRole === "owner" || liveRole === "admin" ? liveRole : "member";
   if (n.owner) return "owner";
   const role = String(n.role || "member").trim().toLowerCase();
-  return role === "owner" ? "owner" : "member";
+  return role === "owner" || role === "admin" ? role : "member";
 }
 
 function canManageNetwork(n: NetInfo): boolean {
+  const r = networkRole(n);
+  return r === "owner" || r === "admin";
+}
+
+function isNetworkOwner(n: NetInfo): boolean {
   return networkRole(n) === "owner";
 }
 
@@ -9249,6 +9337,7 @@ function networkDetailHTML(n: NetInfo): string {
   const self = r?.self;
   const role = networkRole(n);
   const canManage = canManageNetwork(n);
+  const isOwner = role === "owner";
   const selfIp = n.ip || self?.ip || "-";
   const nat = n.relayPath?.natType || self?.natType || "unknown";
   // Members read live peer routes first: /peers is refreshed every 5s and
@@ -9284,15 +9373,16 @@ function networkDetailHTML(n: NetInfo): string {
     <button type="button" class="btn ghost sm detail-action-label" id="detail-more-btn" title="更多" aria-label="更多">${iconMore}<span>更多</span></button>
     <div class="detail-more-menu" id="detail-more-menu" ${detailMoreOpen ? "" : "hidden"}>
       <button type="button" data-detail-act="detail">${ICON_INFO}<span>网络详情</span></button>
-      ${canManage ? `<button type="button" data-detail-act="wg-export">${ICON_WG}<span>生成 WireGuard 配置</span></button>` : ""}
+      ${isOwner ? `<button type="button" data-detail-act="wg-export">${ICON_WG}<span>生成 WireGuard 配置</span></button>` : ""}
       ${canManage ? `<button type="button" data-detail-act="settings">${ICON_CONFIG}<span>编辑网络</span></button>` : ""}
-      ${canManage ? `<button type="button" data-detail-act="transfer">${ICON_TRANSFER}<span>移交网络</span></button>` : ""}
+      ${canManage ? `<button type="button" data-detail-act="audit">${ICON_INFO}<span>操作审计</span></button>` : ""}
+      ${isOwner ? `<button type="button" data-detail-act="transfer">${ICON_TRANSFER}<span>移交网络</span></button>` : ""}
       ${backend.fileTransfers ? `<button type="button" data-detail-act="file-transfer">${ICON_FILE_TRANSFER}<span>文件互传记录</span></button>` : ""}
       ${canManage ? detailFeatureRow("hub", "中继HUB", hubOn, ICON_HUB) : ""}
       ${canManage ? detailFeatureRow("dns", ".snet 域名", dnsOn, ICON_DNS) : ""}
       ${status?.lanNatSupported && backend.setLANNAT ? detailFeatureRow("lan-nat", "LAN NAT", !!n.lanNat, ICON_LAN, n.lanNatError) : ""}
       ${canManage ? "" : `<button type="button" data-detail-act="leave">${ICON_LEAVE}<span>退出网络</span></button>`}
-      ${canManage ? `<button type="button" class="danger" data-detail-act="delete">${ICON_DELETE}<span>删除网络</span></button>` : ""}
+      ${isOwner ? `<button type="button" class="danger" data-detail-act="delete">${ICON_DELETE}<span>删除网络</span></button>` : ""}
     </div>
   </div>`;
   return `<div class="net-detail-head">
@@ -9813,6 +9903,7 @@ function bindNetworkDetailEvents() {
         case "wg-export": await openWireGuardExportModal(nid); break;
         case "invite": await openInviteModal(nid); break;
         case "settings": await openNetworkSettings(nid); break;
+        case "audit": openAuditModal(nid); break;
         case "file-transfer": openFileTransferCenterModal(nid); break;
         case "hub": await openNetworkFeatureModal(nid, "hub"); break;
         case "dns": await openNetworkFeatureModal(nid, "dns"); break;
