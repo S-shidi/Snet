@@ -9,9 +9,19 @@ on:
         description: "Release tag to mirror (e.g. v1.4.6)"
         required: true
         type: string
+  workflow_call:
+    inputs:
+      tag:
+        description: "Release tag to mirror (e.g. v1.4.6)"
+        required: true
+        type: string
 
 permissions:
   contents: read
+
+concurrency:
+  group: mirror-release-${{ inputs.tag || github.event.release.tag_name }}
+  cancel-in-progress: false
 
 jobs:
   mirror:
@@ -19,7 +29,7 @@ jobs:
     timeout-minutes: 20
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
     steps:
       - uses: actions/checkout@v4
 
@@ -27,15 +37,29 @@ jobs:
         run: |
           set -euo pipefail
           echo "tag=$TAG"
+          info=$(gh release view "$TAG" --repo "${{ github.repository }}" --json isDraft,isPrerelease 2>/dev/null || true)
+          if [ -z "$info" ]; then
+            echo "::error::release $TAG does not exist"
+            exit 1
+          fi
+          if [ "$(printf '%s' "$info" | python3 -c 'import json,sys; print(str(json.load(sys.stdin).get("isDraft", False)).lower())')" = "true" ]; then
+            echo "::error::release $TAG is still a draft; publish it before mirroring stable assets"
+            exit 1
+          fi
+          ready=0
           for i in $(seq 1 20); do
             names=$(gh release view "$TAG" --repo "${{ github.repository }}" --json assets -q '.assets[].name' 2>/dev/null || true)
             if echo "$names" | grep -q -- '-mac.dmg' \
                && echo "$names" | grep -q 'Snet-Setup-v' \
                && echo "$names" | grep -q -- '-android.apk'; then
-              echo "all assets ready:"; echo "$names"; break
+              echo "all assets ready:"; echo "$names"; ready=1; break
             fi
             echo "waiting for assets ($i/20)..."; sleep 30
           done
+          if [ "$ready" != "1" ]; then
+            echo "::error::release $TAG is missing stable mirror assets (macOS DMG / Windows Setup / Android APK)"
+            exit 1
+          fi
 
       - name: Download release assets
         run: |
@@ -99,3 +123,39 @@ jobs:
           ossutil cp dist/SHA256SUMS "$B/SHA256SUMS" -f $OPT --meta "Content-Type:text/plain#Cache-Control:no-cache"
           ossutil cp dist/version.json "$B/version.json" -f $OPT --meta "Content-Type:application/json#Cache-Control:no-cache"
           echo "Mirrored $TAG -> $B"
+
+      - name: Verify stable manifest
+        env:
+          DL_BUCKET: ${{ vars.DL_BUCKET }}
+          OSS_ENDPOINT: ${{ vars.OSS_ENDPOINT }}
+        run: |
+          set -euo pipefail
+          ENDPOINT="${OSS_ENDPOINT#https://}"; ENDPOINT="${ENDPOINT#http://}"; ENDPOINT="${ENDPOINT%/}"
+          if [ -z "$ENDPOINT" ] || [ -z "$DL_BUCKET" ]; then
+            echo "::error::OSS_ENDPOINT or DL_BUCKET repository variable is not set"
+            exit 1
+          fi
+          urls=(
+            "https://dl.snet.ink/stable/version.json"
+            "https://${DL_BUCKET}.${ENDPOINT}/stable/version.json"
+          )
+          for url in "${urls[@]}"; do
+            ok=0
+            for i in $(seq 1 12); do
+              body=$(curl -fsSL --max-time 15 "$url" 2>/dev/null || true)
+              if [ -n "$body" ] && printf '%s' "$body" | python3 -c 'import json,sys; d=json.load(sys.stdin); files=d.get("files") or {}; sys.exit(0 if d.get("tag") == sys.argv[1] and all(k in files for k in ("macOS","Windows","Android")) else 1)' "$TAG"; then
+                echo "verified $url -> $TAG"
+                ok=1
+                break
+              fi
+              echo "waiting for $url to serve $TAG ($i/12)..."
+              sleep 5
+            done
+            if [ "$ok" != "1" ]; then
+              echo "::error::$url did not serve stable manifest for $TAG"
+              exit 1
+            fi
+          done
+          echo "### Stable mirror updated" >> "$GITHUB_STEP_SUMMARY"
+          echo "Tag: $TAG" >> "$GITHUB_STEP_SUMMARY"
+          echo "Verified: dl.snet.ink + OSS direct" >> "$GITHUB_STEP_SUMMARY"

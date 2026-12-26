@@ -65,10 +65,11 @@ jobs:
           path: dist/hardware/wankecloud/*
           retention-days: 14
 
-      - name: Upload firmware to release
+      - name: Upload firmware to release (draft)
         if: ${{ github.ref_type == 'tag' }}
         uses: softprops/action-gh-release@v2
         with:
+          draft: true
           files: |
             dist/hardware/wankecloud/Snet-v*-wankecloud-s805.burn.img.xz
             dist/hardware/wankecloud/Snet-v*-wankecloud-overlay.tar.gz

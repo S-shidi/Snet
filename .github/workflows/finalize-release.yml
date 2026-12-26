@@ -1,0 +1,185 @@
+name: Finalize stable release
+
+on:
+  workflow_run:
+    workflows:
+      - Build Windows App
+      - Build Android App
+      - Build macOS App
+      - Build WankeCloud firmware
+      - Release client image
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Stable release tag to finalize (e.g. v1.6.3)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: finalize-release-${{ github.event.workflow_run.head_sha || github.event.inputs.tag }}
+  cancel-in-progress: true
+
+jobs:
+  finalize:
+    if: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.workflow_run.head_branch, 'v') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve stable release tag
+        id: resolve
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git fetch --force --tags origin
+          tag=""
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            tag="${{ inputs.tag }}"
+          else
+            sha="${{ github.event.workflow_run.head_sha }}"
+            tag=$(git tag --points-at "$sha" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1 || true)
+          fi
+          if [ -z "$tag" ] || ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            echo "version=" >> "$GITHUB_OUTPUT"
+            echo "sha=" >> "$GITHUB_OUTPUT"
+            echo "::notice::No stable release tag associated with this run; nothing to finalize."
+            exit 0
+          fi
+          sha=$(git rev-list -n1 "refs/tags/$tag")
+          version="${tag#v}"
+          have=$(git show "refs/tags/$tag:VERSION" | tr -d '[:space:]')
+          if [ "$have" != "$version" ]; then
+            echo "::error::tag $tag does not match VERSION=$have"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Resolved stable release $tag at $sha"
+
+      - name: Wait for required platform workflows
+        if: steps.resolve.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.resolve.outputs.tag }}
+          SHA: ${{ steps.resolve.outputs.sha }}
+        run: |
+          set -euo pipefail
+          required='["Build Windows App","Build Android App","Build macOS App","Build WankeCloud firmware","Release client image"]'
+          deadline=$(( $(date +%s) + 35 * 60 ))
+          while true; do
+            runs=$(gh run list --repo "$GITHUB_REPOSITORY" --branch "$TAG" --limit 100 \
+              --json databaseId,workflowName,event,status,conclusion,headSha,url)
+            status_json=$(printf '%s' "$runs" | jq -c --arg sha "$SHA" --argjson required "$required" '
+              [ .[] | select(.event == "push" and .headSha == $sha) ]
+              | group_by(.workflowName)
+              | map({key: .[0].workflowName, value: (sort_by(.databaseId) | last)})
+              | from_entries
+              | . as $latest
+              | {
+                  missing: [$required[] | select($latest[.] == null)],
+                  pending: [$required[] | select($latest[.] != null and $latest[.].status != "completed")],
+                  failed:  [$required[] | select($latest[.] != null and $latest[.].status == "completed" and $latest[.].conclusion != "success")],
+                  details: [$required[] | select($latest[.] != null) | {name: ., status: $latest[.].status, conclusion: $latest[.].conclusion, id: $latest[.].databaseId, url: $latest[.].url}]
+                }
+            ')
+            failed=$(printf '%s' "$status_json" | jq -c '.failed')
+            pending=$(printf '%s' "$status_json" | jq -c '.pending')
+            missing=$(printf '%s' "$status_json" | jq -c '.missing')
+            if [ "$failed" != "[]" ]; then
+              echo "::error::required release workflow failed or was cancelled: $failed"
+              printf '%s\n' "$status_json" | jq -r '.details[] | "\(.name): \(.status) \(.conclusion) \(.url)"'
+              echo "Release remains draft. Rerun the failed workflow (macOS tags use macos-26-intel) and finalize again."
+              exit 1
+            fi
+            if [ "$pending" = "[]" ] && [ "$missing" = "[]" ]; then
+              echo "All required release workflows completed successfully:"
+              printf '%s\n' "$status_json" | jq -r '.details[] | "\(.name): \(.conclusion) \(.url)"'
+              break
+            fi
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "::error::timed out waiting for release workflows: pending=$pending missing=$missing"
+              printf '%s\n' "$status_json" | jq -r '.details[] | "\(.name): \(.status) \(.conclusion) \(.url)"'
+              exit 1
+            fi
+            echo "Waiting for release workflows: pending=$pending missing=$missing"
+            sleep 30
+          done
+
+      - name: Verify release assets
+        if: steps.resolve.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.resolve.outputs.tag }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          info=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets,isDraft,isPrerelease)
+          if [ "$(printf '%s' "$info" | jq -r '.isPrerelease')" = "true" ]; then
+            echo "::error::$TAG is marked as a prerelease; stable finalize only supports stable releases"
+            exit 1
+          fi
+          names=$(printf '%s' "$info" | jq -r '.assets[].name')
+          required=(
+            "Snet-v${VERSION}-mac.dmg"
+            "Snet-Setup-v${VERSION}.exe"
+            "Snet-v${VERSION}-win-Setup.zip"
+            "Snet-v${VERSION}-win-portable.zip"
+            "SHA256SUMS-windows-v${VERSION}.txt"
+            "Snet-v${VERSION}-android.apk"
+            "Snet-v${VERSION}-binaries.tar.gz"
+            "Snet-v${VERSION}-wankecloud-overlay.tar.gz"
+            "Snet-v${VERSION}-wankecloud-s805.burn.img.xz"
+            "SHA256SUMS-firmware-v${VERSION}.txt"
+          )
+          missing=()
+          for asset in "${required[@]}"; do
+            if ! printf '%s\n' "$names" | grep -Fxq "$asset"; then
+              missing+=("$asset")
+            fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::release $TAG is missing required assets: ${missing[*]}"
+            printf '%s\n' "$names"
+            echo "Release remains draft until all platform assets are uploaded."
+            exit 1
+          fi
+          echo "All required release assets are present for $TAG"
+
+      - name: Publish stable release
+        if: steps.resolve.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.resolve.outputs.tag }}
+        run: |
+          set -euo pipefail
+          draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft -q '.isDraft')
+          if [ "$draft" = "true" ]; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false
+            echo "Published draft release $TAG"
+          else
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease=false
+            echo "Release $TAG was already published"
+          fi
+
+  mirror:
+    needs: finalize
+    if: needs.finalize.outputs.tag != ''
+    uses: ./.github/workflows/mirror-downloads.yml
+    with:
+      tag: ${{ needs.finalize.outputs.tag }}
+    secrets: inherit

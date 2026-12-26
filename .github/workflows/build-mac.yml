@@ -8,7 +8,7 @@ on:
         required: false
         default: ""
       runner:
-        description: "Optional runner label override (default macos-latest)"
+        description: "Optional runner override (default macos-26-intel for stable tags, macos-latest otherwise)"
         required: false
         default: ""
   push:
@@ -20,7 +20,8 @@ on:
 jobs:
   build-mac:
     if: ${{ !(github.ref_type == 'tag' && contains(github.ref_name, '-')) }}
-    runs-on: ${{ github.event.inputs.runner || 'macos-latest' }}
+    runs-on: ${{ github.event.inputs.runner || (github.ref_type == 'tag' && 'macos-26-intel' || 'macos-latest') }}
+    timeout-minutes: 45
     permissions:
       contents: write
     steps:
@@ -289,10 +290,12 @@ jobs:
             desktop-mac-v3/build/icon-preview/appicon-1024.png
           retention-days: 7
 
-      - name: Publish GitHub Release
+      - name: Publish GitHub Release (draft)
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          draft: true
+          fail_on_unmatched_files: true
           files: |
             desktop-mac-v3/build/Snet-v*.dmg
           generate_release_notes: true
