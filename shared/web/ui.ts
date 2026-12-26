@@ -930,6 +930,7 @@ async function bootApp(): Promise<void> {
     window.setInterval(() => { if (!document.hidden) refreshFileTransfers(); }, 1500);
     startBackgroundRefresh(true);
     void checkForUpdatesOnce();
+    flushPendingInviteDeepLink();
   })().finally(() => {
     bootPromise = null;
   });
@@ -3905,13 +3906,16 @@ function joinErrorMessage(err: unknown, server = ""): string {
       case "429": return "请求太频繁，请稍后再试";
     }
   }
+  if (/\b502\b/.test(msg) || /snetd unavailable|bad gateway/i.test(msg)) {
+    return "本地后台服务暂时不可用，请稍后重试";
+  }
   if (/timeout|deadline|unreachable|connection refused|network is unreachable|i\/o timeout/i.test(msg)) {
     return `服务端 ${server || "SnetServ"} 不可达，请检查网络或服务器状态`;
   }
   return msg || "加入失败，请稍后重试";
 }
 
-function openJoinModal() {
+function openJoinModal(initialLink = "", autoJoin = false) {
   const s = loadSettings();
   openModal({
     title: "加入网络",
@@ -3935,6 +3939,7 @@ function openJoinModal() {
       // The join button only makes sense with a link in the field.
       const syncSubmit = () => { submit.disabled = !linkInput.value.trim(); };
       linkInput.addEventListener("input", syncSubmit);
+      if (initialLink) linkInput.value = initialLink;
       syncSubmit();
 
       // People copy the invite link right before pasting it, so offer the
@@ -4020,8 +4025,33 @@ function openJoinModal() {
           syncSubmit();
         }
       });
+      if (initialLink && autoJoin) {
+        window.setTimeout(() => {
+          if (submit.isConnected && !submit.disabled) submit.click();
+        }, 150);
+      }
     },
   });
+}
+
+let pendingInviteDeepLink = "";
+
+function openInviteDeepLink(link: unknown): boolean {
+  const value = String(link || "").trim();
+  if (!/^snet:\/\/join\?/i.test(value)) return false;
+  if (!appReady) {
+    pendingInviteDeepLink = value;
+    return true;
+  }
+  openJoinModal(value, true);
+  return true;
+}
+
+function flushPendingInviteDeepLink(): void {
+  if (!pendingInviteDeepLink || !appReady) return;
+  const link = pendingInviteDeepLink;
+  pendingInviteDeepLink = "";
+  openJoinModal(link, true);
 }
 
 /* ── App settings modal ───────────────────────────────────────── */
@@ -4508,6 +4538,7 @@ function installNotificationOpenBridge(): void {
     open((ev as CustomEvent).detail);
   });
   (globalThis as any).snetOpenNotification = open;
+  (globalThis as any).snetOpenInvite = (link: unknown) => openInviteDeepLink(link);
   const wailsRuntime = (globalThis as unknown as { wails?: { Events?: { On?: (name: string, cb: (ev: unknown) => void) => void } } }).wails;
   if (wailsRuntime?.Events && typeof wailsRuntime.Events.On === "function") {
     try { wailsRuntime.Events.On("snet-notification-open", (ev: unknown) => open(ev)); } catch { /* ignore */ }
@@ -10334,7 +10365,7 @@ function bindEvents() {
     openSettingsModal();
   });
   $("#empty-create")?.addEventListener("click", openCreateModal);
-  $("#empty-join")?.addEventListener("click", openJoinModal);
+  $("#empty-join")?.addEventListener("click", () => openJoinModal());
   bindNetworkTabDrag();
   $("#network-tabs")?.addEventListener("click", (e) => {
     if (Date.now() < suppressNetworkTabClickUntil) return;
@@ -10352,7 +10383,7 @@ function bindEvents() {
     if (tab?.dataset.nid) void openNetworkDetail(tab.dataset.nid);
   });
   $("#btn-create")?.addEventListener("click", openCreateModal);
-  $("#btn-join")?.addEventListener("click", openJoinModal);
+  $("#btn-join")?.addEventListener("click", () => openJoinModal());
   $("#btn-refresh")?.addEventListener("click", async () => { await refresh(true); toast("已刷新"); });
   $("#btn-leave-all")?.addEventListener("click", async () => {
     try {

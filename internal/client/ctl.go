@@ -242,7 +242,10 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 	// These values are tuned for local control API usage (no network latency).
 	const (
 		readTimeout  = 10 * time.Second // Time to read request headers/body
-		writeTimeout = 10 * time.Second // Time to write response
+		// Remote coordination calls (join/create/check-update) can take up to
+		// the API client's 30s timeout; a shorter local write timeout makes the
+		// Android reverse proxy surface a misleading HTTP 502.
+		writeTimeout = 45 * time.Second // Time to write response
 		idleTimeout  = 60 * time.Second // Time to keep idle connections alive
 	)
 

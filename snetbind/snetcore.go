@@ -133,7 +133,10 @@ func Start(configDir string, tunFD int32, ctlPort int32) string {
 	}
 	reverse := httputil.NewSingleHostReverseProxy(target)
 	reverse.ErrorHandler = func(w http.ResponseWriter, r *http.Request, e error) {
-		http.Error(w, "snetd unavailable: "+e.Error(), http.StatusBadGateway)
+		log.Printf("android ctl proxy %s %s: %v", r.Method, r.URL.Path, e)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadGateway)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "本地 snetd 暂时不可用，请重试: " + e.Error()})
 	}
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

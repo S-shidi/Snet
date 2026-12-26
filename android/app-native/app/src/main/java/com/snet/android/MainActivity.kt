@@ -61,6 +61,9 @@ class MainActivity : AppCompatActivity() {
     private var pendingNotificationPayload: String = ""
     private var notificationDeliverAttempts = 0
     private val notificationDeliveryRunnable = Runnable { deliverPendingNotification() }
+    private var pendingInviteLink: String = ""
+    private var inviteDeliverAttempts = 0
+    private val inviteDeliveryRunnable = Runnable { deliverPendingInvite() }
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private val fileChooserLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val cb = fileChooserCallback
@@ -158,6 +161,7 @@ class MainActivity : AppCompatActivity() {
         webView = findViewById(R.id.webview)
         configureWebView()
         captureNotificationIntent(intent)
+        captureDeepLinkIntent(intent)
         // Load the local shell first. Starting the Go control plane can take a
         // few seconds on a cold device; waiting for it here left the WebView
         // black until SnetCore.start() returned. The shell retries its status
@@ -303,6 +307,7 @@ class MainActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 scheduleNotificationDelivery()
+                scheduleInviteDelivery()
             }
         }
 
@@ -826,7 +831,41 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         if (intent != null) setIntent(intent)
         captureNotificationIntent(intent)
+        captureDeepLinkIntent(intent)
         scheduleNotificationDelivery()
+        scheduleInviteDelivery()
+    }
+
+    private fun captureDeepLinkIntent(intent: Intent?) {
+        if (intent == null || intent.action != Intent.ACTION_VIEW) return
+        val data = intent.data ?: return
+        if (!data.scheme.equals("snet", ignoreCase = true)) return
+        if (!data.host.equals("join", ignoreCase = true)) return
+        pendingInviteLink = data.toString()
+        inviteDeliverAttempts = 0
+        intent.data = null
+    }
+
+    private fun scheduleInviteDelivery() {
+        if (pendingInviteLink.isEmpty()) return
+        mainHandler.removeCallbacks(inviteDeliveryRunnable)
+        mainHandler.postDelayed(inviteDeliveryRunnable, 200)
+    }
+
+    private fun deliverPendingInvite() {
+        val link = pendingInviteLink
+        if (link.isEmpty() || !::webView.isInitialized || isFinishing || isDestroyed) return
+        val script = "(function(){try{if(typeof window.snetOpenInvite==='function'){" +
+            "window.snetOpenInvite(" + JSONObject.quote(link) + ");return 'ok';}}catch(e){}return 'wait';})()"
+        webView.evaluateJavascript(script) { result ->
+            if (result != null && result.contains("ok")) {
+                if (pendingInviteLink == link) pendingInviteLink = ""
+            } else if (inviteDeliverAttempts < 60) {
+                inviteDeliverAttempts++
+                mainHandler.removeCallbacks(inviteDeliveryRunnable)
+                mainHandler.postDelayed(inviteDeliveryRunnable, 200)
+            }
+        }
     }
 
     private fun captureNotificationIntent(intent: Intent?) {
@@ -873,6 +912,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         SnetVpnService.setActivityForeground(true, this)
         scheduleNotificationDelivery()
+        scheduleInviteDelivery()
         ScreenShareService.setEventListener { payload ->
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
@@ -913,6 +953,7 @@ class MainActivity : AppCompatActivity() {
         ScreenShareService.setEventListener(null)
         mainHandler.removeCallbacks(restartVpnRunnable)
         mainHandler.removeCallbacks(notificationDeliveryRunnable)
+        mainHandler.removeCallbacks(inviteDeliveryRunnable)
         webView.destroy()
         super.onDestroy()
     }
