@@ -2222,12 +2222,43 @@ func (d *Daemon) SyncNetworks() error {
 				continue
 			}
 			seen[nid] = struct{}{}
-			detail.SnetServURL = result.server
+			targetServer := result.server
+			if canonical := normalizeServer(strings.TrimSpace(detail.SnetServURL)); canonical != "" {
+				targetServer = canonical
+			}
+			detail.SnetServURL = targetServer
+			if targetServer != result.server {
+				if d.cfg.RecoveryTokens != nil {
+					for key, token := range d.cfg.RecoveryTokens {
+						if normalizeServer(key) != result.server {
+							continue
+						}
+						if token != "" && d.cfg.RecoveryTokens[targetServer] == "" {
+							d.cfg.RecoveryTokens[targetServer] = token
+						}
+						delete(d.cfg.RecoveryTokens, key)
+						updated = true
+					}
+				}
+				if result.server == constants.DefaultServer && d.cfg.RecoveryToken != "" {
+					if d.cfg.RecoveryTokens == nil {
+						d.cfg.RecoveryTokens = make(map[string]string)
+					}
+					if d.cfg.RecoveryTokens[targetServer] == "" {
+						d.cfg.RecoveryTokens[targetServer] = d.cfg.RecoveryToken
+					}
+					updated = true
+				}
+			}
 
 			if existing := d.cfg.Networks[nid]; existing != nil {
-				if existing.SnetServURL == "" {
-					existing.SnetServURL = result.server
+				if normalizeServer(existing.SnetServURL) != targetServer {
+					existing.SnetServURL = targetServer
+					existing.SnetServIP = ""
 					updated = true
+					if d.serverState != nil {
+						delete(d.serverState, nid)
+					}
 				}
 				if detail.SnetServID != "" && existing.SnetServID != detail.SnetServID {
 					existing.SnetServID = detail.SnetServID
@@ -2287,7 +2318,7 @@ func (d *Daemon) SyncNetworks() error {
 				Active:        active,
 				Owner:         detail.Owner,
 				JoinedAt:      time.Now().UTC().Format(time.RFC3339),
-				SnetServURL:   result.server,
+				SnetServURL:   targetServer,
 				SnetServID:    detail.SnetServID,
 				PlanID:        detail.PlanID,
 				PlanName:      detail.PlanName,

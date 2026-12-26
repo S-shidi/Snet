@@ -116,6 +116,63 @@ func TestSyncNetworksRemovesOnlyAbsentFromSuccessfulFetch(t *testing.T) {
 	}
 }
 
+func TestSyncNetworksMigratesCanonicalServerURL(t *testing.T) {
+	const newServer = "https://new-coordinator.example:8443"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/networks") {
+			json.NewEncoder(w).Encode(protocol.DeviceNetworksResp{Networks: []protocol.DeviceNetworkDetail{{
+				Network: protocol.Network{
+					ID:          "N1",
+					Name:        "local",
+					Subnet:      "10.1.0.0/24",
+					SnetServURL: newServer,
+				},
+				NodeID: "NODE1",
+				IP:     "10.1.0.1",
+			}}})
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	local := map[string]*NetworkCfg{
+		"N1": {
+			Name:        "local",
+			NodeID:      "NODE1",
+			Token:       "old-token",
+			Subnet:      "10.1.0.0/24",
+			SnetServURL: srv.URL,
+			SnetServIP:  "10.0.0.9",
+		},
+	}
+	d := newSyncTestDaemon(local, srv.URL, "recovery-token")
+	defer d.Close()
+	if err := d.SyncNetworks(); err != nil {
+		t.Fatal(err)
+	}
+	d.mu.Lock()
+	nc := d.cfg.Networks["N1"]
+	token := d.cfg.RecoveryTokens[newServer]
+	_, oldTokenExists := d.cfg.RecoveryTokens[srv.URL]
+	d.mu.Unlock()
+	if nc == nil {
+		t.Fatal("network disappeared during server URL migration")
+	}
+	if nc.SnetServURL != newServer {
+		t.Fatalf("SnetServURL = %q, want %q", nc.SnetServURL, newServer)
+	}
+	if nc.SnetServIP != "" {
+		t.Fatalf("SnetServIP = %q, want cleared after server migration", nc.SnetServIP)
+	}
+	if token != "recovery-token" {
+		t.Fatalf("RecoveryTokens[%q] = %q, want migrated token", newServer, token)
+	}
+	if oldTokenExists {
+		t.Fatalf("old recovery token key %q was not removed", srv.URL)
+	}
+}
+
 func TestSyncNetworksKnownNetworkKeepsToken(t *testing.T) {
 	var gotKnown string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
