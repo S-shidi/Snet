@@ -3296,6 +3296,7 @@ async function openIngressModal(nid: string) {
             <select id="ingress-auth-mode" class="form-control">
               <option value="none">不启用</option>
               <option value="basic">基础认证（用户名/密码）</option>
+              <option value="pin">访问码登录（PIN）</option>
             </select>
           </div>
           <div class="form-field ingress-field-target" id="ingress-auth-user-field" hidden>
@@ -3305,6 +3306,10 @@ async function openIngressModal(nid: string) {
           <div class="form-field ingress-field-port" id="ingress-auth-pass-field" hidden>
             <label for="ingress-auth-pass">认证密码</label>
             <input id="ingress-auth-pass" class="form-control" type="password" placeholder="至少 8 位；编辑时留空保持不变" autocomplete="new-password" />
+          </div>
+          <div class="form-field ingress-field-port" id="ingress-auth-pin-field" hidden>
+            <label for="ingress-auth-pin">访问码 PIN</label>
+            <input id="ingress-auth-pin" class="form-control" type="password" inputmode="numeric" maxlength="8" placeholder="6–8 位数字；编辑时留空保持不变" autocomplete="new-password" />
           </div>
         </div>
         <div class="form-field" id="ingress-auth-ip-field">
@@ -3373,13 +3378,16 @@ async function openIngressModal(nid: string) {
       const authMode = root.querySelector<HTMLSelectElement>("#ingress-auth-mode")!;
       const authUser = root.querySelector<HTMLInputElement>("#ingress-auth-user")!;
       const authPass = root.querySelector<HTMLInputElement>("#ingress-auth-pass")!;
+      const authPin = root.querySelector<HTMLInputElement>("#ingress-auth-pin")!;
       const allowIps = root.querySelector<HTMLTextAreaElement>("#ingress-allow-ips")!;
       const authUserField = root.querySelector<HTMLElement>("#ingress-auth-user-field")!;
       const authPassField = root.querySelector<HTMLElement>("#ingress-auth-pass-field")!;
+      const authPinField = root.querySelector<HTMLElement>("#ingress-auth-pin-field")!;
       const toggleIngressAuthFields = () => {
-        const on = authMode.value === "basic";
-        authUserField.hidden = !on;
-        authPassField.hidden = !on;
+        const onBasic = authMode.value === "basic";
+        authUserField.hidden = !onBasic;
+        authPassField.hidden = !onBasic;
+        authPinField.hidden = authMode.value !== "pin";
       };
       authMode.addEventListener("change", toggleIngressAuthFields);
       toggleIngressAuthFields();
@@ -3405,10 +3413,12 @@ async function openIngressModal(nid: string) {
           const authMode = root.querySelector<HTMLSelectElement>("#ingress-auth-mode")!;
           const authUser = root.querySelector<HTMLInputElement>("#ingress-auth-user")!;
           const authPass = root.querySelector<HTMLInputElement>("#ingress-auth-pass")!;
+          const authPin = root.querySelector<HTMLInputElement>("#ingress-auth-pin")!;
           const allowIps = root.querySelector<HTMLTextAreaElement>("#ingress-allow-ips")!;
-          authMode.value = route.authMode === "basic" ? "basic" : "none";
+          authMode.value = route.authMode === "basic" ? "basic" : route.authMode === "pin" ? "pin" : "none";
           authUser.value = route.authUser || "";
           authPass.value = "";
+          authPin.value = "";
           allowIps.value = (route.allowIps || []).join("\n");
           toggleIngressAuthFields();
           if (add) add.textContent = "更新映射";
@@ -3428,12 +3438,15 @@ async function openIngressModal(nid: string) {
         if (authMode.value === "basic" && !editingId && !authPass.value) {
           msg.className = "msg err"; msg.textContent = "开启基础认证需要设置密码"; return;
         }
+        if (authMode.value === "pin" && !editingId && !authPin.value) {
+          msg.className = "msg err"; msg.textContent = "开启访问码登录需要设置 PIN"; return;
+        }
         add.disabled = true;
         msg.className = "msg"; msg.textContent = editingId ? "更新中…" : "添加中…";
         try {
           const authPayload = {
             authMode: authMode.value, authUser: authUser.value.trim(), authPassword: authPass.value,
-            allowIps: allowIPs(),
+            authPin: authPin.value, allowIps: allowIPs(),
           };
           if (editingId) {
             await backend.updateIngress!({

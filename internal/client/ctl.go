@@ -790,6 +790,7 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 			AuthMode     string   `json:"authMode"`
 			AuthUser     string   `json:"authUser"`
 			AuthPassword string   `json:"authPassword"`
+			AuthPin      string   `json:"authPin"`
 			AllowIPs     []string `json:"allowIps"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -798,7 +799,7 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		}
 		route, err := d.CreateIngress(req.Nid, protocol.CreateIngressReq{
 			TargetNodeID: req.TargetNodeID, Domain: req.Domain, Scheme: req.Scheme, Port: req.Port,
-			AuthMode: req.AuthMode, AuthUser: req.AuthUser, AuthPassword: req.AuthPassword, AllowIPs: req.AllowIPs,
+			AuthMode: req.AuthMode, AuthUser: req.AuthUser, AuthPassword: req.AuthPassword, AuthPin: req.AuthPin, AllowIPs: req.AllowIPs,
 		})
 		if err != nil {
 			writeCtlErr(w, 500, err)
@@ -819,6 +820,7 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 			AuthMode     string   `json:"authMode"`
 			AuthUser     string   `json:"authUser"`
 			AuthPassword string   `json:"authPassword"`
+			AuthPin      string   `json:"authPin"`
 			AllowIPs     []string `json:"allowIps"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -827,7 +829,7 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		}
 		route, err := d.UpdateIngress(req.Nid, req.RouteID, req.TargetNodeID, protocol.UpdateIngressReq{
 			Domain: req.Domain, Scheme: req.Scheme, Port: req.Port, Enabled: req.Enabled,
-			AuthMode: req.AuthMode, AuthUser: req.AuthUser, AuthPassword: req.AuthPassword, AllowIPs: req.AllowIPs,
+			AuthMode: req.AuthMode, AuthUser: req.AuthUser, AuthPassword: req.AuthPassword, AuthPin: req.AuthPin, AllowIPs: req.AllowIPs,
 		})
 		if err != nil {
 			writeCtlErr(w, 500, err)

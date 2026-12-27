@@ -17,6 +17,7 @@ type IngressRoute struct {
 	AuthMode  string   `json:"authMode,omitempty"`
 	AuthUser  string   `json:"authUser,omitempty"`
 	AuthHash  string   `json:"authHash,omitempty"` // persisted + edge only; never returned by API
+	PinHash   string   `json:"pinHash,omitempty"`  // persisted + edge only; never returned by API
 	AllowIPs  []string `json:"allowIps,omitempty"`
 	CreatedAt int64    `json:"createdAt"`
 	UpdatedAt int64    `json:"updatedAt"`
@@ -30,6 +31,7 @@ type CreateIngressReq struct {
 	AuthMode     string   `json:"authMode,omitempty"`
 	AuthUser     string   `json:"authUser,omitempty"`
 	AuthPassword string   `json:"authPassword,omitempty"`
+	AuthPin      string   `json:"authPin,omitempty"`
 	AllowIPs     []string `json:"allowIps,omitempty"`
 }
 
@@ -42,6 +44,7 @@ type UpdateIngressReq struct {
 	AuthMode     string   `json:"authMode,omitempty"`
 	AuthUser     string   `json:"authUser,omitempty"`
 	AuthPassword string   `json:"authPassword,omitempty"`
+	AuthPin      string   `json:"authPin,omitempty"`
 	AllowIPs     []string `json:"allowIps,omitempty"`
 }
 
@@ -60,6 +63,7 @@ type IngressEdgeRoute struct {
 	AuthMode string   `json:"authMode,omitempty"`
 	AuthUser string   `json:"authUser,omitempty"`
 	AuthHash string   `json:"authHash,omitempty"`
+	PinHash  string   `json:"pinHash,omitempty"`
 	AllowIPs []string `json:"allowIps,omitempty"`
 }
 
