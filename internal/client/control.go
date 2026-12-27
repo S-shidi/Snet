@@ -481,35 +481,39 @@ func (c *apiClient) CreateIngress(nid, token string, req protocol.CreateIngressR
 }
 
 type updateIngressReq struct {
-	TargetNodeID string   `json:"targetNodeId,omitempty"`
-	Domain       string   `json:"domain,omitempty"`
-	Scheme       string   `json:"scheme,omitempty"`
-	Port         int      `json:"port,omitempty"`
-	Enabled      *bool    `json:"enabled,omitempty"`
-	AuthMode     string   `json:"authMode,omitempty"`
-	AuthUser     string   `json:"authUser,omitempty"`
-	AuthPassword string   `json:"authPassword,omitempty"`
-	AuthPin      string   `json:"authPin,omitempty"`
-	AllowIPs     []string `json:"allowIps,omitempty"`
-	AllowMethods []string `json:"allowMethods,omitempty"`
-	DenyPaths    []string `json:"denyPaths,omitempty"`
+	TargetNodeID  string   `json:"targetNodeId,omitempty"`
+	Domain        string   `json:"domain,omitempty"`
+	Scheme        string   `json:"scheme,omitempty"`
+	Port          int      `json:"port,omitempty"`
+	Enabled       *bool    `json:"enabled,omitempty"`
+	AuthMode      string   `json:"authMode,omitempty"`
+	AuthUser      string   `json:"authUser,omitempty"`
+	AuthPassword  string   `json:"authPassword,omitempty"`
+	AuthPin       string   `json:"authPin,omitempty"`
+	AllowIPs      []string `json:"allowIps,omitempty"`
+	AllowMethods  []string `json:"allowMethods,omitempty"`
+	DenyPaths     []string `json:"denyPaths,omitempty"`
+	AllowedUsers  []string `json:"allowedUsers,omitempty"`
+	AllowedGroups []string `json:"allowedGroups,omitempty"`
 }
 
 func (c *apiClient) UpdateIngress(nid, token, routeID, targetNodeID string, req protocol.UpdateIngressReq) (protocol.IngressRoute, error) {
 	var out protocol.IngressRoute
 	err := c.do(http.MethodPatch, "/api/v1/networks/"+nid+"/ingress/"+routeID, token, updateIngressReq{
-		TargetNodeID: targetNodeID,
-		Domain:       req.Domain,
-		Scheme:       req.Scheme,
-		Port:         req.Port,
-		Enabled:      req.Enabled,
-		AuthMode:     req.AuthMode,
-		AuthUser:     req.AuthUser,
-		AuthPassword: req.AuthPassword,
-		AuthPin:      req.AuthPin,
-		AllowIPs:     req.AllowIPs,
-		AllowMethods: req.AllowMethods,
-		DenyPaths:    req.DenyPaths,
+		TargetNodeID:  targetNodeID,
+		Domain:        req.Domain,
+		Scheme:        req.Scheme,
+		Port:          req.Port,
+		Enabled:       req.Enabled,
+		AuthMode:      req.AuthMode,
+		AuthUser:      req.AuthUser,
+		AuthPassword:  req.AuthPassword,
+		AuthPin:       req.AuthPin,
+		AllowIPs:      req.AllowIPs,
+		AllowMethods:  req.AllowMethods,
+		DenyPaths:     req.DenyPaths,
+		AllowedUsers:  req.AllowedUsers,
+		AllowedGroups: req.AllowedGroups,
 	}, &out)
 	return out, err
 }

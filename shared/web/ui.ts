@@ -1963,7 +1963,7 @@ async function openACLModal(nid: string) {
     const checks = groups.map((g) => `<label class="hint" style="margin-right:10px"><input type="checkbox" data-acl-member="${esc(n.id)}" value="${esc(g.id)}" ${(n as unknown as { groupIds?: string[] }).groupIds?.includes(g.id) ? "checked" : ""}/> ${esc(g.name)}</label>`).join("");
     return `<div class="settings-row"><div class="settings-row-main"><div class="settings-row-title">${esc(n.deviceName || displayDeviceID(n.deviceId) || n.id)} <span class="hint">${esc(n.ip)}</span></div><div class="settings-row-desc" style="margin-top:6px">${checks || '<span class="hint">请先创建分组</span>'}</div></div></div>`;
   }).join("") || '<p class="hint">暂无成员</p>';
-  const policyRows = (state.policies || []).map((p) => `<div class="settings-row"><div class="settings-row-main"><div class="settings-row-title"><label class="hint" style="margin-right:8px"><input type="checkbox" data-acl-policy-toggle="${esc(p.id)}" ${p.enabled ? "checked" : ""}/></label>${esc(p.name)} <span class="pill ${p.action === "deny" ? "err" : "ok"}">${p.action === "deny" ? "拒绝" : "允许"}</span></div><div class="settings-row-desc">${esc(p.sourceGroupIds.map(groupName).join(", "))} → ${esc(p.destinationGroupIds.map(groupName).join(", "))}</div></div><div class="settings-row-actions"><button type="button" class="btn danger ghost sm" data-acl-policy-del="${esc(p.id)}">删除</button></div></div>`).join("") || '<p class="hint">暂无策略</p>';
+  const policyRows = (state.policies || []).map((p) => `<div class="settings-row" data-acl-policy-row="${esc(p.id)}"><div class="settings-row-main"><div class="settings-row-title"><label class="hint" style="margin-right:8px"><input type="checkbox" data-acl-policy-toggle="${esc(p.id)}" ${p.enabled ? "checked" : ""}/></label>${esc(p.name)} <span class="pill ${p.action === "deny" ? "err" : "ok"}">${p.action === "deny" ? "拒绝" : "允许"}</span></div><div class="settings-row-desc">${esc(p.sourceGroupIds.map(groupName).join(", "))} → ${esc(p.destinationGroupIds.map(groupName).join(", "))}</div><div data-acl-policy-edit-form="${esc(p.id)}" hidden style="margin-top:8px"><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><input class="form-control" data-edit-name="${esc(p.id)}" value="${esc(p.name)}" style="max-width:150px"/><select class="form-control" data-edit-action="${esc(p.id)}" style="max-width:100px"><option value="allow" ${p.action === "allow" ? "selected" : ""}>允许</option><option value="deny" ${p.action === "deny" ? "selected" : ""}>拒绝</option></select><select class="form-control" data-edit-src="${esc(p.id)}" style="max-width:150px">${groupOptions(p.sourceGroupIds)}</select><span class="hint">→</span><select class="form-control" data-edit-dst="${esc(p.id)}" style="max-width:150px">${groupOptions(p.destinationGroupIds)}</select><button type="button" class="btn sm" data-acl-policy-save="${esc(p.id)}">保存</button><button type="button" class="btn ghost sm" data-acl-policy-cancel="${esc(p.id)}">取消</button></div></div></div><div class="settings-row-actions"><button type="button" class="btn ghost sm" data-acl-policy-edit="${esc(p.id)}">编辑</button><button type="button" class="btn danger ghost sm" data-acl-policy-del="${esc(p.id)}">删除</button></div></div>`).join("") || '<p class="hint">暂无策略</p>';
   openModal({
     title: "访问控制",
     wide: true,
@@ -1978,6 +1978,12 @@ async function openACLModal(nid: string) {
     <div class="settings-card" style="margin-top:14px"><div class="settings-group-head" style="padding:12px 16px 6px"><h3>成员分组</h3><span class="hint">点击勾选分配</span></div><div style="padding:0 16px 12px">${memberRows}</div></div>
     <div class="settings-card" style="margin-top:14px"><div class="settings-group-head" style="padding:12px 16px 6px"><h3>策略</h3></div>
       <div style="padding:0 16px 12px">${policyRows}</div>
+      <div class="settings-actions" style="padding:0 16px 8px;flex-wrap:wrap;gap:8px">
+        <span class="hint">预设：</span>
+        <button type="button" class="btn ghost sm" data-acl-preset="allow-all">允许全部互通</button>
+        <button type="button" class="btn ghost sm" data-acl-preset="deny-all">拒绝全部互通</button>
+        <button type="button" class="btn ghost sm" data-acl-preset="restricted">切换为受限模式</button>
+      </div>
       <div class="settings-actions" style="padding:0 16px 12px;flex-wrap:wrap;gap:8px">
         <input id="acl-policy-name" class="form-control" type="text" placeholder="策略名称" style="max-width:160px"/>
         <select id="acl-policy-action" class="form-control" style="max-width:110px"><option value="allow">允许</option><option value="deny">拒绝</option></select>
@@ -2019,6 +2025,36 @@ async function openACLModal(nid: string) {
         try { await backend.createACLPolicy!({ nid, name, action, sourceGroupIds: [src], destinationGroupIds: [dst], enabled: true }); toast("策略已添加"); await openACLModal(nid); }
         catch (err) { toast(String(err), "err"); }
       });
+      root.querySelectorAll<HTMLButtonElement>("[data-acl-policy-edit]").forEach((btn) => btn.addEventListener("click", () => {
+        const id = btn.dataset.aclPolicyEdit!;
+        const form = root.querySelector<HTMLElement>(`[data-acl-policy-edit-form="${CSS.escape(id)}"]`);
+        if (form) form.hidden = !form.hidden;
+      }));
+      root.querySelectorAll<HTMLButtonElement>("[data-acl-policy-cancel]").forEach((btn) => btn.addEventListener("click", () => {
+        const id = btn.dataset.aclPolicyCancel!;
+        const form = root.querySelector<HTMLElement>(`[data-acl-policy-edit-form="${CSS.escape(id)}"]`);
+        if (form) form.hidden = true;
+      }));
+      root.querySelectorAll<HTMLButtonElement>("[data-acl-policy-save]").forEach((btn) => btn.addEventListener("click", async () => {
+        const id = btn.dataset.aclPolicySave!;
+        const name = root.querySelector<HTMLInputElement>(`[data-edit-name="${CSS.escape(id)}"]`)!.value.trim();
+        const action = root.querySelector<HTMLSelectElement>(`[data-edit-action="${CSS.escape(id)}"]`)!.value;
+        const src = root.querySelector<HTMLSelectElement>(`[data-edit-src="${CSS.escape(id)}"]`)!.value;
+        const dst = root.querySelector<HTMLSelectElement>(`[data-edit-dst="${CSS.escape(id)}"]`)!.value;
+        if (!name) { toast("请输入策略名称", "err"); return; }
+        try { await backend.updateACLPolicy!({ nid, policyId: id, name, action, sourceGroupIds: [src], destinationGroupIds: [dst] }); toast("策略已更新"); await openACLModal(nid); }
+        catch (err) { toast(String(err), "err"); }
+      }));
+      root.querySelectorAll<HTMLButtonElement>("[data-acl-preset]").forEach((btn) => btn.addEventListener("click", async () => {
+        const preset = btn.dataset.aclPreset!;
+        try {
+          if (preset === "restricted") { await backend.setACLMode!({ nid, mode: "restricted" }); toast("已切换为受限模式"); await refresh(); await openACLModal(nid); return; }
+          const action = preset === "deny-all" ? "deny" : "allow";
+          const name = preset === "deny-all" ? "拒绝全部互通" : "允许全部互通";
+          await backend.createACLPolicy!({ nid, name, action, sourceGroupIds: ["all"], destinationGroupIds: ["all"], enabled: true });
+          toast("预设策略已添加"); await openACLModal(nid);
+        } catch (err) { toast(String(err), "err"); }
+      }));
       root.querySelectorAll<HTMLInputElement>("[data-acl-policy-toggle]").forEach((cb) => cb.addEventListener("change", async () => {
         try { await backend.updateACLPolicy!({ nid, policyId: cb.dataset.aclPolicyToggle!, enabled: cb.checked }); toast("策略状态已更新"); }
         catch (err) { toast(String(err), "err"); await openACLModal(nid); }
@@ -3301,6 +3337,7 @@ async function openIngressModal(nid: string) {
               <option value="none">不启用</option>
               <option value="basic">基础认证（用户名/密码）</option>
               <option value="pin">访问码登录（PIN）</option>
+              <option value="oidc">OIDC / SSO 登录</option>
             </select>
           </div>
           <div class="form-field ingress-field-target" id="ingress-auth-user-field" hidden>
@@ -3314,6 +3351,12 @@ async function openIngressModal(nid: string) {
           <div class="form-field ingress-field-port" id="ingress-auth-pin-field" hidden>
             <label for="ingress-auth-pin">访问码 PIN</label>
             <input id="ingress-auth-pin" class="form-control" type="password" inputmode="numeric" maxlength="8" placeholder="6–8 位数字；编辑时留空保持不变" autocomplete="new-password" />
+          </div>
+          <div class="form-field ingress-field-port" id="ingress-auth-oidc-field" hidden>
+            <label for="ingress-allowed-users">允许的用户名（optional，逗号/换行分隔；与分组任一匹配即可）</label>
+            <input id="ingress-allowed-users" class="form-control" type="text" placeholder="例如 alice@example.com,bob@example.com" autocomplete="off" spellcheck="false" />
+            <label for="ingress-allowed-groups" style="margin-top:8px">允许的组（optional，逗号/换行分隔）</label>
+            <input id="ingress-allowed-groups" class="form-control" type="text" placeholder="例如 snet-users,ops" autocomplete="off" spellcheck="false" />
           </div>
         </div>
         <div class="form-field" id="ingress-auth-ip-field">
@@ -3394,6 +3437,9 @@ async function openIngressModal(nid: string) {
       const allowIps = root.querySelector<HTMLTextAreaElement>("#ingress-allow-ips")!;
       const allowMethodsEl = root.querySelector<HTMLInputElement>("#ingress-allow-methods")!;
       const denyPathsEl = root.querySelector<HTMLInputElement>("#ingress-deny-paths")!;
+      const allowedUsersEl = root.querySelector<HTMLInputElement>("#ingress-allowed-users")!;
+      const allowedGroupsEl = root.querySelector<HTMLInputElement>("#ingress-allowed-groups")!;
+      const authOidcField = root.querySelector<HTMLElement>("#ingress-auth-oidc-field")!;
       const authUserField = root.querySelector<HTMLElement>("#ingress-auth-user-field")!;
       const authPassField = root.querySelector<HTMLElement>("#ingress-auth-pass-field")!;
       const authPinField = root.querySelector<HTMLElement>("#ingress-auth-pin-field")!;
@@ -3402,6 +3448,7 @@ async function openIngressModal(nid: string) {
         authUserField.hidden = !onBasic;
         authPassField.hidden = !onBasic;
         authPinField.hidden = authMode.value !== "pin";
+        authOidcField.hidden = authMode.value !== "oidc";
       };
       authMode.addEventListener("change", toggleIngressAuthFields);
       toggleIngressAuthFields();
@@ -3431,9 +3478,13 @@ async function openIngressModal(nid: string) {
           const allowIps = root.querySelector<HTMLTextAreaElement>("#ingress-allow-ips")!;
           const allowMethodsEl = root.querySelector<HTMLInputElement>("#ingress-allow-methods")!;
           const denyPathsEl = root.querySelector<HTMLInputElement>("#ingress-deny-paths")!;
+          const allowedUsersEl = root.querySelector<HTMLInputElement>("#ingress-allowed-users")!;
+          const allowedGroupsEl = root.querySelector<HTMLInputElement>("#ingress-allowed-groups")!;
           allowMethodsEl.value = (route.allowMethods || []).join(",");
           denyPathsEl.value = (route.denyPaths || []).join(",");
-          authMode.value = route.authMode === "basic" ? "basic" : route.authMode === "pin" ? "pin" : "none";
+          allowedUsersEl.value = (route.allowedUsers || []).join(",");
+          allowedGroupsEl.value = (route.allowedGroups || []).join(",");
+          authMode.value = route.authMode === "basic" ? "basic" : route.authMode === "pin" ? "pin" : route.authMode === "oidc" ? "oidc" : "none";
           authUser.value = route.authUser || "";
           authPass.value = "";
           authPin.value = "";
@@ -3467,6 +3518,8 @@ async function openIngressModal(nid: string) {
             authPin: authPin.value, allowIps: allowIPs(),
             allowMethods: allowMethodsEl.value.split(/[, ]+/).map((v) => v.trim().toUpperCase()).filter(Boolean),
             denyPaths: denyPathsEl.value.split(/[,\n]+/).map((v) => v.trim()).filter(Boolean),
+            allowedUsers: allowedUsersEl.value.split(/[,\n]+/).map((v) => v.trim()).filter(Boolean),
+            allowedGroups: allowedGroupsEl.value.split(/[,\n]+/).map((v) => v.trim()).filter(Boolean),
           };
           if (editingId) {
             await backend.updateIngress!({

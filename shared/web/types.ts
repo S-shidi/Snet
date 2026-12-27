@@ -234,10 +234,12 @@ export type IngressRoute = {
   allowIps?: string[];
   allowMethods?: string[];
   denyPaths?: string[];
+  allowedUsers?: string[];
+  allowedGroups?: string[];
   createdAt?: number;
   updatedAt?: number;
 };
-export type CreateIngressReq = { targetNodeId: string; domain: string; scheme?: string; port: number; authMode?: string; authUser?: string; authPassword?: string; authPin?: string; allowIps?: string[]; allowMethods?: string[]; denyPaths?: string[] };
+export type CreateIngressReq = { targetNodeId: string; domain: string; scheme?: string; port: number; authMode?: string; authUser?: string; authPassword?: string; authPin?: string; allowIps?: string[]; allowMethods?: string[]; denyPaths?: string[]; allowedUsers?: string[]; allowedGroups?: string[] };
 export type IngressAuthPatch = { authMode?: string; authUser?: string; authPassword?: string; authPin?: string; allowIps?: string[] };
 export type ACLGroup = { id: string; networkId: string; name: string; description?: string; createdAt?: number; updatedAt?: number };
 export type ACLPolicy = { id: string; networkId: string; name: string; enabled: boolean; action: string; sourceGroupIds: string[]; destinationGroupIds: string[]; createdAt?: number; updatedAt?: number };
@@ -448,7 +450,7 @@ export interface Backend {
   /** Create a public ingress route (owner only) */
   createIngress?(params: CreateIngressReq & { nid: string }): Promise<IngressRoute>;
   /** Update/delete a public ingress route (owner only) */
-  updateIngress?(params: { nid: string; routeId: string; targetNodeId?: string; enabled?: boolean; domain?: string; scheme?: string; port?: number; authMode?: string; authUser?: string; authPassword?: string; authPin?: string; allowIps?: string[]; allowMethods?: string[]; denyPaths?: string[] }): Promise<IngressRoute>;
+  updateIngress?(params: { nid: string; routeId: string; targetNodeId?: string; enabled?: boolean; domain?: string; scheme?: string; port?: number; authMode?: string; authUser?: string; authPassword?: string; authPin?: string; allowIps?: string[]; allowMethods?: string[]; denyPaths?: string[]; allowedUsers?: string[]; allowedGroups?: string[] }): Promise<IngressRoute>;
   deleteIngress?(params: { nid: string; routeId: string }): Promise<void>;
   /** Permit/deny public ingress for this device (device only) */
   setIngressAllowed?(params: { nid: string; nodeId: string; allow: boolean }): Promise<void>;
