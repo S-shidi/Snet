@@ -225,6 +225,7 @@ const backend: Backend = {
   async setNodeGroups(params: { nid: string; nodeId: string; groupIds: string[] }): Promise<void> { await api("/acl/node-groups", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(params) }); },
   async createACLPolicy(params: { nid: string; name: string; action: string; sourceGroupIds: string[]; destinationGroupIds: string[]; enabled?: boolean }): Promise<ACLPolicy> { return api("/acl/policies", jsonPost("/acl/policies", params)); },
   async deleteACLPolicy(params: { nid: string; policyId: string }): Promise<void> { await api("/acl/policies?nid=" + encodeURIComponent(params.nid) + "&pid=" + encodeURIComponent(params.policyId), { method: "DELETE" }); },
+  async updateACLPolicy(params: { nid: string; policyId: string; enabled?: boolean; name?: string; action?: string; sourceGroupIds?: string[]; destinationGroupIds?: string[] }): Promise<ACLPolicy> { return api("/acl/policies", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(params) }); },
   async audit(nid: string, params?: { limit?: number; before?: number; action?: string; actor?: string; result?: string }): Promise<AuditEvent[]> {
     const q = new URLSearchParams({ nid });
     if (params?.limit) q.set("limit", String(params.limit));
@@ -483,7 +484,7 @@ const backend: Backend = {
     return api("/ingress", jsonPost("/ingress", params));
   },
 
-  async updateIngress(params: { nid: string; routeId: string; enabled?: boolean; domain?: string; scheme?: string; port?: number; authMode?: string; authUser?: string; authPassword?: string; authPin?: string; allowIps?: string[] }): Promise<IngressRoute> {
+  async updateIngress(params: { nid: string; routeId: string; enabled?: boolean; domain?: string; scheme?: string; port?: number; authMode?: string; authUser?: string; authPassword?: string; authPin?: string; allowIps?: string[]; allowMethods?: string[]; denyPaths?: string[] }): Promise<IngressRoute> {
     return api("/ingress", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },

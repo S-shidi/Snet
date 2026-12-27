@@ -491,6 +491,8 @@ type updateIngressReq struct {
 	AuthPassword string   `json:"authPassword,omitempty"`
 	AuthPin      string   `json:"authPin,omitempty"`
 	AllowIPs     []string `json:"allowIps,omitempty"`
+	AllowMethods []string `json:"allowMethods,omitempty"`
+	DenyPaths    []string `json:"denyPaths,omitempty"`
 }
 
 func (c *apiClient) UpdateIngress(nid, token, routeID, targetNodeID string, req protocol.UpdateIngressReq) (protocol.IngressRoute, error) {
@@ -506,6 +508,8 @@ func (c *apiClient) UpdateIngress(nid, token, routeID, targetNodeID string, req 
 		AuthPassword: req.AuthPassword,
 		AuthPin:      req.AuthPin,
 		AllowIPs:     req.AllowIPs,
+		AllowMethods: req.AllowMethods,
+		DenyPaths:    req.DenyPaths,
 	}, &out)
 	return out, err
 }

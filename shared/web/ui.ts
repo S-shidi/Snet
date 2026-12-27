@@ -1963,7 +1963,7 @@ async function openACLModal(nid: string) {
     const checks = groups.map((g) => `<label class="hint" style="margin-right:10px"><input type="checkbox" data-acl-member="${esc(n.id)}" value="${esc(g.id)}" ${(n as unknown as { groupIds?: string[] }).groupIds?.includes(g.id) ? "checked" : ""}/> ${esc(g.name)}</label>`).join("");
     return `<div class="settings-row"><div class="settings-row-main"><div class="settings-row-title">${esc(n.deviceName || displayDeviceID(n.deviceId) || n.id)} <span class="hint">${esc(n.ip)}</span></div><div class="settings-row-desc" style="margin-top:6px">${checks || '<span class="hint">请先创建分组</span>'}</div></div></div>`;
   }).join("") || '<p class="hint">暂无成员</p>';
-  const policyRows = (state.policies || []).map((p) => `<div class="settings-row"><div class="settings-row-main"><div class="settings-row-title">${esc(p.name)} <span class="pill ${p.action === "deny" ? "err" : "ok"}">${p.action === "deny" ? "拒绝" : "允许"}</span></div><div class="settings-row-desc">${esc(p.sourceGroupIds.map(groupName).join(", "))} → ${esc(p.destinationGroupIds.map(groupName).join(", "))}</div></div><div class="settings-row-actions"><button type="button" class="btn danger ghost sm" data-acl-policy-del="${esc(p.id)}">删除</button></div></div>`).join("") || '<p class="hint">暂无策略</p>';
+  const policyRows = (state.policies || []).map((p) => `<div class="settings-row"><div class="settings-row-main"><div class="settings-row-title"><label class="hint" style="margin-right:8px"><input type="checkbox" data-acl-policy-toggle="${esc(p.id)}" ${p.enabled ? "checked" : ""}/></label>${esc(p.name)} <span class="pill ${p.action === "deny" ? "err" : "ok"}">${p.action === "deny" ? "拒绝" : "允许"}</span></div><div class="settings-row-desc">${esc(p.sourceGroupIds.map(groupName).join(", "))} → ${esc(p.destinationGroupIds.map(groupName).join(", "))}</div></div><div class="settings-row-actions"><button type="button" class="btn danger ghost sm" data-acl-policy-del="${esc(p.id)}">删除</button></div></div>`).join("") || '<p class="hint">暂无策略</p>';
   openModal({
     title: "访问控制",
     wide: true,
@@ -2019,6 +2019,10 @@ async function openACLModal(nid: string) {
         try { await backend.createACLPolicy!({ nid, name, action, sourceGroupIds: [src], destinationGroupIds: [dst], enabled: true }); toast("策略已添加"); await openACLModal(nid); }
         catch (err) { toast(String(err), "err"); }
       });
+      root.querySelectorAll<HTMLInputElement>("[data-acl-policy-toggle]").forEach((cb) => cb.addEventListener("change", async () => {
+        try { await backend.updateACLPolicy!({ nid, policyId: cb.dataset.aclPolicyToggle!, enabled: cb.checked }); toast("策略状态已更新"); }
+        catch (err) { toast(String(err), "err"); await openACLModal(nid); }
+      }));
       root.querySelectorAll<HTMLButtonElement>("[data-acl-policy-del]").forEach((btn) => btn.addEventListener("click", async () => {
         try { await backend.deleteACLPolicy!({ nid, policyId: btn.dataset.aclPolicyDel! }); toast("策略已删除"); await openACLModal(nid); }
         catch (err) { toast(String(err), "err"); }
@@ -3316,6 +3320,14 @@ async function openIngressModal(nid: string) {
           <label for="ingress-allow-ips">IP 白名单（可选，每行一个 IP 或 CIDR）</label>
           <textarea id="ingress-allow-ips" class="form-control" rows="2" placeholder="例如 203.0.113.10&#10;203.0.113.0/24" spellcheck="false"></textarea>
         </div>
+        <div class="form-field">
+          <label for="ingress-allow-methods">允许的 HTTP 方法（可选，逗号分隔，留空不限制）</label>
+          <input id="ingress-allow-methods" class="form-control" type="text" placeholder="例如 GET,POST" autocomplete="off" spellcheck="false" />
+        </div>
+        <div class="form-field">
+          <label for="ingress-deny-paths">禁止路径（可选，逗号/换行分隔，如 /admin/*）</label>
+          <input id="ingress-deny-paths" class="form-control" type="text" placeholder="例如 /admin/*,/api/internal/*" autocomplete="off" spellcheck="false" />
+        </div>
         <div class="settings-actions"><button type="button" class="btn sm" id="ingress-add">添加映射</button><span class="msg" id="ingress-msg" style="margin:0"></span></div>
         <p class="ingress-dns">${publicHost
           ? `请先将域名 CNAME 指向 <code>${esc(publicHost)}</code>，或 A/AAAA 记录指向协调服务器公网 IP，解析生效且目标设备开启“允许公网访问”后，Snet 将自动申请证书并启用 HTTPS。`
@@ -3380,6 +3392,8 @@ async function openIngressModal(nid: string) {
       const authPass = root.querySelector<HTMLInputElement>("#ingress-auth-pass")!;
       const authPin = root.querySelector<HTMLInputElement>("#ingress-auth-pin")!;
       const allowIps = root.querySelector<HTMLTextAreaElement>("#ingress-allow-ips")!;
+      const allowMethodsEl = root.querySelector<HTMLInputElement>("#ingress-allow-methods")!;
+      const denyPathsEl = root.querySelector<HTMLInputElement>("#ingress-deny-paths")!;
       const authUserField = root.querySelector<HTMLElement>("#ingress-auth-user-field")!;
       const authPassField = root.querySelector<HTMLElement>("#ingress-auth-pass-field")!;
       const authPinField = root.querySelector<HTMLElement>("#ingress-auth-pin-field")!;
@@ -3415,6 +3429,10 @@ async function openIngressModal(nid: string) {
           const authPass = root.querySelector<HTMLInputElement>("#ingress-auth-pass")!;
           const authPin = root.querySelector<HTMLInputElement>("#ingress-auth-pin")!;
           const allowIps = root.querySelector<HTMLTextAreaElement>("#ingress-allow-ips")!;
+          const allowMethodsEl = root.querySelector<HTMLInputElement>("#ingress-allow-methods")!;
+          const denyPathsEl = root.querySelector<HTMLInputElement>("#ingress-deny-paths")!;
+          allowMethodsEl.value = (route.allowMethods || []).join(",");
+          denyPathsEl.value = (route.denyPaths || []).join(",");
           authMode.value = route.authMode === "basic" ? "basic" : route.authMode === "pin" ? "pin" : "none";
           authUser.value = route.authUser || "";
           authPass.value = "";
@@ -3447,6 +3465,8 @@ async function openIngressModal(nid: string) {
           const authPayload = {
             authMode: authMode.value, authUser: authUser.value.trim(), authPassword: authPass.value,
             authPin: authPin.value, allowIps: allowIPs(),
+            allowMethods: allowMethodsEl.value.split(/[, ]+/).map((v) => v.trim().toUpperCase()).filter(Boolean),
+            denyPaths: denyPathsEl.value.split(/[,\n]+/).map((v) => v.trim()).filter(Boolean),
           };
           if (editingId) {
             await backend.updateIngress!({

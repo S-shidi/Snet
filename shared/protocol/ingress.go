@@ -14,13 +14,15 @@ type IngressRoute struct {
 	Status         string `json:"status,omitempty"` // pending|active|error
 	LastError      string `json:"lastError,omitempty"`
 	// AuthMode is the public-entry authentication mode: ""/none/basic.
-	AuthMode  string   `json:"authMode,omitempty"`
-	AuthUser  string   `json:"authUser,omitempty"`
-	AuthHash  string   `json:"authHash,omitempty"` // persisted + edge only; never returned by API
-	PinHash   string   `json:"pinHash,omitempty"`  // persisted + edge only; never returned by API
-	AllowIPs  []string `json:"allowIps,omitempty"`
-	CreatedAt int64    `json:"createdAt"`
-	UpdatedAt int64    `json:"updatedAt"`
+	AuthMode     string   `json:"authMode,omitempty"`
+	AuthUser     string   `json:"authUser,omitempty"`
+	AuthHash     string   `json:"authHash,omitempty"` // persisted + edge only; never returned by API
+	PinHash      string   `json:"pinHash,omitempty"`  // persisted + edge only; never returned by API
+	AllowIPs     []string `json:"allowIps,omitempty"`
+	AllowMethods []string `json:"allowMethods,omitempty"`
+	DenyPaths    []string `json:"denyPaths,omitempty"`
+	CreatedAt    int64    `json:"createdAt"`
+	UpdatedAt    int64    `json:"updatedAt"`
 }
 
 type CreateIngressReq struct {
@@ -33,6 +35,8 @@ type CreateIngressReq struct {
 	AuthPassword string   `json:"authPassword,omitempty"`
 	AuthPin      string   `json:"authPin,omitempty"`
 	AllowIPs     []string `json:"allowIps,omitempty"`
+	AllowMethods []string `json:"allowMethods,omitempty"`
+	DenyPaths    []string `json:"denyPaths,omitempty"`
 }
 
 type UpdateIngressReq struct {
@@ -46,6 +50,8 @@ type UpdateIngressReq struct {
 	AuthPassword string   `json:"authPassword,omitempty"`
 	AuthPin      string   `json:"authPin,omitempty"`
 	AllowIPs     []string `json:"allowIps,omitempty"`
+	AllowMethods []string `json:"allowMethods,omitempty"`
+	DenyPaths    []string `json:"denyPaths,omitempty"`
 }
 
 type SetIngressAllowedReq struct {
@@ -55,16 +61,18 @@ type SetIngressAllowedReq struct {
 // IngressEdgeRoute is the edge-facing view of a route. Upstream is the target
 // device IP as reachable from the Hub WireGuard interface.
 type IngressEdgeRoute struct {
-	ID       string   `json:"id"`
-	Domain   string   `json:"domain"`
-	Upstream string   `json:"upstream"`
-	Scheme   string   `json:"scheme"`
-	Port     int      `json:"port"`
-	AuthMode string   `json:"authMode,omitempty"`
-	AuthUser string   `json:"authUser,omitempty"`
-	AuthHash string   `json:"authHash,omitempty"`
-	PinHash  string   `json:"pinHash,omitempty"`
-	AllowIPs []string `json:"allowIps,omitempty"`
+	ID           string   `json:"id"`
+	Domain       string   `json:"domain"`
+	Upstream     string   `json:"upstream"`
+	Scheme       string   `json:"scheme"`
+	Port         int      `json:"port"`
+	AuthMode     string   `json:"authMode,omitempty"`
+	AuthUser     string   `json:"authUser,omitempty"`
+	AuthHash     string   `json:"authHash,omitempty"`
+	PinHash      string   `json:"pinHash,omitempty"`
+	AllowIPs     []string `json:"allowIps,omitempty"`
+	AllowMethods []string `json:"allowMethods,omitempty"`
+	DenyPaths    []string `json:"denyPaths,omitempty"`
 }
 
 type IngressEdgeConfig struct {

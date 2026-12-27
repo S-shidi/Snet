@@ -64,3 +64,12 @@ func (d *Daemon) DeleteACLPolicy(ctx context.Context, nid, pid string) error {
 	}
 	return wrapNetGone(snap.api.DeleteACLPolicy(nid, snap.token, pid))
 }
+
+func (d *Daemon) UpdateACLPolicy(ctx context.Context, nid, pid string, req protocol.UpdateACLPolicyReq) (protocol.ACLPolicy, error) {
+	snap, err := d.networkAPISnapshotContext(ctx, nid)
+	if err != nil {
+		return protocol.ACLPolicy{}, err
+	}
+	p, err := snap.api.UpdateACLPolicy(nid, snap.token, pid, req)
+	return p, wrapNetGone(err)
+}

@@ -792,6 +792,8 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 			AuthPassword string   `json:"authPassword"`
 			AuthPin      string   `json:"authPin"`
 			AllowIPs     []string `json:"allowIps"`
+			AllowMethods []string `json:"allowMethods"`
+			DenyPaths    []string `json:"denyPaths"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeCtlErr(w, 400, err)
@@ -799,7 +801,7 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		}
 		route, err := d.CreateIngress(req.Nid, protocol.CreateIngressReq{
 			TargetNodeID: req.TargetNodeID, Domain: req.Domain, Scheme: req.Scheme, Port: req.Port,
-			AuthMode: req.AuthMode, AuthUser: req.AuthUser, AuthPassword: req.AuthPassword, AuthPin: req.AuthPin, AllowIPs: req.AllowIPs,
+			AuthMode: req.AuthMode, AuthUser: req.AuthUser, AuthPassword: req.AuthPassword, AuthPin: req.AuthPin, AllowIPs: req.AllowIPs, AllowMethods: req.AllowMethods, DenyPaths: req.DenyPaths,
 		})
 		if err != nil {
 			writeCtlErr(w, 500, err)
@@ -822,6 +824,8 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 			AuthPassword string   `json:"authPassword"`
 			AuthPin      string   `json:"authPin"`
 			AllowIPs     []string `json:"allowIps"`
+			AllowMethods []string `json:"allowMethods"`
+			DenyPaths    []string `json:"denyPaths"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeCtlErr(w, 400, err)
@@ -829,7 +833,7 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		}
 		route, err := d.UpdateIngress(req.Nid, req.RouteID, req.TargetNodeID, protocol.UpdateIngressReq{
 			Domain: req.Domain, Scheme: req.Scheme, Port: req.Port, Enabled: req.Enabled,
-			AuthMode: req.AuthMode, AuthUser: req.AuthUser, AuthPassword: req.AuthPassword, AuthPin: req.AuthPin, AllowIPs: req.AllowIPs,
+			AuthMode: req.AuthMode, AuthUser: req.AuthUser, AuthPassword: req.AuthPassword, AuthPin: req.AuthPin, AllowIPs: req.AllowIPs, AllowMethods: req.AllowMethods, DenyPaths: req.DenyPaths,
 		})
 		if err != nil {
 			writeCtlErr(w, 500, err)
@@ -925,6 +929,29 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 			return
 		}
 		writeCtlJSON(w, 201, p)
+	})
+
+	mux.HandleFunc("PATCH /ctl/acl/policies", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Nid      string `json:"nid"`
+			PolicyID string `json:"policyId"`
+			Enabled  *bool  `json:"enabled"`
+			protocol.UpdateACLPolicyReq
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		req := body.UpdateACLPolicyReq
+		if body.Enabled != nil {
+			req.Enabled = body.Enabled
+		}
+		p, err := d.UpdateACLPolicy(r.Context(), body.Nid, body.PolicyID, req)
+		if err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		writeCtlJSON(w, 200, p)
 	})
 
 	mux.HandleFunc("DELETE /ctl/acl/policies", func(w http.ResponseWriter, r *http.Request) {

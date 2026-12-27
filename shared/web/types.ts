@@ -232,10 +232,12 @@ export type IngressRoute = {
   authMode?: string;
   authUser?: string;
   allowIps?: string[];
+  allowMethods?: string[];
+  denyPaths?: string[];
   createdAt?: number;
   updatedAt?: number;
 };
-export type CreateIngressReq = { targetNodeId: string; domain: string; scheme?: string; port: number; authMode?: string; authUser?: string; authPassword?: string; authPin?: string; allowIps?: string[] };
+export type CreateIngressReq = { targetNodeId: string; domain: string; scheme?: string; port: number; authMode?: string; authUser?: string; authPassword?: string; authPin?: string; allowIps?: string[]; allowMethods?: string[]; denyPaths?: string[] };
 export type IngressAuthPatch = { authMode?: string; authUser?: string; authPassword?: string; authPin?: string; allowIps?: string[] };
 export type ACLGroup = { id: string; networkId: string; name: string; description?: string; createdAt?: number; updatedAt?: number };
 export type ACLPolicy = { id: string; networkId: string; name: string; enabled: boolean; action: string; sourceGroupIds: string[]; destinationGroupIds: string[]; createdAt?: number; updatedAt?: number };
@@ -446,7 +448,7 @@ export interface Backend {
   /** Create a public ingress route (owner only) */
   createIngress?(params: CreateIngressReq & { nid: string }): Promise<IngressRoute>;
   /** Update/delete a public ingress route (owner only) */
-  updateIngress?(params: { nid: string; routeId: string; targetNodeId?: string; enabled?: boolean; domain?: string; scheme?: string; port?: number; authMode?: string; authUser?: string; authPassword?: string; authPin?: string; allowIps?: string[] }): Promise<IngressRoute>;
+  updateIngress?(params: { nid: string; routeId: string; targetNodeId?: string; enabled?: boolean; domain?: string; scheme?: string; port?: number; authMode?: string; authUser?: string; authPassword?: string; authPin?: string; allowIps?: string[]; allowMethods?: string[]; denyPaths?: string[] }): Promise<IngressRoute>;
   deleteIngress?(params: { nid: string; routeId: string }): Promise<void>;
   /** Permit/deny public ingress for this device (device only) */
   setIngressAllowed?(params: { nid: string; nodeId: string; allow: boolean }): Promise<void>;
@@ -487,6 +489,7 @@ export interface Backend {
   setNodeGroups?(params: { nid: string; nodeId: string; groupIds: string[] }): Promise<void>;
   createACLPolicy?(params: { nid: string; name: string; action: string; sourceGroupIds: string[]; destinationGroupIds: string[]; enabled?: boolean }): Promise<ACLPolicy>;
   deleteACLPolicy?(params: { nid: string; policyId: string }): Promise<void>;
+  updateACLPolicy?(params: { nid: string; policyId: string; enabled?: boolean; name?: string; action?: string; sourceGroupIds?: string[]; destinationGroupIds?: string[] }): Promise<ACLPolicy>;
   /** Fetch the network audit log (owner/admin only). */
   audit?(nid: string, params?: { limit?: number; before?: number; action?: string; actor?: string; result?: string }): Promise<AuditEvent[]>;
   /** Export the network audit log as CSV or JSONL (owner/admin only). */
