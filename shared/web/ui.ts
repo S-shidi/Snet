@@ -4,7 +4,7 @@
  * Platform adapters (Desktop/Web/Android) provide a Backend implementation
  * and call init() to wire everything up.
  */
-import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo, type WireGuardExport, type NetInfoDetail, type PeersResp, type CreateResp, type JoinResp, type PeerDirect, type NetInfo, type NetNode, type RelayRoute, type IngressRoute, type CreateIngressReq, type NetworkCreationPolicy, type NetworkService, type ICEServer, type ScreenShareInfo, type ScreenShareEvent, type ScreenShareRequest, type ScreenShareRequestsResp, type FileTransfer, type FileTransferListResp, type FileTransferConfig, type NotificationSettings, type NotificationItem, type NotificationEvent, type NotificationSnapshot, type AuditEvent } from "./types.js";
+import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo, type WireGuardExport, type NetInfoDetail, type PeersResp, type CreateResp, type JoinResp, type PeerDirect, type NetInfo, type NetNode, type RelayRoute, type IngressRoute, type CreateIngressReq, type NetworkCreationPolicy, type NetworkService, type ICEServer, type ScreenShareInfo, type ScreenShareEvent, type ScreenShareRequest, type ScreenShareRequestsResp, type FileTransfer, type FileTransferListResp, type FileTransferConfig, type NotificationSettings, type NotificationItem, type NotificationEvent, type NotificationSnapshot, type AuditEvent, type ACLState } from "./types.js";
 import { $, esc, SPIN, fmtBytes, onlineCount, toast, copyText, renderQR, loadQR, openModal, closeModal, confirmDialog, initTabs, displayDeviceID, registerDismissHandler, dismissTransientUI } from "./utils.js";
 import { domainRouteCheck, routeCheck, subnetCheck, subnetWidgetHTML, subnetWidgetInit } from "./subnet.js";
 import { getLocalePreference, setLocale } from "./i18n.js";
@@ -1940,6 +1940,93 @@ async function ctlOrClean<T>(nid: string, label: string, fn: () => Promise<T>): 
 }
 
 /* ── Network settings modal ───────────────────────────────────── */
+async function openACLModal(nid: string) {
+  if (!backend.acl) { toast("当前客户端不支持访问控制", "err"); return; }
+  let state: ACLState;
+  let peers: PeersResp | undefined;
+  try {
+    [state, peers] = await Promise.all([
+      backend.acl(nid),
+      backend.peers ? backend.peers(nid).catch(() => undefined) : Promise.resolve(undefined),
+    ]);
+  } catch (err) {
+    toast(String(err), "err");
+    return;
+  }
+  const groups = state.groups || [];
+  const groupName = (id: string) => id === "all" ? "全部成员" : (groups.find((g) => g.id === id)?.name || id);
+  const groupOptions = (selected: string[]) => [`<option value="all" ${selected.includes("all") ? "selected" : ""}>全部成员</option>`]
+    .concat(groups.map((g) => `<option value="${esc(g.id)}" ${selected.includes(g.id) ? "selected" : ""}>${esc(g.name)}</option>`)).join("");
+  const groupRows = groups.map((g) => `<div class="settings-row"><div class="settings-row-main"><div class="settings-row-title">${esc(g.name)}</div><div class="settings-row-desc">${esc(g.description || g.id)}</div></div><div class="settings-row-actions"><button type="button" class="btn danger ghost sm" data-acl-group-del="${esc(g.id)}">删除</button></div></div>`).join("") || '<p class="hint">暂无分组</p>';
+  const nodes = (peers?.self ? [peers.self, ...(peers.peers || [])] : (peers?.peers || [])).filter((n) => !n.isHub);
+  const memberRows = nodes.map((n) => {
+    const checks = groups.map((g) => `<label class="hint" style="margin-right:10px"><input type="checkbox" data-acl-member="${esc(n.id)}" value="${esc(g.id)}" ${(n as unknown as { groupIds?: string[] }).groupIds?.includes(g.id) ? "checked" : ""}/> ${esc(g.name)}</label>`).join("");
+    return `<div class="settings-row"><div class="settings-row-main"><div class="settings-row-title">${esc(n.deviceName || displayDeviceID(n.deviceId) || n.id)} <span class="hint">${esc(n.ip)}</span></div><div class="settings-row-desc" style="margin-top:6px">${checks || '<span class="hint">请先创建分组</span>'}</div></div></div>`;
+  }).join("") || '<p class="hint">暂无成员</p>';
+  const policyRows = (state.policies || []).map((p) => `<div class="settings-row"><div class="settings-row-main"><div class="settings-row-title">${esc(p.name)} <span class="pill ${p.action === "deny" ? "err" : "ok"}">${p.action === "deny" ? "拒绝" : "允许"}</span></div><div class="settings-row-desc">${esc(p.sourceGroupIds.map(groupName).join(", "))} → ${esc(p.destinationGroupIds.map(groupName).join(", "))}</div></div><div class="settings-row-actions"><button type="button" class="btn danger ghost sm" data-acl-policy-del="${esc(p.id)}">删除</button></div></div>`).join("") || '<p class="hint">暂无策略</p>';
+  openModal({
+    title: "访问控制",
+    wide: true,
+    body: `<div class="settings-card"><div class="settings-editor">
+      <div class="form-field"><label for="acl-mode">模式</label><select id="acl-mode" class="form-control"><option value="open" ${state.mode !== "restricted" ? "selected" : ""}>全员互通（默认）</option><option value="restricted" ${state.mode === "restricted" ? "selected" : ""}>受限模式（默认拒绝）</option></select></div>
+      <p class="hint">受限模式下，未通过策略放行的成员之间默认不互通；创建者/管理员和 Hub 保持系统通信。</p>
+    </div></div>
+    <div class="settings-card" style="margin-top:14px"><div class="settings-group-head" style="padding:12px 16px 6px"><h3>分组</h3></div>
+      <div style="padding:0 16px 12px">${groupRows}</div>
+      <div class="settings-actions" style="padding:0 16px 12px"><input id="acl-group-name" class="form-control" type="text" placeholder="新分组名称" style="max-width:240px"/><button type="button" class="btn sm" id="acl-group-add">添加分组</button></div>
+    </div>
+    <div class="settings-card" style="margin-top:14px"><div class="settings-group-head" style="padding:12px 16px 6px"><h3>成员分组</h3><span class="hint">点击勾选分配</span></div><div style="padding:0 16px 12px">${memberRows}</div></div>
+    <div class="settings-card" style="margin-top:14px"><div class="settings-group-head" style="padding:12px 16px 6px"><h3>策略</h3></div>
+      <div style="padding:0 16px 12px">${policyRows}</div>
+      <div class="settings-actions" style="padding:0 16px 12px;flex-wrap:wrap;gap:8px">
+        <input id="acl-policy-name" class="form-control" type="text" placeholder="策略名称" style="max-width:160px"/>
+        <select id="acl-policy-action" class="form-control" style="max-width:110px"><option value="allow">允许</option><option value="deny">拒绝</option></select>
+        <select id="acl-policy-src" class="form-control" style="max-width:160px">${groupOptions(["all"])}</select>
+        <span class="hint">→</span>
+        <select id="acl-policy-dst" class="form-control" style="max-width:160px">${groupOptions(["all"])}</select>
+        <button type="button" class="btn sm" id="acl-policy-add">添加策略</button>
+      </div>
+    </div>`,
+    footer: `<button data-close class="btn ghost">关闭</button>`,
+    onBody: (root) => {
+      root.querySelector<HTMLSelectElement>("#acl-mode")?.addEventListener("change", async (e) => {
+        const sel = e.currentTarget as HTMLSelectElement;
+        try { await backend.setACLMode!({ nid, mode: sel.value }); toast("访问控制模式已更新"); await refresh(); await openACLModal(nid); }
+        catch (err) { toast(String(err), "err"); await openACLModal(nid); }
+      });
+      root.querySelector<HTMLButtonElement>("#acl-group-add")?.addEventListener("click", async () => {
+        const input = root.querySelector<HTMLInputElement>("#acl-group-name")!;
+        if (!input.value.trim()) return;
+        try { await backend.createACLGroup!({ nid, name: input.value.trim() }); toast("分组已创建"); await openACLModal(nid); }
+        catch (err) { toast(String(err), "err"); }
+      });
+      root.querySelectorAll<HTMLButtonElement>("[data-acl-group-del]").forEach((btn) => btn.addEventListener("click", async () => {
+        try { await backend.deleteACLGroup!({ nid, groupId: btn.dataset.aclGroupDel! }); toast("分组已删除"); await openACLModal(nid); }
+        catch (err) { toast(String(err), "err"); }
+      }));
+      root.querySelectorAll<HTMLInputElement>("[data-acl-member]").forEach((cb) => cb.addEventListener("change", async () => {
+        const nodeId = cb.dataset.aclMember!;
+        const ids = Array.from(root.querySelectorAll<HTMLInputElement>(`[data-acl-member="${CSS.escape(nodeId)}"]:checked`)).map((el) => el.value);
+        try { await backend.setNodeGroups!({ nid, nodeId, groupIds: ids }); toast("成员分组已更新"); await refresh(); }
+        catch (err) { toast(String(err), "err"); await openACLModal(nid); }
+      }));
+      root.querySelector<HTMLButtonElement>("#acl-policy-add")?.addEventListener("click", async () => {
+        const name = root.querySelector<HTMLInputElement>("#acl-policy-name")!.value.trim();
+        const action = root.querySelector<HTMLSelectElement>("#acl-policy-action")!.value;
+        const src = root.querySelector<HTMLSelectElement>("#acl-policy-src")!.value;
+        const dst = root.querySelector<HTMLSelectElement>("#acl-policy-dst")!.value;
+        if (!name) return;
+        try { await backend.createACLPolicy!({ nid, name, action, sourceGroupIds: [src], destinationGroupIds: [dst], enabled: true }); toast("策略已添加"); await openACLModal(nid); }
+        catch (err) { toast(String(err), "err"); }
+      });
+      root.querySelectorAll<HTMLButtonElement>("[data-acl-policy-del]").forEach((btn) => btn.addEventListener("click", async () => {
+        try { await backend.deleteACLPolicy!({ nid, policyId: btn.dataset.aclPolicyDel! }); toast("策略已删除"); await openACLModal(nid); }
+        catch (err) { toast(String(err), "err"); }
+      }));
+    },
+  });
+}
+
 function auditActionLabel(action: string): string {
   const map: Record<string, string> = {
     "network.create": "创建网络",
@@ -9516,13 +9603,14 @@ function networkDetailHTML(n: NetInfo): string {
       <button type="button" data-detail-act="detail">${ICON_INFO}<span>网络详情</span></button>
       ${isOwner ? `<button type="button" data-detail-act="wg-export">${ICON_WG}<span>生成 WireGuard 配置</span></button>` : ""}
       ${canManage ? `<button type="button" data-detail-act="settings">${ICON_CONFIG}<span>编辑网络</span></button>` : ""}
+      ${canManage ? `<button type="button" data-detail-act="acl">${ICON_INFO}<span>访问控制</span></button>` : ""}
       ${canManage ? `<button type="button" data-detail-act="audit">${ICON_INFO}<span>操作审计</span></button>` : ""}
       ${isOwner ? `<button type="button" data-detail-act="transfer">${ICON_TRANSFER}<span>移交网络</span></button>` : ""}
       ${backend.fileTransfers ? `<button type="button" data-detail-act="file-transfer">${ICON_FILE_TRANSFER}<span>文件互传记录</span></button>` : ""}
       ${canManage ? detailFeatureRow("hub", "中继HUB", hubOn, ICON_HUB) : ""}
       ${canManage ? detailFeatureRow("dns", ".snet 域名", dnsOn, ICON_DNS) : ""}
       ${status?.lanNatSupported && backend.setLANNAT ? detailFeatureRow("lan-nat", "LAN NAT", !!n.lanNat, ICON_LAN, n.lanNatError) : ""}
-      ${canManage ? "" : `<button type="button" data-detail-act="leave">${ICON_LEAVE}<span>退出网络</span></button>`}
+      ${isOwner ? "" : `<button type="button" data-detail-act="leave">${ICON_LEAVE}<span>退出网络</span></button>`}
       ${isOwner ? `<button type="button" class="danger" data-detail-act="delete">${ICON_DELETE}<span>删除网络</span></button>` : ""}
     </div>
   </div>`;
@@ -10045,6 +10133,7 @@ function bindNetworkDetailEvents() {
         case "invite": await openInviteModal(nid); break;
         case "settings": await openNetworkSettings(nid); break;
         case "audit": openAuditModal(nid); break;
+        case "acl": await openACLModal(nid); break;
         case "file-transfer": openFileTransferCenterModal(nid); break;
         case "hub": await openNetworkFeatureModal(nid, "hub"); break;
         case "dns": await openNetworkFeatureModal(nid, "dns"); break;

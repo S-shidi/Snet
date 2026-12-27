@@ -836,6 +836,103 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		writeCtlJSON(w, 200, route)
 	})
 
+	mux.HandleFunc("GET /ctl/acl", func(w http.ResponseWriter, r *http.Request) {
+		state, err := d.ACLState(r.Context(), r.URL.Query().Get("nid"))
+		if err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		writeCtlJSON(w, 200, state)
+	})
+
+	mux.HandleFunc("POST /ctl/acl/mode", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Nid, Mode string `json:"nid"`
+		}
+		var body struct {
+			Nid  string `json:"nid"`
+			Mode string `json:"mode"`
+		}
+		_ = req
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.SetACLMode(r.Context(), body.Nid, body.Mode); err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	mux.HandleFunc("POST /ctl/acl/groups", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Nid         string `json:"nid"`
+			Name        string `json:"name"`
+			Description string `json:"description"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		g, err := d.CreateACLGroup(r.Context(), body.Nid, protocol.CreateACLGroupReq{Name: body.Name, Description: body.Description})
+		if err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		writeCtlJSON(w, 201, g)
+	})
+
+	mux.HandleFunc("DELETE /ctl/acl/groups", func(w http.ResponseWriter, r *http.Request) {
+		if err := d.DeleteACLGroup(r.Context(), r.URL.Query().Get("nid"), r.URL.Query().Get("gid")); err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	mux.HandleFunc("PUT /ctl/acl/node-groups", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Nid      string   `json:"nid"`
+			NodeID   string   `json:"nodeId"`
+			GroupIDs []string `json:"groupIds"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.SetNodeGroups(r.Context(), body.Nid, body.NodeID, body.GroupIDs); err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	mux.HandleFunc("POST /ctl/acl/policies", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Nid string `json:"nid"`
+			protocol.CreateACLPolicyReq
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		p, err := d.CreateACLPolicy(r.Context(), body.Nid, body.CreateACLPolicyReq)
+		if err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		writeCtlJSON(w, 201, p)
+	})
+
+	mux.HandleFunc("DELETE /ctl/acl/policies", func(w http.ResponseWriter, r *http.Request) {
+		if err := d.DeleteACLPolicy(r.Context(), r.URL.Query().Get("nid"), r.URL.Query().Get("pid")); err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
 	mux.HandleFunc("DELETE /ctl/ingress", func(w http.ResponseWriter, r *http.Request) {
 		if err := d.DeleteIngress(r.URL.Query().Get("nid"), r.URL.Query().Get("routeId")); err != nil {
 			writeCtlErr(w, 500, err)

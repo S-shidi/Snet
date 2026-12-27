@@ -118,6 +118,10 @@ type Network struct {
 	// DNSEnabled reports whether the network publishes .snet names. DNS is
 	// served by the embedded Hub, so enabling it also requires the Hub.
 	DNSEnabled bool `json:"dnsEnabled,omitempty"`
+	// ACLMode controls group access policy: "open" (default full mesh) or
+	// "restricted" (default deny, allow/deny policies apply).
+	ACLMode    string `json:"aclMode,omitempty"`
+	ACLVersion int64  `json:"aclVersion,omitempty"`
 	// PlanID is the network plan (套餐) that bounds this network's routes,
 	// devices, public ingress and relay traffic. Empty on legacy records,
 	// where the server falls back to the default plan.
@@ -260,8 +264,10 @@ type Node struct {
 	// peer: the WireGuard AllowedIPs and OS routes derived from the network's
 	// active delegated Routes. The server never populates or sends this field.
 	AllowedIPs []string `json:"allowedIPs,omitempty"`
-	// Role 是节点在网络中的角色："owner"（创建者）| "member"（普通成员）。
+	// Role 是节点在网络中的角色："owner"（创建者）| "admin"（管理员）| "member"（普通成员）。
 	Role string `json:"role,omitempty"`
+	// GroupIDs are the ACL groups this node belongs to.
+	GroupIDs []string `json:"groupIds,omitempty"`
 	// PublicIPv4 is the node's public IPv4 address (without port), extracted
 	// from RelayFlow or Endpoint. Shown in the admin console for diagnostics.
 	PublicIPv4 string `json:"publicIPv4,omitempty"`
@@ -397,8 +403,9 @@ type SetDirectEndpointsReq struct {
 }
 
 type PeersResp struct {
-	Peers []Node `json:"peers"`
-	Name  string `json:"name,omitempty"`
+	Peers      []Node `json:"peers"`
+	ACLVersion int64  `json:"aclVersion,omitempty"`
+	Name       string `json:"name,omitempty"`
 	// Self 是调用者自身的节点（含最新 IP，用于网段变更后自动重配）。
 	Self             *Node  `json:"self,omitempty"`
 	Subnet           string `json:"subnet,omitempty"`

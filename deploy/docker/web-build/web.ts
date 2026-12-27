@@ -1,7 +1,7 @@
 /* ── Web adapter: fetch HTTP → shared UI ────────────────────────
  * Thin adapter: provides Backend + auth flow, delegates UI to shared/ui.ts.
  */
-import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq, NetworkCreationPolicy, NetworkService, ServiceProbeTarget, ServiceProbeResp, ScreenShareStateResp, ScreenShareStartResp, ScreenShareICEResp, ScreenShareJoinResp, ScreenShareEvent, ScreenShareSignalReq, ScreenShareRequest, ScreenShareRequestsResp, FileTransfer, FileTransferListResp, FileTransferStateResp, FileTransferConfig, NotificationSettings, NotificationItem, NotificationEvent, NotificationSnapshot, AuditEvent } from "../../../shared/web/types.js";
+import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq, NetworkCreationPolicy, NetworkService, ServiceProbeTarget, ServiceProbeResp, ScreenShareStateResp, ScreenShareStartResp, ScreenShareICEResp, ScreenShareJoinResp, ScreenShareEvent, ScreenShareSignalReq, ScreenShareRequest, ScreenShareRequestsResp, FileTransfer, FileTransferListResp, FileTransferStateResp, FileTransferConfig, NotificationSettings, NotificationItem, NotificationEvent, NotificationSnapshot, AuditEvent, ACLState, ACLGroup, ACLPolicy } from "../../../shared/web/types.js";
 import { init, showFirstRunGate } from "../../../shared/web/ui.js";
 import { LEGAL_VERSION, writeLocalLegalAcceptance, clearLocalLegalAcceptance } from "../../../shared/web/legal.js";
 import { initI18n } from "../../../shared/web/i18n.js";
@@ -218,6 +218,13 @@ const backend: Backend = {
   async deleteNet(nid: string): Promise<void> { await api("/delete", jsonPost("/delete", { nid })); },
 
   async netinfo(nid: string, fresh?: boolean): Promise<NetInfoDetail> { return api("/netinfo?nid=" + encodeURIComponent(nid) + (fresh ? "&fresh=1" : "")); },
+  async acl(nid: string): Promise<ACLState> { return api("/acl?nid=" + encodeURIComponent(nid)); },
+  async setACLMode(params: { nid: string; mode: string }): Promise<void> { await api("/acl/mode", jsonPost("/acl/mode", params)); },
+  async createACLGroup(params: { nid: string; name: string; description?: string }): Promise<ACLGroup> { return api("/acl/groups", jsonPost("/acl/groups", params)); },
+  async deleteACLGroup(params: { nid: string; groupId: string }): Promise<void> { await api("/acl/groups?nid=" + encodeURIComponent(params.nid) + "&gid=" + encodeURIComponent(params.groupId), { method: "DELETE" }); },
+  async setNodeGroups(params: { nid: string; nodeId: string; groupIds: string[] }): Promise<void> { await api("/acl/node-groups", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(params) }); },
+  async createACLPolicy(params: { nid: string; name: string; action: string; sourceGroupIds: string[]; destinationGroupIds: string[]; enabled?: boolean }): Promise<ACLPolicy> { return api("/acl/policies", jsonPost("/acl/policies", params)); },
+  async deleteACLPolicy(params: { nid: string; policyId: string }): Promise<void> { await api("/acl/policies?nid=" + encodeURIComponent(params.nid) + "&pid=" + encodeURIComponent(params.policyId), { method: "DELETE" }); },
   async audit(nid: string, params?: { limit?: number; before?: number; action?: string; actor?: string; result?: string }): Promise<AuditEvent[]> {
     const q = new URLSearchParams({ nid });
     if (params?.limit) q.set("limit", String(params.limit));

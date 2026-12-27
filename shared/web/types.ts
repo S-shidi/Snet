@@ -237,6 +237,9 @@ export type IngressRoute = {
 };
 export type CreateIngressReq = { targetNodeId: string; domain: string; scheme?: string; port: number; authMode?: string; authUser?: string; authPassword?: string; allowIps?: string[] };
 export type IngressAuthPatch = { authMode?: string; authUser?: string; authPassword?: string; allowIps?: string[] };
+export type ACLGroup = { id: string; networkId: string; name: string; description?: string; createdAt?: number; updatedAt?: number };
+export type ACLPolicy = { id: string; networkId: string; name: string; enabled: boolean; action: string; sourceGroupIds: string[]; destinationGroupIds: string[]; createdAt?: number; updatedAt?: number };
+export type ACLState = { mode: string; version?: number; groups: ACLGroup[]; policies: ACLPolicy[] };
 export type NetworkService = { name: string; label: string; targetIp: string; targetNodeId?: string; port?: number; scheme?: "http" | "https"; domain?: string };
 export type ServiceProbeTarget = { ip: string; port: number };
 export type ServiceProbeResult = { ip: string; port: number; ok: boolean; code?: string; error?: string };
@@ -476,6 +479,14 @@ export interface Backend {
   deleteNet(nid: string): Promise<void>;
   /** Get network info (owner detail) */
   netinfo(nid: string, fresh?: boolean): Promise<NetInfoDetail>;
+  /** Group ACL state and management (owner/admin only). */
+  acl?(nid: string): Promise<ACLState>;
+  setACLMode?(params: { nid: string; mode: string }): Promise<void>;
+  createACLGroup?(params: { nid: string; name: string; description?: string }): Promise<ACLGroup>;
+  deleteACLGroup?(params: { nid: string; groupId: string }): Promise<void>;
+  setNodeGroups?(params: { nid: string; nodeId: string; groupIds: string[] }): Promise<void>;
+  createACLPolicy?(params: { nid: string; name: string; action: string; sourceGroupIds: string[]; destinationGroupIds: string[]; enabled?: boolean }): Promise<ACLPolicy>;
+  deleteACLPolicy?(params: { nid: string; policyId: string }): Promise<void>;
   /** Fetch the network audit log (owner/admin only). */
   audit?(nid: string, params?: { limit?: number; before?: number; action?: string; actor?: string; result?: string }): Promise<AuditEvent[]>;
   /** Export the network audit log as CSV or JSONL (owner/admin only). */

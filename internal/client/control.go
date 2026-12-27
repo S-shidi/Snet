@@ -885,3 +885,49 @@ func (c *apiClient) ExportNetworkAudit(nid, token, format string, q url.Values) 
 	}
 	return body, hdr.Get("Content-Type"), nil
 }
+
+func (c *apiClient) ACLState(nid, token string) (protocol.ACLState, error) {
+	var out protocol.ACLState
+	err := c.do(http.MethodGet, "/api/v1/networks/"+nid+"/acl", token, nil, &out)
+	return out, err
+}
+
+func (c *apiClient) SetACLMode(nid, token, mode string) error {
+	return c.do(http.MethodPut, "/api/v1/networks/"+nid+"/acl", token, protocol.SetACLModeReq{Mode: mode}, nil)
+}
+
+func (c *apiClient) CreateACLGroup(nid, token string, req protocol.CreateACLGroupReq) (protocol.ACLGroup, error) {
+	var out protocol.ACLGroup
+	err := c.do(http.MethodPost, "/api/v1/networks/"+nid+"/acl/groups", token, req, &out)
+	return out, err
+}
+
+func (c *apiClient) UpdateACLGroup(nid, token, gid string, req protocol.UpdateACLGroupReq) (protocol.ACLGroup, error) {
+	var out protocol.ACLGroup
+	err := c.do(http.MethodPatch, "/api/v1/networks/"+nid+"/acl/groups/"+gid, token, req, &out)
+	return out, err
+}
+
+func (c *apiClient) DeleteACLGroup(nid, token, gid string) error {
+	return c.do(http.MethodDelete, "/api/v1/networks/"+nid+"/acl/groups/"+gid, token, nil, nil)
+}
+
+func (c *apiClient) SetNodeGroups(nid, token, nodeID string, groups []string) error {
+	return c.do(http.MethodPut, "/api/v1/networks/"+nid+"/nodes/"+nodeID+"/groups", token, protocol.SetNodeGroupsReq{GroupIDs: groups}, nil)
+}
+
+func (c *apiClient) CreateACLPolicy(nid, token string, req protocol.CreateACLPolicyReq) (protocol.ACLPolicy, error) {
+	var out protocol.ACLPolicy
+	err := c.do(http.MethodPost, "/api/v1/networks/"+nid+"/acl/policies", token, req, &out)
+	return out, err
+}
+
+func (c *apiClient) UpdateACLPolicy(nid, token, pid string, req protocol.UpdateACLPolicyReq) (protocol.ACLPolicy, error) {
+	var out protocol.ACLPolicy
+	err := c.do(http.MethodPatch, "/api/v1/networks/"+nid+"/acl/policies/"+pid, token, req, &out)
+	return out, err
+}
+
+func (c *apiClient) DeleteACLPolicy(nid, token, pid string) error {
+	return c.do(http.MethodDelete, "/api/v1/networks/"+nid+"/acl/policies/"+pid, token, nil, nil)
+}
