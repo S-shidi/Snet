@@ -8201,9 +8201,14 @@ function ingressSummaryHTML(n: NetInfo, routes: IngressRoute[] | undefined, canM
     const nd = nodes.get(r.targetNodeId);
     const name = nd?.deviceName?.trim() || displayDeviceID(nd?.deviceId) || r.targetNodeId;
     const waiting = nd ? nd.allowIngress !== true : r.lastError === INGRESS_WAITING_DEVICE;
-    const state = waiting ? "relay" : r.status === "active" ? "direct" : r.status === "error" ? "offline" : "relay";
-    const label = waiting ? INGRESS_WAITING_DEVICE : r.status === "active" ? "已生效" : r.status === "error" ? (r.lastError || "配置失败") : "等待生效";
-    const icon = waiting ? arrow : r.status === "error" ? cross : arrow;
+    const active = !waiting && r.status === "active";
+    const failed = !waiting && r.status === "error";
+    const pending = !waiting && !active && !failed;
+    const state = waiting || pending ? "checking" : active ? "direct" : "offline";
+    const label = waiting ? INGRESS_WAITING_DEVICE : active ? "已生效" : failed ? (r.lastError || "配置失败") : "等待生效";
+    // Orange arrows are reserved for relay connectivity; a public mapping that
+    // is waiting for device consent or edge activation uses a gray ellipsis.
+    const icon = waiting || pending ? "…" : failed ? cross : arrow;
     return `<div class="subnet-route-row ingress-route-row">
       <span class="subnet-route-node" title="${esc(name)}:${r.port}">${esc(name)}:${r.port}</span>
       <span class="subnet-route-state ${state}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${icon}</span>
