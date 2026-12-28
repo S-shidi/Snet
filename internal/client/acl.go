@@ -32,6 +32,15 @@ func (d *Daemon) CreateACLGroup(ctx context.Context, nid string, req protocol.Cr
 	return g, wrapNetGone(err)
 }
 
+func (d *Daemon) UpdateACLGroup(ctx context.Context, nid, gid string, req protocol.UpdateACLGroupReq) (protocol.ACLGroup, error) {
+	snap, err := d.networkAPISnapshotContext(ctx, nid)
+	if err != nil {
+		return protocol.ACLGroup{}, err
+	}
+	g, err := snap.api.UpdateACLGroup(nid, snap.token, gid, req)
+	return g, wrapNetGone(err)
+}
+
 func (d *Daemon) DeleteACLGroup(ctx context.Context, nid, gid string) error {
 	snap, err := d.networkAPISnapshotContext(ctx, nid)
 	if err != nil {

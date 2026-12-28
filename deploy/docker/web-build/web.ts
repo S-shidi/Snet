@@ -221,6 +221,7 @@ const backend: Backend = {
   async acl(nid: string): Promise<ACLState> { return api("/acl?nid=" + encodeURIComponent(nid)); },
   async setACLMode(params: { nid: string; mode: string }): Promise<void> { await api("/acl/mode", jsonPost("/acl/mode", params)); },
   async createACLGroup(params: { nid: string; name: string; description?: string }): Promise<ACLGroup> { return api("/acl/groups", jsonPost("/acl/groups", params)); },
+  async updateACLGroup(params: { nid: string; groupId: string; name?: string; description?: string }): Promise<ACLGroup> { return api("/acl/groups", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(params) }); },
   async deleteACLGroup(params: { nid: string; groupId: string }): Promise<void> { await api("/acl/groups?nid=" + encodeURIComponent(params.nid) + "&gid=" + encodeURIComponent(params.groupId), { method: "DELETE" }); },
   async setNodeGroups(params: { nid: string; nodeId: string; groupIds: string[] }): Promise<void> { await api("/acl/node-groups", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(params) }); },
   async createACLPolicy(params: { nid: string; name: string; action: string; sourceGroupIds: string[]; destinationGroupIds: string[]; enabled?: boolean }): Promise<ACLPolicy> { return api("/acl/policies", jsonPost("/acl/policies", params)); },
