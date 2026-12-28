@@ -5652,9 +5652,8 @@ function subnetRouteSummaryHTML(n: NetInfo, r: PeersResp | undefined, routes: Re
     const icon = state === "direct" || state === "relay" || state === "self" || state === "local-conflict" ? arrow : cross;
     const localSkipped = state === "self" || state === "local-conflict";
     const inactive = rt.enabled === false || localSkipped || state === "offline" || state === "no-relay";
-    const nodeDot = `<span class="status-dot ${online ? "ok" : "off"}" title="${online ? "在线" : "离线"}"></span>`;
     return `<div class="subnet-route-row${inactive ? " inactive" : ""}">
-      <span class="subnet-route-node" title="${esc(nodeTitle)}">${nodeDot}${esc(nodeName)}</span>
+      <span class="subnet-route-node" title="${esc(nodeTitle)}">${esc(nodeName)}</span>
       <span class="subnet-route-state ${state}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${icon}</span>
       <code class="subnet-route-cidr" title="${esc(rt.domain || rt.cidr)}">${esc(rt.domain || rt.cidr)}</code>
       <label class="switch subnet-route-switch" title="${localSkipped ? esc(label) : "启用 / 停用该路由"}">
@@ -8116,15 +8115,15 @@ function ingressSummaryHTML(n: NetInfo, routes: IngressRoute[] | undefined, canM
   const rows = list.map((r) => {
     const nd = nodes.get(r.targetNodeId);
     const name = nd?.deviceName?.trim() || displayDeviceID(nd?.deviceId) || r.targetNodeId;
-    const online = !!nd?.online;
     const waiting = nd ? nd.allowIngress !== true : r.lastError === INGRESS_WAITING_DEVICE;
     const state = waiting ? "relay" : r.status === "active" ? "direct" : r.status === "error" ? "offline" : "relay";
     const label = waiting ? INGRESS_WAITING_DEVICE : r.status === "active" ? "已生效" : r.status === "error" ? (r.lastError || "配置失败") : "等待生效";
     const icon = waiting ? arrow : r.status === "error" ? cross : arrow;
     return `<div class="subnet-route-row ingress-route-row">
-      <span class="subnet-route-node" title="${esc(name)}:${r.port}"><span class="status-dot ${online ? "ok" : "off"}" title="${online ? "在线" : "离线"}"></span>${esc(name)}:${r.port}</span>
+      <span class="subnet-route-node" title="${esc(name)}:${r.port}">${esc(name)}:${r.port}</span>
       <span class="subnet-route-state ${state}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${icon}</span>
-      <button type="button" class="subnet-route-cidr ingress-route-url" data-copy-ingress-url="https://${esc(r.domain)}" title="点击复制公网地址">https://${esc(r.domain)}</button>
+      <button type="button" class="subnet-route-cidr ingress-route-url service-url" data-open-service="https://${esc(r.domain)}" title="打开 https://${esc(r.domain)}">https://${esc(r.domain)}</button>
+      <button type="button" class="service-copy" data-copy-ingress-url="https://${esc(r.domain)}" title="复制公网地址" aria-label="复制公网地址"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="13" height="13" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
     </div>`;
   }).join("");
   const config = canManage
