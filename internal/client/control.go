@@ -928,6 +928,10 @@ func (c *apiClient) UpdateACLGroup(nid, token, gid string, req protocol.UpdateAC
 	return out, err
 }
 
+func (c *apiClient) SetACLGroupMembers(nid, token, gid string, nodeIDs []string) error {
+	return c.do(http.MethodPut, "/api/v1/networks/"+nid+"/acl/groups/"+gid+"/members", token, protocol.SetACLGroupMembersReq{NodeIDs: nodeIDs}, nil)
+}
+
 func (c *apiClient) DeleteACLGroup(nid, token, gid string) error {
 	return c.do(http.MethodDelete, "/api/v1/networks/"+nid+"/acl/groups/"+gid, token, nil, nil)
 }

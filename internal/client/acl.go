@@ -41,6 +41,14 @@ func (d *Daemon) UpdateACLGroup(ctx context.Context, nid, gid string, req protoc
 	return g, wrapNetGone(err)
 }
 
+func (d *Daemon) SetACLGroupMembers(ctx context.Context, nid, gid string, nodeIDs []string) error {
+	snap, err := d.networkAPISnapshotContext(ctx, nid)
+	if err != nil {
+		return err
+	}
+	return wrapNetGone(snap.api.SetACLGroupMembers(nid, snap.token, gid, nodeIDs))
+}
+
 func (d *Daemon) DeleteACLGroup(ctx context.Context, nid, gid string) error {
 	snap, err := d.networkAPISnapshotContext(ctx, nid)
 	if err != nil {

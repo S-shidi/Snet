@@ -4,7 +4,7 @@
  * Platform adapters (Desktop/Web/Android) provide a Backend implementation
  * and call init() to wire everything up.
  */
-import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo, type WireGuardExport, type NetInfoDetail, type PeersResp, type CreateResp, type JoinResp, type PeerDirect, type NetInfo, type NetNode, type RelayRoute, type IngressRoute, type CreateIngressReq, type NetworkCreationPolicy, type NetworkService, type ICEServer, type ScreenShareInfo, type ScreenShareEvent, type ScreenShareRequest, type ScreenShareRequestsResp, type FileTransfer, type FileTransferListResp, type FileTransferConfig, type NotificationSettings, type NotificationItem, type NotificationEvent, type NotificationSnapshot, type AuditEvent, type ACLState, type ACLGroup } from "./types.js";
+import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo, type WireGuardExport, type NetInfoDetail, type PeersResp, type CreateResp, type JoinResp, type PeerDirect, type NetInfo, type NetNode, type RelayRoute, type IngressRoute, type CreateIngressReq, type NetworkCreationPolicy, type NetworkService, type ICEServer, type ScreenShareInfo, type ScreenShareEvent, type ScreenShareRequest, type ScreenShareRequestsResp, type FileTransfer, type FileTransferListResp, type FileTransferConfig, type NotificationSettings, type NotificationItem, type NotificationEvent, type NotificationSnapshot, type AuditEvent, type ACLState, type ACLGroup, type ACLPolicy } from "./types.js";
 import { $, esc, SPIN, fmtBytes, onlineCount, toast, copyText, renderQR, loadQR, openModal, closeModal, confirmDialog, initTabs, displayDeviceID, registerDismissHandler, dismissTransientUI } from "./utils.js";
 import { domainRouteCheck, routeCheck, subnetCheck, subnetWidgetHTML, subnetWidgetInit } from "./subnet.js";
 import { getLocalePreference, setLocale } from "./i18n.js";
@@ -1074,7 +1074,10 @@ function setDetailMainTab(nid: string, tab: DetailMainTabKey): void {
 }
 
 function cardSectionAttrs(card: string): string {
-  return `data-card="${card}" data-collapsed="${isCardCollapsed(card) ? "1" : "0"}"`;
+  // Tab layout shows one card at a time and has no collapse affordance; always
+  // render expanded so a card previously collapsed in flat layout cannot hide.
+  const collapsed = getDetailLayoutMode() !== "tabs" && isCardCollapsed(card);
+  return `data-card="${card}" data-collapsed="${collapsed ? "1" : "0"}"`;
 }
 
 function cardHeadAttrs(card: string): string {
@@ -1984,9 +1987,7 @@ function aclGroupName(groups: ACLGroup[], id: string): string {
 }
 
 function aclCheckedValues(root: HTMLElement, attr: string, ownerId?: string): string[] {
-  const sel = ownerId
-    ? `[${attr}="${CSS.escape(ownerId)}"]:checked`
-    : `[${attr}]:checked`;
+  const sel = ownerId ? `[${attr}="${CSS.escape(ownerId)}"]:checked` : `[${attr}]:checked`;
   return Array.from(root.querySelectorAll<HTMLInputElement>(sel)).map((el) => el.value);
 }
 
@@ -1995,6 +1996,29 @@ function aclGroupChecks(groups: ACLGroup[], selected: string[], attr: string, ow
   const items = [{ id: "all", name: "全部成员" }, ...groups.map((g) => ({ id: g.id, name: g.name }))];
   if (!items.length) return '<span class="hint">暂无分组</span>';
   return `<div class="acl-check-list">${items.map((g) => `<label class="acl-check-chip"><input type="checkbox" ${attr}${owner} value="${esc(g.id)}" ${selected.includes(g.id) ? "checked" : ""}/><span>${esc(g.name)}</span></label>`).join("")}</div>`;
+}
+
+function aclNodeDisplayName(nd: NetNode): string {
+  return nd.deviceName?.trim() || displayDeviceID(nd.deviceId) || nd.id;
+}
+
+function aclMemberChecks(nodes: NetNode[], selected: string[], attr: string, ownerId?: string): string {
+  const owner = ownerId ? `="${esc(ownerId)}"` : "";
+  if (!nodes.length) return '<span class="hint">暂无成员</span>';
+  return `<div class="acl-check-list">${nodes.map((nd) => `<label class="acl-check-chip"><input type="checkbox" ${attr}${owner} value="${esc(nd.id)}" ${selected.includes(nd.id) ? "checked" : ""}/><span>${esc(aclNodeDisplayName(nd))}${nd.ip ? ` <span class="hint mono">${esc(nd.ip)}</span>` : ""}</span></label>`).join("")}</div>`;
+}
+
+function aclPairKey(ids: string[]): string {
+  return [...ids].map((v) => v.trim()).filter(Boolean).sort().join(",");
+}
+
+function aclPairMatches(a: string[], b: string[], c: string[], d: string[]): boolean {
+  const ak = aclPairKey(a), bk = aclPairKey(b), ck = aclPairKey(c), dk = aclPairKey(d);
+  return (ak === ck && bk === dk) || (ak === dk && bk === ck);
+}
+
+function aclPolicyHasOpposite(policies: ACLPolicy[], src: string[], dst: string[], action: string, ignoreId = ""): boolean {
+  return policies.some((q) => q.id !== ignoreId && q.enabled && q.action !== action && aclPairMatches(src, dst, q.sourceGroupIds || [], q.destinationGroupIds || []));
 }
 
 async function refreshACLModalState(): Promise<void> {
@@ -2014,6 +2038,25 @@ async function refreshACLModalState(): Promise<void> {
   }
 }
 
+function aclModalNodes(): NetNode[] {
+  const list = aclModalPeers?.self ? [aclModalPeers.self, ...(aclModalPeers.peers || [])] : (aclModalPeers?.peers || []);
+  return list.filter((n) => !n.isHub);
+}
+
+async function saveACLGroupMembers(nid: string, groupId: string, nodeIds: string[]): Promise<void> {
+  if (backend.setACLGroupMembers) {
+    await backend.setACLGroupMembers({ nid, groupId, nodeIds });
+    return;
+  }
+  // Fallback for older daemons: update memberships node by node.
+  const wanted = new Set(nodeIds);
+  for (const nd of aclModalNodes()) {
+    const cur = aclNodeGroupIDs(nd).filter((id) => id !== groupId);
+    if (wanted.has(nd.id)) cur.push(groupId);
+    await backend.setNodeGroups!({ nid, nodeId: nd.id, groupIds: cur });
+  }
+}
+
 function renderACLModalRoot(): void {
   const root = document.getElementById("acl-modal-root");
   if (!root || !aclModalState) return;
@@ -2022,121 +2065,117 @@ function renderACLModalRoot(): void {
   const state = aclModalState;
   const groups = state.groups || [];
   const policies = state.policies || [];
-  const nodes = (aclModalPeers?.self ? [aclModalPeers.self, ...(aclModalPeers.peers || [])] : (aclModalPeers?.peers || [])).filter((n) => !n.isHub);
+  const nodes = aclModalNodes();
   const restricted = state.mode === "restricted";
   const allowPolicies = policies.filter((p) => p.enabled && p.action === "allow").length;
   const denyPolicies = policies.filter((p) => p.enabled && p.action === "deny").length;
-  const modeTitle = restricted ? "受限模式（默认拒绝）" : "全员互通（默认）";
-  const modeDesc = restricted
-    ? "未命中允许规则的成员之间默认不可互通；拒绝规则优先于允许规则。"
-    : "成员之间默认可互通；当前策略中的拒绝规则仍会生效。";
 
   const tabs: Array<{ id: ACLModalTab; label: string; count?: number }> = [
-    { id: "overview", label: "概览与模式" },
-    { id: "groups", label: "分组与成员", count: groups.length },
+    { id: "overview", label: "概览" },
+    { id: "groups", label: "分组", count: groups.length },
     { id: "policies", label: "访问规则", count: policies.length },
   ];
-
   const tabBar = `<nav class="acl-tabs" role="tablist" aria-label="访问控制配置">${tabs.map((t) => `<button type="button" class="acl-tab${aclModalTab === t.id ? " active" : ""}" role="tab" aria-selected="${aclModalTab === t.id ? "true" : "false"}" data-acl-tab="${t.id}">${esc(t.label)}${t.count !== undefined ? `<span class="acl-tab-count">${t.count}</span>` : ""}</button>`).join("")}</nav>`;
 
   let panel = "";
   if (aclModalTab === "overview") {
     panel = `<div class="acl-panel-stack">
       <div class="acl-callout">
-        <b>访问控制是什么？</b>
-        <p>它决定网络内哪些成员之间可以互相访问。公网访问的入口密码、IP 白名单等安全设置不受影响。</p>
+        <p>访问控制决定网络成员之间哪些设备可以互相访问，不影响公网访问的入口认证设置。</p>
       </div>
       <div class="acl-mode-grid">
         <button type="button" class="acl-mode-card${!restricted ? " active" : ""}" data-acl-mode-set="open">
           <span class="acl-mode-card-head">全员互通 <span class="pill ${!restricted ? "ok" : ""}">${!restricted ? "当前" : ""}</span></span>
-          <span class="acl-mode-card-desc">成员之间默认可互相访问；适合团队内网互信场景。</span>
+          <span class="acl-mode-card-desc">成员之间全部可互通；访问规则不生效。</span>
         </button>
         <button type="button" class="acl-mode-card${restricted ? " active" : ""}" data-acl-mode-set="restricted">
           <span class="acl-mode-card-head">受限模式 <span class="pill ${restricted ? "warn" : ""}">${restricted ? "当前" : ""}</span></span>
-          <span class="acl-mode-card-desc">默认拒绝，仅允许规则放行的成员组合访问，更适合访客或隔离场景。</span>
+          <span class="acl-mode-card-desc">默认拒绝，仅允许规则放行；拒绝优先于允许。</span>
         </button>
       </div>
       <div class="acl-summary-card">
-        <div><b>${membersCountText(nodes.length)}</b><span>网络成员</span></div>
+        <div><b>${nodes.length} 位</b><span>网络成员</span></div>
         <div><b>${groups.length}</b><span>分组</span></div>
-        <div><b>${policies.length}</b><span>策略总数</span></div>
+        <div><b>${policies.length}</b><span>访问规则</span></div>
         <div><b>${allowPolicies} / ${denyPolicies}</b><span>允许 / 拒绝</span></div>
       </div>
-      ${restricted && allowPolicies === 0 ? `<div class="acl-callout warn"><b>${modeTitle}</b><p>当前没有任何启用的允许规则。除创建者/管理员与中继 HUB 的系统通信外，成员之间将互相不可访问。建议先到「访问规则」添加允许规则。</p></div>` : `<div class="acl-callout"><b>${modeTitle}</b><p>${modeDesc}</p></div>`}
-      <div class="acl-steps">
-        <div class="acl-step"><span>1</span><div><b>创建分组</b><p>按角色或信任级别建立分组，例如「访客」「运维」「开发」。</p><button type="button" class="btn ghost sm" data-acl-tab="groups">去配置分组</button></div></div>
-        <div class="acl-step"><span>2</span><div><b>分配成员</b><p>在「分组与成员」中勾选每个成员所属的分组。</p></div></div>
-        <div class="acl-step"><span>3</span><div><b>添加访问规则</b><p>在「访问规则」中添加允许或拒绝策略。策略双向生效，拒绝优先。</p><button type="button" class="btn ghost sm" data-acl-tab="policies">去配置规则</button></div></div>
+      ${restricted && allowPolicies === 0 ? `<div class="acl-callout warn"><b>受限模式下暂无允许规则</b><p>除创建者/管理员与中继 HUB 的系统通信外，成员之间将互相不可访问。</p></div>` : ""}
+      <div class="acl-overview-links">
+        <button type="button" class="btn ghost sm" data-acl-tab="groups">管理分组</button>
+        <button type="button" class="btn ghost sm" data-acl-tab="policies">管理访问规则</button>
       </div>
-      <div class="acl-help"><b>规则说明</b><ul>
-        <li>拒绝规则优先于允许规则；同时命中时返回拒绝。</li>
-        <li>策略是双向的：允许「开发 ↔ 测试」表示两者互相可访问。</li>
+      <details class="acl-details acl-learn-more"><summary>规则说明</summary><ul>
+        <li>策略双向生效：允许「开发 ↔ 测试」表示两者互相可访问。</li>
+        <li>仅在受限模式下规则生效；全员互通模式下规则暂不生效。</li>
+        <li>同一对分组同时命中允许和拒绝时，拒绝优先，最终不能访问。</li>
         <li>「全部成员」代表网络内所有成员；创建者、管理员和中继 HUB 的系统通信始终保留。</li>
-        <li>配置修改会对成员互访、目标路由、成员信息可见性和标准 WireGuard 配置生效。</li>
-      </ul></div>
+      </ul></details>
     </div>`;
   } else if (aclModalTab === "groups") {
     const groupRows = groups.map((g) => {
-      const memberCount = nodes.filter((n) => aclNodeGroupIDs(n).includes(g.id)).length;
+      const members = nodes.filter((n) => aclNodeGroupIDs(n).includes(g.id));
+      const memberNames = members.map(aclNodeDisplayName);
       return `<div class="acl-group-row" data-acl-group-row="${esc(g.id)}">
         <div class="acl-row-main">
-          <div class="acl-row-title">${esc(g.name)} <span class="pill">${memberCount} 位成员</span></div>
+          <div class="acl-row-title">${esc(g.name)} <span class="pill">${members.length} 位成员</span></div>
           <div class="acl-row-desc">${esc(g.description || "未填写描述")}</div>
+          <div class="acl-group-members">${memberNames.length ? `成员：${esc(memberNames.join("、"))}` : "暂无成员"}</div>
           <details class="acl-details"><summary>编辑分组</summary>
-            <div class="acl-inline-form">
-              <input class="form-control" data-acl-group-name="${esc(g.id)}" type="text" maxlength="64" value="${esc(g.name)}" placeholder="分组名称"/>
-              <input class="form-control" data-acl-group-desc="${esc(g.id)}" type="text" maxlength="200" value="${esc(g.description || "")}" placeholder="分组描述（可选）"/>
-              <button type="button" class="btn sm" data-acl-group-save="${esc(g.id)}">保存</button>
+            <div class="acl-edit-panel">
+              <div class="acl-form-grid two">
+                <input class="form-control" data-acl-group-name="${esc(g.id)}" type="text" maxlength="64" value="${esc(g.name)}" placeholder="分组名称"/>
+                <input class="form-control" data-acl-group-desc="${esc(g.id)}" type="text" maxlength="200" value="${esc(g.description || "")}" placeholder="分组描述（可选）"/>
+              </div>
+              <div class="acl-form-field"><label>成员（点击展开勾选）</label>
+                <details class="acl-member-picker"><summary>选择成员（已选 ${members.length} 位）</summary>${aclMemberChecks(nodes, members.map((m) => m.id), "data-acl-group-member", g.id)}</details>
+              </div>
+              <div class="acl-inline-actions"><button type="button" class="btn sm" data-acl-group-save="${esc(g.id)}">保存分组</button></div>
             </div>
           </details>
         </div>
         <div class="acl-row-actions"><button type="button" class="btn danger ghost sm" data-acl-group-del="${esc(g.id)}">删除</button></div>
       </div>`;
-    }).join("") || `<div class="acl-empty"><b>还没有分组</b><p>先创建一个分组，例如「访客」「运维」「开发」，再到右侧给成员分配分组。</p></div>`;
-    const memberRows = nodes.map((n) => {
-      const ids = aclNodeGroupIDs(n);
-      const checks = aclGroupChecks(groups, ids, "data-acl-member", n.id);
-      return `<div class="acl-member-row">
-        <div class="acl-member-head"><b>${esc(n.deviceName || displayDeviceID(n.deviceId) || n.id)}</b><span class="hint mono">${esc(n.ip || "")}</span></div>
-        <div class="acl-row-desc">${groups.length ? `所属分组：${ids.length ? ids.map((id) => aclGroupName(groups, id)).map(esc).join("、") : "未分配"}` : "请先创建分组"}</div>
-        ${groups.length ? checks : ""}
-      </div>`;
-    }).join("") || '<div class="acl-empty"><p>暂无网络成员</p></div>';
+    }).join("") || `<div class="acl-empty"><b>还没有分组</b><p>创建一个分组，例如「访客」「运维」「开发」，并在创建时勾选成员。</p></div>`;
     panel = `<div class="acl-panel-stack">
-      <div class="acl-columns">
-        <section class="acl-section">
-          <div class="acl-section-head"><h3>分组</h3><span class="hint">${groups.length} 个</span></div>
-          <div class="acl-list">${groupRows}</div>
-          <div class="acl-create-card">
-            <div class="acl-section-head"><h3>添加分组</h3></div>
-            <div class="acl-form-grid two">
-              <input id="acl-group-name" class="form-control" type="text" maxlength="64" placeholder="分组名称，例如 访客"/>
-              <input id="acl-group-desc" class="form-control" type="text" maxlength="200" placeholder="描述（可选）"/>
-            </div>
-            <button type="button" class="btn sm" id="acl-group-add">创建分组</button>
+      <details class="acl-create-details"><summary>+ 新建分组</summary>
+        <div class="acl-create-card">
+          <div class="acl-form-grid two">
+            <input id="acl-group-name" class="form-control" type="text" maxlength="64" placeholder="分组名称，例如 访客"/>
+            <input id="acl-group-desc" class="form-control" type="text" maxlength="200" placeholder="分组描述（可选）"/>
           </div>
-        </section>
-        <section class="acl-section">
-          <div class="acl-section-head"><h3>成员分组</h3><span class="hint">${nodes.length} 位成员</span></div>
-          <p class="acl-section-desc">勾选成员所属的分组。一个成员可以同时属于多个分组。</p>
-          <div class="acl-list">${memberRows}</div>
-        </section>
-      </div>
+          <div class="acl-form-field"><label>成员（点击展开勾选）</label>
+            <details class="acl-member-picker"><summary>选择成员</summary>${aclMemberChecks(nodes, [], "data-acl-new-group-member")}</details>
+          </div>
+          <div class="acl-inline-actions"><button type="button" class="btn sm" id="acl-group-add">创建分组</button></div>
+        </div>
+      </details>
+      <section class="acl-section">
+        <div class="acl-section-head"><h3>分组列表</h3><span class="hint">${groups.length} 个</span></div>
+        <div class="acl-list">${groupRows}</div>
+      </section>
     </div>`;
   } else {
     const policyRows = policies.map((p) => {
       const srcNames = (p.sourceGroupIds || []).map((id) => aclGroupName(groups, id)).join("、") || "未选择";
       const dstNames = (p.destinationGroupIds || []).map((id) => aclGroupName(groups, id)).join("、") || "未选择";
       const actionText = p.action === "deny" ? "拒绝" : "允许";
+      const conflict = restricted && p.enabled && aclPolicyHasOpposite(policies, p.sourceGroupIds || [], p.destinationGroupIds || [], p.action, p.id);
+      const statePill = !p.enabled
+        ? '<span class="pill">已停用</span>'
+        : !restricted
+          ? '<span class="pill">未生效</span>'
+          : "";
       return `<div class="acl-policy-card${p.enabled ? "" : " disabled"}" data-acl-policy-row="${esc(p.id)}">
         <div class="acl-policy-main">
           <div class="acl-policy-title">
             <label class="switch acl-policy-switch" title="${p.enabled ? "点击停用" : "点击启用"}"><input type="checkbox" data-acl-policy-toggle="${esc(p.id)}" ${p.enabled ? "checked" : ""}/><span class="slider"></span></label>
             <span class="pill ${p.action === "deny" ? "err" : "ok"}">${actionText}</span>
             <b>${esc(p.name)}</b>
-            ${p.enabled ? "" : '<span class="pill">已停用</span>'}
+            ${statePill}
+            ${conflict ? '<span class="pill warn">拒绝优先</span>' : ""}
           </div>
           <div class="acl-rule-line"><span class="acl-rule-action ${p.action === "deny" ? "deny" : "allow"}">${actionText}</span><span class="acl-rule-group">${esc(srcNames)}</span><span class="acl-rule-arrow">↔</span><span class="acl-rule-group">${esc(dstNames)}</span><span class="hint">之间互通</span></div>
+          ${conflict ? '<div class="acl-policy-result err">最终结果：不能访问（拒绝规则优先）</div>' : ""}
           <details class="acl-details"><summary>编辑规则</summary>
             <div class="acl-edit-panel">
               <div class="acl-form-grid two">
@@ -2151,18 +2190,17 @@ function renderACLModalRoot(): void {
         </div>
         <div class="acl-row-actions"><button type="button" class="btn danger ghost sm" data-acl-policy-del="${esc(p.id)}">删除</button></div>
       </div>`;
-    }).join("") || `<div class="acl-empty"><b>还没有访问规则</b><p>${restricted ? "当前是受限模式，没有允许规则时成员之间默认不可互通。请添加一条允许规则。" : "全员互通模式下不添加规则也可正常互访；可添加拒绝规则实现局部隔离。"}</p></div>`;
-    const presetDesc = [
-      ["allow-all", "允许全部成员互通", "创建一条 全部成员 ↔ 全部成员 的允许规则"],
-      ["deny-all", "拒绝全部成员互通", "创建一条 全部成员 ↔ 全部成员 的拒绝规则（创建者/管理员/HUB 系统通信除外）"],
-      ["restricted", "启用受限模式", "切换为默认拒绝，再按需添加允许规则"],
-    ];
+    }).join("") || `<div class="acl-empty"><b>还没有访问规则</b><p>${restricted ? "当前是受限模式，没有允许规则时成员之间默认不可互通。" : "切换到受限模式后，在此添加允许或拒绝规则。"}</p></div>`;
     panel = `<div class="acl-panel-stack">
-      <div class="acl-callout"><b>规则如何生效</b><p>策略双向生效，例如「允许 开发 ↔ 测试」表示开发成员和测试成员可以互相访问。拒绝优先于允许；策略可随时启用/停用。</p></div>
-      <section class="acl-section">
-        <div class="acl-section-head"><h3>快速模板</h3><span class="hint">谨慎操作，会新增策略或修改模式</span></div>
-        <div class="acl-preset-grid">${presetDesc.map(([id, title, desc]) => `<button type="button" class="acl-preset-card" data-acl-preset="${id}"><b>${esc(title)}</b><span>${esc(desc)}</span></button>`).join("")}</div>
-      </section>
+      ${!restricted
+        ? `<div class="acl-callout warn acl-rules-inactive"><b>当前为全员互通模式</b><p>访问规则暂不生效；切换到受限模式后规则才生效。</p><button type="button" class="btn ghost sm" data-acl-tab="overview">去切换模式</button></div>`
+        : `<div class="acl-rules-note">策略双向生效；同一对分组同时命中允许和拒绝时，<b>拒绝优先</b>（最终不能访问）。</div>`}
+      <div class="acl-preset-row">
+        <span class="hint">模板：</span>
+        <button type="button" class="btn ghost sm" data-acl-preset="allow-all">允许全部互通</button>
+        <button type="button" class="btn ghost sm" data-acl-preset="deny-all">拒绝全部互通</button>
+        <button type="button" class="btn ghost sm" data-acl-preset="restricted">启用受限模式</button>
+      </div>
       <section class="acl-section">
         <div class="acl-section-head"><h3>添加访问规则</h3></div>
         <div class="acl-create-card">
@@ -2170,23 +2208,19 @@ function renderACLModalRoot(): void {
             <input id="acl-policy-name" class="form-control" type="text" maxlength="64" placeholder="规则名称，例如 允许运维访问开发"/>
             <select id="acl-policy-action" class="form-control"><option value="allow">允许访问</option><option value="deny">拒绝访问</option></select>
           </div>
-          <div class="acl-form-field"><label>源分组（可多选；「全部成员」代表所有人）</label>${aclGroupChecks(groups, ["all"], "data-acl-new-src")}</div>
-          <div class="acl-form-field"><label>目标分组（可多选）</label>${aclGroupChecks(groups, ["all"], "data-acl-new-dst")}</div>
-          <div class="acl-inline-actions"><button type="button" class="btn sm" id="acl-policy-add">添加规则</button><span class="hint">规则双向生效；如需仅单向访问，当前版本暂不支持。</span></div>
+          <div class="acl-form-field"><label>源分组</label>${aclGroupChecks(groups, ["all"], "data-acl-new-src")}</div>
+          <div class="acl-form-field"><label>目标分组</label>${aclGroupChecks(groups, ["all"], "data-acl-new-dst")}</div>
+          <div class="acl-inline-actions"><button type="button" class="btn sm" id="acl-policy-add">添加规则</button><span class="hint">双向生效</span></div>
         </div>
       </section>
       <section class="acl-section">
-        <div class="acl-section-head"><h3>已配置规则</h3><span class="hint">${policies.length} 条</span></div>
+        <div class="acl-section-head"><h3>规则列表</h3><span class="hint">${policies.length} 条</span></div>
         <div class="acl-list">${policyRows}</div>
       </section>
     </div>`;
   }
   root.innerHTML = `<div class="acl-modal">${tabBar}<div class="acl-panel" role="tabpanel">${panel}</div></div>`;
   if (scroller) scroller.scrollTop = scrollTop;
-}
-
-function membersCountText(n: number): string {
-  return `${n} 位`;
 }
 
 async function setACLModeFromUI(mode: string): Promise<void> {
@@ -2227,11 +2261,13 @@ function bindACLModalEvents(modal: HTMLElement): void {
       const descEl = modal.querySelector<HTMLInputElement>("#acl-group-desc");
       const name = nameEl?.value.trim() || "";
       if (!name) { toast("请输入分组名称", "err"); nameEl?.focus(); return; }
+      const memberIds = aclCheckedValues(modal, "data-acl-new-group-member");
       try {
-        await backend.createACLGroup!({ nid: aclModalNid, name, description: descEl?.value.trim() || "" });
+        const created = await backend.createACLGroup!({ nid: aclModalNid, name, description: descEl?.value.trim() || "" });
+        if (memberIds.length) await saveACLGroupMembers(aclModalNid, created.id, memberIds);
         toast("分组已创建");
         await refreshACLModalState();
-      } catch (err) { toast(String(err), "err"); }
+      } catch (err) { toast(String(err), "err"); await refreshACLModalState(); }
       return;
     }
     const groupSave = target.closest<HTMLButtonElement>("[data-acl-group-save]");
@@ -2241,18 +2277,20 @@ function bindACLModalEvents(modal: HTMLElement): void {
       const descEl = modal.querySelector<HTMLInputElement>(`[data-acl-group-desc="${CSS.escape(id)}"]`);
       if (!id || !nameEl?.value.trim()) { toast("请输入分组名称", "err"); return; }
       if (!backend.updateACLGroup) { toast("当前客户端不支持编辑分组，请更新客户端", "err"); return; }
+      const memberIds = aclCheckedValues(modal, "data-acl-group-member", id);
       try {
         await backend.updateACLGroup({ nid: aclModalNid, groupId: id, name: nameEl.value.trim(), description: descEl?.value.trim() || "" });
+        await saveACLGroupMembers(aclModalNid, id, memberIds);
         toast("分组已更新");
         await refreshACLModalState();
-      } catch (err) { toast(String(err), "err"); }
+      } catch (err) { toast(String(err), "err"); await refreshACLModalState(); }
       return;
     }
     const groupDel = target.closest<HTMLButtonElement>("[data-acl-group-del]");
     if (groupDel) {
       const id = groupDel.dataset.aclGroupDel || "";
       const g = (aclModalState?.groups || []).find((x) => x.id === id);
-      const ok = await confirmDialog("删除分组", `确定删除分组「${g?.name || id}」？被策略引用的分组无法删除。`, true);
+      const ok = await confirmDialog("删除分组", `确定删除分组「${g?.name || id}」？被规则引用的分组无法删除。`, true);
       if (!ok) return;
       try {
         await backend.deleteACLGroup!({ nid: aclModalNid, groupId: id });
@@ -2267,10 +2305,15 @@ function bindACLModalEvents(modal: HTMLElement): void {
       const name = nameEl?.value.trim() || "";
       const src = aclCheckedValues(modal, "data-acl-new-src");
       const dst = aclCheckedValues(modal, "data-acl-new-dst");
+      const action = actionEl?.value || "allow";
       if (!name) { toast("请输入规则名称", "err"); nameEl?.focus(); return; }
       if (!src.length || !dst.length) { toast("请至少选择一个源分组和一个目标分组", "err"); return; }
+      if (aclModalState?.mode === "restricted" && aclPolicyHasOpposite(aclModalState.policies || [], src, dst, action)) {
+        const ok = await confirmDialog("规则冲突提示", "已存在相同分组组合的相反规则；拒绝优先，保存后该组合最终为不能访问。确定继续吗？", true);
+        if (!ok) return;
+      }
       try {
-        await backend.createACLPolicy!({ nid: aclModalNid, name, action: actionEl?.value || "allow", sourceGroupIds: src, destinationGroupIds: dst, enabled: true });
+        await backend.createACLPolicy!({ nid: aclModalNid, name, action, sourceGroupIds: src, destinationGroupIds: dst, enabled: true });
         toast("访问规则已添加");
         await refreshACLModalState();
       } catch (err) { toast(String(err), "err"); }
@@ -2283,10 +2326,15 @@ function bindACLModalEvents(modal: HTMLElement): void {
       const actionEl = modal.querySelector<HTMLSelectElement>(`[data-acl-edit-action="${CSS.escape(id)}"]`);
       const src = aclCheckedValues(modal, "data-acl-edit-src", id);
       const dst = aclCheckedValues(modal, "data-acl-edit-dst", id);
+      const action = actionEl?.value || "allow";
       if (!nameEl?.value.trim()) { toast("请输入规则名称", "err"); nameEl?.focus(); return; }
       if (!src.length || !dst.length) { toast("请至少选择一个源分组和一个目标分组", "err"); return; }
+      if (aclModalState?.mode === "restricted" && aclPolicyHasOpposite(aclModalState.policies || [], src, dst, action, id)) {
+        const ok = await confirmDialog("规则冲突提示", "已存在相同分组组合的相反规则；拒绝优先，保存后该组合最终为不能访问。确定继续吗？", true);
+        if (!ok) return;
+      }
       try {
-        await backend.updateACLPolicy!({ nid: aclModalNid, policyId: id, name: nameEl.value.trim(), action: actionEl?.value || "allow", sourceGroupIds: src, destinationGroupIds: dst });
+        await backend.updateACLPolicy!({ nid: aclModalNid, policyId: id, name: nameEl.value.trim(), action, sourceGroupIds: src, destinationGroupIds: dst });
         toast("访问规则已更新");
         await refreshACLModalState();
       } catch (err) { toast(String(err), "err"); }
@@ -2309,6 +2357,12 @@ function bindACLModalEvents(modal: HTMLElement): void {
     if (preset) {
       const kind = preset.dataset.aclPreset || "";
       if (kind === "restricted") { await setACLModeFromUI("restricted"); return; }
+      if (!aclModalState || aclModalState.mode !== "restricted") {
+        toast("请先切换到受限模式，规则才会生效", "err");
+        aclModalTab = "overview";
+        renderACLModalRoot();
+        return;
+      }
       const action = kind === "deny-all" ? "deny" : "allow";
       const name = kind === "deny-all" ? "拒绝全部成员互通" : "允许全部成员互通";
       const ok = await confirmDialog("添加模板规则", `确定添加「${name}」规则？${kind === "deny-all" ? "除创建者/管理员/中继 HUB 系统通信外，成员之间将被拒绝互通。" : "成员之间将允许全部互通。"}`, true);
@@ -2323,20 +2377,6 @@ function bindACLModalEvents(modal: HTMLElement): void {
   });
   modal.addEventListener("change", async (e) => {
     const target = e.target as HTMLInputElement;
-    if (target.dataset.aclMember) {
-      const nodeId = target.dataset.aclMember;
-      const ids = aclCheckedValues(modal, "data-acl-member", nodeId);
-      try {
-        await backend.setNodeGroups!({ nid: aclModalNid, nodeId, groupIds: ids });
-        const nodes = (aclModalPeers?.self ? [aclModalPeers.self, ...(aclModalPeers.peers || [])] : (aclModalPeers?.peers || []));
-        const nd = nodes.find((x) => x.id === nodeId);
-        if (nd) (nd as unknown as { groupIds?: string[] }).groupIds = ids;
-        toast("成员分组已更新");
-        renderACLModalRoot();
-        void refresh();
-      } catch (err) { toast(String(err), "err"); await refreshACLModalState(); }
-      return;
-    }
     if (target.dataset.aclPolicyToggle) {
       const id = target.dataset.aclPolicyToggle;
       try {
@@ -5134,8 +5174,8 @@ function openSettingsModal() {
         </div>
       </section>
 
-      <section class="settings-group" id="settings-language" data-settings-tab="general" data-settings-label="通用">
-        <div class="settings-group-head"><h3>语言</h3><span>界面显示语言</span></div>
+      <section class="settings-group" id="settings-appearance" data-settings-tab="general" data-settings-label="通用">
+        <div class="settings-group-head"><h3>外观</h3><span>语言与网络详情布局</span></div>
         <div class="settings-card">
           <div class="settings-row">
             <div class="settings-row-main">
@@ -5149,12 +5189,6 @@ function openSettingsModal() {
               <option value="en" data-i18n-ignore>English</option>
             </select>
           </div>
-        </div>
-      </section>
-
-      <section class="settings-group" id="settings-interface" data-settings-tab="general" data-settings-label="通用">
-        <div class="settings-group-head"><h3>界面</h3><span>网络详情展示方式</span></div>
-        <div class="settings-card">
           <div class="settings-row">
             <div class="settings-row-main">
               <div class="settings-row-title">网络详情布局</div>
@@ -5605,6 +5639,9 @@ function openSettingsModal() {
         detailLayoutSelect.addEventListener("change", () => {
           const next = detailLayoutSelect.value === "cards" ? "cards" : "tabs";
           setDetailLayoutMode(next);
+          if (next === "tabs") {
+            for (const card of ["ingress", "services", "subnet", "members"]) setCardCollapsed(card, false);
+          }
           lastDetailHTML = "";
           if (detailNid) renderNetworkDetail();
           toast(next === "tabs" ? "已切换为 Tab 分组布局" : "已恢复卡片平铺布局");
@@ -8539,7 +8576,6 @@ function ingressSummaryHTML(n: NetInfo, routes: IngressRoute[] | undefined, canM
   // admins get the configuration button. Target devices keep their consent
   // switch and exposure highlight.
   if (!canManage && !list.length) return "";
-  const exposed = !!self?.allowIngress && selfTarget;
   const nodes = new Map<string, NetNode>();
   if (peerDetails[n.networkId]?.self) nodes.set(peerDetails[n.networkId]!.self!.id, peerDetails[n.networkId]!.self!);
   for (const nd of peerDetails[n.networkId]?.peers ?? []) nodes.set(nd.id, nd);
@@ -8573,17 +8609,13 @@ function ingressSummaryHTML(n: NetInfo, routes: IngressRoute[] | undefined, canM
   const allowControl = selfTarget && self
     ? `<div class="ingress-allow-control"><span class="ingress-allow-text">允许公网访问</span><label class="switch ingress-allow-switch" title="允许公网访问"><input type="checkbox" data-ingress-allow-toggle="1" data-ingress-allow-nid="${esc(n.networkId)}" data-ingress-allow-node="${esc(self.id)}" ${self.allowIngress ? "checked" : ""} ${ingressAllowBusy.has(`${n.networkId}/${self.id}`) ? "disabled" : ""} /><span class="slider"></span></label></div>`
     : "";
-  const empty = routes === undefined ? "加载中…" : exposed ? "暂无映射，等待创建者配置" : "暂未配置公网访问，点击右上角配置";
-  const security = exposed
-    ? `<div class="ingress-exposure-note" role="note"><span class="ingress-exposure-mark">!</span><span>本设备已允许公网访问，创建者可将本机端口映射到公网。请确认对外服务安全，不再需要时请关闭“允许公网访问”。</span></div>`
-    : "";
+  const empty = routes === undefined ? "加载中…" : "暂未配置公网访问，点击右上角配置";
   return detailCardHTML({
     card: "ingress",
     title: "公网访问",
     hint: `${list.length} 条`,
     actions: `<div class="ingress-head-actions detail-head-actions">${allowControl}${config}</div>`,
-    body: `${security}<div class="subnet-route-list">${rows || `<div class="subnet-route-empty">${empty}</div>`}</div>`,
-    className: exposed ? "ingress-exposed" : "",
+    body: `<div class="subnet-route-list">${rows || `<div class="subnet-route-empty">${empty}</div>`}</div>`,
   });
 }
 
@@ -10147,7 +10179,7 @@ function networkDetailHTML(n: NetInfo): string {
   const ingressList = ingressInfo[n.networkId] ?? [];
   const serviceList = servicesInfo[n.networkId] ?? [];
   const memberCount = r ? (r.self ? 1 : 0) + (r.peers ?? []).filter((p) => !p.isHub).length : 0;
-  const ingressWarn = ingressList.some((rt) => rt.status === "error" || rt.status === "pending" || rt.lastError === INGRESS_WAITING_DEVICE) || !!(self?.allowIngress && ingressList.some((rt) => rt.targetNodeId === self.id));
+  const ingressWarn = ingressList.some((rt) => rt.status === "error");
   const serviceWarn = serviceList.length > 0 && (!isDnsReadyForServices(n, r) || Object.entries(serviceProbeCache).some(([k, v]) => k.startsWith(n.networkId + "|") && !v.pending && !v.ok));
   const routeWarn = (routes ?? []).some((rt) => rt.enabled === false || rt.status === "error" || rt.status === "pending" || rt.localState === "local-conflict" || rt.localState === "local-conflict-forced");
   const detailCards: Array<{ key: DetailMainTabKey; label: string; iconCard: string; html: string; count: number; warn: boolean }> = [

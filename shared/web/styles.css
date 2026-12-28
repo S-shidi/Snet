@@ -2476,16 +2476,7 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
 }
 
 /* ── public ingress exposure warning ─────────────────────────── */
-.detail-card.ingress-exposed {
-  border-color: rgba(217,161,58,.4);
-  background: rgba(217,161,58,.08);
-}
-.detail-card.ingress-exposed .detail-card-title { color: var(--warn); }
 .detail-card-title h3 { color: inherit; }
-.ingress-exposure-note {
-  display: flex; align-items: flex-start; gap: 7px;
-  margin: 0 0 9px; color: var(--warn); font-size: 11.5px; line-height: 1.5;
-}
 .ingress-exposure-mark {
   display: inline-flex; align-items: center; justify-content: center;
   width: 16px; height: 16px; flex: 0 0 16px; margin-top: 1px; border-radius: 50%;
@@ -3556,3 +3547,30 @@ html.wails-macos .modal.fullscreen .modal-head-row {
   .acl-group-row, .acl-policy-card { flex-direction: column; }
   .acl-row-actions { align-self: flex-end; }
 }
+
+/* ── ACL simplified controls ────────────────────────────────────── */
+.acl-overview-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.acl-learn-more { padding: 9px 12px; border: 1px solid var(--border); border-radius: 9px; background: rgba(17,24,39,.35); }
+.acl-learn-more ul { margin: 7px 0 0; padding-left: 18px; color: var(--dim); font-size: 11.5px; line-height: 1.65; }
+.acl-group-members { color: var(--dim); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.acl-create-details { border: 1px solid var(--border); border-radius: 10px; background: rgba(17,24,39,.35); }
+.acl-create-details > summary {
+  padding: 9px 12px; color: var(--accent2); font-size: 12.5px; font-weight: 600;
+  cursor: pointer; user-select: none; list-style: none;
+}
+.acl-create-details > summary::-webkit-details-marker { display: none; }
+.acl-create-details[open] > summary { border-bottom: 1px solid var(--border); }
+.acl-create-details > .acl-create-card { border: 0; background: transparent; border-radius: 0 0 10px 10px; }
+.acl-member-picker { border: 1px solid var(--border); border-radius: 8px; background: rgba(15,21,33,.45); }
+.acl-member-picker > summary {
+  padding: 7px 9px; color: var(--text); font-size: 11.5px; cursor: pointer; user-select: none;
+}
+.acl-member-picker[open] > summary { border-bottom: 1px solid var(--border); }
+.acl-member-picker > .acl-check-list { padding: 8px; }
+.acl-rules-note { color: var(--dim); font-size: 11.5px; line-height: 1.55; }
+.acl-rules-note b { color: var(--text); }
+.acl-rules-inactive { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.acl-rules-inactive b { margin-bottom: 2px; }
+.acl-preset-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.acl-policy-result { font-size: 11.5px; font-weight: 600; }
+.acl-policy-result.err { color: var(--err); }

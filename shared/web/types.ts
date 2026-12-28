@@ -489,6 +489,7 @@ export interface Backend {
   createACLGroup?(params: { nid: string; name: string; description?: string }): Promise<ACLGroup>;
   updateACLGroup?(params: { nid: string; groupId: string; name?: string; description?: string }): Promise<ACLGroup>;
   deleteACLGroup?(params: { nid: string; groupId: string }): Promise<void>;
+  setACLGroupMembers?(params: { nid: string; groupId: string; nodeIds: string[] }): Promise<void>;
   setNodeGroups?(params: { nid: string; nodeId: string; groupIds: string[] }): Promise<void>;
   createACLPolicy?(params: { nid: string; name: string; action: string; sourceGroupIds: string[]; destinationGroupIds: string[]; enabled?: boolean }): Promise<ACLPolicy>;
   deleteACLPolicy?(params: { nid: string; policyId: string }): Promise<void>;

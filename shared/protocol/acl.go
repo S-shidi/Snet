@@ -45,6 +45,11 @@ type SetNodeGroupsReq struct {
 	GroupIDs []string `json:"groupIds"`
 }
 
+// SetACLGroupMembersReq atomically replaces the member set of one ACL group.
+type SetACLGroupMembersReq struct {
+	NodeIDs []string `json:"nodeIds"`
+}
+
 type CreateACLPolicyReq struct {
 	Name                string   `json:"name"`
 	Enabled             *bool    `json:"enabled,omitempty"`

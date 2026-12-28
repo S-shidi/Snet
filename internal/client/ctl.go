@@ -912,6 +912,23 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		writeCtlJSON(w, 200, g)
 	})
 
+	mux.HandleFunc("PUT /ctl/acl/groups/members", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Nid     string   `json:"nid"`
+			GroupID string   `json:"groupId"`
+			NodeIDs []string `json:"nodeIds"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.SetACLGroupMembers(r.Context(), body.Nid, body.GroupID, body.NodeIDs); err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		w.WriteHeader(204)
+	})
+
 	mux.HandleFunc("DELETE /ctl/acl/groups", func(w http.ResponseWriter, r *http.Request) {
 		if err := d.DeleteACLGroup(r.Context(), r.URL.Query().Get("nid"), r.URL.Query().Get("gid")); err != nil {
 			writeCtlErr(w, 500, err)
