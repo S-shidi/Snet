@@ -514,6 +514,8 @@ export interface Backend {
   acceptFileTransfer?(params: { nid: string; transferId: string }): Promise<FileTransfer>;
   declineFileTransfer?(params: { nid: string; transferId: string }): Promise<void>;
   cancelFileTransfer?(params: { nid: string; transferId: string }): Promise<void>;
+  deleteFileTransfer?(params: { nid: string; transferId: string }): Promise<void>;
+  clearFileTransfers?(params: { nid: string }): Promise<{ cleared?: number }>;
   sendFileTransfer?(params: { nid: string; transferId: string }): Promise<FileTransfer>;
   retryFileTransfer?(params: { nid: string; transferId: string }): Promise<FileTransfer>;
   fileTransferSessionHeartbeat?(params: { nid: string; transferId: string }): Promise<void>;

@@ -125,7 +125,8 @@ type FileTransferUpdateReq struct {
 }
 
 // FileTransferListResp lists the caller's incoming (receiver) and outgoing
-// (sender) transfers, including short-lived terminal results.
+// (sender) transfers, including persisted terminal history until the caller
+// deletes or clears it. Other participants' records are never included.
 type FileTransferListResp struct {
 	Incoming []FileTransfer `json:"incoming"`
 	Outgoing []FileTransfer `json:"outgoing"`
@@ -134,6 +135,12 @@ type FileTransferListResp struct {
 // FileTransferStateResp returns one transfer for a participant.
 type FileTransferStateResp struct {
 	Transfer *FileTransfer `json:"transfer,omitempty"`
+}
+
+// FileTransferClearResp reports how many history records were cleared for the
+// caller. Cleared records are hidden for the caller only.
+type FileTransferClearResp struct {
+	Cleared int `json:"cleared"`
 }
 
 var fileTransferReservedWinNames = map[string]bool{

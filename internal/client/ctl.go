@@ -1469,6 +1469,33 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		writeCtlJSON(w, 200, resp)
 	})
 
+	mux.HandleFunc("POST /ctl/file-transfers/delete", func(w http.ResponseWriter, r *http.Request) {
+		var req CtlReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.DeleteFileTransfer(req.Nid, req.TransferID); err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		w.WriteHeader(204)
+	})
+
+	mux.HandleFunc("POST /ctl/file-transfers/clear", func(w http.ResponseWriter, r *http.Request) {
+		var req CtlReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		cleared, err := d.ClearFileTransfers(req.Nid)
+		if err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		writeCtlJSON(w, 200, map[string]int{"cleared": cleared})
+	})
+
 	mux.HandleFunc("POST /ctl/file-transfers/accept", func(w http.ResponseWriter, r *http.Request) {
 		var req CtlReq
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

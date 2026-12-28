@@ -6050,6 +6050,10 @@ function fileTransferTerminalStatus(status: string): boolean {
   return status === "failed" || status === "declined" || status === "cancelled" || status === "expired";
 }
 
+function fileTransferRecordTerminalStatus(status: string): boolean {
+  return status === "completed" || fileTransferTerminalStatus(status);
+}
+
 function fileTransferTerminalReason(tr: FileTransfer): string {
   const parts: string[] = [];
   for (const raw of [tr.error, tr.reason]) {
@@ -6381,6 +6385,9 @@ function fileTransferSessionFilesHTML(session: FileTransferCompletion): string {
 function fileTransferItemActionsHTML(nid: string, tr: FileTransfer, incoming: boolean): string {
   const id = esc(tr.id);
   const n = esc(nid);
+  const delBtn = fileTransferRecordTerminalStatus(tr.status)
+    ? `<button type="button" class="btn danger ghost sm" data-ft-delete="${id}" data-ft-nid="${n}">删除记录</button>`
+    : "";
   if (incoming) {
     if (tr.status === "pending") {
       return `<div class="file-transfer-item-actions">
@@ -6391,15 +6398,15 @@ function fileTransferItemActionsHTML(nid: string, tr: FileTransfer, incoming: bo
     if (tr.status === "accepted" || tr.status === "transferring") {
       return `<div class="file-transfer-item-actions"><button type="button" class="btn danger ghost sm" data-ft-cancel="${id}" data-ft-nid="${n}">取消传输</button></div>`;
     }
-    return "";
+    return delBtn ? `<div class="file-transfer-item-actions">${delBtn}</div>` : "";
   }
   if (tr.status === "pending" || tr.status === "accepted" || tr.status === "transferring") {
     return `<div class="file-transfer-item-actions"><button type="button" class="btn danger ghost sm" data-ft-cancel="${id}" data-ft-nid="${n}">取消传输</button></div>`;
   }
-  if (tr.status === "failed" && tr.retryable) {
-    return `<div class="file-transfer-item-actions"><button type="button" class="btn sm" data-ft-retry="${id}" data-ft-nid="${n}">重试</button></div>`;
-  }
-  return "";
+  const retryBtn = tr.status === "failed" && tr.retryable
+    ? `<button type="button" class="btn sm" data-ft-retry="${id}" data-ft-nid="${n}">重试</button>`
+    : "";
+  return retryBtn || delBtn ? `<div class="file-transfer-item-actions">${retryBtn}${delBtn}</div>` : "";
 }
 
 function fileTransferItemHTML(nid: string, tr: FileTransfer, incoming: boolean): string {
@@ -6884,6 +6891,68 @@ async function cancelFileTransferFromUI(nid: string, id: string, btn?: HTMLButto
   }
 }
 
+function removeFileTransferFromCache(nid: string, id: string): void {
+  const cur = fileTransferListsByNid[nid];
+  if (!cur) return;
+  const drop = (list?: FileTransfer[]) => (list ?? []).filter((item) => item.id !== id);
+  fileTransferListsByNid[nid] = { incoming: drop(cur.incoming), outgoing: drop(cur.outgoing) };
+  syncFileTransferViews(nid);
+}
+
+async function deleteFileTransferFromUI(nid: string, id: string, btn?: HTMLButtonElement | null): Promise<void> {
+  if (!backend.deleteFileTransfer) {
+    toast("当前客户端不支持删除互传记录，请更新客户端", "err");
+    return;
+  }
+  const key = fileTransferBusyKey(nid, id, "delete");
+  if (fileTransferActionBusy.has(key)) return;
+  if (!(await confirmDialog("删除传输记录", "确定删除这条文件传输记录？仅影响你自己看到的记录，不影响对方记录。", true))) return;
+  fileTransferActionBusy.add(key);
+  if (btn) btn.disabled = true;
+  try {
+    await backend.deleteFileTransfer({ nid, transferId: id });
+    removeFileTransferFromCache(nid, id);
+    toast("传输记录已删除");
+    await refreshFileTransfersForNid(nid);
+  } catch (err) {
+    toast(`删除失败：${fileTransferErrText(err)}`, "err");
+  } finally {
+    fileTransferActionBusy.delete(key);
+    if (btn) btn.disabled = false;
+    syncFileTransferViews(nid);
+  }
+}
+
+async function clearFileTransfersFromUI(nid: string, btn?: HTMLButtonElement | null): Promise<void> {
+  if (!backend.clearFileTransfers) {
+    toast("当前客户端不支持清理互传记录，请更新客户端", "err");
+    return;
+  }
+  const key = fileTransferBusyKey(nid, "*", "clear");
+  if (fileTransferActionBusy.has(key)) return;
+  if (!(await confirmDialog("清理传输记录", "确定清理所有已结束的文件传输记录？仅影响你自己看到的记录，不影响对方记录。", true))) return;
+  fileTransferActionBusy.add(key);
+  if (btn) btn.disabled = true;
+  try {
+    const resp = await backend.clearFileTransfers({ nid });
+    const cur = fileTransferListsByNid[nid];
+    if (cur) {
+      const keep = (list?: FileTransfer[]) => (list ?? []).filter((item) => !fileTransferRecordTerminalStatus(item.status));
+      fileTransferListsByNid[nid] = { incoming: keep(cur.incoming), outgoing: keep(cur.outgoing) };
+      syncFileTransferViews(nid);
+    }
+    const cleared = Number(resp?.cleared ?? 0);
+    toast(cleared > 0 ? `已清理 ${cleared} 条传输记录` : "没有可清理的传输记录");
+    await refreshFileTransfersForNid(nid);
+  } catch (err) {
+    toast(`清理失败：${fileTransferErrText(err)}`, "err");
+  } finally {
+    fileTransferActionBusy.delete(key);
+    if (btn) btn.disabled = false;
+    syncFileTransferViews(nid);
+  }
+}
+
 async function retryFileTransferFromUI(nid: string, id: string, btn?: HTMLButtonElement | null): Promise<void> {
   if (!backend.retryFileTransfer) {
     toast("当前客户端不支持手动重试，请更新客户端", "err");
@@ -7265,6 +7334,19 @@ function bindFileTransferCenterEvents(modal: HTMLElement): void {
       if (nid && id) await retryFileTransferFromUI(nid, id, retry);
       return;
     }
+    const del = target.closest<HTMLButtonElement>("[data-ft-delete]");
+    if (del) {
+      const nid = del.dataset.ftNid || fileTransferCenterNid || "";
+      const id = del.dataset.ftDelete || "";
+      if (nid && id) await deleteFileTransferFromUI(nid, id, del);
+      return;
+    }
+    const clear = target.closest<HTMLButtonElement>("[data-ft-clear]");
+    if (clear) {
+      const nid = clear.dataset.ftNid || fileTransferCenterNid || "";
+      if (nid) await clearFileTransfersFromUI(nid, clear);
+      return;
+    }
     if (target.closest("#ft-center-refresh")) {
       const nid = fileTransferCenterNid;
       if (nid) await refreshFileTransfersForNid(nid);
@@ -7289,7 +7371,7 @@ function openFileTransferCenterModal(nid: string): void {
         <div class="file-transfer-center-network" data-i18n-ignore>${esc(net?.name || nid)}</div>
         <div id="ft-center-list">${fileTransferListHTML(nid)}</div>
       </div>`,
-    footer: `<button type="button" id="ft-center-refresh" class="btn ghost">刷新</button><button data-close class="btn" type="button">关闭</button>`,
+    footer: `${backend.clearFileTransfers ? `<button type="button" class="btn danger ghost" data-ft-clear="1" data-ft-nid="${esc(nid)}">清理已结束记录</button>` : ""}<button type="button" id="ft-center-refresh" class="btn ghost">刷新</button><button data-close class="btn" type="button">关闭</button>`,
     onBody: (modal) => {
       bindFileTransferCenterEvents(modal);
       void refreshFileTransfersForNid(nid);
@@ -8102,7 +8184,10 @@ function memberSummaryHTML(n: NetInfo, r: PeersResp | undefined, selfRole: strin
 function ingressSummaryHTML(n: NetInfo, routes: IngressRoute[] | undefined, canManage: boolean, self?: NetNode): string {
   const list = routes ?? [];
   const selfTarget = !!self && list.some((r) => r.targetNodeId === self.id);
-  if (!canManage && !selfTarget) return "";
+  // Configured mappings are visible to every network member; only owners and
+  // admins get the configuration button. Target devices keep their consent
+  // switch and exposure highlight.
+  if (!canManage && !list.length) return "";
   const exposed = !!self?.allowIngress && selfTarget;
   const nodes = new Map<string, NetNode>();
   if (peerDetails[n.networkId]?.self) nodes.set(peerDetails[n.networkId]!.self!.id, peerDetails[n.networkId]!.self!);
@@ -10039,6 +10124,19 @@ function bindNetworkDetailEvents() {
       const nid = ftRetryEl.dataset.ftNid || detailNid || "";
       const id = ftRetryEl.dataset.ftRetry || "";
       if (nid && id) void retryFileTransferFromUI(nid, id, ftRetryEl);
+      return;
+    }
+    const ftDeleteEl = target.closest<HTMLButtonElement>("[data-ft-delete]");
+    if (ftDeleteEl) {
+      const nid = ftDeleteEl.dataset.ftNid || detailNid || "";
+      const id = ftDeleteEl.dataset.ftDelete || "";
+      if (nid && id) void deleteFileTransferFromUI(nid, id, ftDeleteEl);
+      return;
+    }
+    const ftClearEl = target.closest<HTMLButtonElement>("[data-ft-clear]");
+    if (ftClearEl) {
+      const nid = ftClearEl.dataset.ftNid || fileTransferCenterNid || detailNid || "";
+      if (nid) void clearFileTransfersFromUI(nid, ftClearEl);
       return;
     }
     const ftContinueEl = target.closest<HTMLButtonElement>("[data-ft-continue]");

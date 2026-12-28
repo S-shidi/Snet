@@ -319,6 +319,12 @@ const backend: Backend = {
   async cancelFileTransfer(params: { nid: string; transferId: string }): Promise<void> {
     await api("/file-transfers/cancel", jsonPost("/file-transfers/cancel", params));
   },
+  async deleteFileTransfer(params: { nid: string; transferId: string }): Promise<void> {
+    await api("/file-transfers/delete", jsonPost("/file-transfers/delete", params));
+  },
+  async clearFileTransfers(params: { nid: string }): Promise<{ cleared?: number }> {
+    return api("/file-transfers/clear", jsonPost("/file-transfers/clear", params));
+  },
   async sendFileTransfer(params: { nid: string; transferId: string }): Promise<FileTransfer> {
     return api("/file-transfers/send", jsonPost("/file-transfers/send", params));
   },

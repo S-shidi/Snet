@@ -582,6 +582,16 @@ func (c *apiClient) CreateFileTransfer(nid, token string, req protocol.FileTrans
 	return out, err
 }
 
+func (c *apiClient) DeleteFileTransfer(nid, token, id string) error {
+	return c.do(http.MethodDelete, "/api/v1/networks/"+nid+"/file-transfers/"+id, token, nil, nil)
+}
+
+func (c *apiClient) ClearFileTransfers(nid, token string) (protocol.FileTransferClearResp, error) {
+	var out protocol.FileTransferClearResp
+	err := c.do(http.MethodDelete, "/api/v1/networks/"+nid+"/file-transfers", token, nil, &out)
+	return out, err
+}
+
 func (c *apiClient) GetFileTransfer(nid, token, id string) (protocol.FileTransferStateResp, error) {
 	var out protocol.FileTransferStateResp
 	err := c.do(http.MethodGet, "/api/v1/networks/"+nid+"/file-transfers/"+id, token, nil, &out)

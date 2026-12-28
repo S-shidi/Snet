@@ -733,6 +733,34 @@ func (d *Daemon) ListFileTransfers(nid string) (protocol.FileTransferListResp, e
 	return resp, nil
 }
 
+// DeleteFileTransfer removes one terminal transfer record from the caller's
+// own history. It does not affect the other participant's copy.
+func (d *Daemon) DeleteFileTransfer(nid, id string) error {
+	snap, err := d.networkAPISnapshotContext(nil, nid)
+	if err != nil {
+		return err
+	}
+	if err := snap.api.DeleteFileTransfer(nid, snap.token, id); err != nil {
+		return wrapNetGone(err)
+	}
+	d.fileTransfers.stop(id)
+	return nil
+}
+
+// ClearFileTransfers removes all terminal transfer records from the caller's
+// own history and returns how many were cleared.
+func (d *Daemon) ClearFileTransfers(nid string) (int, error) {
+	snap, err := d.networkAPISnapshotContext(nil, nid)
+	if err != nil {
+		return 0, err
+	}
+	resp, err := snap.api.ClearFileTransfers(nid, snap.token)
+	if err != nil {
+		return 0, wrapNetGone(err)
+	}
+	return resp.Cleared, nil
+}
+
 func (d *Daemon) GetFileTransfer(nid, id string) (protocol.FileTransferStateResp, error) {
 	snap, err := d.networkAPISnapshotContext(nil, nid)
 	if err != nil {
