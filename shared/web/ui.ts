@@ -6159,11 +6159,12 @@ function subnetRouteSummaryHTML(n: NetInfo, r: PeersResp | undefined, routes: Re
     ? `<button type="button" class="btn ghost sm detail-action-label" data-subnet-route-config title="管理目标路由" aria-label="管理目标路由">${ICON_CONFIG}<span>配置</span></button>`
     : "";
   const emptyText = canManage ? "暂未配置任何目标路由，请点击右上角按钮配置" : "暂无已生效目标路由";
+  const actions = config ? `<div class="detail-head-actions">${config}</div>` : "";
   return detailCardHTML({
     card: "subnet",
     title: "目标路由",
     hint: `${list.length} 条`,
-    actions: `<div class="detail-head-actions">${config}</div>`,
+    actions,
     body: `<div class="subnet-route-list">${rows || `<div class="subnet-route-empty">${emptyText}</div>`}</div>`,
   });
 }
@@ -8714,11 +8715,12 @@ function ingressSummaryHTML(n: NetInfo, routes: IngressRoute[] | undefined, canM
     ? `<div class="ingress-allow-control"><span class="ingress-allow-text">允许公网访问</span><label class="switch ingress-allow-switch" title="允许公网访问"><input type="checkbox" data-ingress-allow-toggle="1" data-ingress-allow-nid="${esc(n.networkId)}" data-ingress-allow-node="${esc(self.id)}" ${self.allowIngress ? "checked" : ""} ${ingressAllowBusy.has(`${n.networkId}/${self.id}`) ? "disabled" : ""} /><span class="slider"></span></label></div>`
     : "";
   const empty = routes === undefined ? "加载中…" : "暂未配置公网访问，点击右上角配置";
+  const actions = allowControl || config ? `<div class="ingress-head-actions detail-head-actions">${allowControl}${config}</div>` : "";
   return detailCardHTML({
     card: "ingress",
     title: "公网访问",
     hint: `${list.length} 条`,
-    actions: `<div class="ingress-head-actions detail-head-actions">${allowControl}${config}</div>`,
+    actions,
     body: `<div class="subnet-route-list">${rows || `<div class="subnet-route-empty">${empty}</div>`}</div>`,
   });
 }
@@ -9156,11 +9158,12 @@ function serviceSummaryHTML(n: NetInfo, services: NetworkService[] | undefined, 
     ? `<div class="service-unavailable-note" role="note"><span class="ingress-exposure-mark">!</span><span>快捷服务暂不可用：所依赖的中继 HUB 或 .snet 域名未开启。开启后将自动恢复。</span></div>`
     : "";
   const bodyRows = rows;
+  const actions = config ? `<div class="detail-head-actions">${config}</div>` : "";
   return detailCardHTML({
     card: "services",
     title: "快捷服务",
     hint: `${list.length} 个`,
-    actions: `<div class="detail-head-actions">${config}</div>`,
+    actions,
     body: `${notice}<div class="subnet-route-list">${bodyRows || `<div class="subnet-route-empty">${empty}</div>`}</div>`,
   });
 }
