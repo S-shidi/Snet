@@ -3657,6 +3657,12 @@ function ingressDomainIsCoordination(domain: string, serverUrl: string): boolean
   return !!suffix && (d === suffix || d.endsWith("." + suffix));
 }
 
+function ingressDefaultName(domain: string): string {
+  const d = domain.trim().toLowerCase().replace(/\.+$/, "");
+  const i = d.indexOf(".");
+  return i > 0 ? d.slice(0, i) : d;
+}
+
 async function openIngressModal(nid: string, initialTab: "form" | "list" = "form") {
   const mine = (status?.networks ?? []).find((n) => n.networkId === nid);
   if (!mine) return;
@@ -3698,9 +3704,10 @@ async function openIngressModal(nid: string, initialTab: "form" | "list" = "form
   const rows = routes.map((r) => {
     const target = nodeByID.get(r.targetNodeId);
     const targetLabel = target ? (target.deviceName || displayDeviceID(target.deviceId) || target.ip) : r.targetNodeId;
+    const routeName = r.name || ingressDefaultName(r.domain);
     return `<div class="settings-row">
       <div class="settings-row-main">
-        <div class="settings-row-title">${esc(r.domain)} <span class="pill ${ingressStatusClass(r.status)}">${esc(ingressStatusLabel(r.status))}</span></div>
+        <div class="settings-row-title">${esc(routeName)} <span class="hint">${esc(r.domain)}</span> <span class="pill ${ingressStatusClass(r.status)}">${esc(ingressStatusLabel(r.status))}</span></div>
         <div class="settings-row-desc">${esc(targetLabel)} · ${esc(r.scheme)}://:${r.port}${r.authMode === "basic" ? " · 已启用基础认证" : ""}${r.allowIps?.length ? ` · IP 白名单 ${r.allowIps.length} 条` : ""}${r.lastError ? " · " + esc(r.lastError) : ""}</div>
       </div>
       <div class="settings-row-actions">
@@ -3724,6 +3731,12 @@ async function openIngressModal(nid: string, initialTab: "form" | "list" = "form
           <div class="form-field" style="flex:1">
             <label for="ingress-domain">域名</label>
             <input id="ingress-domain" class="form-control" type="text" placeholder="例如 camera.example.com" autocomplete="off" spellcheck="false" />
+          </div>
+        </div>
+        <div class="ingress-form-row">
+          <div class="form-field" style="flex:1">
+            <label for="ingress-name">名称</label>
+            <input id="ingress-name" class="form-control" type="text" maxlength="64" placeholder="默认取域名前缀，可自定义" autocomplete="off" />
           </div>
         </div>
         <div class="ingress-form-row ingress-form-params">
@@ -3844,6 +3857,7 @@ async function openIngressModal(nid: string, initialTab: "form" | "list" = "form
       const scheme = root.querySelector<HTMLSelectElement>("#ingress-scheme")!;
       const target = root.querySelector<HTMLSelectElement>("#ingress-target")!;
       const domain = root.querySelector<HTMLInputElement>("#ingress-domain")!;
+      const nameInput = root.querySelector<HTMLInputElement>("#ingress-name")!;
       const port = root.querySelector<HTMLInputElement>("#ingress-port")!;
       const msg = root.querySelector<HTMLElement>("#ingress-msg")!;
       const authMode = root.querySelector<HTMLSelectElement>("#ingress-auth-mode")!;
@@ -3870,6 +3884,11 @@ async function openIngressModal(nid: string, initialTab: "form" | "list" = "form
       toggleIngressAuthFields();
       const allowIPs = () => allowIps.value.split(/[\n,]+/).map((v) => v.trim()).filter(Boolean);
       let editingId = "";
+      let nameTouched = false;
+      domain.addEventListener("input", () => {
+        if (!nameTouched) nameInput.value = ingressDefaultName(domain.value);
+      });
+      nameInput.addEventListener("input", () => { nameTouched = true; });
       root.querySelectorAll<HTMLButtonElement>("[data-ingress-edit]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const id = btn.dataset.ingressEdit || "";
@@ -3877,6 +3896,8 @@ async function openIngressModal(nid: string, initialTab: "form" | "list" = "form
           if (!route) return;
           editingId = id;
           domain.value = route.domain;
+          nameInput.value = route.name || ingressDefaultName(route.domain);
+          nameTouched = true;
           scheme.value = route.scheme === "https" ? "https" : "http";
           port.value = String(route.port);
           if (!Array.from(target.options).some((o) => o.value === route.targetNodeId)) {
@@ -3930,6 +3951,7 @@ async function openIngressModal(nid: string, initialTab: "form" | "list" = "form
         add.disabled = true;
         msg.className = "msg"; msg.textContent = editingId ? "更新中…" : "添加中…";
         try {
+          const routeName = nameInput.value.trim() || ingressDefaultName(domain.value.trim());
           const authPayload = {
             authMode: authMode.value, authUser: authUser.value.trim(), authPassword: authPass.value,
             authPin: authPin.value, allowIps: allowIPs(),
@@ -3940,13 +3962,13 @@ async function openIngressModal(nid: string, initialTab: "form" | "list" = "form
           };
           if (editingId) {
             await backend.updateIngress!({
-              nid, routeId: editingId, targetNodeId: target.value,
+              nid, routeId: editingId, targetNodeId: target.value, name: routeName,
               domain: domain.value.trim(), scheme: scheme.value, port: Number(port.value),
               ...authPayload,
             });
             toast("公网访问已更新");
           } else {
-            await backend.createIngress!({ nid, targetNodeId: target.value, domain: domain.value.trim(), scheme: scheme.value, port: Number(port.value), ...authPayload });
+            await backend.createIngress!({ nid, targetNodeId: target.value, name: routeName, domain: domain.value.trim(), scheme: scheme.value, port: Number(port.value), ...authPayload });
             toast("已添加公网访问");
           }
           await refreshIngressInfo(true);
@@ -5251,7 +5273,7 @@ function openSettingsModal() {
               <div class="settings-row-title">界面语言</div>
               <div class="settings-row-desc">更改后页面会重新加载</div>
             </div>
-            <select id="s-language" class="form-control" style="width:auto;min-width:140px">
+            <select id="s-language" class="form-control" style="width:170px;min-width:170px;max-width:100%">
               <option value="auto">跟随系统</option>
               <option value="zh-CN" data-i18n-ignore>简体中文</option>
               <option value="zh-TW" data-i18n-ignore>繁體中文</option>
@@ -5263,7 +5285,7 @@ function openSettingsModal() {
               <div class="settings-row-title">网络详情布局</div>
               <div class="settings-row-desc">可随时切换网络详情的展示方式</div>
             </div>
-            <select id="s-detail-layout" class="form-control" style="width:auto;min-width:170px">
+            <select id="s-detail-layout" class="form-control" style="width:170px;min-width:170px;max-width:100%">
               <option value="tabs">Tab 分组</option>
               <option value="cards">卡片平铺</option>
             </select>
@@ -8655,7 +8677,7 @@ function ingressSummaryHTML(n: NetInfo, routes: IngressRoute[] | undefined, canM
   const cross = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
   const rows = list.map((r) => {
     const nd = nodes.get(r.targetNodeId);
-    const name = nd?.deviceName?.trim() || displayDeviceID(nd?.deviceId) || r.targetNodeId;
+    const displayName = r.name || ingressDefaultName(r.domain);
     const waiting = nd ? nd.allowIngress !== true : r.lastError === INGRESS_WAITING_DEVICE;
     const active = !waiting && r.status === "active";
     const failed = !waiting && r.status === "error";
@@ -8666,7 +8688,7 @@ function ingressSummaryHTML(n: NetInfo, routes: IngressRoute[] | undefined, canM
     // is waiting for device consent or edge activation uses a gray ellipsis.
     const icon = waiting || pending ? "…" : failed ? cross : arrow;
     return `<div class="subnet-route-row ingress-route-row">
-      <span class="subnet-route-node" title="${esc(name)}:${r.port}">${esc(name)}:${r.port}</span>
+      <span class="subnet-route-node" title="${esc(displayName)}">${esc(displayName)}</span>
       <span class="subnet-route-state ${state}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${icon}</span>
       <button type="button" class="subnet-route-cidr ingress-route-url service-url" data-open-service="https://${esc(r.domain)}" title="打开 https://${esc(r.domain)}">https://${esc(r.domain)}</button>
       <button type="button" class="service-copy" data-copy-ingress-url="https://${esc(r.domain)}" title="复制公网地址" aria-label="复制公网地址"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="13" height="13" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>

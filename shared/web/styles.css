@@ -3816,3 +3816,10 @@ table,
 .member-summary-head h3 {
   font-size: var(--font-body);
 }
+
+
+/* ── Tab mode list names bold, consistent settings selects ────── */
+.detail-main-tab-panel .member-section .member-card-name,
+.detail-main-tab-panel .subnet-route-node {
+  font-weight: 600;
+}

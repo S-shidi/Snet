@@ -7,6 +7,7 @@ type IngressRoute struct {
 	NetworkID      string `json:"networkId"`
 	TargetNodeID   string `json:"targetNodeId"`
 	TargetDeviceID string `json:"targetDeviceId,omitempty"`
+	Name           string `json:"name,omitempty"`
 	Domain         string `json:"domain"`
 	Scheme         string `json:"scheme"` // upstream scheme: http|https
 	Port           int    `json:"port"`
@@ -29,6 +30,7 @@ type IngressRoute struct {
 
 type CreateIngressReq struct {
 	TargetNodeID  string   `json:"targetNodeId"`
+	Name          string   `json:"name,omitempty"`
 	Domain        string   `json:"domain"`
 	Scheme        string   `json:"scheme,omitempty"`
 	Port          int      `json:"port"`
@@ -44,6 +46,7 @@ type CreateIngressReq struct {
 }
 
 type UpdateIngressReq struct {
+	Name          string   `json:"name,omitempty"`
 	Domain        string   `json:"domain,omitempty"`
 	Scheme        string   `json:"scheme,omitempty"`
 	Port          int      `json:"port,omitempty"`

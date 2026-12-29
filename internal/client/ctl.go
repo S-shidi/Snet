@@ -784,6 +784,7 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		var req struct {
 			Nid           string   `json:"nid"`
 			TargetNodeID  string   `json:"targetNodeId"`
+			Name          string   `json:"name"`
 			Domain        string   `json:"domain"`
 			Scheme        string   `json:"scheme"`
 			Port          int      `json:"port"`
@@ -802,7 +803,7 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 			return
 		}
 		route, err := d.CreateIngress(req.Nid, protocol.CreateIngressReq{
-			TargetNodeID: req.TargetNodeID, Domain: req.Domain, Scheme: req.Scheme, Port: req.Port,
+			TargetNodeID: req.TargetNodeID, Name: req.Name, Domain: req.Domain, Scheme: req.Scheme, Port: req.Port,
 			AuthMode: req.AuthMode, AuthUser: req.AuthUser, AuthPassword: req.AuthPassword, AuthPin: req.AuthPin, AllowIPs: req.AllowIPs, AllowMethods: req.AllowMethods, DenyPaths: req.DenyPaths, AllowedUsers: req.AllowedUsers, AllowedGroups: req.AllowedGroups,
 		})
 		if err != nil {
@@ -817,6 +818,7 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 			Nid           string   `json:"nid"`
 			RouteID       string   `json:"routeId"`
 			TargetNodeID  string   `json:"targetNodeId"`
+			Name          string   `json:"name"`
 			Domain        string   `json:"domain"`
 			Scheme        string   `json:"scheme"`
 			Port          int      `json:"port"`
@@ -836,7 +838,7 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 			return
 		}
 		route, err := d.UpdateIngress(req.Nid, req.RouteID, req.TargetNodeID, protocol.UpdateIngressReq{
-			Domain: req.Domain, Scheme: req.Scheme, Port: req.Port, Enabled: req.Enabled,
+			Name: req.Name, Domain: req.Domain, Scheme: req.Scheme, Port: req.Port, Enabled: req.Enabled,
 			AuthMode: req.AuthMode, AuthUser: req.AuthUser, AuthPassword: req.AuthPassword, AuthPin: req.AuthPin, AllowIPs: req.AllowIPs, AllowMethods: req.AllowMethods, DenyPaths: req.DenyPaths, AllowedUsers: req.AllowedUsers, AllowedGroups: req.AllowedGroups,
 		})
 		if err != nil {

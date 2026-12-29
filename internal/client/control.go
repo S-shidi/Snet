@@ -482,6 +482,7 @@ func (c *apiClient) CreateIngress(nid, token string, req protocol.CreateIngressR
 
 type updateIngressReq struct {
 	TargetNodeID  string   `json:"targetNodeId,omitempty"`
+	Name          string   `json:"name,omitempty"`
 	Domain        string   `json:"domain,omitempty"`
 	Scheme        string   `json:"scheme,omitempty"`
 	Port          int      `json:"port,omitempty"`
@@ -501,6 +502,7 @@ func (c *apiClient) UpdateIngress(nid, token, routeID, targetNodeID string, req 
 	var out protocol.IngressRoute
 	err := c.do(http.MethodPatch, "/api/v1/networks/"+nid+"/ingress/"+routeID, token, updateIngressReq{
 		TargetNodeID:  targetNodeID,
+		Name:          req.Name,
 		Domain:        req.Domain,
 		Scheme:        req.Scheme,
 		Port:          req.Port,
