@@ -10401,8 +10401,20 @@ function renderNetworkDetail() {
   const html = networkDetailHTML(n);
   box.hidden = false;
   if (html !== lastDetailHTML) {
+    // Preserve the horizontal tab scroll position across periodic refreshes;
+    // otherwise rebuilding the detail DOM resets scrollLeft to 0 and hides a
+    // selected tab on the right.
+    const oldNav = box.querySelector<HTMLElement>(".detail-main-tabs");
+    const savedScrollLeft = oldNav ? oldNav.scrollLeft : null;
     box.innerHTML = html;
     lastDetailHTML = html;
+    const newNav = box.querySelector<HTMLElement>(".detail-main-tabs");
+    if (newNav && savedScrollLeft !== null) {
+      newNav.scrollLeft = savedScrollLeft;
+      window.requestAnimationFrame(() => {
+        if (newNav.isConnected) newNav.scrollLeft = savedScrollLeft;
+      });
+    }
   }
 }
 

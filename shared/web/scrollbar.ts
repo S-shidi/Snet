@@ -59,6 +59,11 @@ function metricsForTarget(target: EventTarget | null): ScrollMetrics | null {
   if (!(target instanceof HTMLElement)) return null;
   if (target === document.documentElement || target === document.body) return documentScrollMetrics();
   if (!target.isConnected) return null;
+  // Horizontal tab strips hide their scrollbar by design; scrolling them
+  // should not draw the global floating scrollbar overlay.
+  if (target.matches(".detail-main-tabs, .acl-tabs, .config-tabs, .settings-tabs, .network-tabs")) {
+    return null;
+  }
   const style = window.getComputedStyle(target);
   const overflowY = style.overflowY;
   const overflowX = style.overflowX;
