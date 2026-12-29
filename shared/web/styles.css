@@ -3970,3 +3970,12 @@ table.members button {
   right: calc(0px - var(--network-tab-radius));
   background: radial-gradient(circle at 100% 0, transparent 0 9px, var(--network-tab-border) 9px 10px, var(--network-tab-fill) 10px);
 }
+
+/* Align active network tab curve endpoints with the header separator line. */
+header::after {
+  background: linear-gradient(90deg, transparent, var(--network-tab-border) 16%, var(--network-tab-border) 84%, transparent);
+  opacity: 1;
+}
+.network-tab.active {
+  margin-bottom: 0;
+}
