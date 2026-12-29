@@ -858,14 +858,10 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 	})
 
 	mux.HandleFunc("POST /ctl/acl/mode", func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Nid, Mode string `json:"nid"`
-		}
 		var body struct {
 			Nid  string `json:"nid"`
 			Mode string `json:"mode"`
 		}
-		_ = req
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			writeCtlErr(w, 400, err)
 			return
