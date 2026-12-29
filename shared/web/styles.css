@@ -3379,12 +3379,17 @@ html.wails-macos .modal.fullscreen .modal-head-row {
 }
 
 /* ── Network detail main tabs (reversible layout) ─────────────── */
-.detail-main-tabs-wrap { margin-top: 8px; }
+.detail-main-tabs-wrap {
+  margin-top: 8px; overflow: hidden;
+  border: 1px solid var(--border); border-radius: 10px;
+  background: linear-gradient(180deg, rgba(24,33,50,.88), rgba(15,21,33,.9));
+  box-shadow: 0 1px 0 rgba(255,255,255,.035), 0 16px 40px rgba(0,0,0,.16);
+}
 .detail-main-tabs {
   display: flex; align-items: center; gap: 4px; flex-wrap: nowrap;
   overflow-x: auto; scrollbar-width: thin;
-  padding: 4px; border: 1px solid var(--border); border-radius: 10px;
-  background: rgba(15,21,33,.72);
+  padding: 4px 6px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0;
+  background: rgba(15,21,33,.36);
 }
 .detail-main-tab {
   display: inline-flex; align-items: center; gap: 6px; flex: none;
@@ -3403,14 +3408,16 @@ html.wails-macos .modal.fullscreen .modal-head-row {
   font-size: 10.5px; font-weight: 600;
 }
 .detail-main-tab.active .detail-main-tab-count { color: var(--text); background: rgba(79,140,255,.24); }
-.detail-main-tab-warn {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 15px; height: 15px; border-radius: 50%;
-  background: var(--warn); color: #1b1408; font-size: 10px; font-weight: 800;
-}
-.detail-main-tab-panel { margin-top: 8px; }
+.detail-main-tab-panel { margin-top: 0; padding: 10px 14px 12px; }
 .detail-main-tab-panel .card-collapse-btn { display: none; }
-.detail-main-tab-panel .detail-card-head { cursor: default; }
+.detail-main-tab-panel .detail-card {
+  padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none;
+}
+.detail-main-tab-panel .detail-card-head {
+  justify-content: flex-end; min-height: 0; margin-bottom: 6px; cursor: default;
+}
+.detail-main-tab-panel .detail-card-title { display: none; }
+.detail-main-tab-panel .detail-card-head:not(:has(.detail-head-actions, .ingress-head-actions)) { display: none; }
 .detail-main-tab-panel .detail-card + .detail-card { margin-top: 0; }
 @media (max-width: 560px) {
   .detail-main-tab { padding: 5px 8px; font-size: 11.5px; }

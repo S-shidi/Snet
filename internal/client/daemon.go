@@ -116,12 +116,19 @@ type CreatePolicyResult struct {
 	SavedCode bool `json:"savedCode,omitempty"`
 }
 
-// wrapNetGone converts a server 404 error into netGoneErr so callers can
-// present a clear "network gone" message to the user.
+// wrapNetGone converts only an explicit server "not found" 404 into netGoneErr.
+// A bare 404 from an older server missing a newly added route means the server
+// is outdated, not that the network was deleted.
 func wrapNetGone(err error) error {
 	var se *httpStatusErr
 	if errors.As(err, &se) && se.code == 404 {
-		return netGoneErr
+		msg := strings.ToLower(strings.TrimSpace(se.msg))
+		if msg == "not found" || msg == "network not found" {
+			return netGoneErr
+		}
+		if msg == "" || strings.Contains(msg, "404 page not found") {
+			return errors.New("当前服务端不支持该功能，请升级服务端版本")
+		}
 	}
 	return err
 }

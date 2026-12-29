@@ -5192,11 +5192,11 @@ function openSettingsModal() {
           <div class="settings-row">
             <div class="settings-row-main">
               <div class="settings-row-title">网络详情布局</div>
-              <div class="settings-row-desc">Tab 分组可减少页面长度；卡片平铺为原有布局，可随时切换</div>
+              <div class="settings-row-desc">可随时切换网络详情的展示方式</div>
             </div>
             <select id="s-detail-layout" class="form-control" style="width:auto;min-width:170px">
-              <option value="tabs">Tab 分组（新）</option>
-              <option value="cards">卡片平铺（原有布局）</option>
+              <option value="tabs">Tab 分组</option>
+              <option value="cards">卡片平铺</option>
             </select>
           </div>
         </div>
@@ -10179,21 +10179,21 @@ function networkDetailHTML(n: NetInfo): string {
   const ingressList = ingressInfo[n.networkId] ?? [];
   const serviceList = servicesInfo[n.networkId] ?? [];
   const memberCount = r ? (r.self ? 1 : 0) + (r.peers ?? []).filter((p) => !p.isHub).length : 0;
-  const ingressWarn = ingressList.some((rt) => rt.status === "error");
-  const serviceWarn = serviceList.length > 0 && (!isDnsReadyForServices(n, r) || Object.entries(serviceProbeCache).some(([k, v]) => k.startsWith(n.networkId + "|") && !v.pending && !v.ok));
-  const routeWarn = (routes ?? []).some((rt) => rt.enabled === false || rt.status === "error" || rt.status === "pending" || rt.localState === "local-conflict" || rt.localState === "local-conflict-forced");
-  const detailCards: Array<{ key: DetailMainTabKey; label: string; iconCard: string; html: string; count: number; warn: boolean }> = [
-    { key: "members", label: "成员", iconCard: "members", html: membersCard, count: memberCount, warn: false },
-    { key: "ingress", label: "公网访问", iconCard: "ingress", html: ingressCard, count: ingressList.length, warn: ingressWarn },
-    { key: "services", label: "快捷服务", iconCard: "services", html: serviceCard, count: serviceList.length, warn: serviceWarn },
-    { key: "routes", label: "目标路由", iconCard: "subnet", html: routesCard, count: (routes ?? []).length, warn: routeWarn },
+  const routeCount = (canManage ? (routes ?? []) : (routes ?? []).filter((rt) => rt.status === "active")).length;
+  const detailCards: Array<{ key: DetailMainTabKey; label: string; iconCard: string; html: string; count: number; hasContent: boolean }> = [
+    { key: "members", label: "成员", iconCard: "members", html: membersCard, count: memberCount, hasContent: true },
+    { key: "ingress", label: "公网访问", iconCard: "ingress", html: ingressCard, count: ingressList.length, hasContent: ingressList.length > 0 },
+    { key: "services", label: "快捷服务", iconCard: "services", html: serviceCard, count: serviceList.length, hasContent: serviceList.length > 0 },
+    { key: "routes", label: "目标路由", iconCard: "subnet", html: routesCard, count: routeCount, hasContent: routeCount > 0 },
   ];
-  const visibleTabs = detailCards.filter((c) => c.html);
+  // Members without management rights only get tabs for cards that actually
+  // have content; if only one remains, render it directly without a tab bar.
+  const visibleTabs = detailCards.filter((c) => c.html && (canManage || c.hasContent));
   let mainCardsHTML = [ingressCard, serviceCard, routesCard, membersCard].filter(Boolean).join("");
   if (getDetailLayoutMode() === "tabs" && visibleTabs.length > 1) {
     let active = getDetailMainTab(n.networkId);
     if (!visibleTabs.some((c) => c.key === active)) active = visibleTabs[0].key;
-    const tabBar = visibleTabs.map((c) => `<button type="button" class="detail-main-tab${c.key === active ? " active" : ""}" role="tab" aria-selected="${c.key === active ? "true" : "false"}" data-detail-main-tab="${c.key}">${detailCardIcon(c.iconCard)}<span>${esc(c.label)}</span><span class="detail-main-tab-count">${c.count}</span>${c.warn ? '<span class="detail-main-tab-warn" title="有需要注意的状态" aria-label="有需要注意的状态">!</span>' : ""}</button>`).join("");
+    const tabBar = visibleTabs.map((c) => `<button type="button" class="detail-main-tab${c.key === active ? " active" : ""}" role="tab" aria-selected="${c.key === active ? "true" : "false"}" data-detail-main-tab="${c.key}">${detailCardIcon(c.iconCard)}<span>${esc(c.label)}</span><span class="detail-main-tab-count">${c.count}</span></button>`).join("");
     const activeCard = visibleTabs.find((c) => c.key === active) || visibleTabs[0];
     mainCardsHTML = `<div class="detail-main-tabs-wrap"><nav class="detail-main-tabs" role="tablist" aria-label="网络详情分区">${tabBar}</nav><div class="detail-main-tab-panel" role="tabpanel" data-detail-tab-panel="${active}">${activeCard.html}</div></div>`;
   }
