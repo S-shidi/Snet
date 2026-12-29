@@ -14,6 +14,7 @@
   --icon-size:16px;
   --btn-height:32px;
   --btn-height-sm:24px;
+  --network-tab-fill:#0c111c;
 }
 
 * { box-sizing: border-box; margin: 0; }
@@ -3938,4 +3939,22 @@ table.members button {
 .network-tab.active::after {
   right: -9px;
   background: radial-gradient(circle at 100% 0, transparent 0 8.5px, var(--bg) 9px);
+}
+
+
+/* Match the active network tab and outward corners to the page surface. */
+.network-tab.active {
+  background: linear-gradient(180deg, rgba(36,47,70,.72), var(--network-tab-fill) 88%);
+  border-color: var(--border2);
+  border-bottom-color: transparent;
+  margin-bottom: -1px;
+  box-shadow: 0 1px 0 var(--network-tab-fill), 0 10px 24px rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.05);
+}
+.network-tab.active::before {
+  left: -9px;
+  background: radial-gradient(circle at 0 0, transparent 0 8.5px, var(--network-tab-fill) 9px);
+}
+.network-tab.active::after {
+  right: -9px;
+  background: radial-gradient(circle at 100% 0, transparent 0 8.5px, var(--network-tab-fill) 9px);
 }
