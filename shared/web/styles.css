@@ -3383,7 +3383,7 @@ html.wails-macos .modal.fullscreen .modal-head-row {
 .detail-main-tabs-wrap { margin-top: 8px; }
 .detail-main-tabs {
   display: flex; align-items: stretch; gap: 2px; flex-wrap: nowrap;
-  overflow-x: auto; overflow-y: hidden; scrollbar-width: thin;
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -ms-overflow-style: none;
   padding: 0; border: 1px solid var(--border); border-radius: 999px;
   background: rgba(15,21,33,.72);
 }
@@ -3746,9 +3746,27 @@ input[type=url],
   color: var(--text);
   background: rgba(79,140,255,.24);
 }
+.detail-main-tabs,
+.acl-tabs,
+.config-tabs {
+  -ms-overflow-style: none;
+  scrollbar-color: transparent transparent;
+  scrollbar-width: none;
+}
 .detail-main-tabs::-webkit-scrollbar,
 .acl-tabs::-webkit-scrollbar,
-.config-tabs::-webkit-scrollbar { display: none; }
+.config-tabs::-webkit-scrollbar,
+.detail-main-tabs::-webkit-scrollbar-thumb,
+.acl-tabs::-webkit-scrollbar-thumb,
+.config-tabs::-webkit-scrollbar-thumb,
+.detail-main-tabs::-webkit-scrollbar-track,
+.acl-tabs::-webkit-scrollbar-track,
+.config-tabs::-webkit-scrollbar-track {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  background: transparent !important;
+}
 .config-tabs-wrap { display: flex; flex-direction: column; gap: 14px; }
 .config-tab-panel[hidden] { display: none !important; }
 .config-tab-panel > .settings-card,
@@ -3861,7 +3879,10 @@ header .btn.icon { width: 32px; height: 32px; }
   height: var(--btn-height-sm);
   padding: 0;
 }
-.detail-head-actions .btn,
+.detail-head-actions .btn {
+  height: var(--btn-height-sm);
+  padding: 0 10px;
+}
 .file-transfer-banner-actions .btn,
 .route-form-actions .btn,
 .settings-actions .btn,
@@ -3883,3 +3904,17 @@ table.members button {
 .ingress-allow-control .switch { width: 44px; height: 24px; }
 .ingress-allow-control .slider::before { width: 18px; height: 18px; left: 3px; top: 3px; }
 .ingress-allow-control .switch input:checked + .slider::before { transform: translateX(20px); }
+
+
+/* ── Settings default server input + save button same height ──── */
+#s-default-server,
+#s-default-server-save {
+  height: 36px;
+}
+#s-default-server {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+#s-default-server-save {
+  padding: 0 14px;
+}
