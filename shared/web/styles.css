@@ -2730,7 +2730,7 @@ body.app-booting #header-more { visibility: hidden !important; pointer-events: n
 .route-field-kind { grid-area: kind; }
 .route-field-cidr { grid-area: cidr; }
 .route-field-include { grid-area: include; }
-.route-form-actions { grid-area: actions; display: flex; justify-content: flex-end; gap: 8px; }
+.route-form-actions { grid-area: actions; display: flex; justify-content: flex-start; gap: 8px; }
 .route-field-node .form-control,
 .route-field-kind .form-control { width: 100%; }
 .route-field .route-check {
@@ -3684,9 +3684,9 @@ input[type=url],
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: thin;
-  padding: 0;
+  padding: 1px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: 10px;
   background: rgba(15,21,33,.72);
 }
 .detail-main-tab,
@@ -3699,7 +3699,7 @@ input[type=url],
   min-height: 34px;
   padding: 0 12px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 7px;
   background: transparent;
   color: var(--dim);
   font: inherit;
@@ -3720,7 +3720,7 @@ input[type=url],
   color: var(--text);
   background: rgba(79,140,255,.16);
   box-shadow: inset 0 0 0 1px rgba(79,140,255,.28);
-  border-radius: 999px;
+  border-radius: 7px;
 }
 .acl-tab-count,
 .config-tab-count {
@@ -3769,7 +3769,7 @@ input[type=url],
 .detail-main-tab-panel .detail-card.detail-card-no-actions .detail-card-head { display: none; }
 
 /* ── Settings tabs and typography audit ───────────────────────── */
-.settings-tab { height: 34px; padding: 0 14px; font-size: var(--font-body); }
+.settings-tab { height: 34px; padding: 0 14px; border-radius: 10px; font-size: var(--font-body); }
 .hint,
 .settings-row-desc,
 .settings-note,
