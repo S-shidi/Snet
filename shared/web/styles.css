@@ -3404,10 +3404,14 @@ html.wails-macos .modal.fullscreen .modal-head-row {
   padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none;
 }
 .detail-main-tab-panel .detail-card-head {
-  justify-content: flex-end; min-height: 32px; margin-bottom: 4px; padding: 0 2px; cursor: default;
+  justify-content: flex-start; min-height: 32px; margin-bottom: 4px; padding: 0 2px; cursor: default;
 }
 .detail-main-tab-panel .detail-card-title { display: none; }
-.detail-main-tab-panel .detail-card-head:not(:has(.detail-head-actions, .ingress-head-actions)) { display: none; }
+.detail-main-tab-panel .card-head-right { margin-left: 0; flex: 1; min-width: 0; }
+.detail-main-tab-panel .ingress-head-actions { width: 100%; }
+.detail-main-tab-panel .ingress-head-actions > .detail-action-label { order: 1; }
+.detail-main-tab-panel .ingress-allow-control { order: 2; margin-left: auto; }
+.detail-main-tab-panel .detail-card.detail-card-no-actions .detail-card-head { display: none; }
 .detail-main-tab-panel .detail-card + .detail-card { margin-top: 0; }
 .detail-main-tabs-single { margin-top: 10px; }
 .detail-main-tabs-single .card-collapse-btn { display: none; }

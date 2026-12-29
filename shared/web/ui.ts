@@ -1126,7 +1126,8 @@ function detailCardHTML(opts: {
       ? `<span class="detail-count-tag">${esc(opts.hint)}</span>`
       : `<span class="hint">${esc(opts.hint)}</span>`)
     : "";
-  return `<section class="detail-card${opts.className ? " " + opts.className : ""}" ${cardSectionAttrs(opts.card)} aria-label="${esc(opts.title)}">
+  const noActionsClass = opts.actions ? "" : " detail-card-no-actions";
+  return `<section class="detail-card${noActionsClass}${opts.className ? " " + opts.className : ""}" ${cardSectionAttrs(opts.card)} aria-label="${esc(opts.title)}">
     <div class="detail-card-head" ${cardHeadAttrs(opts.card)}>
       <div class="detail-card-title">${icon}<h3>${esc(opts.title)}</h3>${hint}</div>
       ${cardHeadRight(opts.actions || "", opts.card)}
