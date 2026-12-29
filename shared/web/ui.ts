@@ -2597,6 +2597,30 @@ function relayRouteKey(r: RelayRoute): string {
   return r.domain ? `domain:${r.domain}` : r.cidr;
 }
 
+function initConfigTabs(root: HTMLElement, initial = "form"): (tab: string) => void {
+  const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-config-tab]"));
+  const panels = Array.from(root.querySelectorAll<HTMLElement>("[data-config-panel]"));
+  const setTab = (tab: string) => {
+    for (const btn of buttons) {
+      const active = btn.dataset.configTab === tab;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+    }
+    for (const panel of panels) panel.hidden = panel.dataset.configPanel !== tab;
+  };
+  root.addEventListener("click", (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-config-tab]");
+    if (!btn || !root.contains(btn)) return;
+    const tab = btn.dataset.configTab || "";
+    if (!tab) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setTab(tab);
+  });
+  setTab(initial);
+  return setTab;
+}
+
 async function openSubnetRouteModal(nid: string) {
   const st = status ?? await backend.status();
   const net = (st?.networks ?? []).find((n) => n.networkId === nid);
@@ -2655,7 +2679,13 @@ async function openSubnetRouteModal(nid: string) {
   };
 
   const ownerSection = canManage
-    ? `<div class="route-config">
+    ? `<div class="config-tabs-wrap">
+        <nav class="config-tabs" role="tablist" aria-label="目标路由配置">
+          <button type="button" class="config-tab active" role="tab" aria-selected="true" data-config-tab="form">配置路由</button>
+          <button type="button" class="config-tab" role="tab" aria-selected="false" data-config-tab="list">已配置路由 <span class="config-tab-count" id="sr-tab-count">${routes.length}</span></button>
+        </nav>
+        <div class="config-tab-panel" data-config-panel="form" role="tabpanel">
+        <div class="route-config">
         <p class="hint">IP/网段用于访问目标设备所在局域网或指定公网地址；域名/网址由目标设备解析公网 IPv4/IPv6 并作为出口转发。域名只按解析出的 IP 路由，不按 URL 路径分流。</p>
         ${allowHub ? "" : '<p class="hint">当前套餐不允许新增中继HUB路由；已有路由保留，删除后不可重新添加。</p>'}
         <div class="route-form">
@@ -2700,12 +2730,17 @@ async function openSubnetRouteModal(nid: string) {
           </div>
         </div>
         <p class="msg" id="sr-route-result"></p>
-        <div class="route-list-head">已配置目标路由</div>
-        <div class="route-table-wrap">
-          <table class="route-table">
-            <thead><tr><th>目标节点</th><th>路由目标</th><th>操作</th></tr></thead>
-            <tbody id="sr-route-rows">${renderRows(routes)}</tbody>
-          </table>
+        </div>
+        </div>
+        <div class="config-tab-panel" data-config-panel="list" role="tabpanel" hidden>
+          <div class="route-config">
+            <div class="route-table-wrap">
+              <table class="route-table">
+                <thead><tr><th>目标节点</th><th>路由目标</th><th>操作</th></tr></thead>
+                <tbody id="sr-route-rows">${renderRows(routes)}</tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </div>`
     : `<p class="hint">仅创建者可以配置目标路由。</p>`;
@@ -2717,6 +2752,8 @@ async function openSubnetRouteModal(nid: string) {
     body: ownerSection,
     footer: `<button data-close class="btn ghost">关闭</button>`,
     onBody: (body) => {
+      const setConfigTab = initConfigTabs(body);
+      const tabCountEl = body.querySelector<HTMLElement>("#sr-tab-count");
       const rowsEl = body.querySelector<HTMLElement>("#sr-route-rows");
       const targetEl = body.querySelector<HTMLSelectElement>("#sr-target");
       const kindEl = body.querySelector<HTMLSelectElement>("#sr-kind");
@@ -2733,6 +2770,7 @@ async function openSubnetRouteModal(nid: string) {
 
       const rerender = () => {
         if (rowsEl) rowsEl.innerHTML = renderRows(draft);
+        if (tabCountEl) tabCountEl.textContent = String(draft.length);
       };
       const syncInputKind = () => {
         if (!kindEl || !cidrEl) return;
@@ -2897,7 +2935,11 @@ async function openSubnetRouteModal(nid: string) {
             const [nodeId, ...rest] = (editBtn.dataset.editRoute ?? "").split("|");
             const key = rest.join("|");
             const rt = draft.find((r) => r.targetNodeId === nodeId && relayRouteKey(r) === key);
-            if (rt) setEditing(rt);
+            if (rt) {
+              setEditing(rt);
+              setConfigTab("form");
+              if (cidrEl) cidrEl.focus();
+            }
             return;
           }
           const btn = target.closest<HTMLButtonElement>("[data-del-route]");
@@ -3615,7 +3657,7 @@ function ingressDomainIsCoordination(domain: string, serverUrl: string): boolean
   return !!suffix && (d === suffix || d.endsWith("." + suffix));
 }
 
-async function openIngressModal(nid: string) {
+async function openIngressModal(nid: string, initialTab: "form" | "list" = "form") {
   const mine = (status?.networks ?? []).find((n) => n.networkId === nid);
   if (!mine) return;
   if (!canManageNetwork(mine)) {
@@ -3670,7 +3712,13 @@ async function openIngressModal(nid: string) {
   let publicHost = "";
   try { publicHost = new URL(mine.snetServUrl || "").hostname; } catch { publicHost = ""; }
   const dnsTarget = publicHost || "协调服务器公网 IP";
-  const body = `${warning}<div class="settings-card">
+  const body = `${warning}<div class="config-tabs-wrap">
+      <nav class="config-tabs" role="tablist" aria-label="公网访问配置">
+        <button type="button" class="config-tab${initialTab === "form" ? " active" : ""}" role="tab" aria-selected="${initialTab === "form" ? "true" : "false"}" data-config-tab="form">配置映射</button>
+        <button type="button" class="config-tab${initialTab === "list" ? " active" : ""}" role="tab" aria-selected="${initialTab === "list" ? "true" : "false"}" data-config-tab="list">已配置映射 <span class="config-tab-count">${routes.length}</span></button>
+      </nav>
+      <div class="config-tab-panel" data-config-panel="form" role="tabpanel"${initialTab === "list" ? " hidden" : ""}>
+    <div class="settings-card">
       <div class="settings-editor">
         <div class="ingress-form-row">
           <div class="form-field" style="flex:1">
@@ -3741,9 +3789,12 @@ async function openIngressModal(nid: string) {
           : "请先将域名解析到协调服务器公网 IP，解析生效且目标设备开启“允许公网访问”后，Snet 将自动申请证书并启用 HTTPS。"}</p>
       </div>
     </div>
-    <div class="settings-card" style="margin-top:14px">
-      <div class="settings-group-head" style="padding:12px 16px 6px"><h3>已配置</h3><span class="hint">${routes.length} 条</span></div>
+      </div>
+      <div class="config-tab-panel" data-config-panel="list" role="tabpanel"${initialTab === "form" ? " hidden" : ""}>
+    <div class="settings-card">
       ${rows || '<div class="settings-row"><div class="settings-row-main"><div class="settings-row-desc">暂无公网访问映射</div></div></div>'}
+    </div>
+      </div>
     </div>`;
   openModal({
     title: "公网访问",
@@ -3751,6 +3802,7 @@ async function openIngressModal(nid: string) {
     body,
     footer: `<button data-close class="btn ghost">关闭</button>`,
     onBody: (root) => {
+      const setConfigTab = initConfigTabs(root, initialTab);
       const warningEl = root.querySelector<HTMLElement>(".service-warning");
       root.querySelector<HTMLButtonElement>("#ingress-enable-hub")?.addEventListener("click", async (e) => {
         const btn = e.currentTarget as HTMLButtonElement;
@@ -3781,7 +3833,7 @@ async function openIngressModal(nid: string) {
             await refreshPeerSubnets(true);
             await refreshOwnerInfo(true);
             renderNetworkDetail();
-            await openIngressModal(nid);
+            await openIngressModal(nid, "list");
           } catch (err) {
             toast(String(err), "err");
             btn.disabled = false;
@@ -3857,6 +3909,7 @@ async function openIngressModal(nid: string) {
           if (add) add.textContent = "更新映射";
           msg.className = "msg";
           msg.textContent = "正在编辑已有映射，修改后点击“更新映射”";
+          setConfigTab("form");
           domain.focus();
         });
       });
@@ -3900,7 +3953,7 @@ async function openIngressModal(nid: string) {
           await refreshPeerSubnets(true);
           await refreshOwnerInfo(true);
           renderNetworkDetail();
-          await openIngressModal(nid);
+          await openIngressModal(nid, editingId ? "list" : "form");
         } catch (err) {
           msg.className = "msg err"; msg.textContent = String(err);
           add.disabled = false;
@@ -4000,7 +4053,13 @@ function openServicesModal(nid: string) {
     </div>`;
   let draft: NetworkService[] = (servicesInfo[nid] ?? []).map((s) => ({ ...s }));
   let editingLabel = "";
-  const body = `${warning}<div class="settings-card">
+  const body = `${warning}<div class="config-tabs-wrap">
+      <nav class="config-tabs" role="tablist" aria-label="快捷服务配置">
+        <button type="button" class="config-tab active" role="tab" aria-selected="true" data-config-tab="form">配置服务</button>
+        <button type="button" class="config-tab" role="tab" aria-selected="false" data-config-tab="list">已配置服务 <span class="config-tab-count" id="svc-tab-count">${draft.length}</span></button>
+      </nav>
+      <div class="config-tab-panel" data-config-panel="form" role="tabpanel">
+    <div class="settings-card">
       <div class="settings-editor">
         <div class="services-form-grid">
           <div class="form-field">
@@ -4036,9 +4095,13 @@ function openServicesModal(nid: string) {
         <div class="settings-actions"><button type="button" class="btn sm" id="svc-add">添加到列表</button><span class="msg" id="svc-msg" style="margin:0"></span></div>
       </div>
     </div>
-    <div class="settings-card" style="margin-top:14px">
+      </div>
+      <div class="config-tab-panel" data-config-panel="list" role="tabpanel" hidden>
+    <div class="settings-card">
       <div class="settings-group-head" style="padding:12px 16px 6px"><h3>已配置</h3><span class="hint" id="svc-count"></span></div>
       <div id="svc-list"></div>
+    </div>
+      </div>
     </div>`;
   openModal({
     title: "快捷服务",
@@ -4046,6 +4109,8 @@ function openServicesModal(nid: string) {
     body,
     footer: `<button data-close class="btn ghost">关闭</button><button id="svc-save" class="btn">保存</button>`,
     onBody: (root) => {
+      const setConfigTab = initConfigTabs(root);
+      const tabCountEl = root.querySelector<HTMLElement>("#svc-tab-count");
       const nameEl = root.querySelector<HTMLInputElement>("#svc-name")!;
       const labelEl = root.querySelector<HTMLInputElement>("#svc-label")!;
       const targetSelect = root.querySelector<HTMLSelectElement>("#svc-target")!;
@@ -4080,6 +4145,7 @@ function openServicesModal(nid: string) {
 
       const renderList = () => {
         countEl.textContent = `${draft.length} 个`;
+        if (tabCountEl) tabCountEl.textContent = String(draft.length);
         listEl.innerHTML = draft.length ? draft.map((svc) => {
           const url = serviceUrl(currentNet(), svc, peerDetails[nid]) || `${svc.label}.${domain}`;
           const port = svc.port ? `:${svc.port}` : "";
@@ -4134,6 +4200,8 @@ function openServicesModal(nid: string) {
           labelTouched = true;
           msgEl.textContent = "";
           updatePreview();
+          setConfigTab("form");
+          nameEl.focus();
           return;
         }
         const delBtn = t.closest<HTMLButtonElement>("[data-svc-delete]");

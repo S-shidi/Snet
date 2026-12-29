@@ -3672,3 +3672,147 @@ input[type=url],
 .subnet-add-row select {
   font-size: var(--font-body);
 }
+
+/* ── Unified pill tabs (detail / ACL / config modals) ─────────── */
+.detail-main-tabs,
+.acl-tabs,
+.config-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: rgba(15,21,33,.72);
+}
+.detail-main-tab,
+.acl-tab,
+.config-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dim);
+  font: inherit;
+  font-size: var(--font-body);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.detail-main-tab:hover,
+.acl-tab:hover,
+.config-tab:hover {
+  color: var(--text);
+  background: rgba(255,255,255,.05);
+}
+.detail-main-tab.active,
+.acl-tab.active,
+.config-tab.active {
+  color: var(--text);
+  background: rgba(79,140,255,.16);
+  box-shadow: inset 0 0 0 1px rgba(79,140,255,.28);
+  border-radius: 999px;
+}
+.acl-tab-count,
+.config-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(154,163,178,.16);
+  color: var(--dim);
+  font-size: 12px;
+  font-weight: 600;
+}
+.acl-tab.active .acl-tab-count,
+.config-tab.active .config-tab-count,
+.detail-main-tab.active .detail-main-tab-count {
+  color: var(--text);
+  background: rgba(79,140,255,.24);
+}
+.config-tabs-wrap { display: flex; flex-direction: column; gap: 14px; }
+.config-tab-panel[hidden] { display: none !important; }
+.config-tab-panel > .settings-card,
+.config-tab-panel > .route-config { margin-top: 0; }
+@media (max-width: 560px) {
+  .detail-main-tab, .acl-tab, .config-tab { padding: 0 10px; }
+}
+
+/* ── Tab card header: text title left, actions right ──────────── */
+.detail-main-tab-panel .detail-card-head {
+  justify-content: space-between;
+  min-height: 32px;
+  margin-bottom: 6px;
+  padding: 0 2px;
+  cursor: default;
+}
+.detail-main-tab-panel .detail-card-title { display: flex; align-items: center; min-width: 0; }
+.detail-main-tab-panel .detail-card-title .detail-card-icon,
+.detail-main-tab-panel .detail-card-title .detail-count-tag,
+.detail-main-tab-panel .detail-card-title .hint { display: none; }
+.detail-main-tab-panel .detail-card-title h3 { font-size: var(--font-body); font-weight: 600; }
+.detail-main-tab-panel .card-head-right { margin-left: auto; flex: none; }
+.detail-main-tab-panel .ingress-head-actions { width: auto; margin-left: 0; }
+.detail-main-tab-panel .ingress-head-actions > .detail-action-label { order: 2; }
+.detail-main-tab-panel .ingress-allow-control { order: 1; margin-left: 0; }
+.detail-main-tab-panel .detail-card.detail-card-no-actions .detail-card-head { display: none; }
+
+/* ── Settings tabs and typography audit ───────────────────────── */
+.settings-tab { height: 34px; padding: 0 14px; font-size: var(--font-body); }
+.hint,
+.settings-row-desc,
+.settings-note,
+.form-toggle-desc,
+.feature-modal-head p,
+.detail-card-title .hint,
+.subnet-route-summary-head .hint,
+.member-summary-head .hint,
+.ingress-allow-text,
+.member-card-label,
+.member-card-last,
+.member-card-line .member-card-label,
+.member-info-label,
+.detail-more-state,
+.detail-kv > span:first-child,
+.stat .label,
+.settings-advanced summary,
+.acl-callout,
+.acl-row-desc,
+.acl-details > summary,
+.acl-learn-more ul,
+.acl-group-members,
+.acl-rules-note,
+.acl-create-details > summary,
+.acl-member-picker > summary,
+.acl-preset-card span,
+.acl-empty,
+.acl-policy-result,
+.route-table th,
+.table th {
+  font-size: 12px;
+}
+.route-table td,
+table,
+.table {
+  font-size: var(--font-body);
+}
+.acl-row-title,
+.acl-policy-title,
+.acl-rule-line,
+.acl-member-head b,
+.acl-mode-card b,
+.subnet-route-summary-head h3,
+.member-summary-head h3 {
+  font-size: var(--font-body);
+}
