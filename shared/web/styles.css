@@ -12,6 +12,8 @@
   --ring:0 0 0 3px rgba(110,146,255,.28);
   --font-body:14px;
   --icon-size:16px;
+  --btn-height:32px;
+  --btn-height-sm:24px;
 }
 
 * { box-sizing: border-box; margin: 0; }
@@ -575,7 +577,7 @@ body.empty-mode { overflow: hidden; }
 .detail-danger { border-color: rgba(224,82,82,.28); }
 .detail-danger .detail-actions { margin-top: 0; }
 .meta-link { background: none; border: none; color: var(--dim); font: inherit; cursor: pointer; text-decoration: none; padding: 0; transition: color .12s; }
-.meta-link:hover { color: var(--accent2); text-decoration: underline; }
+.meta-link:hover { color: var(--accent2); text-decoration: none; }
 
 /* ── update banner ─────────────────────── */
 .update-banner {
@@ -675,7 +677,7 @@ details.cgnat-compact[open] .warn-chevron { transform: rotate(180deg); }
   padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit;
   font: inherit; text-align: left; cursor: pointer;
 }
-.member-name-btn:hover .member-name-text { text-decoration: underline; text-underline-offset: 2px; }
+.member-name-btn:hover .member-name-text { color: var(--accent2); text-decoration: none; }
 .member-name-btn:focus-visible { outline: 2px solid rgba(79,140,255,.65); outline-offset: 2px; }
 .member-card-status { display: flex; align-items: center; justify-content: center; justify-self: center; flex: none; }
 .member-card-status .member-summary-state svg { width: 18px; height: 18px; display: block; }
@@ -688,7 +690,7 @@ details.cgnat-compact[open] .warn-chevron { transform: rotate(180deg); }
 }
 .member-card-ip-btn:disabled { cursor: default; }
 .member-card-ip-btn:hover .member-card-ip,
-.ingress-route-url:hover { text-decoration: underline; text-underline-offset: 2px; }
+.ingress-route-url:hover { color: var(--accent2); text-decoration: none; }
 .member-card.offline .member-card-name,
 .member-card.offline .member-card-ip { color: var(--faint); }
 .member-card.pending-card { border-color: rgba(217,161,58,.42); background: rgba(217,161,58,.045); }
@@ -1563,7 +1565,7 @@ pre.code { user-select: all; }
   display: block; text-align: center; margin-top: 14px;
   font-size: 13px; color: var(--faint); cursor: pointer; text-decoration: none;
 }
-.auth-form .skip-link:hover { color: var(--dim); text-decoration: underline; }
+.auth-form .skip-link:hover { color: var(--accent2); text-decoration: none; }
 
 .auth-footer { text-align: center; margin-top: 20px; font-size: 11px; color: var(--faint); letter-spacing: .2px; }
 
@@ -1956,7 +1958,7 @@ pre.code { user-select: all; }
   color: inherit; font: inherit; cursor: pointer;
 }
 .member-summary-ip-btn:disabled { cursor: default; }
-.member-summary-ip-btn:hover .member-summary-ip { text-decoration: underline; text-underline-offset: 2px; }
+.member-summary-ip-btn:hover .member-summary-ip { color: var(--accent2); text-decoration: none; }
 .member-summary-right { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; min-width: 0; justify-self: end; }
 .member-summary-state {
   display: inline-flex; align-items: center; justify-content: center;
@@ -1982,7 +1984,7 @@ pre.code { user-select: all; }
   font: 10.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
   text-align: right; opacity: .82; cursor: pointer;
 }
-.member-summary-dns:hover { color: var(--accent2); opacity: 1; text-decoration: underline; }
+.member-summary-dns:hover { color: var(--accent2); opacity: 1; text-decoration: none; }
 .member-summary-row.offline .member-summary-name,
 .member-summary-row.offline .member-summary-ip { color: var(--faint); }
 .member-summary-self {
@@ -2173,7 +2175,7 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
 .settings-card > .settings-note.ok { color: var(--ok); }
 .settings-card > .settings-note.err { color: var(--err); }
 .settings-link { color: var(--accent2); text-decoration: none; }
-.settings-link:hover { text-decoration: underline; }
+.settings-link:hover { color: var(--accent2); text-decoration: none; }
 .settings-nat-list { line-height: 1.65; font-variant-numeric: tabular-nums; }
 .settings-about { padding: 16px; }
 .settings-about .about-meta { gap: 7px 16px; font-size: 11.5px; }
@@ -2449,6 +2451,9 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
   margin-bottom: 10px;
 }
 .ingress-form-row .form-field { margin: 0; min-width: 0; }
+@media (max-width: 560px) {
+  .ingress-domain-name-row { flex-direction: column; }
+}
 .ingress-form-row.ingress-form-params {
   display: grid;
   grid-template-columns: 120px minmax(0, 1fr) 120px;
@@ -2570,7 +2575,7 @@ body.app-booting #header-more { visibility: hidden !important; pointer-events: n
   text-align: right; cursor: pointer; border: 0; background: none;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
-.service-url:hover { color: var(--accent2); text-decoration: underline; }
+.service-url:hover { color: var(--accent2); text-decoration: none; }
 .service-copy {
   position: absolute; right: 0; top: 50%; transform: translateY(-50%); z-index: 1;
   display: inline-flex; align-items: center; justify-content: center;
@@ -2920,7 +2925,7 @@ html.wails-macos.screen-viewer-route .screen-viewer-title {
   font-size: 12px;
   color: var(--accent2);
 }
-.screen-share-service-link:hover { text-decoration: underline; }
+.screen-share-service-link:hover { color: var(--accent2); text-decoration: none; }
 .pending-request-banner.screen-share-active-banner {
   border-color: rgba(245, 158, 11, .5);
   background: rgba(245, 158, 11, .14);
@@ -3683,7 +3688,7 @@ input[type=url],
   flex-wrap: nowrap;
   overflow-x: auto;
   overflow-y: hidden;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   padding: 1px;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -3741,6 +3746,9 @@ input[type=url],
   color: var(--text);
   background: rgba(79,140,255,.24);
 }
+.detail-main-tabs::-webkit-scrollbar,
+.acl-tabs::-webkit-scrollbar,
+.config-tabs::-webkit-scrollbar { display: none; }
 .config-tabs-wrap { display: flex; flex-direction: column; gap: 14px; }
 .config-tab-panel[hidden] { display: none !important; }
 .config-tab-panel > .settings-card,
@@ -3823,3 +3831,55 @@ table,
 .detail-main-tab-panel .subnet-route-node {
   font-weight: 600;
 }
+
+
+/* ── Inactive ingress rows, unified 32/24 button sizing ───────── */
+.ingress-route-row.inactive .subnet-route-node,
+.ingress-route-row.inactive .ingress-route-url,
+.ingress-route-row.inactive .subnet-route-cidr,
+.ingress-route-row.inactive .service-copy {
+  color: var(--faint);
+}
+.btn {
+  height: var(--btn-height);
+  padding: 0 14px;
+}
+.btn.sm {
+  height: var(--btn-height-sm);
+  padding: 0 10px;
+}
+.btn.icon {
+  width: var(--btn-height);
+  height: var(--btn-height);
+  padding: 0;
+}
+header .btn.icon { width: 32px; height: 32px; }
+.icon-btn,
+.route-actions .icon-btn,
+.btn.icon.sm {
+  width: var(--btn-height-sm);
+  height: var(--btn-height-sm);
+  padding: 0;
+}
+.detail-head-actions .btn,
+.file-transfer-banner-actions .btn,
+.route-form-actions .btn,
+.settings-actions .btn,
+.modal-foot .btn,
+.settings-server-input-row .btn,
+.route-add-btn {
+  height: var(--btn-height);
+  padding: 0 12px;
+}
+.member-card-actions .btn,
+.member-owner-actions .btn,
+.pending-request-actions .btn,
+.pending-reminder-actions .btn,
+.file-transfer-item-actions .btn,
+table.members button {
+  height: var(--btn-height-sm);
+  padding: 0 10px;
+}
+.ingress-allow-control .switch { width: 44px; height: 24px; }
+.ingress-allow-control .slider::before { width: 18px; height: 18px; left: 3px; top: 3px; }
+.ingress-allow-control .switch input:checked + .slider::before { transform: translateX(20px); }

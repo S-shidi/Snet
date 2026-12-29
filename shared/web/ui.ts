@@ -2597,9 +2597,19 @@ function relayRouteKey(r: RelayRoute): string {
   return r.domain ? `domain:${r.domain}` : r.cidr;
 }
 
+function centerTabsNav(nav: HTMLElement | null | undefined): void {
+  if (!nav) return;
+  const active = nav.querySelector<HTMLElement>(".active, [aria-selected=\"true\"]");
+  if (!active) return;
+  const left = active.offsetLeft - Math.max(0, (nav.clientWidth - active.offsetWidth) / 2);
+  const reduce = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  nav.scrollTo({ left: Math.max(0, left), behavior: reduce ? "auto" : "smooth" });
+}
+
 function initConfigTabs(root: HTMLElement, initial = "form"): (tab: string) => void {
   const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-config-tab]"));
   const panels = Array.from(root.querySelectorAll<HTMLElement>("[data-config-panel]"));
+  const nav = root.querySelector<HTMLElement>(".config-tabs");
   const setTab = (tab: string) => {
     for (const btn of buttons) {
       const active = btn.dataset.configTab === tab;
@@ -2616,8 +2626,10 @@ function initConfigTabs(root: HTMLElement, initial = "form"): (tab: string) => v
     e.preventDefault();
     e.stopPropagation();
     setTab(tab);
+    centerTabsNav(nav);
   });
   setTab(initial);
+  window.requestAnimationFrame(() => centerTabsNav(nav));
   return setTab;
 }
 
@@ -2884,6 +2896,7 @@ async function openSubnetRouteModal(nid: string) {
               resetEditing();
               cidrEl.value = "";
               if (includeEl) includeEl.checked = false;
+              setConfigTab("list");
             }
             return;
           }
@@ -2914,6 +2927,7 @@ async function openSubnetRouteModal(nid: string) {
           if (await persist(next, editIndex >= 0 ? "目标路由已更新" : "目标路由已添加，等待目标设备确认")) {
             resetEditing();
             cidrEl.value = "";
+            setConfigTab("list");
           }
         };
 
@@ -3727,16 +3741,14 @@ async function openIngressModal(nid: string, initialTab: "form" | "list" = "form
       <div class="config-tab-panel" data-config-panel="form" role="tabpanel"${initialTab === "list" ? " hidden" : ""}>
     <div class="settings-card">
       <div class="settings-editor">
-        <div class="ingress-form-row">
-          <div class="form-field" style="flex:1">
+        <div class="ingress-form-row ingress-domain-name-row">
+          <div class="form-field" style="flex:2">
             <label for="ingress-domain">域名</label>
             <input id="ingress-domain" class="form-control" type="text" placeholder="例如 camera.example.com" autocomplete="off" spellcheck="false" />
           </div>
-        </div>
-        <div class="ingress-form-row">
           <div class="form-field" style="flex:1">
             <label for="ingress-name">名称</label>
-            <input id="ingress-name" class="form-control" type="text" maxlength="64" placeholder="默认取域名前缀，可自定义" autocomplete="off" />
+            <input id="ingress-name" class="form-control" type="text" maxlength="64" placeholder="默认取域名前缀" autocomplete="off" />
           </div>
         </div>
         <div class="ingress-form-row ingress-form-params">
@@ -3975,7 +3987,7 @@ async function openIngressModal(nid: string, initialTab: "form" | "list" = "form
           await refreshPeerSubnets(true);
           await refreshOwnerInfo(true);
           renderNetworkDetail();
-          await openIngressModal(nid, editingId ? "list" : "form");
+          await openIngressModal(nid, "list");
         } catch (err) {
           msg.className = "msg err"; msg.textContent = String(err);
           add.disabled = false;
@@ -4269,6 +4281,7 @@ function openServicesModal(nid: string) {
         msgEl.textContent = "";
         renderList();
         updatePreview();
+        setConfigTab("list");
       });
 
       saveBtn.addEventListener("click", async () => {
@@ -8687,7 +8700,7 @@ function ingressSummaryHTML(n: NetInfo, routes: IngressRoute[] | undefined, canM
     // Orange arrows are reserved for relay connectivity; a public mapping that
     // is waiting for device consent or edge activation uses a gray ellipsis.
     const icon = waiting || pending ? "…" : failed ? cross : arrow;
-    return `<div class="subnet-route-row ingress-route-row">
+    return `<div class="subnet-route-row ingress-route-row${active ? "" : " inactive"}">
       <span class="subnet-route-node" title="${esc(displayName)}">${esc(displayName)}</span>
       <span class="subnet-route-state ${state}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${icon}</span>
       <button type="button" class="subnet-route-cidr ingress-route-url service-url" data-open-service="https://${esc(r.domain)}" title="打开 https://${esc(r.domain)}">https://${esc(r.domain)}</button>
@@ -10402,6 +10415,7 @@ async function openNetworkDetail(nid: string) {
   const detail = $("#net-detail");
   if (detail) detail.hidden = false;
   renderNetworkDetail();
+  window.requestAnimationFrame(() => centerTabsNav(document.querySelector<HTMLElement>(".detail-main-tabs")));
   try {
     const [peers, info, services] = await Promise.all([
       withTimeout(backend.peers(nid), 3000, "成员信息加载超时"),
@@ -10465,6 +10479,7 @@ function bindNetworkDetailEvents() {
         setDetailMainTab(detailNid, key);
         lastDetailHTML = "";
         renderNetworkDetail();
+        window.requestAnimationFrame(() => centerTabsNav(document.querySelector<HTMLElement>(".detail-main-tabs")));
       }
       return;
     }
