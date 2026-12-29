@@ -1868,7 +1868,8 @@ pre.code { user-select: all; }
   grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr);
   align-items: center;
   gap: 10px;
-  min-height: 32px;
+  min-height: 44px;
+  padding: 8px 2px;
   border-top: 1px solid rgba(148,163,184,.1);
 }
 .subnet-route-row:first-child { border-top: 0; }
@@ -2499,7 +2500,7 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
   transition: none;
 }
 .member-section .member-card:first-child { border-top: 0; }
-.member-section .member-card-head { min-height: 32px; padding: 7px 0; }
+.member-section .member-card-head { min-height: 44px; padding: 10px 4px; }
 /* Keep the left-side member list name aligned with the target-route list
    typography (12px regular) instead of the card-grid title size. */
 .member-section .member-card-name { font-size: 12px; font-weight: 400; }
@@ -2508,15 +2509,8 @@ input[type=text]:focus, input[type=number]:focus, input[type=password]:focus, in
   padding-top: 0;
   border-top: 0;
 }
-.member-section .member-card.self,
-.member-section .member-card.self:hover {
-  border-color: transparent;
+.member-section .member-card.self {
   background: rgba(79,140,255,.06);
-  box-shadow: none;
-}
-.member-section .member-card:hover {
-  border-color: transparent;
-  background: transparent;
   box-shadow: none;
 }
 
@@ -3379,29 +3373,21 @@ html.wails-macos .modal.fullscreen .modal-head-row {
 }
 
 /* ── Network detail main tabs (reversible layout) ─────────────── */
-.detail-main-tabs-wrap {
-  margin-top: 8px; overflow: visible;
-  border: 0; border-radius: 0; background: transparent; box-shadow: none;
-}
+.detail-main-tabs-wrap { margin-top: 8px; }
 .detail-main-tabs {
-  display: flex; align-items: center; gap: 2px; flex-wrap: nowrap;
+  display: flex; align-items: center; gap: 4px; flex-wrap: nowrap;
   overflow-x: auto; scrollbar-width: thin;
-  padding: 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0;
-  background: transparent;
+  padding: 4px; border: 1px solid var(--border); border-radius: 10px;
+  background: rgba(15,21,33,.72);
 }
 .detail-main-tab {
-  position: relative;
   display: inline-flex; align-items: center; gap: 6px; flex: none;
-  min-height: 36px; padding: 6px 10px; border: 0; border-radius: 0;
+  min-height: 30px; padding: 5px 10px; border: 0; border-radius: 7px;
   background: transparent; color: var(--dim); cursor: pointer;
   font: inherit; font-size: 12px; font-weight: 600; white-space: nowrap;
 }
-.detail-main-tab:hover { color: var(--text); background: transparent; }
-.detail-main-tab.active { color: var(--text); background: transparent; box-shadow: none; }
-.detail-main-tab.active::after {
-  content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px;
-  border-radius: 2px 2px 0 0; background: var(--accent);
-}
+.detail-main-tab:hover { color: var(--text); background: rgba(255,255,255,.05); }
+.detail-main-tab.active { color: var(--text); background: rgba(79,140,255,.16); box-shadow: inset 0 0 0 1px rgba(79,140,255,.28); }
 .detail-main-tab .detail-card-icon { display: inline-flex; }
 .detail-main-tab .detail-card-icon svg { width: 14px; height: 14px; display: block; }
 .detail-main-tab-count {
@@ -3411,20 +3397,26 @@ html.wails-macos .modal.fullscreen .modal-head-row {
   font-size: 10.5px; font-weight: 600;
 }
 .detail-main-tab.active .detail-main-tab-count { color: var(--text); background: rgba(79,140,255,.24); }
-.detail-main-tab-panel { margin-top: 0; padding: 10px 0 2px; }
+.detail-main-tab-panel { margin-top: 10px; padding: 0 2px 2px; }
 .detail-main-tab-panel .card-collapse-btn { display: none; }
-.detail-main-tab-panel .detail-card {
+.detail-main-tab-panel .detail-card,
+.detail-main-tabs-single .detail-card {
   padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none;
 }
 .detail-main-tab-panel .detail-card-head {
-  justify-content: flex-end; min-height: 0; margin-bottom: 6px; cursor: default;
+  justify-content: flex-end; min-height: 32px; margin-bottom: 4px; padding: 0 2px; cursor: default;
 }
 .detail-main-tab-panel .detail-card-title { display: none; }
 .detail-main-tab-panel .detail-card-head:not(:has(.detail-head-actions, .ingress-head-actions)) { display: none; }
 .detail-main-tab-panel .detail-card + .detail-card { margin-top: 0; }
+.detail-main-tabs-single { margin-top: 10px; }
+.detail-main-tabs-single .card-collapse-btn { display: none; }
+.detail-main-tabs-single .detail-card-head {
+  min-height: 32px; margin-bottom: 4px; padding: 0 2px; cursor: default;
+}
+.detail-main-tabs-single .detail-card + .detail-card { margin-top: 0; }
 @media (max-width: 560px) {
-  .detail-main-tab { padding: 6px 8px; font-size: 11.5px; }
-  .detail-main-tab.active::after { left: 8px; right: 8px; }
+  .detail-main-tab { padding: 5px 8px; font-size: 11.5px; }
 }
 
 /* ── ACL configuration modal ───────────────────────────────────── */

@@ -10192,12 +10192,18 @@ function networkDetailHTML(n: NetInfo): string {
   // have content; if only one remains, render it directly without a tab bar.
   const visibleTabs = detailCards.filter((c) => c.html && (canManage || c.hasContent));
   let mainCardsHTML = [ingressCard, serviceCard, routesCard, membersCard].filter(Boolean).join("");
-  if (getDetailLayoutMode() === "tabs" && visibleTabs.length > 1) {
-    let active = getDetailMainTab(n.networkId);
-    if (!visibleTabs.some((c) => c.key === active)) active = visibleTabs[0].key;
-    const tabBar = visibleTabs.map((c) => `<button type="button" class="detail-main-tab${c.key === active ? " active" : ""}" role="tab" aria-selected="${c.key === active ? "true" : "false"}" data-detail-main-tab="${c.key}">${detailCardIcon(c.iconCard)}<span>${esc(c.label)}</span><span class="detail-main-tab-count">${c.count}</span></button>`).join("");
-    const activeCard = visibleTabs.find((c) => c.key === active) || visibleTabs[0];
-    mainCardsHTML = `<div class="detail-main-tabs-wrap"><nav class="detail-main-tabs" role="tablist" aria-label="网络详情分区">${tabBar}</nav><div class="detail-main-tab-panel" role="tabpanel" data-detail-tab-panel="${active}">${activeCard.html}</div></div>`;
+  if (getDetailLayoutMode() === "tabs") {
+    if (visibleTabs.length > 1) {
+      let active = getDetailMainTab(n.networkId);
+      if (!visibleTabs.some((c) => c.key === active)) active = visibleTabs[0].key;
+      const tabBar = visibleTabs.map((c) => `<button type="button" class="detail-main-tab${c.key === active ? " active" : ""}" role="tab" aria-selected="${c.key === active ? "true" : "false"}" data-detail-main-tab="${c.key}">${detailCardIcon(c.iconCard)}<span>${esc(c.label)}</span><span class="detail-main-tab-count">${c.count}</span></button>`).join("");
+      const activeCard = visibleTabs.find((c) => c.key === active) || visibleTabs[0];
+      mainCardsHTML = `<div class="detail-main-tabs-wrap"><nav class="detail-main-tabs" role="tablist" aria-label="网络详情分区">${tabBar}</nav><div class="detail-main-tab-panel" role="tabpanel" data-detail-tab-panel="${active}">${activeCard.html}</div></div>`;
+    } else if (visibleTabs.length === 1) {
+      // Single-card tab layout has no tab bar, but keeps a flat header with
+      // the card title and count above its list.
+      mainCardsHTML = `<div class="detail-main-tabs-single" role="tabpanel" data-detail-tab-panel="${visibleTabs[0].key}">${visibleTabs[0].html}</div>`;
+    }
   }
   return `<div class="net-detail-head">
     <div class="detail-heading">
@@ -10373,7 +10379,7 @@ function bindNetworkDetailEvents() {
     }
     const collapseBtn = target.closest<HTMLButtonElement>(".card-collapse-btn");
     const cardHead = target.closest<HTMLElement>("[data-card-head]");
-    if (collapseBtn || (cardHead && !cardHead.closest(".detail-main-tab-panel") && !target.closest("button, input, label, a, select, .switch"))) {
+    if (collapseBtn || (cardHead && !cardHead.closest(".detail-main-tab-panel, .detail-main-tabs-single") && !target.closest("button, input, label, a, select, .switch"))) {
       const card = (collapseBtn || cardHead)?.closest<HTMLElement>("[data-card]");
       if (card) {
         const key = card.dataset.card || "";
