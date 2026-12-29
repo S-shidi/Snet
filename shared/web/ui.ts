@@ -10180,11 +10180,13 @@ function networkDetailHTML(n: NetInfo): string {
   const serviceList = servicesInfo[n.networkId] ?? [];
   const memberCount = r ? (r.self ? 1 : 0) + (r.peers ?? []).filter((p) => !p.isHub).length : 0;
   const routeCount = (canManage ? (routes ?? []) : (routes ?? []).filter((rt) => rt.status === "active")).length;
+  // Tab order follows the main workflow: members, target routes, services,
+  // then public ingress.
   const detailCards: Array<{ key: DetailMainTabKey; label: string; iconCard: string; html: string; count: number; hasContent: boolean }> = [
     { key: "members", label: "成员", iconCard: "members", html: membersCard, count: memberCount, hasContent: true },
-    { key: "ingress", label: "公网访问", iconCard: "ingress", html: ingressCard, count: ingressList.length, hasContent: ingressList.length > 0 },
-    { key: "services", label: "快捷服务", iconCard: "services", html: serviceCard, count: serviceList.length, hasContent: serviceList.length > 0 },
     { key: "routes", label: "目标路由", iconCard: "subnet", html: routesCard, count: routeCount, hasContent: routeCount > 0 },
+    { key: "services", label: "快捷服务", iconCard: "services", html: serviceCard, count: serviceList.length, hasContent: serviceList.length > 0 },
+    { key: "ingress", label: "公网访问", iconCard: "ingress", html: ingressCard, count: ingressList.length, hasContent: ingressList.length > 0 },
   ];
   // Members without management rights only get tabs for cards that actually
   // have content; if only one remains, render it directly without a tab bar.
