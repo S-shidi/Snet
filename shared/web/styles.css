@@ -15,6 +15,7 @@
   --btn-height:32px;
   --btn-height-sm:24px;
   --network-tab-fill:#0c111c;
+  --network-tab-radius:10px;
 }
 
 * { box-sizing: border-box; margin: 0; }
@@ -125,7 +126,7 @@ header button, header a, header input, header .network-tabs { --wails-draggable:
   flex: none; border: 1px solid transparent; border-bottom: 0;
   background: rgba(255,255,255,.025); color: var(--dim); font: inherit; font-size: 13px;
   display: inline-flex; align-items: center; height: 40px; padding: 0 13px; cursor: pointer;
-  border-radius: 9px 9px 0 0;
+  border-radius: var(--network-tab-radius) var(--network-tab-radius) 0 0;
   transition: background .12s, color .12s, border-color .12s;
 }
 .network-tab { touch-action: pan-y; user-select: none; }
@@ -2023,12 +2024,17 @@ header {
 header::after { background: linear-gradient(90deg, transparent, var(--border2), transparent); opacity: .62; }
 .brand h1 { letter-spacing: -.02em; }
 .brand .sub { color: #8e9bb2; }
-.network-tab {
-  border-radius: 10px 10px 0 0;
-  background: rgba(255,255,255,.018);
-  transition: background .16s ease, color .16s ease, border-color .16s ease, transform .16s ease;
+.network-tab,
+.network-tab:hover,
+.network-tab.active,
+.network-tab.dragging {
+  border-radius: var(--network-tab-radius) var(--network-tab-radius) 0 0;
 }
-.network-tab:hover { background: rgba(255,255,255,.055); transform: translateY(-1px); }
+.network-tab {
+  background: rgba(255,255,255,.018);
+  transition: background .16s ease, color .16s ease, border-color .16s ease;
+}
+.network-tab:hover { background: rgba(255,255,255,.055); }
 .network-tab.active {
   background: linear-gradient(180deg, rgba(36,47,70,.72), var(--bg));
   border-color: var(--border2);
@@ -3950,11 +3956,16 @@ table.members button {
   margin-bottom: -1px;
   box-shadow: 0 1px 0 var(--network-tab-fill), 0 10px 24px rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.05);
 }
+.network-tab.active::before,
+.network-tab.active::after {
+  width: var(--network-tab-radius);
+  height: var(--network-tab-radius);
+}
 .network-tab.active::before {
-  left: -9px;
-  background: radial-gradient(circle at 0 0, transparent 0 8.5px, var(--network-tab-fill) 9px);
+  left: calc(0px - var(--network-tab-radius));
+  background: radial-gradient(circle at 0 0, transparent 0 9px, var(--border2) 9px 10px, var(--network-tab-fill) 10px);
 }
 .network-tab.active::after {
-  right: -9px;
-  background: radial-gradient(circle at 100% 0, transparent 0 8.5px, var(--network-tab-fill) 9px);
+  right: calc(0px - var(--network-tab-radius));
+  background: radial-gradient(circle at 100% 0, transparent 0 9px, var(--border2) 9px 10px, var(--network-tab-fill) 10px);
 }
