@@ -3979,3 +3979,28 @@ header::after {
 .network-tab.active {
   margin-bottom: 0;
 }
+
+/* Force-hide native scrollbars on horizontal tab strips in all WebViews. */
+.detail-main-tabs,
+.acl-tabs,
+.config-tabs {
+  -ms-overflow-style: none !important;
+  scrollbar-width: none !important;
+  scrollbar-color: transparent transparent !important;
+}
+.detail-main-tabs::-webkit-scrollbar,
+.acl-tabs::-webkit-scrollbar,
+.config-tabs::-webkit-scrollbar,
+.detail-main-tabs::-webkit-scrollbar-thumb,
+.acl-tabs::-webkit-scrollbar-thumb,
+.config-tabs::-webkit-scrollbar-thumb,
+.detail-main-tabs::-webkit-scrollbar-track,
+.acl-tabs::-webkit-scrollbar-track,
+.config-tabs::-webkit-scrollbar-track {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  background: transparent !important;
+}
