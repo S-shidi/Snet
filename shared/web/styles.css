@@ -3918,3 +3918,24 @@ table.members button {
 #s-default-server-save {
   padding: 0 14px;
 }
+
+/* ── Active network tab with outward bottom corners ───────────── */
+.network-tab.active::before,
+.network-tab.active::after {
+  content: "";
+  display: block;
+  position: absolute;
+  bottom: 0;
+  width: 9px;
+  height: 9px;
+  pointer-events: none;
+  background-repeat: no-repeat;
+}
+.network-tab.active::before {
+  left: -9px;
+  background: radial-gradient(circle at 0 0, transparent 0 8.5px, var(--bg) 9px);
+}
+.network-tab.active::after {
+  right: -9px;
+  background: radial-gradient(circle at 100% 0, transparent 0 8.5px, var(--bg) 9px);
+}
