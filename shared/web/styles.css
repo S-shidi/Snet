@@ -10,6 +10,8 @@
   --header-left-padding:24px;
   --shadow:0 22px 58px rgba(0,0,0,.42);
   --ring:0 0 0 3px rgba(110,146,255,.28);
+  --font-body:14px;
+  --icon-size:16px;
 }
 
 * { box-sizing: border-box; margin: 0; }
@@ -40,7 +42,7 @@ body {
     radial-gradient(900px 500px at -10% 110%, rgba(63,182,139,.07), transparent 60%),
     var(--bg);
   color: var(--text);
-  font: 14px/1.55 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font: var(--font-body)/1.55 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
   padding: 0;
   overflow-y: auto;
   -webkit-font-smoothing: antialiased;
@@ -3375,21 +3377,21 @@ html.wails-macos .modal.fullscreen .modal-head-row {
 /* ── Network detail main tabs (reversible layout) ─────────────── */
 .detail-main-tabs-wrap { margin-top: 8px; }
 .detail-main-tabs {
-  display: flex; align-items: center; gap: 4px; flex-wrap: nowrap;
-  overflow-x: auto; scrollbar-width: thin;
-  padding: 4px; border: 1px solid var(--border); border-radius: 10px;
+  display: flex; align-items: stretch; gap: 2px; flex-wrap: nowrap;
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: thin;
+  padding: 0; border: 1px solid var(--border); border-radius: 999px;
   background: rgba(15,21,33,.72);
 }
 .detail-main-tab {
   display: inline-flex; align-items: center; gap: 6px; flex: none;
-  min-height: 30px; padding: 5px 10px; border: 0; border-radius: 7px;
+  min-height: 34px; padding: 0 12px; border: 0; border-radius: 999px;
   background: transparent; color: var(--dim); cursor: pointer;
-  font: inherit; font-size: 12px; font-weight: 600; white-space: nowrap;
+  font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap;
 }
 .detail-main-tab:hover { color: var(--text); background: rgba(255,255,255,.05); }
-.detail-main-tab.active { color: var(--text); background: rgba(79,140,255,.16); box-shadow: inset 0 0 0 1px rgba(79,140,255,.28); }
+.detail-main-tab.active { color: var(--text); background: rgba(79,140,255,.16); box-shadow: inset 0 0 0 1px rgba(79,140,255,.28); border-radius: 999px; }
 .detail-main-tab .detail-card-icon { display: inline-flex; }
-.detail-main-tab .detail-card-icon svg { width: 14px; height: 14px; display: block; }
+.detail-main-tab .detail-card-icon svg { width: var(--icon-size); height: var(--icon-size); display: block; }
 .detail-main-tab-count {
   display: inline-flex; align-items: center; justify-content: center;
   min-width: 18px; padding: 0 5px; border-radius: 999px;
@@ -3420,7 +3422,7 @@ html.wails-macos .modal.fullscreen .modal-head-row {
 }
 .detail-main-tabs-single .detail-card + .detail-card { margin-top: 0; }
 @media (max-width: 560px) {
-  .detail-main-tab { padding: 5px 8px; font-size: 11.5px; }
+  .detail-main-tab { min-height: 34px; padding: 0 10px; font-size: 14px; }
 }
 
 /* ── ACL configuration modal ───────────────────────────────────── */
@@ -3581,3 +3583,92 @@ html.wails-macos .modal.fullscreen .modal-head-row {
 .acl-preset-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .acl-policy-result { font-size: 11.5px; font-weight: 600; }
 .acl-policy-result.err { color: var(--err); }
+
+
+/* ── Unified 16px button/tab icons and 14px body text ─────────── */
+.btn svg,
+.btn.icon svg,
+header .btn.icon svg,
+header .btn.icon[data-size="lg"] svg,
+.icon-btn svg,
+.detail-more-menu button svg,
+.net-menu button svg,
+.service-copy svg,
+.member-card-action-btn svg,
+.member-owner-actions .btn svg,
+.detail-card-icon svg,
+.detail-main-tab .detail-card-icon svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+  flex: none;
+}
+.btn,
+.btn.sm,
+.btn.primary.sm,
+.detail-head-actions .btn,
+.file-transfer-banner-actions .btn,
+.file-transfer-item-actions .btn,
+.member-card-actions .btn,
+.member-owner-actions .btn,
+.pending-request-actions .btn,
+.pending-reminder-actions .btn,
+table.members button,
+.detail-main-tab,
+.network-tab,
+.tab,
+.detail-more-menu button,
+.net-menu button,
+.settings-row-title,
+.settings-panel-head h3,
+.form-toggle-title,
+.card h3,
+.detail-section-head h3,
+.detail-card-title h3,
+.subnet-route-summary-head h3,
+.member-summary-head h3,
+.member-section .member-card-name,
+.subnet-route-node,
+.subnet-route-cidr,
+.subnet-route-empty,
+.member-card-ip,
+.member-card-line,
+.member-info-row,
+.screen-share-service-link,
+.route-check {
+  font-size: var(--font-body);
+}
+.detail-head-actions .btn,
+.file-transfer-banner-actions .btn,
+.file-transfer-item-actions .btn {
+  height: 30px;
+  padding: 0 12px;
+}
+.member-card-actions .btn,
+.member-owner-actions .btn {
+  height: 30px;
+  padding: 0 12px;
+}
+.row label,
+.row label.inline,
+.form-field > label,
+.form-label-row label,
+.route-field label,
+.join-field-label,
+.auth-form .field label,
+.feature-field > label,
+.onb-password-step .field label,
+#onb-password-step .field label,
+.acl-form-field > label,
+.route-field-row label {
+  font-size: var(--font-body);
+}
+input[type=text],
+input[type=number],
+input[type=password],
+input[type=url],
+.form-control,
+.subnet-octets .subnet-oct,
+.subnet-prefix,
+.subnet-add-row select {
+  font-size: var(--font-body);
+}
