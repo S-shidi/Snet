@@ -1,6 +1,6 @@
 # Snet Client 文档
 
-> 文档基线：客户端 `v1.6.4`。服务端、管理台和 relay 文档在独立的私有仓库，不在本仓库。
+> 文档基线：客户端 `v1.6.5`。服务端、管理台和 relay 文档在独立的私有仓库，不在本仓库。
 
 ## 客户端
 
@@ -39,6 +39,7 @@
 | [`release-notes-v1.6.0-test2.md`](release-notes-v1.6.0-test2.md) | v1.6.0-test2 发布说明（测试版） |
 | [`release-notes-v1.5.4-test1.md`](release-notes-v1.5.4-test1.md) | v1.5.4-test1 发布说明（测试版） |
 | [`release-notes-v1.5.4-test2.md`](release-notes-v1.5.4-test2.md) | v1.5.4-test2 发布说明（测试版） |
+| [`release-notes-v1.6.5.md`](release-notes-v1.6.5.md) | v1.6.5 正式版发布说明（团队治理、ACL、公网访问认证、管理台与界面优化） |
 | [`release-notes-v1.6.4.md`](release-notes-v1.6.4.md) | v1.6.4 正式版发布说明（邀请链接/协调服务地址迁移与 Android 加入网络修复） |
 | [`release-notes-v1.6.3.md`](release-notes-v1.6.3.md) | v1.6.3 正式版发布说明（团队治理：角色、审计、备份恢复与管理台 TOTP） |
 | [`release-notes-v1.6.2.md`](release-notes-v1.6.2.md) | v1.6.2 正式版发布说明（文件互传、断点续传与全平台通知） |

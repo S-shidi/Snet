@@ -1,12 +1,12 @@
 {
 	"fixed": {
-		"file_version": "1.6.4",
-		"product_version": "1.6.4"
+		"file_version": "1.6.5",
+		"product_version": "1.6.5"
 	},
 	"info": {
 		"0409": {
-			"FileVersion": "1.6.4",
-			"ProductVersion": "1.6.4",
+			"FileVersion": "1.6.5",
+			"ProductVersion": "1.6.5",
 			"CompanyName": "SNET",
 			"FileDescription": "SNET macOS client",
 			"LegalCopyright": "© 2026, My Company",
