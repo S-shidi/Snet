@@ -16,6 +16,7 @@
   --btn-height-sm:24px;
   --network-tab-fill:#0c111c;
   --network-tab-radius:10px;
+  --network-tab-border:#333d52;
 }
 
 * { box-sizing: border-box; margin: 0; }
@@ -3951,7 +3952,7 @@ table.members button {
 /* Match the active network tab and outward corners to the page surface. */
 .network-tab.active {
   background: linear-gradient(180deg, rgba(36,47,70,.72), var(--network-tab-fill) 88%);
-  border-color: var(--border2);
+  border-color: var(--network-tab-border);
   border-bottom-color: transparent;
   margin-bottom: -1px;
   box-shadow: 0 1px 0 var(--network-tab-fill), 0 10px 24px rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.05);
@@ -3963,9 +3964,9 @@ table.members button {
 }
 .network-tab.active::before {
   left: calc(0px - var(--network-tab-radius));
-  background: radial-gradient(circle at 0 0, transparent 0 9px, var(--border2) 9px 10px, var(--network-tab-fill) 10px);
+  background: radial-gradient(circle at 0 0, transparent 0 9px, var(--network-tab-border) 9px 10px, var(--network-tab-fill) 10px);
 }
 .network-tab.active::after {
   right: calc(0px - var(--network-tab-radius));
-  background: radial-gradient(circle at 100% 0, transparent 0 9px, var(--border2) 9px 10px, var(--network-tab-fill) 10px);
+  background: radial-gradient(circle at 100% 0, transparent 0 9px, var(--network-tab-border) 9px 10px, var(--network-tab-fill) 10px);
 }
