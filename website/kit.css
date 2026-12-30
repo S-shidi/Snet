@@ -445,7 +445,7 @@ button {
   width: 100%;
   height: 100%;
   display: block;
-  opacity: 0.85;
+  opacity: 0.86;
   pointer-events: none;
 }
 .hero > .container {
@@ -541,7 +541,7 @@ button {
   background:
     linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 28px 28px,
     linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 28px 28px,
-    var(--bg-1);
+    rgba(10, 15, 26, 0.56);
 }
 .console-stage::before,
 .console-stage::after {

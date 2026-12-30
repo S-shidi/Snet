@@ -23,9 +23,9 @@ Snet 官网：介绍 Snet 是什么、核心能力与场景，并提供全平台
 | `solutions.css` | 方案与安全治理页样式（Hero 拓扑图、蓝图插图、架构图、工作流卡片、落地清单、对比表、边界与 FAQ、动效） |
 | `solutions.js` | 方案与安全治理页轻量交互：滚动入场、等待恢复、页面不可见时暂停装饰动画 |
 | `app.js` | 中英切换、平台识别、复制代码、目录高亮、滚动入场 |
-| `hero3d.js` | 首页 Hero 背景：three.js WebGL 蓝图粒子与光束（离屏/隐藏时暂停渲染） |
+| `hero3d.js` | 首页 Hero 背景：three.js WebGL 多束光汇聚成 Snet 白色 S 图形与绿色圆点，光束沿轮廓成形、停留呼吸后释放重聚（离屏/隐藏时暂停渲染） |
 | `console3d.js` | 首屏 3D 产品界面**分解图（爆炸视图）**：真实客户端内容拆成多层圆角面板，沿 Z 轴展开、鼠标可倾斜 |
-| `hero.js` | Hero 的 Canvas2D 版，仅用于单文件版（`file://` 不能跑 ESM/three） |
+| `hero.js` | Hero 的 Canvas2D 版，仅用于单文件版（`file://` 不能跑 ESM/three），复刻多光束汇聚 Snet Logo 图形的同款动效 |
 | `vendor/three/` | 本地 three.js `r0.187.0`（`three.module.js` + `three.core.js`，MIT） |
 | `assets/` | Logo、favicon、控制台截图、二维码、3D 静态预览等 |
 | `build-standalone.py` | 生成单文件 `snet-website.html` |
@@ -51,7 +51,7 @@ Snet 官网：介绍 Snet 是什么、核心能力与场景，并提供全平台
 - **方向**：深墨蓝底 + 暖白文字 + 深邃蓝强调（取自 Snet Logo `#0158FF`，深色底上的可读强调为 `#5B96FF`，实心按钮用 `#0158FF` + 白字）；细线边框、编号式分区、等宽字体标注、蓝图网格与角标；不使用毛玻璃/霓虹渐变。
 - **调色板**：全部在 `tokens.css`（`--bg`、`--surface*`、`--line*`、`--ink*`、`--accent*`、`--grid`、`--qr-*`）。强调色只用于可点击/选中/路径节点。
 - **字体**：系统无衬线栈 + 系统等宽栈，不加载外部字体。
-- **首屏 3D**：three.js 拆层控制台 + 蓝图背景；限制 DPR、离屏与页面隐藏时停止 WebGL 渲染；无 WebGL / 单文件版回退静态预览图与 Canvas2D 背景。
+- **首屏 3D**：three.js 拆层控制台 + 多光束汇聚 Snet 白色图形与绿色圆点的蓝图背景；限制 DPR、离屏与页面隐藏时停止 WebGL 渲染；无 WebGL / 单文件版回退静态预览图与 Canvas2D 同款 Logo 汇聚动效。
 - **插图**：场景为内联 SVG 蓝图线稿；帮助页流程图/拓扑图使用 HTML + SVG 结构组件（双语文本不进图片）；真实界面截图继续使用 `assets/web-console.png`。
 - **按钮**：`--primary` 品牌深蓝实底白字、`--secondary` 细线描边、`--ghost` 仅图标/轻量。
 - **无障碍**：焦点环统一、44px 触控目标、`prefers-reduced-motion` 静态回退、语义化标签与跳过链接、无 JS 时内容默认可见。
