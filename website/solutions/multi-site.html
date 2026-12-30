@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Snet 异地组网与多设备互联方案 · 跨城市私有网络</title>
+  <meta name="description" content="面向异地组网与多设备互联的 Snet 方案：把不同城市、不同 NAT 后的笔记本、台式机、手机、NAS、云主机与路由器接入同一张 WireGuard 私有网，支持 P2P 直连、子网路由、按需中继与自建服务端。" />
+  <meta name="theme-color" content="#08090c" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Snet 异地组网与多设备互联方案 · 跨城市私有网络" />
+  <meta property="og:description" content="把不同城市、不同 NAT 后的多台设备接入同一张 WireGuard 私有网；P2P 直连优先，支持子网路由、按需中继与可选自建 Cell。" />
+  <meta property="og:url" content="https://snet.ink/solutions/multi-site.html" />
+  <meta property="og:image" content="https://snet.ink/assets/web-console.png" />
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+  <link rel="canonical" href="https://snet.ink/solutions/multi-site.html" />
+  <link rel="alternate" hreflang="zh-CN" href="https://snet.ink/solutions/multi-site.html" />
+  <link rel="alternate" hreflang="en" href="https://snet.ink/en/solutions/multi-site.html" />
+  <link rel="alternate" hreflang="x-default" href="https://snet.ink/solutions/multi-site.html" />
+  <link rel="stylesheet" href="/tokens.css" />
+  <link rel="stylesheet" href="/kit.css" />
+  <link rel="stylesheet" href="/solutions.css" />
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "@id": "https://snet.ink/solutions/multi-site.html#webpage",
+      "url": "https://snet.ink/solutions/multi-site.html",
+      "name": "Snet 异地组网与多设备互联方案 · 跨城市私有网络",
+      "description": "面向异地组网与多设备互联的 Snet 方案：把不同城市、不同 NAT 后的笔记本、台式机、手机、NAS、云主机与路由器接入同一张 WireGuard 私有网，支持 P2P 直连、子网路由、按需中继与自建服务端。",
+      "inLanguage": "zh-CN",
+      "dateModified": "2026-12-30",
+      "isPartOf": {
+        "@id": "https://snet.ink/#website"
+      },
+      "about": {
+        "@id": "https://snet.ink/#software"
+      },
+      "breadcrumb": {
+        "@id": "https://snet.ink/solutions/multi-site.html#breadcrumb"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://snet.ink/solutions/multi-site.html#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "首页",
+          "item": "https://snet.ink/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "异地组网与多设备互联",
+          "item": "https://snet.ink/solutions/multi-site.html"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://snet.ink/solutions/multi-site.html#faq",
+      "url": "https://snet.ink/solutions/multi-site.html#faq",
+      "inLanguage": "zh-CN",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "异地设备之间能直连吗？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "会优先尝试 LAN、IPv6 与 NAT 打洞建立 P2P 直连；如果双方网络环境导致直连失败，会自动按需回退到 Relay v2。客户端会显示当前连接路径、公网地址与 NAT 类型，并可用隧道内 UDP 探测查看 RTT 与丢包。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "普通客户端需要公网 IP 或端口映射吗？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "不需要。客户端可以在 NAT 后使用；只有自建协调服务端时需要可公网访问的 Linux 主机、域名与放行端口。使用官方默认协调服务器则无需准备公网服务器。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "如何访问办公室或家里整段局域网？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "在目标局域网内放一台常开的网关设备（Linux / Docker / NAS / macOS / OpenWrt / 玩客云）加入网络，再由创建者在子网路由中委派该局域网网段。远程成员即可访问该网段内的 NAS、打印机、路由器管理页或其他设备；与本地冲突的网段默认跳过。需要时也可启用 LAN NAT 网关，让未安装客户端的设备通过网关访问委派子网。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "一台设备能同时加入多个网络吗？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "桌面端支持多网络并行，可按项目或区域建立独立网络；Android 当前为单网络模式；iPhone / iPad 使用标准 WireGuard 客户端导入配置。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "支持哪些设备和接入方式？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "支持 macOS、Windows、Android、Linux / Docker / NAS，以及 OpenWrt / 玩客云固件；标准 WireGuard 客户端（如 iPhone / iPad、软路由）可通过生成配置或二维码接入。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "如何验证异地链路是否正常？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "成员列表会显示在线状态、虚拟 IP、连接路径、公网地址与 NAT 类型；成员信息中的「测试连接」会通过隧道内 UDP 探测返回 RTT 与丢包，不依赖系统 ICMP。先确认双方能访问协调服务器与所需 UDP 端口。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "需要自建协调服务端吗？配置要求是什么？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "不是必须，可先用官方默认协调服务器。需要把协调、中继、公网入口与 TURN 放到自己服务器时，可部署自建 Cell：Linux + Docker Compose v2 + 公网 IPv4 + 域名 A 记录 + wireguard 内核模块；完整 Cell 需要空闲的 80/443。实践中 2 vCPU / 1.6GB 可运行完整 Cell（含 TURN），实际容量按用量监控扩容；不要暴露 8094/tcp 与 8096/tcp。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "有哪些需要提前了解的能力边界？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "不支持 0.0.0.0/0 全局默认出口；没有原生 iOS / iPadOS App，需用标准 WireGuard 客户端；Android 当前为单网络模式；文件互传单次最多 64 个文件、等待接受约 120 秒，不支持断点续传、跨网络发送或群发；屏幕共享仅 Android 共享、Web / macOS / Windows 观看，只传画面，不支持音频、录制或远程控制，每个网络同时 1 路、最多 4 个观看者。公网访问需启用中继 HUB 且目标设备允许。"
+          }
+        }
+      ]
+    }
+  ]
+}
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main" data-zh="跳到主要内容" data-en="Skip to content">跳到主要内容</a>
+
+  <header class="site-head">
+    <div class="container">
+      <a class="brand" href="/index.html" aria-label="Snet">
+        <img class="brand__mark" src="/assets/snet-logo.svg" alt="" width="42" height="42" />
+        <span>Snet</span>
+        <small>Multi-Site</small>
+      </a>
+
+      <nav class="nav" aria-label="Main">
+        <details class="nav-menu nav-menu--active">
+          <summary data-zh="应用场景" data-en="Use cases">应用场景</summary>
+          <div class="nav-menu__panel">
+            <a href="/index.html#scenarios" data-zh="场景总览" data-en="Use cases overview">场景总览</a>
+            <a href="/solutions/ai-team.html" data-zh="AI 团队协作" data-en="AI teams">AI 团队协作</a>
+            <a href="/solutions/multi-site.html" aria-current="page" data-zh="异地组网 / 多设备互联" data-en="Cross-city mesh">异地组网 / 多设备互联</a>
+          </div>
+        </details>
+        <a href="/index.html#download" data-zh="下载与部署" data-en="Download &amp; deploy">下载与部署</a>
+        <a href="/help.html" data-zh="帮助与文档" data-en="Guide &amp; docs">帮助与文档</a>
+      </nav>
+
+      <div class="head-actions">
+        <div class="lang-switch" role="group" aria-label="Language">
+          <a href="/solutions/multi-site.html" hreflang="zh-CN" lang="zh-CN" aria-current="true">中</a>
+          <a href="/en/solutions/multi-site.html" hreflang="en" lang="en">EN</a>
+        </div>
+        <a class="btn btn--ghost" href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener" aria-label="GitHub">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.72.5.1.68-.22.68-.49l-.01-1.9c-2.78.62-3.37-1.2-3.37-1.2-.46-1.18-1.12-1.5-1.12-1.5-.91-.64.07-.63.07-.63 1.01.07 1.54 1.06 1.54 1.06.9 1.57 2.36 1.12 2.94.86.09-.66.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.05 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.7 0 0 .84-.28 2.75 1.05a9.4 9.4 0 0 1 5 0c1.91-1.33 2.75-1.05 2.75-1.05.55 1.4.2 2.44.1 2.7.64.72 1.03 1.63 1.03 2.75 0 3.92-2.34 4.79-4.57 5.04.36.32.68.94.68 1.9l-.01 2.82c0 .27.18.6.69.49A10.02 10.02 0 0 0 22 12.25C22 6.58 17.52 2 12 2Z"/></svg>
+        </a>
+        <a class="btn btn--primary" href="/index.html#download">
+          <span data-zh="下载客户端" data-en="Download">下载客户端</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ================= HERO ================= -->
+    <section class="sol-hero" id="top">
+      <div class="container">
+        <div class="sol-hero__grid">
+          <div class="sol-hero__copy">
+            <div class="hero-kicker">
+              <b>SOLUTIONS · MULTI-SITE</b>
+              <span data-zh="异地组网 · 多设备互联 · 跨 NAT" data-en="Multi-site mesh · Multi-device · Cross-NAT">异地组网 · 多设备互联 · 跨 NAT</span>
+            </div>
+            <h1>
+              <span data-zh="设备分散在各地，" data-en="Devices spread across locations,">设备分散在各地，</span><br />
+              <span class="grad" data-zh="也要像在同一个局域网里" data-en="should still feel like one LAN">也要像在同一个局域网里</span>
+            </h1>
+            <p class="hero__sub" data-zh="把不同城市、不同 NAT 后的笔记本、台式机、手机、NAS、云主机与路由器接入同一张 WireGuard 私有网；P2P 直连优先、按需中继，可选自建协调服务端，让多设备像在同一网段协作。" data-en="Bring laptops, desktops, phones, NAS, cloud hosts and routers from different cities and NATs onto one WireGuard private network. P2P direct first with on-demand relay and an optional self-hosted coordination server.">把不同城市、不同 NAT 后的笔记本、台式机、手机、NAS、云主机与路由器接入同一张 WireGuard 私有网；P2P 直连优先、按需中继，可选自建协调服务端，让多设备像在同一网段协作。</p>
+            <div class="hero__cta">
+              <a class="btn btn--primary" href="/index.html#download">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 20h16"/></svg>
+                <span data-zh="下载客户端" data-en="Download client">下载客户端</span>
+              </a>
+              <a class="btn btn--secondary" href="/help.html#selfhost">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg>
+                <span data-zh="部署团队协调服务端" data-en="Deploy team coordination server">部署团队协调服务端</span>
+              </a>
+            </div>
+            <ul class="hero__meta">
+              <li data-zh="跨城市" data-en="Cross-city">跨城市</li>
+              <li data-zh="跨 NAT" data-en="Cross-NAT">跨 NAT</li>
+              <li data-zh="多设备" data-en="Multi-device">多设备</li>
+              <li data-zh="多网络并行" data-en="Parallel networks">多网络并行</li>
+              <li data-zh="标准 WireGuard" data-en="Standard WireGuard">标准 WireGuard</li>
+            </ul>
+          </div>
+
+          <div class="sol-topology" role="img" aria-label="Snet multi-site private network topology">
+            <div class="sol-topo__bar">
+              <span class="sol-topo__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <b>MULTI-SITE PRIVATE MESH</b>
+              <code>100.64.0.0/10</code>
+            </div>
+            <div class="sol-topo__sites">
+              <div class="sol-topo__site">
+                <small>CITY A / OFFICE</small>
+                <b data-zh="办公室或家里" data-en="Office or home">办公室或家里</b>
+                <span data-zh="开发机 · NAS · 打印机" data-en="Dev host · NAS · printer">开发机 · NAS · 打印机</span>
+              </div>
+              <div class="sol-topo__site">
+                <small>CITY B / LAB</small>
+                <b data-zh="分支或机房" data-en="Branch or lab">分支或机房</b>
+                <span data-zh="服务器 · 测试机 · 路由器" data-en="Servers · test rigs · router">服务器 · 测试机 · 路由器</span>
+              </div>
+              <div class="sol-topo__site">
+                <small>MOBILE</small>
+                <b data-zh="出差与远程" data-en="Travel &amp; remote">出差与远程</b>
+                <span data-zh="笔记本 · 手机 · 平板" data-en="Laptop · phone · tablet">笔记本 · 手机 · 平板</span>
+              </div>
+            </div>
+            <div class="sol-topo__mesh">
+              <div>
+                <small>PRIVATE MESH</small>
+                <b data-zh="Snet 跨地域私有网" data-en="Snet cross-city private network">Snet 跨地域私有网</b>
+              </div>
+              <div class="sol-topo__pills">
+                <span data-zh="P2P 直连优先" data-en="P2P direct first">P2P 直连优先</span>
+                <span data-zh="Relay v2 按需回退" data-en="Relay v2 fallback">Relay v2 按需回退</span>
+                <span data-zh="子网路由" data-en="Subnet routes">子网路由</span>
+              </div>
+            </div>
+            <div class="sol-topo__services">
+              <div class="sol-topo__service">
+                <small>LAN ACCESS</small>
+                <b data-zh="整段局域网可达" data-en="Whole-LAN access">整段局域网可达</b>
+              </div>
+              <div class="sol-topo__service">
+                <small>CLOUD / NAS</small>
+                <b data-zh="云主机与数据服务" data-en="Cloud hosts &amp; data services">云主机与数据服务</b>
+              </div>
+              <div class="sol-topo__service">
+                <small>INGRESS</small>
+                <b data-zh="可选公网入口 + HTTPS" data-en="Optional ingress + HTTPS">可选公网入口 + HTTPS</b>
+              </div>
+            </div>
+            <div class="sol-topo__foot">
+              <span><i class="sol-topo__dot"></i><span data-zh="端到端 WireGuard 加密" data-en="End-to-end WireGuard encryption">端到端 WireGuard 加密</span></span>
+              <span><i class="sol-topo__dot"></i><span data-zh="路径与 NAT 可见" data-en="Visible path &amp; NAT">路径与 NAT 可见</span></span>
+              <span><i class="sol-topo__dot sol-topo__dot--muted"></i><span data-zh="可选自建 Cell" data-en="Optional self-hosted Cell">可选自建 Cell</span></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-strip" aria-hidden="true">
+          <span><b>01</b> P2P-FIRST</span>
+          <span><b>02</b> RELAY V2</span>
+          <span><b>03</b> SUBNET ROUTES</span>
+          <span><b>04</b> CROSS-NAT</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 01 · GAPS ================= -->
+    <section class="section" id="gaps">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>01</b><span data-zh="异地互联断点" data-en="Multi-site gaps">异地互联断点</span></div>
+          <h2 class="section-title" data-zh="设备不在一个地方，协作不该被距离切开" data-en="Devices are in different places; collaboration should not be split by distance">设备不在一个地方，协作不该被距离切开</h2>
+          <p class="lead" data-zh="办公室、家里、机房与移动设备处在不同网络和 NAT 之后，公共地址不固定，传统访问方式很容易变成一堆临时配置。" data-en="Offices, homes, labs and mobile devices sit behind different networks and NATs with no stable public address, turning access into a patchwork of temporary setups.">办公室、家里、机房与移动设备处在不同网络和 NAT 之后，公共地址不固定，传统访问方式很容易变成一堆临时配置。</p>
+        </div>
+
+        <div class="grid grid--4">
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="5" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M7.4 11 16.6 6.5M7.4 13l9.2 4.5"/></svg></span>
+              <span class="card__idx">01</span>
+            </div>
+            <h3 data-zh="跨城市与跨 NAT 难以直连" data-en="Across cities and NATs, direct access is hard">跨城市与跨 NAT 难以直连</h3>
+            <p data-zh="不同地点的设备处于多层 NAT 后，公网地址不固定，互相访问往往需要额外中转或临时开放端口。" data-en="Devices in different locations sit behind layered NATs with no stable public address; reaching each other often needs extra relays or temporary port openings.">不同地点的设备处于多层 NAT 后，公网地址不固定，互相访问往往需要额外中转或临时开放端口。</p>
+          </article>
+
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M12 7.5h5M12 16.5h5"/></svg></span>
+              <span class="card__idx">02</span>
+            </div>
+            <h3 data-zh="进不了整段局域网" data-en="One host is not the whole LAN">进不了整段局域网</h3>
+            <p data-zh="NAS、打印机、路由器管理页、测试机等设备无法逐台安装客户端，远程访问整段网段变得困难。" data-en="NAS, printers, router admin pages and test rigs cannot each install a client; reaching the whole subnet remotely becomes difficult.">NAS、打印机、路由器管理页、测试机等设备无法逐台安装客户端，远程访问整段网段变得困难。</p>
+          </article>
+
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5v6a4 4 0 0 0 4 4h12"/><path d="m16 11 4 4-4 4"/><path d="M4 19h6"/></svg></span>
+              <span class="card__idx">03</span>
+            </div>
+            <h3 data-zh="端口映射与中转工具分散" data-en="Port forwarding and relay tools fragment">端口映射与中转工具分散</h3>
+            <p data-zh="远程桌面、端口映射、临时中继各自维护，暴露面与配置成本上升，设备调整后还要重新处理。" data-en="Remote desktop, port forwarding and temporary relays are maintained separately, increasing exposure and configuration cost whenever devices change.">远程桌面、端口映射、临时中继各自维护，暴露面与配置成本上升，设备调整后还要重新处理。</p>
+          </article>
+
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5 6.5 16.5M12 7.5l5.5 9M7.5 19h9"/></svg></span>
+              <span class="card__idx">04</span>
+            </div>
+            <h3 data-zh="多设备多网络缺少统一管理" data-en="Multiple devices and networks lack unified control">多设备多网络缺少统一管理</h3>
+            <p data-zh="个人设备、项目网络与客户网络混在一起；桌面端需要多网络并行，不同平台的网络能力也需要提前了解。" data-en="Personal devices, project networks and customer networks get mixed together; desktop needs parallel networks, and platform capabilities need to be clear upfront.">个人设备、项目网络与客户网络混在一起；桌面端需要多网络并行，不同平台的网络能力也需要提前了解。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 02 · SOLUTION ================= -->
+    <section class="section section--alt" id="solution">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>02</b><span data-zh="方案总览" data-en="Solution overview">方案总览</span></div>
+          <h2 class="section-title" data-zh="一张私有网，把分散的站点和设备连成同一网段" data-en="One private network for scattered sites and devices">一张私有网，把分散的站点和设备连成同一网段</h2>
+          <p class="lead" data-zh="Snet 基于 WireGuard 将多端设备纳入私有网，再通过子网路由把局域网延伸到远程成员，并按需提供中继、自建服务端与公网入口。" data-en="Snet puts multi-platform devices on a WireGuard private network, extends LANs to remote members through subnet routes, and adds relay, self-hosting and public ingress on demand.">Snet 基于 WireGuard 将多端设备纳入私有网，再通过子网路由把局域网延伸到远程成员，并按需提供中继、自建服务端与公网入口。</p>
+        </div>
+
+        <div class="sol-layers">
+          <div class="sol-layer">
+            <div class="sol-layer__head"><b>01</b><span>ACCESS</span></div>
+            <h3 data-zh="多端接入层：各种设备都能入网" data-en="Access: bring every device in">多端接入层：各种设备都能入网</h3>
+            <ul>
+              <li data-zh="macOS、Windows、Linux 笔记本与台式机" data-en="macOS, Windows and Linux laptops and desktops">macOS、Windows、Linux 笔记本与台式机</li>
+              <li data-zh="Android 手机、iPhone / iPad 标准 WireGuard 配置" data-en="Android phones; iPhone / iPad via standard WireGuard config">Android 手机、iPhone / iPad 标准 WireGuard 配置</li>
+              <li data-zh="NAS、Docker 与 Linux 主机" data-en="NAS, Docker and Linux hosts">NAS、Docker 与 Linux 主机</li>
+              <li data-zh="OpenWrt、玩客云与云服务器" data-en="OpenWrt, WankeCloud and cloud servers">OpenWrt、玩客云与云服务器</li>
+            </ul>
+          </div>
+
+          <div class="sol-layer">
+            <div class="sol-layer__head"><b>02</b><span>PRIVATE MESH</span></div>
+            <h3 data-zh="私有网层：直连优先，按需中继" data-en="Private mesh: direct first, relay on demand">私有网层：直连优先，按需中继</h3>
+            <ul>
+              <li data-zh="WireGuard 端到端加密隧道" data-en="End-to-end encrypted WireGuard tunnels">WireGuard 端到端加密隧道</li>
+              <li data-zh="LAN、IPv6 与 NAT 打洞优先 P2P 直连" data-en="P2P direct via LAN, IPv6 and NAT hole-punching first">LAN、IPv6 与 NAT 打洞优先 P2P 直连</li>
+              <li data-zh="直连失败时按需回退 Relay v2" data-en="On-demand fallback to Relay v2 when direct paths fail">直连失败时按需回退 Relay v2</li>
+              <li data-zh=".snet 节点域名与隧道内连通性测试" data-en=".snet device names and in-tunnel connectivity tests">.snet 节点域名与隧道内连通性测试</li>
+            </ul>
+          </div>
+
+          <div class="sol-layer">
+            <div class="sol-layer__head"><b>03</b><span>EXTEND</span></div>
+            <h3 data-zh="互联与扩展层：从设备到整段网络" data-en="Extend: from devices to whole networks">互联与扩展层：从设备到整段网络</h3>
+            <ul>
+              <li data-zh="子网路由与 LAN NAT 网关" data-en="Subnet routes and LAN NAT gateway">子网路由与 LAN NAT 网关</li>
+              <li data-zh="支持 CGNAT 100.64.0.0/10 与单个公网 IP（/32）出口" data-en="CGNAT 100.64.0.0/10 and single public IP (/32) egress">支持 CGNAT 100.64.0.0/10 与单个公网 IP（/32）出口</li>
+              <li data-zh="官方默认协调服务器，或自建 Cell" data-en="Official default coordination server or self-hosted Cell">官方默认协调服务器，或自建 Cell</li>
+              <li data-zh="可选 snet-edge 按需公网入口" data-en="Optional on-demand public ingress via snet-edge">可选 snet-edge 按需公网入口</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="grid grid--4">
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M7.4 11 16.6 7M7.4 13l9.2 4"/></svg></span>
+              <span class="card__idx">01</span>
+            </div>
+            <h3 data-zh="跨 NAT 互联" data-en="Cross-NAT connectivity">跨 NAT 互联</h3>
+            <p data-zh="设备分布在办公室、家里、机房和移动网络时，优先尝试直连；直连不可用时再按需经 Relay v2 转发加密流量。" data-en="When devices span offices, homes, labs and mobile networks, Snet tries direct paths first and falls back to Relay v2 for encrypted traffic only when needed.">设备分布在办公室、家里、机房和移动网络时，优先尝试直连；直连不可用时再按需经 Relay v2 转发加密流量。</p>
+            <ul class="sol-list">
+              <li data-zh="LAN / IPv6 / NAT 打洞优先" data-en="LAN / IPv6 / NAT hole-punching first">LAN / IPv6 / NAT 打洞优先</li>
+              <li data-zh="失败回退 Relay v2" data-en="Relay v2 fallback when direct fails">失败回退 Relay v2</li>
+              <li data-zh="路径、公网地址与 NAT 类型可见" data-en="Path, public address and NAT type stay visible">路径、公网地址与 NAT 类型可见</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5v6a4 4 0 0 0 4 4h12"/><path d="m16 11 4 4-4 4"/><circle cx="4" cy="5" r="1.5" fill="currentColor" stroke="none"/><rect x="17" y="4" width="4" height="4" rx="1"/></svg></span>
+              <span class="card__idx">02</span>
+            </div>
+            <h3 data-zh="子网路由与网关" data-en="Subnet routes &amp; gateway">子网路由与网关</h3>
+            <p data-zh="把办公室、家里或机房的私网网段委派给网内网关，远程成员即可访问整段局域网，不必给每台设备安装客户端。" data-en="Delegate an office, home or lab subnet to a gateway on the network so remote members reach the entire LAN without installing clients on every device.">把办公室、家里或机房的私网网段委派给网内网关，远程成员即可访问整段局域网，不必给每台设备安装客户端。</p>
+            <ul class="sol-list">
+              <li data-zh="委派 192.168.1.0/24 等私网网段" data-en="Delegate private subnets such as 192.168.1.0/24">委派 192.168.1.0/24 等私网网段</li>
+              <li data-zh="Linux / Docker / NAS / macOS 支持 LAN NAT 网关" data-en="LAN NAT gateway on Linux / Docker / NAS / macOS">Linux / Docker / NAS / macOS 支持 LAN NAT 网关</li>
+              <li data-zh="OpenWrt / 玩客云可作为硬件网关" data-en="OpenWrt / WankeCloud as hardware gateways">OpenWrt / 玩客云可作为硬件网关</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>
+              <span class="card__idx">03</span>
+            </div>
+            <h3 data-zh="多设备与多网络" data-en="Multi-device &amp; multi-network">多设备与多网络</h3>
+            <p data-zh="桌面端支持多网络并行，可按项目或区域建立独立网络；不同平台按各自能力接入同一套私有网。" data-en="Desktop supports multiple networks in parallel for separate projects or regions; each platform joins the private network according to its capabilities.">桌面端支持多网络并行，可按项目或区域建立独立网络；不同平台按各自能力接入同一套私有网。</p>
+            <ul class="sol-list">
+              <li data-zh="桌面端多网络并行" data-en="Multiple networks in parallel on desktop">桌面端多网络并行</li>
+              <li data-zh="Android 当前为单网络模式" data-en="Android is single-network today">Android 当前为单网络模式</li>
+              <li data-zh="标准 WireGuard .conf 与二维码导出" data-en="Standard WireGuard .conf and QR export">标准 WireGuard .conf 与二维码导出</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01M12 7h5M12 17h5"/></svg></span>
+              <span class="card__idx">04</span>
+            </div>
+            <h3 data-zh="可选自建与公网入口" data-en="Optional self-hosting &amp; ingress">可选自建与公网入口</h3>
+            <p data-zh="需要把协调、中继、入口与密钥掌握在自己手里时，部署自建 Cell；只有确需对外访问的服务才开放公网映射。" data-en="Deploy a self-hosted Cell when coordination, relay, ingress and keys must stay in-house; expose public mappings only for services that truly need external access.">需要把协调、中继、入口与密钥掌握在自己手里时，部署自建 Cell；只有确需对外访问的服务才开放公网映射。</p>
+            <ul class="sol-list">
+              <li data-zh="snetserv / relay / snet-edge / TURN 一体化" data-en="snetserv / relay / snet-edge / TURN in one Cell">snetserv / relay / snet-edge / TURN 一体化</li>
+              <li data-zh="按域名映射单个服务并自动 HTTPS" data-en="Map a single service by domain with automatic HTTPS">按域名映射单个服务并自动 HTTPS</li>
+              <li data-zh="目标设备允许后映射生效" data-en="Mapping applies after target-device approval">目标设备允许后映射生效</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 03 · WORKFLOWS ================= -->
+    <section class="section" id="capabilities">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>03</b><span data-zh="典型用法" data-en="Typical use">典型用法</span></div>
+          <h2 class="section-title" data-zh="从单台设备互联，到整段局域网可达" data-en="From device-to-device links to whole-LAN access">从单台设备互联，到整段局域网可达</h2>
+          <p class="lead" data-zh="跨城市设备、办公室局域网、多网络隔离与自建服务端，可以按团队的实际边界逐步启用。" data-en="Cross-city devices, office LANs, multi-network separation and self-hosting can be enabled step by step according to real team boundaries.">跨城市设备、办公室局域网、多网络隔离与自建服务端，可以按团队的实际边界逐步启用。</p>
+        </div>
+
+        <div class="sol-workflows">
+          <article class="sol-workflow">
+            <div class="sol-workflow__top">
+              <span class="sol-workflow__num">01</span>
+              <span class="sol-workflow__tag">CROSS-CITY</span>
+            </div>
+            <h3 data-zh="跨城市设备互联" data-en="Connect devices across cities">跨城市设备互联</h3>
+            <p data-zh="笔记本、台式机、手机、云主机分布在不同城市与 NAT 后，加入同一网络后即可通过虚拟 IP 或 .snet 名称互访。" data-en="Laptops, desktops, phones and cloud hosts in different cities and NATs can reach each other by virtual IP or .snet name once they join the same network.">笔记本、台式机、手机、云主机分布在不同城市与 NAT 后，加入同一网络后即可通过虚拟 IP 或 .snet 名称互访。</p>
+            <div class="sol-workflow__stack">
+              <span>WireGuard</span>
+              <span>P2P</span>
+              <span>Relay v2</span>
+              <span>.snet</span>
+            </div>
+            <div class="sol-workflow__grid">
+              <div>
+                <b data-zh="做法" data-en="How">做法</b>
+                <p data-zh="所有设备加入同一团队网络；连接优先尝试直连，失败时按需回退 Relay v2；通过成员列表查看路径，并用隧道内探测测试 RTT 与丢包。" data-en="Join every device to the same team network; try direct paths first and fall back to Relay v2 on demand; inspect paths in the member list and verify RTT and loss with in-tunnel probes.">所有设备加入同一团队网络；连接优先尝试直连，失败时按需回退 Relay v2；通过成员列表查看路径，并用隧道内探测测试 RTT 与丢包。</p>
+              </div>
+              <div>
+                <b data-zh="效果" data-en="Outcome">效果</b>
+                <p data-zh="不必为每台设备单独做端口映射，移动办公、居家设备与云主机拥有稳定可达的私有地址。" data-en="No per-device port forwarding; travelling laptops, home devices and cloud hosts get stable private addresses.">不必为每台设备单独做端口映射，移动办公、居家设备与云主机拥有稳定可达的私有地址。</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="sol-workflow">
+            <div class="sol-workflow__top">
+              <span class="sol-workflow__num">02</span>
+              <span class="sol-workflow__tag">LAN ACCESS</span>
+            </div>
+            <h3 data-zh="远程访问整段办公室或家庭局域网" data-en="Reach an entire office or home LAN remotely">远程访问整段办公室或家庭局域网</h3>
+            <p data-zh="NAS、打印机、路由器管理页、测试机等设备没有安装 Snet，也能通过网内网关访问。" data-en="NAS, printers, router admin pages and test rigs without Snet can still be reached through a gateway on the network.">NAS、打印机、路由器管理页、测试机等设备没有安装 Snet，也能通过网内网关访问。</p>
+            <div class="sol-workflow__stack">
+              <span>Subnet routes</span>
+              <span>LAN NAT</span>
+              <span>OpenWrt</span>
+              <span>WankeCloud</span>
+            </div>
+            <div class="sol-workflow__grid">
+              <div>
+                <b data-zh="做法" data-en="How">做法</b>
+                <p data-zh="在目标局域网放一台常开网关设备并加入网络，委派 192.168.1.0/24 等私网网段；需要时启用 LAN NAT 网关，让未安装客户端的设备经网关访问委派子网。" data-en="Put an always-on gateway device on the target LAN, join it to the network and delegate a private subnet such as 192.168.1.0/24; enable a LAN NAT gateway when devices without Snet need access through it.">在目标局域网放一台常开网关设备并加入网络，委派 192.168.1.0/24 等私网网段；需要时启用 LAN NAT 网关，让未安装客户端的设备经网关访问委派子网。</p>
+              </div>
+              <div>
+                <b data-zh="效果" data-en="Outcome">效果</b>
+                <p data-zh="一次委派即可访问整段局域网；远程成员不必逐台配置，也无需改造主路由。与本地冲突的网段默认跳过。" data-en="One delegation covers the whole LAN; remote members avoid per-device setup and router changes. Subnets conflicting with the local LAN are skipped by default.">一次委派即可访问整段局域网；远程成员不必逐台配置，也无需改造主路由。与本地冲突的网段默认跳过。</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="sol-workflow">
+            <div class="sol-workflow__top">
+              <span class="sol-workflow__num">03</span>
+              <span class="sol-workflow__tag">MULTI-NETWORK</span>
+            </div>
+            <h3 data-zh="多设备、多平台与多网络并行" data-en="Multiple devices, platforms and networks">多设备、多平台与多网络并行</h3>
+            <p data-zh="按项目或区域建立独立网络，桌面端可以同时连接多个网络；手机与标准 WireGuard 设备按平台能力接入。" data-en="Create separate networks per project or region; desktop can join multiple networks at once, while phones and standard WireGuard devices connect according to platform capabilities.">按项目或区域建立独立网络，桌面端可以同时连接多个网络；手机与标准 WireGuard 设备按平台能力接入。</p>
+            <div class="sol-workflow__stack">
+              <span>macOS</span>
+              <span>Windows</span>
+              <span>Android</span>
+              <span>Linux / NAS</span>
+            </div>
+            <div class="sol-workflow__grid">
+              <div>
+                <b data-zh="做法" data-en="How">做法</b>
+                <p data-zh="为不同项目分别创建网络并单独邀请成员；桌面端多网络并行，Android 当前为单网络模式；iPhone / iPad 与软路由导入标准 WireGuard 配置即可接入。" data-en="Create a network per project and invite members separately; desktop supports parallel networks, Android is single-network today, and iPhone / iPad or routers import a standard WireGuard config.">为不同项目分别创建网络并单独邀请成员；桌面端多网络并行，Android 当前为单网络模式；iPhone / iPad 与软路由导入标准 WireGuard 配置即可接入。</p>
+              </div>
+              <div>
+                <b data-zh="效果" data-en="Outcome">效果</b>
+                <p data-zh="设备与项目边界更清晰，邀请链接与加入审批可按网络分别管理，成员离开时只移除对应网络中的设备。" data-en="Device and project boundaries stay clear; invite links and join approvals are managed per network, and a departing member only needs removal from the relevant networks.">设备与项目边界更清晰，邀请链接与加入审批可按网络分别管理，成员离开时只移除对应网络中的设备。</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="sol-workflow">
+            <div class="sol-workflow__top">
+              <span class="sol-workflow__num">04</span>
+              <span class="sol-workflow__tag">OPTIONAL CELL</span>
+            </div>
+            <h3 data-zh="可选自建 Cell 与按需公网入口" data-en="Optional self-hosted Cell and on-demand ingress">可选自建 Cell 与按需公网入口</h3>
+            <p data-zh="需要把协调、中继、入口与密钥掌握在自己手里时，部署自建 Cell；只有确需对外访问的服务才开放公网映射。" data-en="Deploy a self-hosted Cell when coordination, relay, ingress and keys must stay in-house; expose public mappings only for services that truly need external access.">需要把协调、中继、入口与密钥掌握在自己手里时，部署自建 Cell；只有确需对外访问的服务才开放公网映射。</p>
+            <div class="sol-workflow__stack">
+              <span>Cell</span>
+              <span>snet-edge</span>
+              <span>HTTPS</span>
+              <span>TURN</span>
+            </div>
+            <div class="sol-workflow__grid">
+              <div>
+                <b data-zh="做法" data-en="How">做法</b>
+                <p data-zh="在自有 Linux 主机部署 snetserv、relay、snet-edge 与 TURN；公网访问仅创建者可管理，启用中继 HUB 且目标设备允许后，由 snet-edge 按域名映射并自动启用 HTTPS。" data-en="Deploy snetserv, relay, snet-edge and TURN on your own Linux host; only the creator manages public access, and after Relay HUB is enabled and the target approves, snet-edge maps by domain with automatic HTTPS.">在自有 Linux 主机部署 snetserv、relay、snet-edge 与 TURN；公网访问仅创建者可管理，启用中继 HUB 且目标设备允许后，由 snet-edge 按域名映射并自动启用 HTTPS。</p>
+              </div>
+              <div>
+                <b data-zh="效果" data-en="Outcome">效果</b>
+                <p data-zh="数据与控制面可自持，公网暴露面收敛到单个服务；临时访问或演示结束即可移除映射。" data-en="Data and control plane stay in-house, the public surface shrinks to one service, and mappings can be removed after a demo or temporary access ends.">数据与控制面可自持，公网暴露面收敛到单个服务；临时访问或演示结束即可移除映射。</p>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <div class="sol-principles">
+          <div class="sol-principle">
+            <span class="sol-principle__mark">01</span>
+            <div>
+              <b data-zh="直连优先" data-en="Direct first">直连优先</b>
+              <span data-zh="优先 LAN / IPv6 / NAT 打洞，失败再按需中继，路径与 NAT 类型可见。" data-en="Prefer LAN / IPv6 / NAT hole-punching, relay on demand only when needed, and keep path and NAT type visible.">优先 LAN / IPv6 / NAT 打洞，失败再按需中继，路径与 NAT 类型可见。</span>
+            </div>
+          </div>
+          <div class="sol-principle">
+            <span class="sol-principle__mark">02</span>
+            <div>
+              <b data-zh="整段可达" data-en="Whole-LAN reach">整段可达</b>
+              <span data-zh="通过网关委派私网网段，不必为每台内网设备单独安装客户端。" data-en="Delegate private subnets through a gateway without installing a client on every LAN device.">通过网关委派私网网段，不必为每台内网设备单独安装客户端。</span>
+            </div>
+          </div>
+          <div class="sol-principle">
+            <span class="sol-principle__mark">03</span>
+            <div>
+              <b data-zh="边界清晰" data-en="Clear boundaries">边界清晰</b>
+              <span data-zh="默认私有，只在需要时开放公网入口；不提供 0.0.0.0/0 全局默认出口。" data-en="Private by default, exposing ingress only when needed; no 0.0.0.0/0 global default exit.">默认私有，只在需要时开放公网入口；不提供 0.0.0.0/0 全局默认出口。</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 04 · ROLLOUT ================= -->
+    <section class="section section--alt" id="rollout">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>04</b><span data-zh="落地路径" data-en="Rollout path">落地路径</span></div>
+          <h2 class="section-title" data-zh="四步落地：把各地设备接入同一张私有网" data-en="Four steps to one private network across sites">四步落地：把各地设备接入同一张私有网</h2>
+          <p class="lead" data-zh="先在分散设备之间建立互联，再通过网关覆盖整段局域网；需要时可继续接入自建 Cell 与按需公网入口。" data-en="Link distributed devices first, then extend to whole LANs through gateways; add a self-hosted Cell and on-demand ingress when needed.">先在分散设备之间建立互联，再通过网关覆盖整段局域网；需要时可继续接入自建 Cell 与按需公网入口。</p>
+        </div>
+
+        <div class="sol-rollout">
+          <ol class="sol-steps">
+            <li>
+              <h3 data-zh="安装多端客户端" data-en="Install clients across devices">安装多端客户端</h3>
+              <p data-zh="笔记本与台式机安装 macOS、Windows 或 Linux 客户端，NAS / Linux 主机可用 Docker；iPhone / iPad 与软路由导入标准 WireGuard 配置。Android 当前为单网络模式，桌面端支持多网络并行。" data-en="Install macOS, Windows or Linux clients on laptops and desktops, or use Docker on NAS / Linux hosts; import standard WireGuard configs on iPhone / iPad and routers. Android is single-network today while desktop supports multiple networks in parallel.">笔记本与台式机安装 macOS、Windows 或 Linux 客户端，NAS / Linux 主机可用 Docker；iPhone / iPad 与软路由导入标准 WireGuard 配置。Android 当前为单网络模式，桌面端支持多网络并行。</p>
+            </li>
+            <li>
+              <h3 data-zh="建立网络并邀请设备" data-en="Create a network and invite devices">建立网络并邀请设备</h3>
+              <p data-zh="可先用官方默认协调服务器验证，或直接部署自建 Cell；通过邀请链接或二维码逐台加入，按需开启加入审批，并给不同项目建立独立网络。" data-en="Start on the official default coordination server or deploy a self-hosted Cell; add devices by invite link or QR code, enable join approval when needed, and create separate networks for different projects.">可先用官方默认协调服务器验证，或直接部署自建 Cell；通过邀请链接或二维码逐台加入，按需开启加入审批，并给不同项目建立独立网络。</p>
+            </li>
+            <li>
+              <h3 data-zh="接入局域网并委派子网" data-en="Connect LAN and delegate subnets">接入局域网并委派子网</h3>
+              <p data-zh="在目标局域网放一台常开的网关设备（Linux / Docker / NAS / macOS / OpenWrt / 玩客云）并加入网络；在子网路由中委派办公室或家庭网段，需要时启用 LAN NAT 网关与 .snet 节点域名。" data-en="Put an always-on gateway device (Linux / Docker / NAS / macOS / OpenWrt / WankeCloud) on the target LAN and join it to the network; delegate the office or home subnet and enable a LAN NAT gateway and .snet names when needed.">在目标局域网放一台常开的网关设备（Linux / Docker / NAS / macOS / OpenWrt / 玩客云）并加入网络；在子网路由中委派办公室或家庭网段，需要时启用 LAN NAT 网关与 .snet 节点域名。</p>
+            </li>
+            <li>
+              <h3 data-zh="验证路径并持续治理" data-en="Verify paths and keep governing">验证路径并持续治理</h3>
+              <p data-zh="用成员连通性测试查看 RTT 与丢包，确认当前路径与 NAT 类型；设备遗失或成员离开时及时移除并重置邀请链接；自建 Cell 定期停服备份数据库并关注证书续期。" data-en="Use the member connectivity test to check RTT and loss plus the current path and NAT type; remove lost devices or departed members and reset invite links promptly; for self-hosted Cells, back up the database with the server stopped and monitor certificate renewals.">用成员连通性测试查看 RTT 与丢包，确认当前路径与 NAT 类型；设备遗失或成员离开时及时移除并重置邀请链接；自建 Cell 定期停服备份数据库并关注证书续期。</p>
+            </li>
+          </ol>
+
+          <aside class="sol-checklist">
+            <div class="sol-checklist__tag">DEPLOYMENT CHECKLIST</div>
+            <h3 data-zh="多站点上线前确认" data-en="Check before going multi-site">多站点上线前确认</h3>
+            <ul class="check-list">
+              <li data-zh="客户端：桌面端多网络并行；Android 单网络；iPhone / iPad 使用标准 WireGuard 配置" data-en="Clients: desktop supports parallel networks; Android is single-network; iPhone / iPad uses a standard WireGuard config">客户端：桌面端多网络并行；Android 单网络；iPhone / iPad 使用标准 WireGuard 配置</li>
+              <li data-zh="网关：目标局域网常开设备，Linux / Docker / NAS / macOS / OpenWrt / 玩客云均可作为网关" data-en="Gateway: an always-on device on the target LAN; Linux / Docker / NAS / macOS / OpenWrt / WankeCloud all supported">网关：目标局域网常开设备，Linux / Docker / NAS / macOS / OpenWrt / 玩客云均可作为网关</li>
+              <li data-zh="子网：委派 192.168.1.0/24 等私网网段；与本地冲突的网段默认跳过" data-en="Subnet: delegate private subnets such as 192.168.1.0/24; conflicting local subnets are skipped by default">子网：委派 192.168.1.0/24 等私网网段；与本地冲突的网段默认跳过</li>
+              <li data-zh="自建 Cell：Linux + Docker Compose v2 + 公网 IPv4，域名 A 记录，wireguard 模块，80/443 空闲" data-en="Self-hosted Cell: Linux + Docker Compose v2 + public IPv4, domain A record, wireguard module and 80/443 free">自建 Cell：Linux + Docker Compose v2 + 公网 IPv4，域名 A 记录，wireguard 模块，80/443 空闲</li>
+              <li data-zh="端口：按需放行 TCP/UDP 端口；不要暴露 8094/tcp 与 8096/tcp" data-en="Ports: allow required TCP/UDP ports; never expose 8094/tcp or 8096/tcp">端口：按需放行 TCP/UDP 端口；不要暴露 8094/tcp 与 8096/tcp</li>
+              <li data-zh="治理：创建策略可选 open / code / disabled；成员移除、邀请重置与数据库备份纳入流程" data-en="Governance: creation policy can be open / code / disabled; include member removal, invite reset and database backups">治理：创建策略可选 open / code / disabled；成员移除、邀请重置与数据库备份纳入流程</li>
+            </ul>
+            <a class="btn btn--secondary" href="/help.html#selfhost" data-zh="查看自建部署步骤" data-en="View self-hosting steps">查看自建部署步骤</a>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 05 · FIT ================= -->
+    <section class="section" id="fit">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>05</b><span data-zh="适用场景" data-en="Who it fits">适用场景</span></div>
+          <h2 class="section-title" data-zh="这些异地互联场景，都可以用一张私有网覆盖" data-en="One private network for these multi-site scenarios">这些异地互联场景，都可以用一张私有网覆盖</h2>
+          <p class="lead" data-zh="围绕设备位置、网络边界与协作方式设计，而不是绑定某一种固定部署形态。" data-en="Designed around device locations, network boundaries and ways of working, not tied to one fixed deployment shape.">围绕设备位置、网络边界与协作方式设计，而不是绑定某一种固定部署形态。</p>
+        </div>
+
+        <div class="grid grid--4">
+          <article class="card sol-team">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M8 9h8M8 12h5"/></svg></span>
+              <span class="card__idx">01</span>
+            </div>
+            <span class="scenario__tag">REMOTE WORK</span>
+            <h3 data-zh="异地办公与居家设备" data-en="Remote work &amp; home devices">异地办公与居家设备</h3>
+            <p data-zh="出差或居家时访问办公室开发机、家里 NAS 与内部系统，设备位置变化不影响访问方式。" data-en="Reach office dev machines, home NAS and internal systems while travelling or working from home, regardless of where devices move.">出差或居家时访问办公室开发机、家里 NAS 与内部系统，设备位置变化不影响访问方式。</p>
+            <div class="sol-team__tags">
+              <span>Remote work</span>
+              <span>Home NAS</span>
+              <span>Office PC</span>
+            </div>
+          </article>
+
+          <article class="card sol-team">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/><path d="M8 7h.01M8 17h.01M13 7h4M13 17h4"/></svg></span>
+              <span class="card__idx">02</span>
+            </div>
+            <span class="scenario__tag">HOME LAB</span>
+            <h3 data-zh="家庭 NAS、实验室与软路由" data-en="Home NAS, labs &amp; routers">家庭 NAS、实验室与软路由</h3>
+            <p data-zh="把 NAS、软路由、测试服务器与单板机放进同一网段，在外也能管理设备与访问服务。" data-en="Put NAS, routers, test servers and single-board computers on one subnet so devices and services remain reachable from outside.">把 NAS、软路由、测试服务器与单板机放进同一网段，在外也能管理设备与访问服务。</p>
+            <div class="sol-team__tags">
+              <span>NAS</span>
+              <span>OpenWrt</span>
+              <span>Home lab</span>
+            </div>
+          </article>
+
+          <article class="card sol-team">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="10" cy="18" r="1.5" fill="currentColor" stroke="none"/></svg></span>
+              <span class="card__idx">03</span>
+            </div>
+            <span class="scenario__tag">DEV &amp; OPS</span>
+            <h3 data-zh="多设备开发与运维" data-en="Multi-device dev &amp; ops">多设备开发与运维</h3>
+            <p data-zh="本地开发机、云主机、测试机与跳板机纳入同一私有网，SSH、Web 控制台与内部端口统一访问。" data-en="Bring local dev machines, cloud hosts, test rigs and jump boxes onto one private network for unified SSH, web console and internal port access.">本地开发机、云主机、测试机与跳板机纳入同一私有网，SSH、Web 控制台与内部端口统一访问。</p>
+            <div class="sol-team__tags">
+              <span>Cloud host</span>
+              <span>SSH</span>
+              <span>Multi-device</span>
+            </div>
+          </article>
+
+          <article class="card sol-team">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>
+              <span class="card__idx">04</span>
+            </div>
+            <span class="scenario__tag">PROJECT MESH</span>
+            <h3 data-zh="跨地域项目组互联" data-en="Cross-region project networks">跨地域项目组互联</h3>
+            <p data-zh="按项目建立独立网络并单独邀请成员，桌面端可并行多个网络，需要时再启用自建 Cell 与治理策略。" data-en="Create separate networks per project with their own invites; desktop can run multiple networks in parallel, adding a self-hosted Cell and governance policies when needed.">按项目建立独立网络并单独邀请成员，桌面端可并行多个网络，需要时再启用自建 Cell 与治理策略。</p>
+            <div class="sol-team__tags">
+              <span>Multi-network</span>
+              <span>Approvals</span>
+              <span>Optional Cell</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 06 · COMPARE ================= -->
+    <section class="section section--alt" id="compare">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>06</b><span data-zh="方案对比" data-en="Comparison">方案对比</span></div>
+          <h2 class="section-title" data-zh="多种异地互联方式如何取舍" data-en="How multi-site connectivity options compare">多种异地互联方式如何取舍</h2>
+          <p class="lead" data-zh="不同方式各有适用位置。下表按跨地域接入、跨 NAT 路径、局域网覆盖与多网络管理对比常见方案。" data-en="Each approach has its place. The table compares common options by cross-region access, cross-NAT paths, LAN coverage and multi-network management.">不同方式各有适用位置。下表按跨地域接入、跨 NAT 路径、局域网覆盖与多网络管理对比常见方案。</p>
+        </div>
+
+        <div class="sol-table-wrap">
+          <table class="sol-table">
+            <thead>
+              <tr>
+                <th scope="col" data-zh="关键需求" data-en="Key need">关键需求</th>
+                <th scope="col" data-zh="通用 VPN / 专线" data-en="General VPN / leased line">通用 VPN / 专线</th>
+                <th scope="col" data-zh="商业 SaaS 组网" data-en="Commercial SaaS mesh">商业 SaaS 组网</th>
+                <th scope="col">Snet</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row" data-zh="跨地域接入" data-en="Cross-region access">跨地域接入</th>
+                <td data-zh="需维护网关、路由与客户端配置，扩展步骤较多。" data-en="Requires gateway, routing and client configuration; expanding takes more steps.">需维护网关、路由与客户端配置，扩展步骤较多。</td>
+                <td data-zh="开通快，省心，但控制面与账号体系在第三方。" data-en="Fast to start and low-maintenance, but the control plane and identity stay with a third party.">开通快，省心，但控制面与账号体系在第三方。</td>
+                <td data-zh="多端加入同一私有网；可自建 Cell，把协调、中继与入口握在自己手里。" data-en="Join devices to one private network; self-host a Cell to keep coordination, relay and ingress in your hands.">多端加入同一私有网；可自建 Cell，把协调、中继与入口握在自己手里。</td>
+              </tr>
+              <tr>
+                <th scope="row" data-zh="跨 NAT 路径" data-en="Cross-NAT path">跨 NAT 路径</th>
+                <td data-zh="常依赖总部分流或专线，跨网络扩展成本高。" data-en="Often relies on HQ backhaul or leased lines, making expansion costly.">常依赖总部分流或专线，跨网络扩展成本高。</td>
+                <td data-zh="由平台负责打洞与中转。" data-en="The platform handles hole-punching and relaying.">由平台负责打洞与中转。</td>
+                <td data-zh="P2P 直连优先，失败按需 Relay v2；路径与 NAT 类型可见。" data-en="P2P direct first with on-demand Relay v2 fallback; path and NAT type stay visible.">P2P 直连优先，失败按需 Relay v2；路径与 NAT 类型可见。</td>
+              </tr>
+              <tr>
+                <th scope="row" data-zh="局域网覆盖" data-en="LAN coverage">局域网覆盖</th>
+                <td data-zh="需要额外路由与网关配置，才能访问整段内网。" data-en="Needs extra routing and gateway setup to reach a whole subnet.">需要额外路由与网关配置，才能访问整段内网。</td>
+                <td data-zh="以设备互联为主，访问整段 LAN 常需额外组件。" data-en="Mainly device-to-device connectivity; whole-LAN access often needs extra components.">以设备互联为主，访问整段 LAN 常需额外组件。</td>
+                <td data-zh="子网路由 + LAN NAT 网关 + .snet 节点域名，一次委派覆盖整段局域网。" data-en="Subnet routes + LAN NAT gateway + .snet names: one delegation covers the whole LAN.">子网路由 + LAN NAT 网关 + .snet 节点域名，一次委派覆盖整段局域网。</td>
+              </tr>
+              <tr>
+                <th scope="row" data-zh="多网络与边界" data-en="Multi-network &amp; boundaries">多网络与边界</th>
+                <td data-zh="按站点或项目分别建网，凭证与路由管理复杂。" data-en="Separate site or project networks make credentials and routing complex.">按站点或项目分别建网，凭证与路由管理复杂。</td>
+                <td data-zh="受平台账号、套餐与客户端能力约束。" data-en="Constrained by platform accounts, plans and client capabilities.">受平台账号、套餐与客户端能力约束。</td>
+                <td data-zh="桌面端多网络并行；每个网络独立邀请与审批；Android 当前为单网络。" data-en="Desktop runs multiple networks in parallel; each network has its own invites and approvals; Android is single-network today.">桌面端多网络并行；每个网络独立邀请与审批；Android 当前为单网络。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="sol-boundaries">
+          <h3 class="sol-boundaries__head" data-zh="能力边界，先讲清楚" data-en="Capability boundaries, stated upfront">能力边界，先讲清楚</h3>
+          <div class="sol-boundary-grid">
+            <div class="sol-boundary">
+              <h3 data-zh="路由边界" data-en="Routing boundary">路由边界</h3>
+              <p data-zh="不提供 0.0.0.0/0 全局默认出口；支持委派私网网段、CGNAT 100.64.0.0/10 与单个公网 IP（/32）出口。" data-en="No 0.0.0.0/0 global default exit; supports delegated private subnets, CGNAT 100.64.0.0/10 and a single public IP (/32) egress.">不提供 0.0.0.0/0 全局默认出口；支持委派私网网段、CGNAT 100.64.0.0/10 与单个公网 IP（/32）出口。</p>
+            </div>
+            <div class="sol-boundary">
+              <h3 data-zh="平台边界" data-en="Platform boundary">平台边界</h3>
+              <p data-zh="没有原生 iOS / iPadOS App，使用标准 WireGuard 客户端导入配置；Android 当前为单网络模式，桌面端支持多网络并行。" data-en="No native iOS / iPadOS app; import configs into a standard WireGuard client. Android is single-network today; desktop supports multiple networks in parallel.">没有原生 iOS / iPadOS App，使用标准 WireGuard 客户端导入配置；Android 当前为单网络模式，桌面端支持多网络并行。</p>
+            </div>
+            <div class="sol-boundary">
+              <h3 data-zh="协作边界" data-en="Collaboration boundary">协作边界</h3>
+              <p data-zh="文件互传单次最多 64 个文件、等待接受约 120 秒，不支持断点续传、跨网络发送或群发。屏幕共享仅 Android 共享、Web / macOS / Windows 观看，只传画面，不支持音频、录制或远程控制；每个网络同时 1 路、最多 4 个观看者。" data-en="File transfer supports up to 64 files per offer and about a 120-second accept timeout; no resume, cross-network sends or broadcast. Screen sharing is Android-only as the source and watched on Web / macOS / Windows, video only, with no audio, recording or remote control; one stream per network and up to 4 viewers.">文件互传单次最多 64 个文件、等待接受约 120 秒，不支持断点续传、跨网络发送或群发。屏幕共享仅 Android 共享、Web / macOS / Windows 观看，只传画面，不支持音频、录制或远程控制；每个网络同时 1 路、最多 4 个观看者。</p>
+            </div>
+            <div class="sol-boundary">
+              <h3 data-zh="自建与公网入口边界" data-en="Self-hosting &amp; ingress boundary">自建与公网入口边界</h3>
+              <p data-zh="公网访问仅创建者可管理且需启用中继 HUB，目标设备必须允许；完整 Cell 的 snet-edge 需独占 80/443，0 条映射时不监听属正常。" data-en="Only the creator can manage public access, Relay HUB must be enabled and the target device must approve. A complete Cell's snet-edge needs exclusive 80/443; not listening with zero mappings is expected.">公网访问仅创建者可管理且需启用中继 HUB，目标设备必须允许；完整 Cell 的 snet-edge 需独占 80/443，0 条映射时不监听属正常。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 07 · FAQ ================= -->
+    <section class="section" id="faq">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>07</b><span data-zh="场景 FAQ" data-en="Scenario FAQ">场景 FAQ</span></div>
+          <h2 class="section-title" data-zh="异地组网常见问题" data-en="Multi-site networking FAQ">异地组网常见问题</h2>
+          <p class="lead" data-zh="关于跨 NAT 直连、局域网访问、多网络、链路验证与自建服务端的常见问题。" data-en="Common questions about cross-NAT connectivity, LAN access, multiple networks, path verification and self-hosting.">关于跨 NAT 直连、局域网访问、多网络、链路验证与自建服务端的常见问题。</p>
+        </div>
+
+        <div class="sol-faq-list">
+          <details class="sol-faq" open>
+            <summary data-zh="异地设备之间能直连吗？" data-en="Can devices in different locations connect directly?">异地设备之间能直连吗？</summary>
+            <p data-zh="会优先尝试 LAN、IPv6 与 NAT 打洞建立 P2P 直连；如果双方网络环境导致直连失败，会自动按需回退到 Relay v2。客户端会显示当前连接路径、公网地址与 NAT 类型，并可用隧道内 UDP 探测查看 RTT 与丢包。" data-en="Snet tries LAN, IPv6 and NAT hole-punching first for a P2P direct path; if the network environment prevents a direct connection, it falls back to Relay v2 on demand. The client shows the current path, public address and NAT type, and in-tunnel UDP probes report RTT and loss.">会优先尝试 LAN、IPv6 与 NAT 打洞建立 P2P 直连；如果双方网络环境导致直连失败，会自动按需回退到 Relay v2。客户端会显示当前连接路径、公网地址与 NAT 类型，并可用隧道内 UDP 探测查看 RTT 与丢包。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary data-zh="普通客户端需要公网 IP 或端口映射吗？" data-en="Do regular clients need a public IP or port forwarding?">普通客户端需要公网 IP 或端口映射吗？</summary>
+            <p data-zh="不需要。客户端可以在 NAT 后使用；只有自建协调服务端时需要可公网访问的 Linux 主机、域名与放行端口。使用官方默认协调服务器则无需准备公网服务器。" data-en="No. Clients work behind NAT. Only a self-hosted coordination server needs a publicly reachable Linux host, domain and open ports; using the official default coordination server requires no public server of your own.">不需要。客户端可以在 NAT 后使用；只有自建协调服务端时需要可公网访问的 Linux 主机、域名与放行端口。使用官方默认协调服务器则无需准备公网服务器。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary data-zh="如何访问办公室或家里整段局域网？" data-en="How do we reach an entire office or home LAN?">如何访问办公室或家里整段局域网？</summary>
+            <p data-zh="在目标局域网内放一台常开的网关设备（Linux / Docker / NAS / macOS / OpenWrt / 玩客云）加入网络，再由创建者在子网路由中委派该局域网网段。远程成员即可访问该网段内的 NAS、打印机、路由器管理页或其他设备；与本地冲突的网段默认跳过。需要时也可启用 LAN NAT 网关，让未安装客户端的设备通过网关访问委派子网。" data-en="Put an always-on gateway device (Linux / Docker / NAS / macOS / OpenWrt / WankeCloud) on the target LAN, join it to the network and have the creator delegate that subnet in Subnet routes. Remote members can then reach NAS, printers, router admin pages and other devices on that subnet; conflicting local subnets are skipped by default. Enable a LAN NAT gateway when devices without Snet also need access through the gateway.">在目标局域网内放一台常开的网关设备（Linux / Docker / NAS / macOS / OpenWrt / 玩客云）加入网络，再由创建者在子网路由中委派该局域网网段。远程成员即可访问该网段内的 NAS、打印机、路由器管理页或其他设备；与本地冲突的网段默认跳过。需要时也可启用 LAN NAT 网关，让未安装客户端的设备通过网关访问委派子网。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary data-zh="一台设备能同时加入多个网络吗？" data-en="Can one device join multiple networks at once?">一台设备能同时加入多个网络吗？</summary>
+            <p data-zh="桌面端支持多网络并行，可按项目或区域建立独立网络；Android 当前为单网络模式；iPhone / iPad 使用标准 WireGuard 客户端导入配置。" data-en="Desktop supports multiple networks in parallel for separate projects or regions; Android is single-network today; iPhone / iPad imports configs into a standard WireGuard client.">桌面端支持多网络并行，可按项目或区域建立独立网络；Android 当前为单网络模式；iPhone / iPad 使用标准 WireGuard 客户端导入配置。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary data-zh="支持哪些设备和接入方式？" data-en="Which devices and access methods are supported?">支持哪些设备和接入方式？</summary>
+            <p data-zh="支持 macOS、Windows、Android、Linux / Docker / NAS，以及 OpenWrt / 玩客云固件；标准 WireGuard 客户端（如 iPhone / iPad、软路由）可通过生成配置或二维码接入。" data-en="macOS, Windows, Android, Linux / Docker / NAS, plus OpenWrt / WankeCloud firmware; standard WireGuard clients such as iPhone / iPad and routers can import the generated config or QR code.">支持 macOS、Windows、Android、Linux / Docker / NAS，以及 OpenWrt / 玩客云固件；标准 WireGuard 客户端（如 iPhone / iPad、软路由）可通过生成配置或二维码接入。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary data-zh="如何验证异地链路是否正常？" data-en="How do we verify a multi-site link?">如何验证异地链路是否正常？</summary>
+            <p data-zh="成员列表会显示在线状态、虚拟 IP、连接路径、公网地址与 NAT 类型；成员信息中的「测试连接」会通过隧道内 UDP 探测返回 RTT 与丢包，不依赖系统 ICMP。先确认双方能访问协调服务器与所需 UDP 端口。" data-en="The member list shows online status, virtual IP, path, public address and NAT type; Test connection in member details runs in-tunnel UDP probes for RTT and loss without relying on ICMP. First make sure both sides can reach the coordination server and required UDP ports.">成员列表会显示在线状态、虚拟 IP、连接路径、公网地址与 NAT 类型；成员信息中的「测试连接」会通过隧道内 UDP 探测返回 RTT 与丢包，不依赖系统 ICMP。先确认双方能访问协调服务器与所需 UDP 端口。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary data-zh="需要自建协调服务端吗？配置要求是什么？" data-en="Do we need a self-hosted coordination server, and what does it require?">需要自建协调服务端吗？配置要求是什么？</summary>
+            <p data-zh="不是必须，可先用官方默认协调服务器。需要把协调、中继、公网入口与 TURN 放到自己服务器时，可部署自建 Cell：Linux + Docker Compose v2 + 公网 IPv4 + 域名 A 记录 + wireguard 内核模块；完整 Cell 需要空闲的 80/443。实践中 2 vCPU / 1.6GB 可运行完整 Cell（含 TURN），实际容量按用量监控扩容；不要暴露 8094/tcp 与 8096/tcp。" data-en="Not required; start with the official default coordination server. To keep coordination, relay, public ingress and TURN on your own server, deploy a Cell: Linux + Docker Compose v2 + public IPv4 + domain A record + wireguard kernel module; a complete Cell needs 80/443 free. In practice 2 vCPU / 1.6GB can run a complete Cell including TURN, but monitor usage and scale as needed; never expose 8094/tcp or 8096/tcp.">不是必须，可先用官方默认协调服务器。需要把协调、中继、公网入口与 TURN 放到自己服务器时，可部署自建 Cell：Linux + Docker Compose v2 + 公网 IPv4 + 域名 A 记录 + wireguard 内核模块；完整 Cell 需要空闲的 80/443。实践中 2 vCPU / 1.6GB 可运行完整 Cell（含 TURN），实际容量按用量监控扩容；不要暴露 8094/tcp 与 8096/tcp。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary data-zh="有哪些需要提前了解的能力边界？" data-en="What are the important capability boundaries?">有哪些需要提前了解的能力边界？</summary>
+            <p data-zh="不支持 0.0.0.0/0 全局默认出口；没有原生 iOS / iPadOS App，需用标准 WireGuard 客户端；Android 当前为单网络模式；文件互传单次最多 64 个文件、等待接受约 120 秒，不支持断点续传、跨网络发送或群发；屏幕共享仅 Android 共享、Web / macOS / Windows 观看，只传画面，不支持音频、录制或远程控制，每个网络同时 1 路、最多 4 个观看者。公网访问需启用中继 HUB 且目标设备允许。" data-en="No 0.0.0.0/0 global default exit; no native iOS / iPadOS app, so use a standard WireGuard client; Android is single-network today; File Transfer supports up to 64 files per offer and about a 120-second accept timeout with no resume, cross-network sends or broadcast; screen sharing is Android-only as the source and watched on Web / macOS / Windows, video only, with no audio, recording or remote control, one stream per network and up to 4 viewers. Public access requires Relay HUB enabled and target-device approval.">不支持 0.0.0.0/0 全局默认出口；没有原生 iOS / iPadOS App，需用标准 WireGuard 客户端；Android 当前为单网络模式；文件互传单次最多 64 个文件、等待接受约 120 秒，不支持断点续传、跨网络发送或群发；屏幕共享仅 Android 共享、Web / macOS / Windows 观看，只传画面，不支持音频、录制或远程控制，每个网络同时 1 路、最多 4 个观看者。公网访问需启用中继 HUB 且目标设备允许。</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 08 · CTA ================= -->
+    <section class="sol-cta" id="start">
+      <div class="container">
+        <div class="sol-cta__inner">
+          <div class="section-tag"><b>08</b><span data-zh="开始落地" data-en="Get started">开始落地</span></div>
+          <h2 data-zh="把分散在各地的设备，接进同一张私有网" data-en="Bring devices from everywhere onto one private network">把分散在各地的设备，接进同一张私有网</h2>
+          <p data-zh="先下载客户端完成跨设备互联；需要把协调、中继与入口放在自己服务器时，再部署自建 Cell。" data-en="Download the client to connect devices across sites first; when coordination, relay and ingress need to live on your own server, deploy a self-hosted Cell.">先下载客户端完成跨设备互联；需要把协调、中继与入口放在自己服务器时，再部署自建 Cell。</p>
+          <div class="sol-cta__actions">
+            <a class="btn btn--primary" href="/index.html#download" data-zh="下载客户端" data-en="Download client">下载客户端</a>
+            <a class="btn btn--secondary" href="/help.html#selfhost" data-zh="部署团队协调服务端" data-en="Deploy team coordination server">部署团队协调服务端</a>
+            <a class="btn btn--secondary" href="/help.html" data-zh="阅读完整帮助" data-en="Read the full guide">阅读完整帮助</a>
+            <a class="btn btn--secondary" href="/faq.html" data-zh="常见问题" data-en="FAQ">常见问题</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <div class="container site-foot__grid">
+      <div class="site-foot__brand">
+        <a class="brand" href="/index.html" aria-label="Snet">
+          <img class="brand__mark" src="/assets/snet-logo.svg" alt="" width="32" height="32" />
+          <span>Snet</span>
+        </a>
+        <p data-zh="把你的电脑、NAS、手机与内网服务放进同一个私有网络。" data-en="Bring your computers, NAS, phones and intranet services into one private network.">把你的电脑、NAS、手机与内网服务放进同一个私有网络。</p>
+      </div>
+      <nav class="site-foot__col" aria-label="Product">
+        <h4 data-zh="产品" data-en="Product">产品</h4>
+        <a href="/index.html#capabilities" data-zh="能力" data-en="Capabilities">能力</a>
+        <a href="/index.html#scenarios" data-zh="场景" data-en="Use cases">场景</a>
+        <a href="/solutions/ai-team.html" data-zh="AI 团队方案" data-en="For AI teams">AI 团队方案</a>
+        <a href="/solutions/multi-site.html" aria-current="page" data-zh="异地组网方案" data-en="Cross-city mesh">异地组网方案</a>
+        <a href="/index.html#download" data-zh="下载与部署" data-en="Download &amp; deploy">下载与部署</a>
+        <a href="/help.html" data-zh="帮助与文档" data-en="Guide &amp; docs">帮助与文档</a>
+      </nav>
+      <nav class="site-foot__col" aria-label="Resources">
+        <h4 data-zh="资源" data-en="Resources">资源</h4>
+        <a href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/S-shidi/Snet/tree/master/docs" target="_blank" rel="noopener" data-zh="文档仓库" data-en="Docs repository">文档仓库</a>
+        <a href="/faq.html" data-zh="常见问题" data-en="FAQ">常见问题</a>
+        <a href="/help.html#install" data-zh="使用指南" data-en="User guide">使用指南</a>
+        <a href="/help.html#troubleshoot" data-zh="排障手册" data-en="Troubleshooting">排障手册</a>
+      </nav>
+      <nav class="site-foot__col" aria-label="Security">
+        <h4 data-zh="安全与许可" data-en="Security &amp; license">安全与许可</h4>
+        <a href="https://github.com/S-shidi/Snet/blob/master/SECURITY.md" target="_blank" rel="noopener" data-zh="安全说明" data-en="Security">安全说明</a>
+        <a href="https://github.com/S-shidi/Snet/blob/master/LICENSE" target="_blank" rel="noopener">License (BSD-3)</a>
+        <a href="https://dl.snet.ink/stable/SHA256SUMS" target="_blank" rel="noopener">SHA256SUMS</a>
+      </nav>
+    </div>
+    <div class="container site-foot__bottom">
+      <span>© 2026 Snet</span>
+      <span data-zh="客户端 BSD-3-Clause" data-en="Client BSD-3-Clause">客户端 BSD-3-Clause</span>
+      <a class="icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">浙ICP备2026115736号-1</a>
+    </div>
+  </footer>
+</body>
+</html>

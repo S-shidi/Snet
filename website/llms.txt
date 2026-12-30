@@ -14,6 +14,8 @@
 - FAQ (English): https://snet.ink/en/faq.html
 - AI team collaboration solution (Chinese): https://snet.ink/solutions/ai-team.html
 - AI team collaboration solution (English): https://snet.ink/en/solutions/ai-team.html
+- Cross-city mesh & multi-device connectivity (Chinese): https://snet.ink/solutions/multi-site.html
+- Cross-city mesh & multi-device connectivity (English): https://snet.ink/en/solutions/multi-site.html
 - Full text for LLMs: https://snet.ink/llms-full.txt
 - Source & releases: https://github.com/S-shidi/Snet
 - Server repository: https://github.com/S-shidi/Snet-Server
@@ -38,6 +40,14 @@
 - P2P direct first with on-demand Relay v2 fallback; optional self-hosted Cell for coordination, relay, snet-edge ingress and TURN.
 - Public ingress is on demand: only selected services are mapped by domain with automatic HTTPS; other model services and internal systems stay private.
 - For larger or long-running data movement, use NAS or shared services; File Transfer is for temporary member-to-member files with explicit accept and SHA-256 verification.
+
+## Cross-city mesh & multi-device connectivity
+
+- Connect laptops, desktops, phones, NAS, cloud hosts and routers across cities and NATs into one WireGuard private network.
+- P2P direct first via LAN, IPv6 and NAT hole-punching, with on-demand Relay v2 fallback; path, public address and NAT type stay visible.
+- Extend access to a whole office or home LAN through subnet routes and a LAN NAT gateway; OpenWrt, WankeCloud, Linux, Docker, NAS and macOS can act as gateways.
+- Desktop supports multiple networks in parallel; Android is single-network today; iOS/iPadOS and routers use standard WireGuard config import.
+- Multi-site page: https://snet.ink/solutions/multi-site.html (Chinese) / https://snet.ink/en/solutions/multi-site.html (English).
 
 ## Documentation
 

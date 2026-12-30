@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Snet Cross-City Mesh · Multi-Device Private Networking</title>
+  <meta name="description" content="Snet for multi-site networking and multi-device connectivity: connect laptops, desktops, phones, NAS, cloud hosts and routers across cities and NATs on one WireGuard private network with P2P-first routing, subnet routes, relay on demand and self-hosting." />
+  <meta name="theme-color" content="#08090c" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Snet Cross-City Mesh · Multi-Device Private Networking" />
+  <meta property="og:description" content="Bring devices across cities and NATs onto one WireGuard private network — P2P direct first, relay on demand, whole-LAN subnet access and an optional self-hosted Cell." />
+  <meta property="og:url" content="https://snet.ink/en/solutions/multi-site.html" />
+  <meta property="og:image" content="https://snet.ink/assets/web-console.png" />
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+  <link rel="canonical" href="https://snet.ink/en/solutions/multi-site.html" />
+  <link rel="alternate" hreflang="zh-CN" href="https://snet.ink/solutions/multi-site.html" />
+  <link rel="alternate" hreflang="en" href="https://snet.ink/en/solutions/multi-site.html" />
+  <link rel="alternate" hreflang="x-default" href="https://snet.ink/solutions/multi-site.html" />
+  <link rel="stylesheet" href="/tokens.css" />
+  <link rel="stylesheet" href="/kit.css" />
+  <link rel="stylesheet" href="/solutions.css" />
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "@id": "https://snet.ink/en/solutions/multi-site.html#webpage",
+      "url": "https://snet.ink/en/solutions/multi-site.html",
+      "name": "Snet Cross-City Mesh · Multi-Device Private Networking",
+      "description": "Snet for multi-site networking and multi-device connectivity: connect laptops, desktops, phones, NAS, cloud hosts and routers across cities and NATs on one WireGuard private network with P2P-first routing, subnet routes, relay on demand and self-hosting.",
+      "inLanguage": "en",
+      "dateModified": "2026-12-30",
+      "isPartOf": {
+        "@id": "https://snet.ink/#website"
+      },
+      "about": {
+        "@id": "https://snet.ink/#software"
+      },
+      "breadcrumb": {
+        "@id": "https://snet.ink/en/solutions/multi-site.html#breadcrumb"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://snet.ink/en/solutions/multi-site.html#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Home",
+          "item": "https://snet.ink/en/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Cross-City Mesh & Multi-Device Connectivity",
+          "item": "https://snet.ink/en/solutions/multi-site.html"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://snet.ink/en/solutions/multi-site.html#faq",
+      "url": "https://snet.ink/en/solutions/multi-site.html#faq",
+      "inLanguage": "en",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Can devices in different locations connect directly?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Snet tries LAN, IPv6 and NAT hole-punching first for a P2P direct path; if the network environment prevents a direct connection, it falls back to Relay v2 on demand. The client shows the current path, public address and NAT type, and in-tunnel UDP probes report RTT and loss."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Do regular clients need a public IP or port forwarding?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. Clients work behind NAT. Only a self-hosted coordination server needs a publicly reachable Linux host, domain and open ports; using the official default coordination server requires no public server of your own."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How do we reach an entire office or home LAN?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Put an always-on gateway device (Linux / Docker / NAS / macOS / OpenWrt / WankeCloud) on the target LAN, join it to the network and have the creator delegate that subnet in Subnet routes. Remote members can then reach NAS, printers, router admin pages and other devices on that subnet; conflicting local subnets are skipped by default. Enable a LAN NAT gateway when devices without Snet also need access through the gateway."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can one device join multiple networks at once?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Desktop supports multiple networks in parallel for separate projects or regions; Android is single-network today; iPhone / iPad imports configs into a standard WireGuard client."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Which devices and access methods are supported?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "macOS, Windows, Android, Linux / Docker / NAS, plus OpenWrt / WankeCloud firmware; standard WireGuard clients such as iPhone / iPad and routers can import the generated config or QR code."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How do we verify a multi-site link?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "The member list shows online status, virtual IP, path, public address and NAT type; Test connection in member details runs in-tunnel UDP probes for RTT and loss without relying on ICMP. First make sure both sides can reach the coordination server and required UDP ports."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Do we need a self-hosted coordination server, and what does it require?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Not required; start with the official default coordination server. To keep coordination, relay, public ingress and TURN on your own server, deploy a Cell: Linux + Docker Compose v2 + public IPv4 + domain A record + wireguard kernel module; a complete Cell needs 80/443 free. In practice 2 vCPU / 1.6GB can run a complete Cell including TURN, but monitor usage and scale as needed; never expose 8094/tcp or 8096/tcp."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What are the important capability boundaries?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No 0.0.0.0/0 global default exit; no native iOS / iPadOS app, so use a standard WireGuard client; Android is single-network today; File Transfer supports up to 64 files per offer and about a 120-second accept timeout with no resume, cross-network sends or broadcast; screen sharing is Android-only as the source and watched on Web / macOS / Windows, video only, with no audio, recording or remote control, one stream per network and up to 4 viewers. Public access requires Relay HUB enabled and target-device approval."
+          }
+        }
+      ]
+    }
+  ]
+}
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-head">
+    <div class="container">
+      <a class="brand" href="/en/index.html" aria-label="Snet">
+        <img class="brand__mark" src="/assets/snet-logo.svg" alt="" width="42" height="42" />
+        <span>Snet</span>
+        <small>Multi-Site</small>
+      </a>
+
+      <nav class="nav" aria-label="Main">
+        <details class="nav-menu nav-menu--active">
+          <summary>Use cases</summary>
+          <div class="nav-menu__panel">
+            <a href="/en/index.html#scenarios">Use cases overview</a>
+            <a href="/en/solutions/ai-team.html">AI teams</a>
+            <a href="/en/solutions/multi-site.html" aria-current="page">Cross-city mesh</a>
+          </div>
+        </details>
+        <a href="/en/index.html#download">Download &amp; deploy</a>
+        <a href="/en/help.html">Guide &amp; docs</a>
+      </nav>
+
+      <div class="head-actions">
+        <div class="lang-switch" role="group" aria-label="Language">
+          <a href="/solutions/multi-site.html" hreflang="zh-CN" lang="zh-CN">中</a>
+          <a href="/en/solutions/multi-site.html" hreflang="en" lang="en" aria-current="true">EN</a>
+        </div>
+        <a class="btn btn--ghost" href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener" aria-label="GitHub">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.72.5.1.68-.22.68-.49l-.01-1.9c-2.78.62-3.37-1.2-3.37-1.2-.46-1.18-1.12-1.5-1.12-1.5-.91-.64.07-.63.07-.63 1.01.07 1.54 1.06 1.54 1.06.9 1.57 2.36 1.12 2.94.86.09-.66.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.05 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.7 0 0 .84-.28 2.75 1.05a9.4 9.4 0 0 1 5 0c1.91-1.33 2.75-1.05 2.75-1.05.55 1.4.2 2.44.1 2.7.64.72 1.03 1.63 1.03 2.75 0 3.92-2.34 4.79-4.57 5.04.36.32.68.94.68 1.9l-.01 2.82c0 .27.18.6.69.49A10.02 10.02 0 0 0 22 12.25C22 6.58 17.52 2 12 2Z"/></svg>
+        </a>
+        <a class="btn btn--primary" href="/en/index.html#download">
+          <span>Download</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ================= HERO ================= -->
+    <section class="sol-hero" id="top">
+      <div class="container">
+        <div class="sol-hero__grid">
+          <div class="sol-hero__copy">
+            <div class="hero-kicker">
+              <b>SOLUTIONS · MULTI-SITE</b>
+              <span>Multi-site mesh · Multi-device · Cross-NAT</span>
+            </div>
+            <h1>
+              <span>Devices spread across locations,</span><br />
+              <span class="grad">should still feel like one LAN</span>
+            </h1>
+            <p class="hero__sub">Bring laptops, desktops, phones, NAS, cloud hosts and routers from different cities and NATs onto one WireGuard private network. P2P direct first with on-demand relay and an optional self-hosted coordination server.</p>
+            <div class="hero__cta">
+              <a class="btn btn--primary" href="/en/index.html#download">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 20h16"/></svg>
+                <span>Download client</span>
+              </a>
+              <a class="btn btn--secondary" href="/en/help.html#selfhost">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg>
+                <span>Deploy team coordination server</span>
+              </a>
+            </div>
+            <ul class="hero__meta">
+              <li>Cross-city</li>
+              <li>Cross-NAT</li>
+              <li>Multi-device</li>
+              <li>Parallel networks</li>
+              <li>Standard WireGuard</li>
+            </ul>
+          </div>
+
+          <div class="sol-topology" role="img" aria-label="Snet multi-site private network topology">
+            <div class="sol-topo__bar">
+              <span class="sol-topo__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <b>MULTI-SITE PRIVATE MESH</b>
+              <code>100.64.0.0/10</code>
+            </div>
+            <div class="sol-topo__sites">
+              <div class="sol-topo__site">
+                <small>CITY A / OFFICE</small>
+                <b>Office or home</b>
+                <span>Dev host · NAS · printer</span>
+              </div>
+              <div class="sol-topo__site">
+                <small>CITY B / LAB</small>
+                <b>Branch or lab</b>
+                <span>Servers · test rigs · router</span>
+              </div>
+              <div class="sol-topo__site">
+                <small>MOBILE</small>
+                <b>Travel &amp; remote</b>
+                <span>Laptop · phone · tablet</span>
+              </div>
+            </div>
+            <div class="sol-topo__mesh">
+              <div>
+                <small>PRIVATE MESH</small>
+                <b>Snet cross-city private network</b>
+              </div>
+              <div class="sol-topo__pills">
+                <span>P2P direct first</span>
+                <span>Relay v2 fallback</span>
+                <span>Subnet routes</span>
+              </div>
+            </div>
+            <div class="sol-topo__services">
+              <div class="sol-topo__service">
+                <small>LAN ACCESS</small>
+                <b>Whole-LAN access</b>
+              </div>
+              <div class="sol-topo__service">
+                <small>CLOUD / NAS</small>
+                <b>Cloud hosts &amp; data services</b>
+              </div>
+              <div class="sol-topo__service">
+                <small>INGRESS</small>
+                <b>Optional ingress + HTTPS</b>
+              </div>
+            </div>
+            <div class="sol-topo__foot">
+              <span><i class="sol-topo__dot"></i><span>End-to-end WireGuard encryption</span></span>
+              <span><i class="sol-topo__dot"></i><span>Visible path &amp; NAT</span></span>
+              <span><i class="sol-topo__dot sol-topo__dot--muted"></i><span>Optional self-hosted Cell</span></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-strip" aria-hidden="true">
+          <span><b>01</b> P2P-FIRST</span>
+          <span><b>02</b> RELAY V2</span>
+          <span><b>03</b> SUBNET ROUTES</span>
+          <span><b>04</b> CROSS-NAT</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 01 · GAPS ================= -->
+    <section class="section" id="gaps">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>01</b><span>Multi-site gaps</span></div>
+          <h2 class="section-title">Devices are in different places; collaboration should not be split by distance</h2>
+          <p class="lead">Offices, homes, labs and mobile devices sit behind different networks and NATs with no stable public address, turning access into a patchwork of temporary setups.</p>
+        </div>
+
+        <div class="grid grid--4">
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="5" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M7.4 11 16.6 6.5M7.4 13l9.2 4.5"/></svg></span>
+              <span class="card__idx">01</span>
+            </div>
+            <h3>Across cities and NATs, direct access is hard</h3>
+            <p>Devices in different locations sit behind layered NATs with no stable public address; reaching each other often needs extra relays or temporary port openings.</p>
+          </article>
+
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M12 7.5h5M12 16.5h5"/></svg></span>
+              <span class="card__idx">02</span>
+            </div>
+            <h3>One host is not the whole LAN</h3>
+            <p>NAS, printers, router admin pages and test rigs cannot each install a client; reaching the whole subnet remotely becomes difficult.</p>
+          </article>
+
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5v6a4 4 0 0 0 4 4h12"/><path d="m16 11 4 4-4 4"/><path d="M4 19h6"/></svg></span>
+              <span class="card__idx">03</span>
+            </div>
+            <h3>Port forwarding and relay tools fragment</h3>
+            <p>Remote desktop, port forwarding and temporary relays are maintained separately, increasing exposure and configuration cost whenever devices change.</p>
+          </article>
+
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5 6.5 16.5M12 7.5l5.5 9M7.5 19h9"/></svg></span>
+              <span class="card__idx">04</span>
+            </div>
+            <h3>Multiple devices and networks lack unified control</h3>
+            <p>Personal devices, project networks and customer networks get mixed together; desktop needs parallel networks, and platform capabilities need to be clear upfront.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 02 · SOLUTION ================= -->
+    <section class="section section--alt" id="solution">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>02</b><span>Solution overview</span></div>
+          <h2 class="section-title">One private network for scattered sites and devices</h2>
+          <p class="lead">Snet puts multi-platform devices on a WireGuard private network, extends LANs to remote members through subnet routes, and adds relay, self-hosting and public ingress on demand.</p>
+        </div>
+
+        <div class="sol-layers">
+          <div class="sol-layer">
+            <div class="sol-layer__head"><b>01</b><span>ACCESS</span></div>
+            <h3>Access: bring every device in</h3>
+            <ul>
+              <li>macOS, Windows and Linux laptops and desktops</li>
+              <li>Android phones; iPhone / iPad via standard WireGuard config</li>
+              <li>NAS, Docker and Linux hosts</li>
+              <li>OpenWrt, WankeCloud and cloud servers</li>
+            </ul>
+          </div>
+
+          <div class="sol-layer">
+            <div class="sol-layer__head"><b>02</b><span>PRIVATE MESH</span></div>
+            <h3>Private mesh: direct first, relay on demand</h3>
+            <ul>
+              <li>End-to-end encrypted WireGuard tunnels</li>
+              <li>P2P direct via LAN, IPv6 and NAT hole-punching first</li>
+              <li>On-demand fallback to Relay v2 when direct paths fail</li>
+              <li>.snet device names and in-tunnel connectivity tests</li>
+            </ul>
+          </div>
+
+          <div class="sol-layer">
+            <div class="sol-layer__head"><b>03</b><span>EXTEND</span></div>
+            <h3>Extend: from devices to whole networks</h3>
+            <ul>
+              <li>Subnet routes and LAN NAT gateway</li>
+              <li>CGNAT 100.64.0.0/10 and single public IP (/32) egress</li>
+              <li>Official default coordination server or self-hosted Cell</li>
+              <li>Optional on-demand public ingress via snet-edge</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="grid grid--4">
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M7.4 11 16.6 7M7.4 13l9.2 4"/></svg></span>
+              <span class="card__idx">01</span>
+            </div>
+            <h3>Cross-NAT connectivity</h3>
+            <p>When devices span offices, homes, labs and mobile networks, Snet tries direct paths first and falls back to Relay v2 for encrypted traffic only when needed.</p>
+            <ul class="sol-list">
+              <li>LAN / IPv6 / NAT hole-punching first</li>
+              <li>Relay v2 fallback when direct fails</li>
+              <li>Path, public address and NAT type stay visible</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5v6a4 4 0 0 0 4 4h12"/><path d="m16 11 4 4-4 4"/><circle cx="4" cy="5" r="1.5" fill="currentColor" stroke="none"/><rect x="17" y="4" width="4" height="4" rx="1"/></svg></span>
+              <span class="card__idx">02</span>
+            </div>
+            <h3>Subnet routes &amp; gateway</h3>
+            <p>Delegate an office, home or lab subnet to a gateway on the network so remote members reach the entire LAN without installing clients on every device.</p>
+            <ul class="sol-list">
+              <li>Delegate private subnets such as 192.168.1.0/24</li>
+              <li>LAN NAT gateway on Linux / Docker / NAS / macOS</li>
+              <li>OpenWrt / WankeCloud as hardware gateways</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>
+              <span class="card__idx">03</span>
+            </div>
+            <h3>Multi-device &amp; multi-network</h3>
+            <p>Desktop supports multiple networks in parallel for separate projects or regions; each platform joins the private network according to its capabilities.</p>
+            <ul class="sol-list">
+              <li>Multiple networks in parallel on desktop</li>
+              <li>Android is single-network today</li>
+              <li>Standard WireGuard .conf and QR export</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01M12 7h5M12 17h5"/></svg></span>
+              <span class="card__idx">04</span>
+            </div>
+            <h3>Optional self-hosting &amp; ingress</h3>
+            <p>Deploy a self-hosted Cell when coordination, relay, ingress and keys must stay in-house; expose public mappings only for services that truly need external access.</p>
+            <ul class="sol-list">
+              <li>snetserv / relay / snet-edge / TURN in one Cell</li>
+              <li>Map a single service by domain with automatic HTTPS</li>
+              <li>Mapping applies after target-device approval</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 03 · WORKFLOWS ================= -->
+    <section class="section" id="capabilities">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>03</b><span>Typical use</span></div>
+          <h2 class="section-title">From device-to-device links to whole-LAN access</h2>
+          <p class="lead">Cross-city devices, office LANs, multi-network separation and self-hosting can be enabled step by step according to real team boundaries.</p>
+        </div>
+
+        <div class="sol-workflows">
+          <article class="sol-workflow">
+            <div class="sol-workflow__top">
+              <span class="sol-workflow__num">01</span>
+              <span class="sol-workflow__tag">CROSS-CITY</span>
+            </div>
+            <h3>Connect devices across cities</h3>
+            <p>Laptops, desktops, phones and cloud hosts in different cities and NATs can reach each other by virtual IP or .snet name once they join the same network.</p>
+            <div class="sol-workflow__stack">
+              <span>WireGuard</span>
+              <span>P2P</span>
+              <span>Relay v2</span>
+              <span>.snet</span>
+            </div>
+            <div class="sol-workflow__grid">
+              <div>
+                <b>How</b>
+                <p>Join every device to the same team network; try direct paths first and fall back to Relay v2 on demand; inspect paths in the member list and verify RTT and loss with in-tunnel probes.</p>
+              </div>
+              <div>
+                <b>Outcome</b>
+                <p>No per-device port forwarding; travelling laptops, home devices and cloud hosts get stable private addresses.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="sol-workflow">
+            <div class="sol-workflow__top">
+              <span class="sol-workflow__num">02</span>
+              <span class="sol-workflow__tag">LAN ACCESS</span>
+            </div>
+            <h3>Reach an entire office or home LAN remotely</h3>
+            <p>NAS, printers, router admin pages and test rigs without Snet can still be reached through a gateway on the network.</p>
+            <div class="sol-workflow__stack">
+              <span>Subnet routes</span>
+              <span>LAN NAT</span>
+              <span>OpenWrt</span>
+              <span>WankeCloud</span>
+            </div>
+            <div class="sol-workflow__grid">
+              <div>
+                <b>How</b>
+                <p>Put an always-on gateway device on the target LAN, join it to the network and delegate a private subnet such as 192.168.1.0/24; enable a LAN NAT gateway when devices without Snet need access through it.</p>
+              </div>
+              <div>
+                <b>Outcome</b>
+                <p>One delegation covers the whole LAN; remote members avoid per-device setup and router changes. Subnets conflicting with the local LAN are skipped by default.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="sol-workflow">
+            <div class="sol-workflow__top">
+              <span class="sol-workflow__num">03</span>
+              <span class="sol-workflow__tag">MULTI-NETWORK</span>
+            </div>
+            <h3>Multiple devices, platforms and networks</h3>
+            <p>Create separate networks per project or region; desktop can join multiple networks at once, while phones and standard WireGuard devices connect according to platform capabilities.</p>
+            <div class="sol-workflow__stack">
+              <span>macOS</span>
+              <span>Windows</span>
+              <span>Android</span>
+              <span>Linux / NAS</span>
+            </div>
+            <div class="sol-workflow__grid">
+              <div>
+                <b>How</b>
+                <p>Create a network per project and invite members separately; desktop supports parallel networks, Android is single-network today, and iPhone / iPad or routers import a standard WireGuard config.</p>
+              </div>
+              <div>
+                <b>Outcome</b>
+                <p>Device and project boundaries stay clear; invite links and join approvals are managed per network, and a departing member only needs removal from the relevant networks.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="sol-workflow">
+            <div class="sol-workflow__top">
+              <span class="sol-workflow__num">04</span>
+              <span class="sol-workflow__tag">OPTIONAL CELL</span>
+            </div>
+            <h3>Optional self-hosted Cell and on-demand ingress</h3>
+            <p>Deploy a self-hosted Cell when coordination, relay, ingress and keys must stay in-house; expose public mappings only for services that truly need external access.</p>
+            <div class="sol-workflow__stack">
+              <span>Cell</span>
+              <span>snet-edge</span>
+              <span>HTTPS</span>
+              <span>TURN</span>
+            </div>
+            <div class="sol-workflow__grid">
+              <div>
+                <b>How</b>
+                <p>Deploy snetserv, relay, snet-edge and TURN on your own Linux host; only the creator manages public access, and after Relay HUB is enabled and the target approves, snet-edge maps by domain with automatic HTTPS.</p>
+              </div>
+              <div>
+                <b>Outcome</b>
+                <p>Data and control plane stay in-house, the public surface shrinks to one service, and mappings can be removed after a demo or temporary access ends.</p>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <div class="sol-principles">
+          <div class="sol-principle">
+            <span class="sol-principle__mark">01</span>
+            <div>
+              <b>Direct first</b>
+              <span>Prefer LAN / IPv6 / NAT hole-punching, relay on demand only when needed, and keep path and NAT type visible.</span>
+            </div>
+          </div>
+          <div class="sol-principle">
+            <span class="sol-principle__mark">02</span>
+            <div>
+              <b>Whole-LAN reach</b>
+              <span>Delegate private subnets through a gateway without installing a client on every LAN device.</span>
+            </div>
+          </div>
+          <div class="sol-principle">
+            <span class="sol-principle__mark">03</span>
+            <div>
+              <b>Clear boundaries</b>
+              <span>Private by default, exposing ingress only when needed; no 0.0.0.0/0 global default exit.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 04 · ROLLOUT ================= -->
+    <section class="section section--alt" id="rollout">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>04</b><span>Rollout path</span></div>
+          <h2 class="section-title">Four steps to one private network across sites</h2>
+          <p class="lead">Link distributed devices first, then extend to whole LANs through gateways; add a self-hosted Cell and on-demand ingress when needed.</p>
+        </div>
+
+        <div class="sol-rollout">
+          <ol class="sol-steps">
+            <li>
+              <h3>Install clients across devices</h3>
+              <p>Install macOS, Windows or Linux clients on laptops and desktops, or use Docker on NAS / Linux hosts; import standard WireGuard configs on iPhone / iPad and routers. Android is single-network today while desktop supports multiple networks in parallel.</p>
+            </li>
+            <li>
+              <h3>Create a network and invite devices</h3>
+              <p>Start on the official default coordination server or deploy a self-hosted Cell; add devices by invite link or QR code, enable join approval when needed, and create separate networks for different projects.</p>
+            </li>
+            <li>
+              <h3>Connect LAN and delegate subnets</h3>
+              <p>Put an always-on gateway device (Linux / Docker / NAS / macOS / OpenWrt / WankeCloud) on the target LAN and join it to the network; delegate the office or home subnet and enable a LAN NAT gateway and .snet names when needed.</p>
+            </li>
+            <li>
+              <h3>Verify paths and keep governing</h3>
+              <p>Use the member connectivity test to check RTT and loss plus the current path and NAT type; remove lost devices or departed members and reset invite links promptly; for self-hosted Cells, back up the database with the server stopped and monitor certificate renewals.</p>
+            </li>
+          </ol>
+
+          <aside class="sol-checklist">
+            <div class="sol-checklist__tag">DEPLOYMENT CHECKLIST</div>
+            <h3>Check before going multi-site</h3>
+            <ul class="check-list">
+              <li>Clients: desktop supports parallel networks; Android is single-network; iPhone / iPad uses a standard WireGuard config</li>
+              <li>Gateway: an always-on device on the target LAN; Linux / Docker / NAS / macOS / OpenWrt / WankeCloud all supported</li>
+              <li>Subnet: delegate private subnets such as 192.168.1.0/24; conflicting local subnets are skipped by default</li>
+              <li>Self-hosted Cell: Linux + Docker Compose v2 + public IPv4, domain A record, wireguard module and 80/443 free</li>
+              <li>Ports: allow required TCP/UDP ports; never expose 8094/tcp or 8096/tcp</li>
+              <li>Governance: creation policy can be open / code / disabled; include member removal, invite reset and database backups</li>
+            </ul>
+            <a class="btn btn--secondary" href="/en/help.html#selfhost">View self-hosting steps</a>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 05 · FIT ================= -->
+    <section class="section" id="fit">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>05</b><span>Who it fits</span></div>
+          <h2 class="section-title">One private network for these multi-site scenarios</h2>
+          <p class="lead">Designed around device locations, network boundaries and ways of working, not tied to one fixed deployment shape.</p>
+        </div>
+
+        <div class="grid grid--4">
+          <article class="card sol-team">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M8 9h8M8 12h5"/></svg></span>
+              <span class="card__idx">01</span>
+            </div>
+            <span class="scenario__tag">REMOTE WORK</span>
+            <h3>Remote work &amp; home devices</h3>
+            <p>Reach office dev machines, home NAS and internal systems while travelling or working from home, regardless of where devices move.</p>
+            <div class="sol-team__tags">
+              <span>Remote work</span>
+              <span>Home NAS</span>
+              <span>Office PC</span>
+            </div>
+          </article>
+
+          <article class="card sol-team">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/><path d="M8 7h.01M8 17h.01M13 7h4M13 17h4"/></svg></span>
+              <span class="card__idx">02</span>
+            </div>
+            <span class="scenario__tag">HOME LAB</span>
+            <h3>Home NAS, labs &amp; routers</h3>
+            <p>Put NAS, routers, test servers and single-board computers on one subnet so devices and services remain reachable from outside.</p>
+            <div class="sol-team__tags">
+              <span>NAS</span>
+              <span>OpenWrt</span>
+              <span>Home lab</span>
+            </div>
+          </article>
+
+          <article class="card sol-team">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="10" cy="18" r="1.5" fill="currentColor" stroke="none"/></svg></span>
+              <span class="card__idx">03</span>
+            </div>
+            <span class="scenario__tag">DEV &amp; OPS</span>
+            <h3>Multi-device dev &amp; ops</h3>
+            <p>Bring local dev machines, cloud hosts, test rigs and jump boxes onto one private network for unified SSH, web console and internal port access.</p>
+            <div class="sol-team__tags">
+              <span>Cloud host</span>
+              <span>SSH</span>
+              <span>Multi-device</span>
+            </div>
+          </article>
+
+          <article class="card sol-team">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>
+              <span class="card__idx">04</span>
+            </div>
+            <span class="scenario__tag">PROJECT MESH</span>
+            <h3>Cross-region project networks</h3>
+            <p>Create separate networks per project with their own invites; desktop can run multiple networks in parallel, adding a self-hosted Cell and governance policies when needed.</p>
+            <div class="sol-team__tags">
+              <span>Multi-network</span>
+              <span>Approvals</span>
+              <span>Optional Cell</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 06 · COMPARE ================= -->
+    <section class="section section--alt" id="compare">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>06</b><span>Comparison</span></div>
+          <h2 class="section-title">How multi-site connectivity options compare</h2>
+          <p class="lead">Each approach has its place. The table compares common options by cross-region access, cross-NAT paths, LAN coverage and multi-network management.</p>
+        </div>
+
+        <div class="sol-table-wrap">
+          <table class="sol-table">
+            <thead>
+              <tr>
+                <th scope="col">Key need</th>
+                <th scope="col">General VPN / leased line</th>
+                <th scope="col">Commercial SaaS mesh</th>
+                <th scope="col">Snet</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Cross-region access</th>
+                <td>Requires gateway, routing and client configuration; expanding takes more steps.</td>
+                <td>Fast to start and low-maintenance, but the control plane and identity stay with a third party.</td>
+                <td>Join devices to one private network; self-host a Cell to keep coordination, relay and ingress in your hands.</td>
+              </tr>
+              <tr>
+                <th scope="row">Cross-NAT path</th>
+                <td>Often relies on HQ backhaul or leased lines, making expansion costly.</td>
+                <td>The platform handles hole-punching and relaying.</td>
+                <td>P2P direct first with on-demand Relay v2 fallback; path and NAT type stay visible.</td>
+              </tr>
+              <tr>
+                <th scope="row">LAN coverage</th>
+                <td>Needs extra routing and gateway setup to reach a whole subnet.</td>
+                <td>Mainly device-to-device connectivity; whole-LAN access often needs extra components.</td>
+                <td>Subnet routes + LAN NAT gateway + .snet names: one delegation covers the whole LAN.</td>
+              </tr>
+              <tr>
+                <th scope="row">Multi-network &amp; boundaries</th>
+                <td>Separate site or project networks make credentials and routing complex.</td>
+                <td>Constrained by platform accounts, plans and client capabilities.</td>
+                <td>Desktop runs multiple networks in parallel; each network has its own invites and approvals; Android is single-network today.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="sol-boundaries">
+          <h3 class="sol-boundaries__head">Capability boundaries, stated upfront</h3>
+          <div class="sol-boundary-grid">
+            <div class="sol-boundary">
+              <h3>Routing boundary</h3>
+              <p>No 0.0.0.0/0 global default exit; supports delegated private subnets, CGNAT 100.64.0.0/10 and a single public IP (/32) egress.</p>
+            </div>
+            <div class="sol-boundary">
+              <h3>Platform boundary</h3>
+              <p>No native iOS / iPadOS app; import configs into a standard WireGuard client. Android is single-network today; desktop supports multiple networks in parallel.</p>
+            </div>
+            <div class="sol-boundary">
+              <h3>Collaboration boundary</h3>
+              <p>File transfer supports up to 64 files per offer and about a 120-second accept timeout; no resume, cross-network sends or broadcast. Screen sharing is Android-only as the source and watched on Web / macOS / Windows, video only, with no audio, recording or remote control; one stream per network and up to 4 viewers.</p>
+            </div>
+            <div class="sol-boundary">
+              <h3>Self-hosting &amp; ingress boundary</h3>
+              <p>Only the creator can manage public access, Relay HUB must be enabled and the target device must approve. A complete Cell's snet-edge needs exclusive 80/443; not listening with zero mappings is expected.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 07 · FAQ ================= -->
+    <section class="section" id="faq">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>07</b><span>Scenario FAQ</span></div>
+          <h2 class="section-title">Multi-site networking FAQ</h2>
+          <p class="lead">Common questions about cross-NAT connectivity, LAN access, multiple networks, path verification and self-hosting.</p>
+        </div>
+
+        <div class="sol-faq-list">
+          <details class="sol-faq" open>
+            <summary>Can devices in different locations connect directly?</summary>
+            <p>Snet tries LAN, IPv6 and NAT hole-punching first for a P2P direct path; if the network environment prevents a direct connection, it falls back to Relay v2 on demand. The client shows the current path, public address and NAT type, and in-tunnel UDP probes report RTT and loss.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>Do regular clients need a public IP or port forwarding?</summary>
+            <p>No. Clients work behind NAT. Only a self-hosted coordination server needs a publicly reachable Linux host, domain and open ports; using the official default coordination server requires no public server of your own.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>How do we reach an entire office or home LAN?</summary>
+            <p>Put an always-on gateway device (Linux / Docker / NAS / macOS / OpenWrt / WankeCloud) on the target LAN, join it to the network and have the creator delegate that subnet in Subnet routes. Remote members can then reach NAS, printers, router admin pages and other devices on that subnet; conflicting local subnets are skipped by default. Enable a LAN NAT gateway when devices without Snet also need access through the gateway.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>Can one device join multiple networks at once?</summary>
+            <p>Desktop supports multiple networks in parallel for separate projects or regions; Android is single-network today; iPhone / iPad imports configs into a standard WireGuard client.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>Which devices and access methods are supported?</summary>
+            <p>macOS, Windows, Android, Linux / Docker / NAS, plus OpenWrt / WankeCloud firmware; standard WireGuard clients such as iPhone / iPad and routers can import the generated config or QR code.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>How do we verify a multi-site link?</summary>
+            <p>The member list shows online status, virtual IP, path, public address and NAT type; Test connection in member details runs in-tunnel UDP probes for RTT and loss without relying on ICMP. First make sure both sides can reach the coordination server and required UDP ports.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>Do we need a self-hosted coordination server, and what does it require?</summary>
+            <p>Not required; start with the official default coordination server. To keep coordination, relay, public ingress and TURN on your own server, deploy a Cell: Linux + Docker Compose v2 + public IPv4 + domain A record + wireguard kernel module; a complete Cell needs 80/443 free. In practice 2 vCPU / 1.6GB can run a complete Cell including TURN, but monitor usage and scale as needed; never expose 8094/tcp or 8096/tcp.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>What are the important capability boundaries?</summary>
+            <p>No 0.0.0.0/0 global default exit; no native iOS / iPadOS app, so use a standard WireGuard client; Android is single-network today; File Transfer supports up to 64 files per offer and about a 120-second accept timeout with no resume, cross-network sends or broadcast; screen sharing is Android-only as the source and watched on Web / macOS / Windows, video only, with no audio, recording or remote control, one stream per network and up to 4 viewers. Public access requires Relay HUB enabled and target-device approval.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 08 · CTA ================= -->
+    <section class="sol-cta" id="start">
+      <div class="container">
+        <div class="sol-cta__inner">
+          <div class="section-tag"><b>08</b><span>Get started</span></div>
+          <h2>Bring devices from everywhere onto one private network</h2>
+          <p>Download the client to connect devices across sites first; when coordination, relay and ingress need to live on your own server, deploy a self-hosted Cell.</p>
+          <div class="sol-cta__actions">
+            <a class="btn btn--primary" href="/en/index.html#download">Download client</a>
+            <a class="btn btn--secondary" href="/en/help.html#selfhost">Deploy team coordination server</a>
+            <a class="btn btn--secondary" href="/en/help.html">Read the full guide</a>
+            <a class="btn btn--secondary" href="/en/faq.html">FAQ</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <div class="container site-foot__grid">
+      <div class="site-foot__brand">
+        <a class="brand" href="/en/index.html" aria-label="Snet">
+          <img class="brand__mark" src="/assets/snet-logo.svg" alt="" width="32" height="32" />
+          <span>Snet</span>
+        </a>
+        <p>Bring your computers, NAS, phones and intranet services into one private network.</p>
+      </div>
+      <nav class="site-foot__col" aria-label="Product">
+        <h4>Product</h4>
+        <a href="/en/index.html#capabilities">Capabilities</a>
+        <a href="/en/index.html#scenarios">Use cases</a>
+        <a href="/en/solutions/ai-team.html">For AI teams</a>
+        <a href="/en/solutions/multi-site.html" aria-current="page">Cross-city mesh</a>
+        <a href="/en/index.html#download">Download &amp; deploy</a>
+        <a href="/en/help.html">Guide &amp; docs</a>
+      </nav>
+      <nav class="site-foot__col" aria-label="Resources">
+        <h4>Resources</h4>
+        <a href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/S-shidi/Snet/tree/master/docs" target="_blank" rel="noopener">Docs repository</a>
+        <a href="/en/faq.html">FAQ</a>
+        <a href="/en/help.html#install">User guide</a>
+        <a href="/en/help.html#troubleshoot">Troubleshooting</a>
+      </nav>
+      <nav class="site-foot__col" aria-label="Security">
+        <h4>Security &amp; license</h4>
+        <a href="https://github.com/S-shidi/Snet/blob/master/SECURITY.md" target="_blank" rel="noopener">Security</a>
+        <a href="https://github.com/S-shidi/Snet/blob/master/LICENSE" target="_blank" rel="noopener">License (BSD-3)</a>
+        <a href="https://dl.snet.ink/stable/SHA256SUMS" target="_blank" rel="noopener">SHA256SUMS</a>
+      </nav>
+    </div>
+    <div class="container site-foot__bottom">
+      <span>© 2026 Snet</span>
+      <span>Client BSD-3-Clause</span>
+      <a class="icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">浙ICP备2026115736号-1</a>
+    </div>
+  </footer>
+</body>
+</html>

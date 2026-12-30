@@ -42,6 +42,28 @@ Use-case pages:
 - Temporary files can use File Transfer over the WireGuard tunnel with explicit accept and SHA-256 verification; use NAS or shared services for large or long-running transfers.
 - Boundaries: no 0.0.0.0/0 global exit; no native iOS app (use a standard WireGuard config); Android is single-network; screen sharing is video-only with no audio, recording or remote control; File Transfer has no resume, cross-network sends or broadcast.
 
+## Cross-city mesh & multi-device connectivity / 异地组网与多设备互联
+
+Use-case pages:
+- Chinese: https://snet.ink/solutions/multi-site.html
+- English: https://snet.ink/en/solutions/multi-site.html
+
+### 中文摘要
+
+- 面向跨城市、跨 NAT 的多设备互联，以及远程访问办公室或家庭整段局域网。
+- 把笔记本、台式机、手机、NAS、云主机与路由器接入同一张 WireGuard 私有网；P2P 直连优先（LAN / IPv6 / NAT 打洞），失败时按需 Relay v2 回退，路径、公网地址与 NAT 类型可见。
+- 在目标局域网放置常开网关设备并委派私网网段（如 192.168.1.0/24），可访问 NAS、打印机、路由器管理页与测试机；支持 LAN NAT 网关、.snet 节点域名与 CGNAT 100.64.0.0/10。
+- 桌面端支持多网络并行，Android 当前为单网络模式；iPhone / iPad 与软路由使用标准 WireGuard 配置接入；可选自建 Cell 与按需 snet-edge 公网入口。
+- 明确边界：不支持 0.0.0.0/0 全局出口；无原生 iOS App；文件互传与屏幕共享存在数量/并发与功能限制；公网访问需启用中继 HUB 且目标设备允许。
+
+### English summary
+
+- For multi-site, cross-NAT device connectivity and remote access to whole office or home LANs.
+- Bring laptops, desktops, phones, NAS, cloud hosts and routers onto one WireGuard private network; P2P direct first via LAN / IPv6 / NAT hole-punching with on-demand Relay v2 fallback, while path, public address and NAT type stay visible.
+- Put an always-on gateway on the target LAN and delegate a private subnet such as 192.168.1.0/24 to reach NAS, printers, router admin pages and test rigs; LAN NAT gateway, .snet device names and CGNAT 100.64.0.0/10 are supported.
+- Desktop supports multiple networks in parallel; Android is single-network today; iPhone / iPad and routers import standard WireGuard configs; optional self-hosted Cell and on-demand snet-edge public ingress.
+- Boundaries: no 0.0.0.0/0 global exit; no native iOS app; File Transfer and screen sharing have count/concurrency and feature limits; public access requires Relay HUB enabled and target-device approval.
+
 ## Self-hosting a Cell / 自建协调服务端
 
 Quick deploy:
