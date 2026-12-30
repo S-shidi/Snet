@@ -3759,146 +3759,412 @@ async function openIngressModal(nid: string, initialTab: "form" | "list" = "form
     return;
   }
   ingressInfo[nid] = routes;
+
+  let publicHost = "";
+  try { publicHost = new URL(mine.snetServUrl || "").hostname; } catch { publicHost = ""; }
   const hubOn = !!(ownerInfo[nid]?.useHubNode ?? mine.useHubNode);
-  const warning = hubOn ? "" : `<div class="service-warning" role="note">
-      <div><b>公网访问暂不可用</b><br />当前中继 HUB 未开启。你可以先配置公网访问映射，开启中继 HUB 后会自动生效。</div>
-      <button type="button" class="btn ghost sm" id="ingress-enable-hub">开启</button>
-    </div>`;
   const nodes: NetNode[] = peers?.self ? [peers.self, ...(peers.peers ?? [])] : (peers?.peers ?? []);
   const nodeByID = new Map(nodes.map((n) => [n.id, n]));
   const targets = nodes.filter((n) => !n.isHub);
-  const targetOpts = targets
-    .map((n) => `<option value="${esc(n.id)}">${esc(n.deviceName || displayDeviceID(n.deviceId) || n.id)} · ${esc(n.ip)}</option>`)
-    .join("");
   const netRoutes = ((detail ?? ownerInfo[nid])?.routes ?? []) as RelayRoute[];
   const customRoutes = netRoutes.filter((rt) =>
     !rt.domain && !!rt.cidr && !!rt.targetNodeId && !nodeByID.get(rt.targetNodeId)?.isHub);
-  const customOpt = customRoutes.length
-    ? '<option value="__custom__">子网路由 IP（自定义）</option>'
-    : "";
-  const rows = routes.map((r) => {
-    const target = nodeByID.get(r.targetNodeId);
-    const customTarget = r.targetIp
-      ? `${r.targetIp} · 网关 ${nodeByID.get(r.targetGatewayNodeId || "")?.deviceName || r.targetGatewayNodeId || "-"} · ${r.targetRouteCidr || "-"}`
-      : "";
-    const targetLabel = r.targetIp ? customTarget : (target ? (target.deviceName || displayDeviceID(target.deviceId) || target.ip) : r.targetNodeId);
-    const routeName = r.name || ingressDefaultName(r.domain);
-    return `<div class="settings-row">
-      <div class="settings-row-main">
-        <div class="settings-row-title">${esc(routeName)} <span class="hint">${esc(r.domain)}</span> <span class="pill ${ingressStatusClass(r.status)}">${esc(ingressStatusLabel(r.status))}</span></div>
-        <div class="settings-row-desc">${esc(targetLabel)} · ${esc(r.scheme)}://:${r.port}${r.authMode === "basic" ? " · 已启用基础认证" : ""}${r.allowIps?.length ? ` · IP 白名单 ${r.allowIps.length} 条` : ""}${r.lastError ? " · " + esc(r.lastError) : ""}</div>
+  const nodeLabel = (nodeId: string): string => {
+    const nd = nodeByID.get(nodeId);
+    return nd ? (nd.deviceName || displayDeviceID(nd.deviceId) || nd.ip || nodeId) : nodeId;
+  };
+  const targetOptions = targets.map((n) =>
+    `<option value="${esc(n.id)}">${esc(n.deviceName || displayDeviceID(n.deviceId) || n.id)} · ${esc(n.ip)}</option>`).join("");
+  const authOptions = [
+    ["none", "不启用", "直接开放入口"],
+    ["basic", "用户名密码", "HTTP Basic 认证"],
+    ["pin", "访问码 PIN", "输入访问码进入"],
+    ["oidc", "OIDC / SSO", "使用身份提供商登录"],
+  ].map(([value, title, desc]) => `<label class="ingress-auth-option">
+      <input type="radio" name="ingress-auth-mode" value="${value}" ${value === "none" ? "checked" : ""} />
+      <span class="ingress-auth-option-body"><strong>${title}</strong><small>${desc}</small></span>
+    </label>`).join("");
+
+  const authLabel = (mode?: string): string => {
+    switch (mode) {
+      case "basic": return "用户名密码";
+      case "pin": return "访问码 PIN";
+      case "oidc": return "OIDC / SSO";
+      default: return "无入口认证";
+    }
+  };
+
+  const renderIngressList = (): string => {
+    if (!routes.length) {
+      return `<div class="ingress-empty">
+        <div class="ingress-empty-icon">↗</div>
+        <strong>还没有公网访问映射</strong>
+        <p>把 NAS 面板、Web 服务或局域网里的子网主机映射到一个域名，Snet 会处理证书与 HTTPS。</p>
+        <button type="button" class="btn sm" data-ingress-new="1">新建映射</button>
+      </div>`;
+    }
+    return routes.map((r) => {
+      const target = nodeByID.get(r.targetNodeId);
+      const targetHost = r.targetIp || target?.ip || "目标设备";
+      const targetName = r.targetIp
+        ? `子网路由 ${r.targetIp}`
+        : (target ? (target.deviceName || displayDeviceID(target.deviceId) || target.ip) : (r.targetNodeId || "未知目标"));
+      const targetMeta = r.targetIp
+        ? `网关 ${nodeLabel(r.targetGatewayNodeId || "")} · ${r.targetRouteCidr || "未知网段"}`
+        : (r.targetDeviceId || target?.ip || "");
+      const chips = [authLabel(r.authMode)];
+      if (r.allowIps?.length) chips.push(`IP 白名单 ${r.allowIps.length}`);
+      if (r.allowMethods?.length) chips.push(`方法 ${r.allowMethods.join(" / ")}`);
+      if (r.denyPaths?.length) chips.push(`禁止路径 ${r.denyPaths.length}`);
+      if (r.authMode === "oidc" && r.allowedUsers?.length) chips.push(`用户 ${r.allowedUsers.length}`);
+      if (r.authMode === "oidc" && r.allowedGroups?.length) chips.push(`分组 ${r.allowedGroups.length}`);
+      const statusClass = ingressStatusClass(r.status);
+      const errClass = r.status === "error" ? "err" : "warn";
+      const title = r.name || ingressDefaultName(r.domain);
+      return `<article class="ingress-card${r.enabled ? "" : " is-disabled"}">
+        <div class="ingress-card-head">
+          <div class="ingress-card-title">
+            <span class="ingress-card-icon" aria-hidden="true">↗</span>
+            <div class="ingress-card-heading">
+              <div class="ingress-card-name">${esc(title)} <span class="pill ${statusClass}">${esc(ingressStatusLabel(r.status))}</span></div>
+              <div class="ingress-card-domain">${esc(r.domain)}</div>
+            </div>
+          </div>
+          <label class="switch ingress-card-switch" title="${r.enabled ? "停用映射" : "启用映射"}">
+            <input type="checkbox" data-ingress-enabled="${esc(r.id)}" ${r.enabled ? "checked" : ""} aria-label="${r.enabled ? "停用映射" : "启用映射"}" />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="ingress-card-flow">
+          <code class="ingress-card-url">https://${esc(r.domain)}</code>
+          <span class="ingress-card-arrow" aria-hidden="true">→</span>
+          <code>${esc(r.scheme)}://${esc(targetHost)}:${r.port}</code>
+        </div>
+        <div class="ingress-card-target"><span>${esc(targetName)}</span>${targetMeta ? `<small>${esc(targetMeta)}</small>` : ""}</div>
+        <div class="ingress-card-chips">${chips.map((chip) => `<span class="ingress-chip">${esc(chip)}</span>`).join("")}</div>
+        ${r.lastError ? `<div class="ingress-card-error ${errClass}" role="status"><span class="ingress-card-error-mark">!</span><span>${esc(r.lastError)}</span></div>` : ""}
+        <div class="ingress-card-actions">
+          <button type="button" class="btn ghost sm" data-ingress-edit="${esc(r.id)}">编辑</button>
+          <button type="button" class="btn danger ghost sm" data-ingress-delete="${esc(r.id)}">删除</button>
+        </div>
+      </article>`;
+    }).join("");
+  };
+
+  const body = `
+    <div class="ingress-modal-intro">
+      <div>
+        <strong>把网络里的服务安全地开放到公网</strong>
+        <p>填写访问域名和上游服务，目标授权后 Snet 会自动签发证书并启用 HTTPS。</p>
       </div>
-      <div class="settings-row-actions">
-        ${backend.updateIngress ? `<button type="button" class="btn ghost sm icon-btn" data-ingress-edit="${esc(r.id)}" title="编辑" aria-label="编辑">${ICON_EDIT}</button>` : ""}
-        <button type="button" class="btn danger ghost sm icon-btn" data-ingress-delete="${esc(r.id)}" title="删除" aria-label="删除">${ICON_DELETE}</button>
+      <button type="button" class="btn ghost sm ingress-help-btn" id="ingress-help-toggle" aria-expanded="false" aria-controls="ingress-help-panel">配置说明</button>
+    </div>
+    <div class="ingress-help-panel" id="ingress-help-panel" hidden>
+      <div class="ingress-help-steps">
+        <div><span>1</span><b>解析域名</b><small>把域名指向协调服务器，等待 DNS 生效。</small></div>
+        <div><span>2</span><b>目标授权</b><small>目标设备允许公网访问；子网路由 IP 由网关设备允许该路由的公网访问。</small></div>
+        <div><span>3</span><b>自动启用 HTTPS</b><small>映射生效后自动申请证书并开放访问。</small></div>
       </div>
-    </div>`;
-  }).join("");
-  let publicHost = "";
-  try { publicHost = new URL(mine.snetServUrl || "").hostname; } catch { publicHost = ""; }
-  const dnsTarget = publicHost || "协调服务器公网 IP";
-  const body = `${warning}<div class="config-tabs-wrap">
+      <p class="ingress-help-note"><b>注意：</b>入口认证不能替代上游应用自身的登录；IP 白名单限制的是公网访客，不是目标 IP。</p>
+    </div>
+    ${hubOn ? "" : `<div class="service-warning" role="note">
+      <div><b>公网访问暂不可用</b><br />当前中继 HUB 未开启。你可以先配置公网访问映射，开启中继 HUB 后会自动生效。</div>
+      <button type="button" class="btn ghost sm" id="ingress-enable-hub">开启</button>
+    </div>`}
+    <div class="config-tabs-wrap ingress-config">
       <nav class="config-tabs" role="tablist" aria-label="公网访问配置">
-        <button type="button" class="config-tab${initialTab === "form" ? " active" : ""}" role="tab" aria-selected="${initialTab === "form" ? "true" : "false"}" data-config-tab="form">配置映射</button>
-        <button type="button" class="config-tab${initialTab === "list" ? " active" : ""}" role="tab" aria-selected="${initialTab === "list" ? "true" : "false"}" data-config-tab="list">已配置映射 <span class="config-tab-count">${routes.length}</span></button>
+        <button type="button" class="config-tab${initialTab === "form" ? " active" : ""}" role="tab" aria-selected="${initialTab === "form" ? "true" : "false"}" data-config-tab="form">新建映射</button>
+        <button type="button" class="config-tab${initialTab === "list" ? " active" : ""}" role="tab" aria-selected="${initialTab === "list" ? "true" : "false"}" data-config-tab="list">已配置映射 <span class="config-tab-count" id="ingress-tab-count">${routes.length}</span></button>
       </nav>
       <div class="config-tab-panel" data-config-panel="form" role="tabpanel"${initialTab === "list" ? " hidden" : ""}>
-    <div class="settings-card">
-      <div class="settings-editor">
-        <div class="ingress-form-row ingress-domain-name-row">
-          <div class="form-field" style="flex:2">
-            <label for="ingress-domain">域名</label>
-            <input id="ingress-domain" class="form-control" type="text" placeholder="例如 camera.example.com" autocomplete="off" spellcheck="false" />
+        <form class="ingress-form" id="ingress-form" novalidate>
+          <div class="ingress-edit-banner" id="ingress-edit-banner" hidden>
+            <span>正在编辑 <strong id="ingress-edit-name"></strong></span>
+            <button type="button" class="btn ghost sm" id="ingress-cancel-edit">取消编辑</button>
           </div>
-          <div class="form-field" style="flex:1">
-            <label for="ingress-name">名称</label>
-            <input id="ingress-name" class="form-control" type="text" maxlength="64" placeholder="默认取域名前缀" autocomplete="off" />
-          </div>
-        </div>
-        <div class="ingress-form-row ingress-form-params">
-          <div class="form-field ingress-field-scheme">
-            <label for="ingress-scheme">上游协议</label>
-            <select id="ingress-scheme" class="form-control"><option value="http">HTTP</option><option value="https">HTTPS</option></select>
-          </div>
-          <div class="form-field ingress-field-target">
-            <label for="ingress-target">目标设备 / 子网路由 IP</label>
-            <select id="ingress-target" class="form-control" ${targetOpts || customOpt ? "" : "disabled"}>
-              ${(targetOpts + customOpt) || '<option value="">网络内暂无可配置设备</option>'}
-            </select>
-          </div>
-          <div class="form-field ingress-field-port">
-            <label for="ingress-port">端口</label>
-            <input id="ingress-port" class="form-control" type="number" min="1" max="65535" value="8080" />
-          </div>
-        </div>
-        <div class="ingress-form-row ingress-form-params" id="ingress-custom-row" hidden>
-          <div class="form-field" style="flex:1">
-            <label for="ingress-target-ip">子网路由 IP</label>
-            <input id="ingress-target-ip" class="form-control" type="text" placeholder="例如 192.168.50.10" autocomplete="off" spellcheck="false" />
-            <div class="hint" id="ingress-target-ip-hint">填写已委派子网路由内的单个 IPv4 地址，由承载该网段的网关设备授权公网访问。</div>
-          </div>
-        </div>
-        <div class="ingress-form-row ingress-form-params">
-          <div class="form-field ingress-field-scheme">
-            <label for="ingress-auth-mode">入口认证</label>
-            <select id="ingress-auth-mode" class="form-control">
-              <option value="none">不启用</option>
-              <option value="basic">基础认证（用户名/密码）</option>
-              <option value="pin">访问码登录（PIN）</option>
-              <option value="oidc">OIDC / SSO 登录</option>
-            </select>
-          </div>
-          <div class="form-field ingress-field-target" id="ingress-auth-user-field" hidden>
-            <label for="ingress-auth-user">认证用户名</label>
-            <input id="ingress-auth-user" class="form-control" type="text" placeholder="例如 alice" autocomplete="off" spellcheck="false" />
-          </div>
-          <div class="form-field ingress-field-port" id="ingress-auth-pass-field" hidden>
-            <label for="ingress-auth-pass">认证密码</label>
-            <input id="ingress-auth-pass" class="form-control" type="password" placeholder="至少 8 位；编辑时留空保持不变" autocomplete="new-password" />
-          </div>
-          <div class="form-field ingress-field-port" id="ingress-auth-pin-field" hidden>
-            <label for="ingress-auth-pin">访问码 PIN</label>
-            <input id="ingress-auth-pin" class="form-control" type="password" inputmode="numeric" maxlength="8" placeholder="6–8 位数字；编辑时留空保持不变" autocomplete="new-password" />
-          </div>
-          <div class="form-field ingress-field-port" id="ingress-auth-oidc-field" hidden>
-            <label for="ingress-allowed-users">允许的用户名（optional，逗号/换行分隔；与分组任一匹配即可）</label>
-            <input id="ingress-allowed-users" class="form-control" type="text" placeholder="例如 alice@example.com,bob@example.com" autocomplete="off" spellcheck="false" />
-            <label for="ingress-allowed-groups" style="margin-top:8px">允许的组（optional，逗号/换行分隔）</label>
-            <input id="ingress-allowed-groups" class="form-control" type="text" placeholder="例如 snet-users,ops" autocomplete="off" spellcheck="false" />
-          </div>
-        </div>
-        <div class="form-field" id="ingress-auth-ip-field">
-          <label for="ingress-allow-ips">IP 白名单（可选，每行一个 IP 或 CIDR）</label>
-          <textarea id="ingress-allow-ips" class="form-control" rows="2" placeholder="例如 203.0.113.10&#10;203.0.113.0/24" spellcheck="false"></textarea>
-        </div>
-        <div class="form-field">
-          <label for="ingress-allow-methods">允许的 HTTP 方法（可选，逗号分隔，留空不限制）</label>
-          <input id="ingress-allow-methods" class="form-control" type="text" placeholder="例如 GET,POST" autocomplete="off" spellcheck="false" />
-        </div>
-        <div class="form-field">
-          <label for="ingress-deny-paths">禁止路径（可选，逗号/换行分隔，如 /admin/*）</label>
-          <input id="ingress-deny-paths" class="form-control" type="text" placeholder="例如 /admin/*,/api/internal/*" autocomplete="off" spellcheck="false" />
-        </div>
-        <div class="settings-actions"><button type="button" class="btn sm" id="ingress-add">添加映射</button><span class="msg" id="ingress-msg" style="margin:0"></span></div>
-        <p class="ingress-dns">${publicHost
-          ? `请先将域名 CNAME 指向 <code>${esc(publicHost)}</code>，或 A/AAAA 记录指向协调服务器公网 IP，解析生效且目标设备开启“允许公网访问”后，Snet 将自动申请证书并启用 HTTPS。`
-          : "请先将域名解析到协调服务器公网 IP，解析生效且目标设备开启“允许公网访问”后，Snet 将自动申请证书并启用 HTTPS。"}</p>
-      </div>
-    </div>
+          <section class="ingress-section">
+            <div class="ingress-section-head"><span class="ingress-step">1</span><div><h4>访问入口</h4><p>公网访客通过这个域名访问你的服务。</p></div></div>
+            <div class="ingress-grid ingress-grid-entry">
+              <div class="ingress-field" data-field="domain">
+                <label for="ingress-domain">域名</label>
+                <input id="ingress-domain" class="form-control" type="text" placeholder="例如 camera.example.com" autocomplete="off" spellcheck="false" />
+                <div class="ingress-field-error" data-field-error="domain"></div>
+              </div>
+              <div class="ingress-field" data-field="name">
+                <label for="ingress-name">显示名称 <span class="ingress-optional">可选</span></label>
+                <input id="ingress-name" class="form-control" type="text" maxlength="64" placeholder="默认取域名前缀" autocomplete="off" />
+              </div>
+            </div>
+            <div class="ingress-preview">
+              <span>公网地址</span>
+              <code id="ingress-public-url">保存后生成公网访问地址</code>
+            </div>
+            <p class="ingress-inline-help">将域名解析到协调服务器${publicHost ? `：CNAME 指向 <code>${esc(publicHost)}</code>，或 A/AAAA 记录指向服务器公网 IP` : "公网 IP"}。
+              ${publicHost ? `<button type="button" class="ingress-link-btn" id="ingress-copy-dns" data-copy-dns="${esc(publicHost)}">复制 CNAME 目标</button>` : ""}</p>
+          </section>
+
+          <section class="ingress-section">
+            <div class="ingress-section-head"><span class="ingress-step">2</span><div><h4>上游服务</h4><p>选择服务所在的设备，或填写已委派子网路由内的 IP。</p></div></div>
+            <div class="ingress-mode-switch" role="group" aria-label="目标类型">
+              <button type="button" class="ingress-mode-btn active" data-target-mode="device" aria-pressed="true">网络设备</button>
+              <button type="button" class="ingress-mode-btn" data-target-mode="ip" aria-pressed="false">子网路由 IP</button>
+            </div>
+            <div class="ingress-target-panel" id="ingress-target-device-panel">
+              <div class="ingress-field" data-field="target-device">
+                <label for="ingress-target">目标设备</label>
+                <select id="ingress-target" class="form-control" ${targets.length ? "" : "disabled"}>
+                  ${targetOptions || '<option value="">网络内暂无可配置设备</option>'}
+                </select>
+                <div class="ingress-field-error" data-field-error="target-device"></div>
+              </div>
+            </div>
+            <div class="ingress-target-panel" id="ingress-target-ip-panel" hidden>
+              <div class="ingress-field" data-field="target-ip">
+                <label for="ingress-target-ip">子网路由 IP</label>
+                <input id="ingress-target-ip" class="form-control" type="text" placeholder="例如 192.168.50.10" autocomplete="off" spellcheck="false" />
+                <div class="ingress-field-error" data-field-error="target-ip"></div>
+              </div>
+              <div class="ingress-route-match" id="ingress-target-ip-hint"></div>
+            </div>
+            <div class="ingress-grid ingress-grid-service">
+              <div class="ingress-field ingress-field-scheme" data-field="scheme">
+                <label for="ingress-scheme">上游协议</label>
+                <select id="ingress-scheme" class="form-control"><option value="http">HTTP</option><option value="https">HTTPS</option></select>
+              </div>
+              <div class="ingress-field ingress-field-port" data-field="port">
+                <label for="ingress-port">端口</label>
+                <input id="ingress-port" class="form-control" type="number" min="1" max="65535" value="8080" />
+                <div class="ingress-field-error" data-field-error="port"></div>
+              </div>
+            </div>
+            <div class="ingress-preview">
+              <span>上游地址</span>
+              <code id="ingress-upstream-preview">填写目标后生成上游地址</code>
+            </div>
+          </section>
+
+          <section class="ingress-section">
+            <div class="ingress-section-head"><span class="ingress-step">3</span><div><h4>访问保护</h4><p>按需给公网入口增加一层身份验证和访问限制。</p></div></div>
+            <div class="ingress-auth-options" role="radiogroup" aria-label="入口认证方式">${authOptions}</div>
+            <div class="ingress-auth-fields" id="ingress-auth-fields" hidden>
+              <div class="ingress-grid ingress-grid-auth">
+                <div class="ingress-field" id="ingress-auth-user-field" data-field="auth-user">
+                  <label for="ingress-auth-user">认证用户名</label>
+                  <input id="ingress-auth-user" class="form-control" type="text" placeholder="例如 alice" autocomplete="off" spellcheck="false" />
+                  <div class="ingress-field-error" data-field-error="auth-user"></div>
+                </div>
+                <div class="ingress-field" id="ingress-auth-pass-field" data-field="auth-pass">
+                  <label for="ingress-auth-pass">认证密码</label>
+                  <input id="ingress-auth-pass" class="form-control" type="password" placeholder="至少 8 位；编辑时留空保持不变" autocomplete="new-password" />
+                  <div class="ingress-field-error" data-field-error="auth-pass"></div>
+                </div>
+                <div class="ingress-field" id="ingress-auth-pin-field" data-field="auth-pin">
+                  <label for="ingress-auth-pin">访问码 PIN</label>
+                  <input id="ingress-auth-pin" class="form-control" type="password" inputmode="numeric" maxlength="8" placeholder="6–8 位数字；编辑时留空保持不变" autocomplete="new-password" />
+                  <div class="ingress-field-error" data-field-error="auth-pin"></div>
+                </div>
+                <div class="ingress-field" id="ingress-auth-allowed-users-field" data-field="auth-users">
+                  <label for="ingress-allowed-users">允许的用户名 <span class="ingress-optional">可选，逗号或换行分隔</span></label>
+                  <input id="ingress-allowed-users" class="form-control" type="text" placeholder="例如 alice@example.com,bob@example.com" autocomplete="off" spellcheck="false" />
+                </div>
+                <div class="ingress-field" id="ingress-auth-allowed-groups-field" data-field="auth-groups">
+                  <label for="ingress-allowed-groups">允许的分组 <span class="ingress-optional">可选，逗号或换行分隔</span></label>
+                  <input id="ingress-allowed-groups" class="form-control" type="text" placeholder="例如 snet-users,ops" autocomplete="off" spellcheck="false" />
+                </div>
+              </div>
+              <p class="ingress-inline-help" id="ingress-auth-help"></p>
+            </div>
+            <details class="ingress-advanced" id="ingress-advanced">
+              <summary><span>高级访问限制</span><span class="ingress-advanced-state" id="ingress-advanced-count">未设置</span></summary>
+              <div class="ingress-advanced-body">
+                <div class="ingress-field">
+                  <label for="ingress-allow-ips">IP 白名单 <span class="ingress-optional">可选，每行一个 IP 或 CIDR</span></label>
+                  <textarea id="ingress-allow-ips" class="form-control" rows="2" placeholder="例如 203.0.113.10&#10;203.0.113.0/24" spellcheck="false"></textarea>
+                  <p class="ingress-inline-help">限制哪些公网访客可以访问入口；这里填访问者 IP，不是目标设备或子网路由 IP。</p>
+                </div>
+                <div class="ingress-grid ingress-grid-advanced">
+                  <div class="ingress-field">
+                    <label for="ingress-allow-methods">允许的 HTTP 方法 <span class="ingress-optional">留空不限制</span></label>
+                    <input id="ingress-allow-methods" class="form-control" type="text" placeholder="例如 GET,POST" autocomplete="off" spellcheck="false" />
+                  </div>
+                  <div class="ingress-field">
+                    <label for="ingress-deny-paths">禁止路径 <span class="ingress-optional">逗号或换行分隔</span></label>
+                    <input id="ingress-deny-paths" class="form-control" type="text" placeholder="例如 /admin/*,/api/internal/*" autocomplete="off" spellcheck="false" />
+                  </div>
+                </div>
+              </div>
+            </details>
+            <p class="ingress-security-note">入口认证只保护公网入口，不能替代上游应用自身的登录和安全策略。</p>
+          </section>
+        </form>
       </div>
       <div class="config-tab-panel" data-config-panel="list" role="tabpanel"${initialTab === "form" ? " hidden" : ""}>
-    <div class="settings-card">
-      ${rows || '<div class="settings-row"><div class="settings-row-main"><div class="settings-row-desc">暂无公网访问映射</div></div></div>'}
-    </div>
+        <div class="ingress-list-head"><p>已配置的公网映射。停用后会保留配置，再次启用即可恢复。</p></div>
+        <div class="ingress-cards" id="ingress-list">${renderIngressList()}</div>
       </div>
     </div>`;
+
   openModal({
     title: "公网访问",
     wide: true,
+    className: "ingress-modal",
     body,
-    footer: `<button data-close class="btn ghost">关闭</button>`,
+    footer: `<span class="ingress-foot-msg" id="ingress-msg" role="alert"></span><button type="button" data-close class="btn ghost">关闭</button><button type="button" class="btn" id="ingress-save">添加映射</button>`,
     onBody: (root) => {
       const setConfigTab = initConfigTabs(root, initialTab);
+      const bodyEl = root.querySelector<HTMLElement>(".modal-body");
+      const form = root.querySelector<HTMLFormElement>("#ingress-form")!;
+      const saveBtn = root.querySelector<HTMLButtonElement>("#ingress-save")!;
+      const msg = root.querySelector<HTMLElement>("#ingress-msg")!;
+      const listEl = root.querySelector<HTMLElement>("#ingress-list")!;
+      const tabCount = root.querySelector<HTMLElement>("#ingress-tab-count")!;
+      const domain = root.querySelector<HTMLInputElement>("#ingress-domain")!;
+      const nameInput = root.querySelector<HTMLInputElement>("#ingress-name")!;
+      const target = root.querySelector<HTMLSelectElement>("#ingress-target")!;
+      const targetIP = root.querySelector<HTMLInputElement>("#ingress-target-ip")!;
+      const scheme = root.querySelector<HTMLSelectElement>("#ingress-scheme")!;
+      const port = root.querySelector<HTMLInputElement>("#ingress-port")!;
+      const devicePanel = root.querySelector<HTMLElement>("#ingress-target-device-panel")!;
+      const ipPanel = root.querySelector<HTMLElement>("#ingress-target-ip-panel")!;
+      const routeMatch = root.querySelector<HTMLElement>("#ingress-target-ip-hint")!;
+      const publicURL = root.querySelector<HTMLElement>("#ingress-public-url")!;
+      const upstreamPreview = root.querySelector<HTMLElement>("#ingress-upstream-preview")!;
+      const authFields = root.querySelector<HTMLElement>("#ingress-auth-fields")!;
+      const authHelp = root.querySelector<HTMLElement>("#ingress-auth-help")!;
+      const authUserField = root.querySelector<HTMLElement>("#ingress-auth-user-field")!;
+      const authPassField = root.querySelector<HTMLElement>("#ingress-auth-pass-field")!;
+      const authPinField = root.querySelector<HTMLElement>("#ingress-auth-pin-field")!;
+      const authUsersField = root.querySelector<HTMLElement>("#ingress-auth-allowed-users-field")!;
+      const authGroupsField = root.querySelector<HTMLElement>("#ingress-auth-allowed-groups-field")!;
+      const authUser = root.querySelector<HTMLInputElement>("#ingress-auth-user")!;
+      const authPass = root.querySelector<HTMLInputElement>("#ingress-auth-pass")!;
+      const authPin = root.querySelector<HTMLInputElement>("#ingress-auth-pin")!;
+      const allowIps = root.querySelector<HTMLTextAreaElement>("#ingress-allow-ips")!;
+      const allowMethods = root.querySelector<HTMLInputElement>("#ingress-allow-methods")!;
+      const denyPaths = root.querySelector<HTMLInputElement>("#ingress-deny-paths")!;
+      const allowedUsers = root.querySelector<HTMLInputElement>("#ingress-allowed-users")!;
+      const allowedGroups = root.querySelector<HTMLInputElement>("#ingress-allowed-groups")!;
+      const advanced = root.querySelector<HTMLDetailsElement>("#ingress-advanced")!;
+      const advancedCount = root.querySelector<HTMLElement>("#ingress-advanced-count")!;
+      const editBanner = root.querySelector<HTMLElement>("#ingress-edit-banner")!;
+      const editName = root.querySelector<HTMLElement>("#ingress-edit-name")!;
+      const modeButtons = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-target-mode]"));
+      const authRadios = () => Array.from(root.querySelectorAll<HTMLInputElement>('input[name="ingress-auth-mode"]'));
+      let targetMode: "device" | "ip" = "device";
+      let editingId = "";
+      let editingAuthMode = "none";
+      let editingAuthUser = "";
+      let nameTouched = false;
+
+      const setMsg = (text: string, kind: "" | "ok" | "err" = "") => {
+        msg.className = `ingress-foot-msg${kind ? " " + kind : ""}`;
+        msg.textContent = text;
+      };
+      const setFieldError = (key: string, text = "") => {
+        const field = root.querySelector<HTMLElement>(`[data-field="${key}"]`);
+        if (!field) return;
+        field.classList.toggle("invalid", !!text);
+        const err = field.querySelector<HTMLElement>("[data-field-error]");
+        if (err) err.textContent = text;
+      };
+      const currentAuthMode = (): string => authRadios().find((r) => r.checked)?.value || "none";
+      const selectAuthMode = (mode: string) => {
+        authRadios().forEach((r) => { r.checked = r.value === mode; });
+      };
+
+      const updatePublicPreview = () => {
+        const d = domain.value.trim().toLowerCase().replace(/\.+$/, "");
+        publicURL.textContent = d ? `https://${d}` : "保存后生成公网访问地址";
+      };
+      const updateUpstreamPreview = () => {
+        const host = targetMode === "ip"
+          ? targetIP.value.trim()
+          : (nodeByID.get(target.value)?.ip || "");
+        const p = port.value.trim();
+        upstreamPreview.textContent = host
+          ? `${scheme.value}://${host}${p ? ":" + p : ""}`
+          : "填写目标后生成上游地址";
+      };
+      const renderCustomMatch = () => {
+        routeMatch.className = "ingress-route-match";
+        const ip = targetIP.value.trim();
+        if (!ip) {
+          routeMatch.innerHTML = "填写 IP 后，会在这里显示匹配的网段、网关和授权状态。";
+          return;
+        }
+        if (ipv4ToInt(ip) === null) {
+          routeMatch.classList.add("is-err");
+          routeMatch.innerHTML = "请输入单个 IPv4 地址，不要填写 CIDR 或端口。";
+          return;
+        }
+        const rt = customRoutes.find((candidate) => ipInCIDR(ip, candidate.cidr));
+        if (!rt) {
+          routeMatch.classList.add("is-err");
+          routeMatch.innerHTML = "未找到覆盖该 IP 的子网路由，请先在「目标路由」中添加并启用。";
+          return;
+        }
+        const gwName = nodeLabel(rt.targetNodeId);
+        const routeOK = rt.status === "active";
+        const consentOK = rt.allowIngress === true;
+        const ok = routeOK && consentOK;
+        routeMatch.classList.add(ok ? "is-ok" : "is-warn");
+        const next = ok
+          ? "路由已生效且网关已授权，保存后由公网入口转发。"
+          : !routeOK
+            ? "路由尚未生效，请先让网关设备开启出口网关。"
+            : `等待网关「${gwName}」在目标路由中开启“允许公网访问”。`;
+        routeMatch.innerHTML = `<div class="ingress-route-match-grid">
+            <div><span>匹配网段</span><code>${esc(rt.cidr)}</code></div>
+            <div><span>网关设备</span><strong>${esc(gwName)}</strong></div>
+            <div><span>路由状态</span><span class="pill ${routeOK ? "ok" : "warn"}">${routeOK ? "已生效" : "未生效"}</span></div>
+            <div><span>网关授权</span><span class="pill ${consentOK ? "ok" : "warn"}">${consentOK ? "已允许" : "未允许"}</span></div>
+          </div><p>${esc(next)}</p>`;
+      };
+      const syncTargetMode = () => {
+        devicePanel.hidden = targetMode !== "device";
+        ipPanel.hidden = targetMode !== "ip";
+        modeButtons.forEach((btn) => {
+          const on = btn.dataset.targetMode === targetMode;
+          btn.classList.toggle("active", on);
+          btn.setAttribute("aria-pressed", on ? "true" : "false");
+        });
+        if (targetMode === "ip") renderCustomMatch();
+        updateUpstreamPreview();
+      };
+      const syncAuthFields = () => {
+        const mode = currentAuthMode();
+        authFields.hidden = mode === "none";
+        authUserField.hidden = mode !== "basic";
+        authPassField.hidden = mode !== "basic";
+        authPinField.hidden = mode !== "pin";
+        authUsersField.hidden = mode !== "oidc";
+        authGroupsField.hidden = mode !== "oidc";
+        authHelp.textContent = mode === "basic"
+          ? "访客打开入口时需先输入用户名和密码；编辑时密码留空表示保持不变。"
+          : mode === "pin"
+            ? "访客需要输入 6–8 位访问码；编辑时访问码留空表示保持不变。"
+            : mode === "oidc"
+              ? "访客通过 OIDC / SSO 登录。用户名或分组留空表示不限制该项，两项都填时匹配任意一项即可。"
+              : "";
+      };
+      const updateAdvanced = () => {
+        const count = [allowIps.value.trim(), allowMethods.value.trim(), denyPaths.value.trim()].filter(Boolean).length;
+        advancedCount.textContent = count ? `已设置 ${count} 项` : "未设置";
+        advancedCount.classList.toggle("is-set", count > 0);
+      };
+
+      root.querySelector<HTMLButtonElement>("#ingress-help-toggle")?.addEventListener("click", (e) => {
+        const panel = root.querySelector<HTMLElement>("#ingress-help-panel")!;
+        const btn = e.currentTarget as HTMLButtonElement;
+        const open = panel.hidden;
+        panel.hidden = !open;
+        btn.setAttribute("aria-expanded", open ? "true" : "false");
+        btn.textContent = open ? "收起说明" : "配置说明";
+      });
+      root.querySelector<HTMLButtonElement>("#ingress-copy-dns")?.addEventListener("click", async (e) => {
+        const btn = e.currentTarget as HTMLButtonElement;
+        await copyText(btn.dataset.copyDns || "", btn);
+      });
       const warningEl = root.querySelector<HTMLElement>(".service-warning");
       root.querySelector<HTMLButtonElement>("#ingress-enable-hub")?.addEventListener("click", async (e) => {
         const btn = e.currentTarget as HTMLButtonElement;
@@ -3909,210 +4175,286 @@ async function openIngressModal(nid: string, initialTab: "form" | "list" = "form
           warningEl?.remove();
           toast("中继HUB已开启", "ok");
         } catch (err) {
-          toast(`开启中继HUB失败: ${String(err).replace(/^Error:\s*/, "")}`, "err");
+          toast(`开启中继HUB失败：${String(err).replace(/^Error:\s*/, "")}`, "err");
           btn.disabled = false;
         }
       });
-      root.querySelectorAll<HTMLButtonElement>("[data-ingress-delete]").forEach((btn) => {
-        btn.addEventListener("click", async () => {
-          const id = btn.dataset.ingressDelete || "";
-          if (!id) return;
-          if (!(await confirmDialog("删除映射", "确认删除这条公网访问映射？", true))) return;
-          btn.disabled = true;
-          try {
-            await backend.deleteIngress!({ nid, routeId: id });
-            toast("已删除");
-            await refreshIngressInfo(true);
-            // The server revokes the target device's ingress consent when its
-            // last mapping is gone; refresh peer/owner snapshots so the
-            // "已允许公网访问" note disappears with the now-hidden switch.
-            await refreshPeerSubnets(true);
-            await refreshOwnerInfo(true);
-            renderNetworkDetail();
-            await openIngressModal(nid, "list");
-          } catch (err) {
-            toast(String(err), "err");
-            btn.disabled = false;
-          }
-        });
-      });
-      const add = root.querySelector<HTMLButtonElement>("#ingress-add");
-      const scheme = root.querySelector<HTMLSelectElement>("#ingress-scheme")!;
-      const target = root.querySelector<HTMLSelectElement>("#ingress-target")!;
-      const targetIP = root.querySelector<HTMLInputElement>("#ingress-target-ip")!;
-      const customRow = root.querySelector<HTMLElement>("#ingress-custom-row")!;
-      const targetIPHint = root.querySelector<HTMLElement>("#ingress-target-ip-hint")!;
-      const customTargetHint = () => {
-        const ip = targetIP.value.trim();
-        if (!ip) return "填写已委派子网路由内的单个 IPv4 地址，由承载该网段的网关设备授权公网访问。";
-        if (ipv4ToInt(ip) === null) return "请输入单个 IPv4 地址，不要填写 CIDR 或端口。";
-        const rt = customRoutes.find((candidate) => ipInCIDR(ip, candidate.cidr));
-        if (!rt) return "未找到覆盖该 IP 的子网路由，请先配置目标路由。";
-        const gw = nodeByID.get(rt.targetNodeId);
-        const gwName = gw ? (gw.deviceName || displayDeviceID(gw.deviceId) || gw.ip) : rt.targetNodeId;
-        const consent = rt.allowIngress ? "网关已允许公网访问此路由" : "等待网关允许公网访问此路由";
-        const state = rt.status === "active" ? "" : "；路由尚未生效";
-        return `匹配 ${rt.cidr} · 网关 ${gwName} · ${consent}${state}`;
-      };
-      const syncTargetKind = () => {
-        const custom = target.value === "__custom__";
-        customRow.hidden = !custom;
-        if (custom) targetIPHint.textContent = customTargetHint();
-      };
-      target.addEventListener("change", syncTargetKind);
-      targetIP.addEventListener("input", () => { targetIPHint.textContent = customTargetHint(); });
-      syncTargetKind();
-      const domain = root.querySelector<HTMLInputElement>("#ingress-domain")!;
-      const nameInput = root.querySelector<HTMLInputElement>("#ingress-name")!;
-      const port = root.querySelector<HTMLInputElement>("#ingress-port")!;
-      const msg = root.querySelector<HTMLElement>("#ingress-msg")!;
-      const authMode = root.querySelector<HTMLSelectElement>("#ingress-auth-mode")!;
-      const authUser = root.querySelector<HTMLInputElement>("#ingress-auth-user")!;
-      const authPass = root.querySelector<HTMLInputElement>("#ingress-auth-pass")!;
-      const authPin = root.querySelector<HTMLInputElement>("#ingress-auth-pin")!;
-      const allowIps = root.querySelector<HTMLTextAreaElement>("#ingress-allow-ips")!;
-      const allowMethodsEl = root.querySelector<HTMLInputElement>("#ingress-allow-methods")!;
-      const denyPathsEl = root.querySelector<HTMLInputElement>("#ingress-deny-paths")!;
-      const allowedUsersEl = root.querySelector<HTMLInputElement>("#ingress-allowed-users")!;
-      const allowedGroupsEl = root.querySelector<HTMLInputElement>("#ingress-allowed-groups")!;
-      const authOidcField = root.querySelector<HTMLElement>("#ingress-auth-oidc-field")!;
-      const authUserField = root.querySelector<HTMLElement>("#ingress-auth-user-field")!;
-      const authPassField = root.querySelector<HTMLElement>("#ingress-auth-pass-field")!;
-      const authPinField = root.querySelector<HTMLElement>("#ingress-auth-pin-field")!;
-      const toggleIngressAuthFields = () => {
-        const onBasic = authMode.value === "basic";
-        authUserField.hidden = !onBasic;
-        authPassField.hidden = !onBasic;
-        authPinField.hidden = authMode.value !== "pin";
-        authOidcField.hidden = authMode.value !== "oidc";
-      };
-      authMode.addEventListener("change", toggleIngressAuthFields);
-      toggleIngressAuthFields();
-      const allowIPs = () => allowIps.value.split(/[\n,]+/).map((v) => v.trim()).filter(Boolean);
-      let editingId = "";
-      let nameTouched = false;
-      domain.addEventListener("input", () => {
-        if (!nameTouched) nameInput.value = ingressDefaultName(domain.value);
+
+      modeButtons.forEach((btn) => btn.addEventListener("click", () => {
+        targetMode = btn.dataset.targetMode === "ip" ? "ip" : "device";
+        setFieldError("target-device");
+        setFieldError("target-ip");
+        syncTargetMode();
+      }));
+      authRadios().forEach((radio) => radio.addEventListener("change", () => {
+        setFieldError("auth-user"); setFieldError("auth-pass"); setFieldError("auth-pin");
+        syncAuthFields();
+      }));
+      domain.addEventListener("input", () => { setFieldError("domain"); updatePublicPreview(); });
+      domain.addEventListener("blur", () => {
+        domain.value = domain.value.trim().toLowerCase();
+        updatePublicPreview();
       });
       nameInput.addEventListener("input", () => { nameTouched = true; });
-      root.querySelectorAll<HTMLButtonElement>("[data-ingress-edit]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const id = btn.dataset.ingressEdit || "";
-          const route = routes.find((r) => r.id === id);
-          if (!route) return;
-          editingId = id;
-          domain.value = route.domain;
-          nameInput.value = route.name || ingressDefaultName(route.domain);
-          nameTouched = true;
-          scheme.value = route.scheme === "https" ? "https" : "http";
-          port.value = String(route.port);
-          if (route.targetIp) {
-            if (!Array.from(target.options).some((o) => o.value === "__custom__")) {
-              const opt = document.createElement("option");
-              opt.value = "__custom__";
-              opt.textContent = "子网路由 IP（自定义）";
-              target.appendChild(opt);
-            }
-            target.value = "__custom__";
-            targetIP.value = route.targetIp;
-          } else {
-            if (!Array.from(target.options).some((o) => o.value === route.targetNodeId)) {
-              const nd = nodeByID.get(route.targetNodeId);
-              const opt = document.createElement("option");
-              opt.value = route.targetNodeId;
-              opt.textContent = nd ? (nd.deviceName || displayDeviceID(nd.deviceId) || nd.ip) : route.targetNodeId;
-              target.appendChild(opt);
-            }
-            target.value = route.targetNodeId;
-            targetIP.value = "";
+      target.addEventListener("change", () => { setFieldError("target-device"); updateUpstreamPreview(); });
+      targetIP.addEventListener("input", () => { setFieldError("target-ip"); renderCustomMatch(); updateUpstreamPreview(); });
+      scheme.addEventListener("change", updateUpstreamPreview);
+      port.addEventListener("input", () => { setFieldError("port"); updateUpstreamPreview(); });
+      [allowIps, allowMethods, denyPaths].forEach((el) => el.addEventListener("input", updateAdvanced));
+
+      const resetForm = () => {
+        editingId = "";
+        editingAuthMode = "none";
+        editingAuthUser = "";
+        nameTouched = false;
+        targetMode = "device";
+        domain.value = "";
+        nameInput.value = "";
+        target.value = target.options.length ? target.options[0].value : "";
+        targetIP.value = "";
+        scheme.value = "http";
+        port.value = "8080";
+        selectAuthMode("none");
+        authUser.value = "";
+        authPass.value = "";
+        authPin.value = "";
+        allowedUsers.value = "";
+        allowedGroups.value = "";
+        allowIps.value = "";
+        allowMethods.value = "";
+        denyPaths.value = "";
+        advanced.open = false;
+        editBanner.hidden = true;
+        saveBtn.textContent = "添加映射";
+        ["domain", "name", "target-device", "target-ip", "port", "auth-user", "auth-pass", "auth-pin"].forEach((key) => setFieldError(key));
+        setMsg("");
+        syncTargetMode();
+        syncAuthFields();
+        updateAdvanced();
+        updatePublicPreview();
+      };
+
+      const loadForEdit = (route: IngressRoute) => {
+        const r = route;
+        editingId = r.id;
+        editingAuthMode = r.authMode === "basic" ? "basic" : r.authMode === "pin" ? "pin" : r.authMode === "oidc" ? "oidc" : "none";
+        editingAuthUser = r.authUser || "";
+        targetMode = r.targetIp ? "ip" : "device";
+        domain.value = r.domain;
+        nameInput.value = r.name || ingressDefaultName(r.domain);
+        nameTouched = true;
+        scheme.value = r.scheme === "https" ? "https" : "http";
+        port.value = String(r.port);
+        targetIP.value = r.targetIp || "";
+        if (r.targetIp) {
+          // The pinned route may have been removed; keep the IP visible so the
+          // user can see why the mapping is in an error state and reselect it.
+        } else if (r.targetNodeId) {
+          if (!Array.from(target.options).some((o) => o.value === r.targetNodeId)) {
+            const opt = document.createElement("option");
+            opt.value = r.targetNodeId;
+            opt.textContent = nodeLabel(r.targetNodeId);
+            target.appendChild(opt);
           }
-          syncTargetKind();
-          const authMode = root.querySelector<HTMLSelectElement>("#ingress-auth-mode")!;
-          const authUser = root.querySelector<HTMLInputElement>("#ingress-auth-user")!;
-          const authPass = root.querySelector<HTMLInputElement>("#ingress-auth-pass")!;
-          const authPin = root.querySelector<HTMLInputElement>("#ingress-auth-pin")!;
-          const allowIps = root.querySelector<HTMLTextAreaElement>("#ingress-allow-ips")!;
-          const allowMethodsEl = root.querySelector<HTMLInputElement>("#ingress-allow-methods")!;
-          const denyPathsEl = root.querySelector<HTMLInputElement>("#ingress-deny-paths")!;
-          const allowedUsersEl = root.querySelector<HTMLInputElement>("#ingress-allowed-users")!;
-          const allowedGroupsEl = root.querySelector<HTMLInputElement>("#ingress-allowed-groups")!;
-          allowMethodsEl.value = (route.allowMethods || []).join(",");
-          denyPathsEl.value = (route.denyPaths || []).join(",");
-          allowedUsersEl.value = (route.allowedUsers || []).join(",");
-          allowedGroupsEl.value = (route.allowedGroups || []).join(",");
-          authMode.value = route.authMode === "basic" ? "basic" : route.authMode === "pin" ? "pin" : route.authMode === "oidc" ? "oidc" : "none";
-          authUser.value = route.authUser || "";
-          authPass.value = "";
-          authPin.value = "";
-          allowIps.value = (route.allowIps || []).join("\n");
-          toggleIngressAuthFields();
-          if (add) add.textContent = "更新映射";
-          msg.className = "msg";
-          msg.textContent = "正在编辑已有映射，修改后点击“更新映射”";
-          setConfigTab("form");
-          domain.focus();
-        });
-      });
-      add?.addEventListener("click", async () => {
-        let targetPayload: { targetKind: "device" | "ip"; targetNodeId?: string; targetIp?: string };
-        if (target.value === "__custom__") {
-          const ip = targetIP.value.trim();
-          if (ipv4ToInt(ip) === null) { msg.className = "msg"; msg.textContent = "请输入子网路由内的单个 IPv4 地址"; return; }
-          if (!customRoutes.some((rt) => ipInCIDR(ip, rt.cidr))) { msg.className = "msg"; msg.textContent = "该 IP 不在任何已配置的子网路由内"; return; }
-          targetPayload = { targetKind: "ip", targetIp: ip };
-        } else {
-          if (!target.value) { msg.className = "msg"; msg.textContent = "请选择目标设备"; return; }
-          targetPayload = { targetKind: "device", targetNodeId: target.value };
+          target.value = r.targetNodeId;
         }
-        if (!domain.value.trim()) { msg.className = "msg"; msg.textContent = "请输入域名"; return; }
-        if (ingressDomainIsCoordination(domain.value, mine.snetServUrl || "")) {
-          msg.className = "msg err";
-          msg.textContent = "不能使用协调服务器域名或其子域名";
+        selectAuthMode(r.authMode === "basic" ? "basic" : r.authMode === "pin" ? "pin" : r.authMode === "oidc" ? "oidc" : "none");
+        authUser.value = r.authUser || "";
+        authPass.value = "";
+        authPin.value = "";
+        allowedUsers.value = (r.allowedUsers || []).join(",");
+        allowedGroups.value = (r.allowedGroups || []).join(",");
+        allowIps.value = (r.allowIps || []).join("\n");
+        allowMethods.value = (r.allowMethods || []).join(",");
+        denyPaths.value = (r.denyPaths || []).join(",");
+        editName.textContent = r.name || r.domain;
+        editBanner.hidden = false;
+        saveBtn.textContent = "保存修改";
+        advanced.open = !!(allowIps.value.trim() || allowMethods.value.trim() || denyPaths.value.trim());
+        ["domain", "name", "target-device", "target-ip", "port", "auth-user", "auth-pass", "auth-pin"].forEach((key) => setFieldError(key));
+        setMsg("");
+        syncTargetMode();
+        syncAuthFields();
+        updateAdvanced();
+        updatePublicPreview();
+        setConfigTab("form");
+        bodyEl?.scrollTo({ top: 0, behavior: "smooth" });
+        domain.focus({ preventScroll: true });
+      };
+
+      root.querySelector<HTMLButtonElement>("#ingress-cancel-edit")?.addEventListener("click", () => {
+        resetForm();
+        toast("已取消编辑");
+      });
+
+      const validateForm = (): HTMLElement | null => {
+        let first: HTMLElement | null = null;
+        const fail = (key: string, text: string, el: HTMLElement) => {
+          setFieldError(key, text);
+          if (!first) first = el;
+        };
+        ["domain", "target-device", "target-ip", "port", "auth-user", "auth-pass", "auth-pin"].forEach((key) => setFieldError(key));
+        const d = domain.value.trim().toLowerCase();
+        const labels = d.split(".");
+        const validDomain = labels.length >= 2 && d.length <= 253 && labels.every((l) => l.length > 0 && l.length <= 63 && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(l));
+        if (!d) fail("domain", "请输入域名", domain);
+        else if (!validDomain) fail("domain", "域名格式无效，例如 camera.example.com", domain);
+        else if (ingressDomainIsCoordination(d, mine.snetServUrl || "")) fail("domain", "不能使用协调服务器域名或其子域名", domain);
+        if (targetMode === "device") {
+          if (!target.value) fail("target-device", "请选择目标设备", target);
+        } else {
+          const ip = targetIP.value.trim();
+          if (!ip) fail("target-ip", "请输入子网路由 IP", targetIP);
+          else if (ipv4ToInt(ip) === null) fail("target-ip", "请输入单个 IPv4 地址", targetIP);
+          else if (!customRoutes.some((rt) => ipInCIDR(ip, rt.cidr))) fail("target-ip", "该 IP 不在任何已配置的子网路由内", targetIP);
+        }
+        const p = Number(port.value);
+        if (!Number.isInteger(p) || p < 1 || p > 65535) fail("port", "端口需在 1–65535", port);
+        const auth = currentAuthMode();
+        if (auth === "basic") {
+          const user = authUser.value.trim();
+          if (!user) fail("auth-user", "请输入认证用户名", authUser);
+          const keepPassword = !!editingId && editingAuthMode === "basic" && user === editingAuthUser;
+          if (!keepPassword && !authPass.value) fail("auth-pass", "请设置认证密码", authPass);
+          else if (authPass.value && authPass.value.length < 8) fail("auth-pass", "认证密码至少 8 位", authPass);
+        } else if (auth === "pin") {
+          const keepPin = !!editingId && editingAuthMode === "pin";
+          if (!keepPin && !authPin.value) fail("auth-pin", "请设置 6–8 位访问码", authPin);
+          else if (authPin.value && !/^[0-9]{6,8}$/.test(authPin.value)) fail("auth-pin", "访问码需为 6–8 位数字", authPin);
+        }
+        return first;
+      };
+
+      const save = async () => {
+        const invalid = validateForm();
+        if (invalid) {
+          setMsg("请先修正标出的字段", "err");
+          invalid.focus();
           return;
         }
-        if (authMode.value === "basic" && !editingId && !authPass.value) {
-          msg.className = "msg err"; msg.textContent = "开启基础认证需要设置密码"; return;
-        }
-        if (authMode.value === "pin" && !editingId && !authPin.value) {
-          msg.className = "msg err"; msg.textContent = "开启访问码登录需要设置 PIN"; return;
-        }
-        add.disabled = true;
-        msg.className = "msg"; msg.textContent = editingId ? "更新中…" : "添加中…";
+        const targetPayload: { targetKind: "device" | "ip"; targetNodeId?: string; targetIp?: string } = targetMode === "ip"
+          ? { targetKind: "ip", targetIp: targetIP.value.trim() }
+          : { targetKind: "device", targetNodeId: target.value };
+        const routeName = nameTouched ? nameInput.value.trim() : "";
+        const authPayload = {
+          authMode: currentAuthMode(), authUser: authUser.value.trim(), authPassword: authPass.value,
+          authPin: authPin.value,
+          allowIps: allowIps.value.split(/[\n,]+/).map((v) => v.trim()).filter(Boolean),
+          allowMethods: allowMethods.value.split(/[, ]+/).map((v) => v.trim().toUpperCase()).filter(Boolean),
+          denyPaths: denyPaths.value.split(/[,\n]+/).map((v) => v.trim()).filter(Boolean),
+          allowedUsers: allowedUsers.value.split(/[,\n]+/).map((v) => v.trim()).filter(Boolean),
+          allowedGroups: allowedGroups.value.split(/[,\n]+/).map((v) => v.trim()).filter(Boolean),
+        };
+        const editing = !!editingId;
+        saveBtn.disabled = true;
+        saveBtn.textContent = editing ? "保存中…" : "添加中…";
+        setMsg("");
         try {
-          const routeName = nameInput.value.trim() || ingressDefaultName(domain.value.trim());
-          const authPayload = {
-            authMode: authMode.value, authUser: authUser.value.trim(), authPassword: authPass.value,
-            authPin: authPin.value, allowIps: allowIPs(),
-            allowMethods: allowMethodsEl.value.split(/[, ]+/).map((v) => v.trim().toUpperCase()).filter(Boolean),
-            denyPaths: denyPathsEl.value.split(/[,\n]+/).map((v) => v.trim()).filter(Boolean),
-            allowedUsers: allowedUsersEl.value.split(/[,\n]+/).map((v) => v.trim()).filter(Boolean),
-            allowedGroups: allowedGroupsEl.value.split(/[,\n]+/).map((v) => v.trim()).filter(Boolean),
-          };
-          if (editingId) {
+          if (editing) {
             await backend.updateIngress!({
-              nid, routeId: editingId, ...targetPayload, name: routeName,
+              nid, routeId: editingId, ...targetPayload, name: routeName || nameInput.value.trim(),
               domain: domain.value.trim(), scheme: scheme.value, port: Number(port.value),
               ...authPayload,
             });
-            toast("公网访问已更新");
           } else {
-            await backend.createIngress!({ nid, ...targetPayload, name: routeName, domain: domain.value.trim(), scheme: scheme.value, port: Number(port.value), ...authPayload });
-            toast("已添加公网访问");
+            await backend.createIngress!({
+              nid, ...targetPayload, name: routeName,
+              domain: domain.value.trim(), scheme: scheme.value, port: Number(port.value),
+              ...authPayload,
+            });
           }
           await refreshIngressInfo(true);
           await refreshPeerSubnets(true);
           await refreshOwnerInfo(true);
           renderNetworkDetail();
-          await openIngressModal(nid, "list");
+          routes = await backend.ingressRoutes!(nid);
+          ingressInfo[nid] = routes;
+          listEl.innerHTML = renderIngressList();
+          tabCount.textContent = String(routes.length);
+          toast(editing ? "公网访问已更新" : "已添加公网访问");
+          resetForm();
+          setConfigTab("list");
         } catch (err) {
-          msg.className = "msg err"; msg.textContent = String(err);
-          add.disabled = false;
+          setMsg(String(err).replace(/^Error:\s*/, ""), "err");
+        } finally {
+          saveBtn.disabled = false;
+          if (!editingId) saveBtn.textContent = "添加映射";
+          else saveBtn.textContent = "保存修改";
+        }
+      };
+      form.addEventListener("submit", (e) => { e.preventDefault(); void save(); });
+      saveBtn.addEventListener("click", () => void save());
+
+      root.addEventListener("click", async (e) => {
+        const targetEl = e.target as HTMLElement;
+        if (targetEl.closest<HTMLButtonElement>("[data-ingress-new]")) {
+          resetForm();
+          setConfigTab("form");
+          domain.focus();
+          return;
+        }
+        const editBtn = targetEl.closest<HTMLButtonElement>("[data-ingress-edit]");
+        if (editBtn) {
+          const route = routes.find((r) => r.id === editBtn.dataset.ingressEdit);
+          if (route) loadForEdit(route);
+          return;
+        }
+        const delBtn = targetEl.closest<HTMLButtonElement>("[data-ingress-delete]");
+        if (!delBtn) return;
+        const id = delBtn.dataset.ingressDelete || "";
+        if (!id || !(await confirmDialog("删除映射", "确认删除这条公网访问映射？", true))) return;
+        delBtn.disabled = true;
+        try {
+          await backend.deleteIngress!({ nid, routeId: id });
+          toast("已删除");
+          await refreshIngressInfo(true);
+          // The server revokes the target device's ingress consent when its
+          // last mapping is gone; refresh snapshots so hidden switches update.
+          await refreshPeerSubnets(true);
+          await refreshOwnerInfo(true);
+          renderNetworkDetail();
+          routes = await backend.ingressRoutes!(nid);
+          ingressInfo[nid] = routes;
+          listEl.innerHTML = renderIngressList();
+          tabCount.textContent = String(routes.length);
+          if (editingId === id) resetForm();
+        } catch (err) {
+          toast(String(err), "err");
+          delBtn.disabled = false;
         }
       });
+      root.addEventListener("change", async (e) => {
+        const input = e.target as HTMLInputElement;
+        if (!input.matches("[data-ingress-enabled]")) return;
+        const id = input.dataset.ingressEnabled || "";
+        const route = routes.find((r) => r.id === id);
+        if (!route) return;
+        const want = input.checked;
+        input.disabled = true;
+        try {
+          await backend.updateIngress!({ nid, routeId: id, enabled: want });
+          route.enabled = want;
+          toast(want ? "映射已启用" : "映射已停用");
+          await refreshIngressInfo(true);
+          renderNetworkDetail();
+          routes = await backend.ingressRoutes!(nid);
+          ingressInfo[nid] = routes;
+          listEl.innerHTML = renderIngressList();
+          tabCount.textContent = String(routes.length);
+        } catch (err) {
+          input.checked = !want;
+          input.disabled = false;
+          toast(String(err), "err");
+        }
+      });
+      updatePublicPreview();
+      updateUpstreamPreview();
+      syncTargetMode();
+      syncAuthFields();
+      updateAdvanced();
     },
   });
 }
-
 function sanitizeServiceLabel(raw: string): string {
   return raw.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 63).replace(/-+$/g, "");
 }

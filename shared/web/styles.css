@@ -4004,3 +4004,232 @@ header::after {
   height: 0 !important;
   background: transparent !important;
 }
+
+/* ── public ingress modal refresh ───────────────────────────── */
+.modal.ingress-modal {
+  width: 680px;
+  max-width: min(96vw, 680px);
+}
+.ingress-modal .modal-body { padding: 0; }
+.ingress-modal-intro {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 14px;
+  padding: 16px 20px 12px;
+}
+.ingress-modal-intro strong { display: block; font-size: 14px; font-weight: 600; letter-spacing: .1px; }
+.ingress-modal-intro p { margin-top: 4px; color: var(--dim); font-size: 12px; line-height: 1.55; }
+.ingress-help-btn { flex: none; border-radius: 999px; }
+.ingress-help-panel {
+  margin: 0 20px 14px; padding: 12px 14px;
+  border: 1px solid rgba(110,146,255,.22); border-radius: 12px;
+  background: rgba(110,146,255,.06);
+}
+.ingress-help-panel[hidden] { display: none !important; }
+.ingress-help-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ingress-help-steps > div { display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 8px; align-items: center; }
+.ingress-help-steps span {
+  grid-row: 1 / span 2; width: 22px; height: 22px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--accent-soft); color: var(--accent2); font-size: 11px; font-weight: 700;
+}
+.ingress-help-steps b { font-size: 12px; font-weight: 600; }
+.ingress-help-steps small { color: var(--dim); font-size: 11px; line-height: 1.45; }
+.ingress-help-note { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(110,146,255,.14); color: var(--dim); font-size: 11.5px; line-height: 1.55; }
+.ingress-help-note b { color: var(--text); font-weight: 600; }
+.ingress-modal .service-warning { margin: 0 20px 14px; }
+.ingress-config { gap: 12px; }
+.ingress-modal .config-tabs { padding: 0 20px; }
+.ingress-modal .config-tab-panel { padding: 0 20px 20px; }
+.ingress-form { display: flex; flex-direction: column; gap: 12px; }
+.ingress-edit-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 9px 12px; border-radius: 10px;
+  background: var(--accent-soft); border: 1px solid rgba(110,146,255,.28);
+  color: var(--text); font-size: 12px;
+}
+.ingress-edit-banner[hidden] { display: none !important; }
+.ingress-edit-banner strong { font-weight: 600; }
+.ingress-section {
+  padding: 15px 16px 16px;
+  border: 1px solid var(--border); border-radius: 14px;
+  background: rgba(255,255,255,.018);
+}
+.ingress-section-head { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 13px; }
+.ingress-step {
+  flex: none; width: 22px; height: 22px; margin-top: 1px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 50%; background: var(--accent-soft); color: var(--accent2);
+  font-size: 11px; font-weight: 700;
+}
+.ingress-section-head h4 { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.35; }
+.ingress-section-head p { margin-top: 2px; color: var(--dim); font-size: 11.5px; line-height: 1.45; }
+.ingress-grid { display: grid; gap: 12px; }
+.ingress-grid-entry { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+.ingress-grid-service { grid-template-columns: 140px minmax(0, 1fr); margin-top: 12px; }
+.ingress-grid-advanced { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 12px; }
+.ingress-field { display: flex; flex-direction: column; min-width: 0; }
+.ingress-field[hidden] { display: none !important; }
+.ingress-field > label {
+  display: flex; align-items: baseline; gap: 5px; margin-bottom: 6px;
+  color: var(--dim); font-size: 12px; font-weight: 500;
+}
+.ingress-optional { color: var(--faint); font-size: 10.5px; font-weight: 400; }
+.ingress-field .form-control { width: 100%; }
+.ingress-field.invalid .form-control { border-color: var(--err); box-shadow: 0 0 0 3px rgba(227,111,115,.14); }
+.ingress-field-error { color: var(--err); font-size: 11px; line-height: 1.4; }
+.ingress-field-error:not(:empty) { margin-top: 5px; }
+.ingress-preview {
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+  margin-top: 10px; padding: 8px 10px;
+  border: 1px dashed var(--border2); border-radius: 9px; background: var(--bg);
+}
+.ingress-preview > span { flex: none; color: var(--faint); font-size: 10.5px; }
+.ingress-preview > code {
+  min-width: 0; color: var(--text); font-size: 12px;
+  overflow-wrap: anywhere; user-select: all;
+}
+.ingress-inline-help { margin-top: 7px; color: var(--dim); font-size: 11.5px; line-height: 1.55; }
+.ingress-inline-help code { color: var(--text); padding: 1px 4px; border-radius: 4px; background: var(--bg2); }
+.ingress-link-btn {
+  margin-left: 4px; padding: 0; border: 0; background: none;
+  color: var(--accent2); font: inherit; cursor: pointer;
+}
+.ingress-link-btn:hover { text-decoration: underline; }
+.ingress-mode-switch {
+  display: inline-grid; grid-template-columns: 1fr 1fr; gap: 2px;
+  padding: 3px; margin-bottom: 12px; border: 1px solid var(--border);
+  border-radius: 10px; background: var(--bg);
+}
+.ingress-mode-btn {
+  border: 0; border-radius: 7px; padding: 5px 14px;
+  background: transparent; color: var(--dim); font: inherit; font-size: 12px; cursor: pointer;
+}
+.ingress-mode-btn:hover { color: var(--text); }
+.ingress-mode-btn.active { background: rgba(110,146,255,.18); color: var(--text); font-weight: 600; }
+.ingress-target-panel[hidden] { display: none !important; }
+.ingress-route-match {
+  margin-top: 10px; padding: 10px 12px;
+  border: 1px dashed var(--border); border-radius: 10px;
+  color: var(--dim); font-size: 11.5px; line-height: 1.5;
+}
+.ingress-route-match.is-ok { border-style: solid; border-color: rgba(76,198,160,.32); background: rgba(76,198,160,.06); }
+.ingress-route-match.is-warn { border-style: solid; border-color: rgba(226,180,95,.3); background: rgba(226,180,95,.06); }
+.ingress-route-match.is-err { border-style: solid; border-color: rgba(227,111,115,.32); background: rgba(227,111,115,.06); color: var(--err); }
+.ingress-route-match-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 16px; }
+.ingress-route-match-grid > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.ingress-route-match-grid span { color: var(--dim); font-size: 10.5px; }
+.ingress-route-match-grid code, .ingress-route-match-grid strong {
+  min-width: 0; color: var(--text); font-size: 11.5px; font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ingress-route-match > p { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); color: var(--dim); }
+.ingress-auth-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.ingress-auth-option { position: relative; min-width: 0; cursor: pointer; }
+.ingress-auth-option input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.ingress-auth-option-body {
+  display: flex; flex-direction: column; gap: 2px; min-height: 54px;
+  padding: 9px 10px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--bg); transition: border-color .15s, background .15s;
+}
+.ingress-auth-option-body strong { font-size: 12px; font-weight: 600; }
+.ingress-auth-option-body small { color: var(--faint); font-size: 10px; line-height: 1.4; }
+.ingress-auth-option input:checked + .ingress-auth-option-body {
+  border-color: rgba(110,146,255,.55); background: rgba(110,146,255,.12);
+}
+.ingress-auth-option input:focus-visible + .ingress-auth-option-body { box-shadow: var(--ring); }
+.ingress-auth-fields { margin-top: 12px; }
+.ingress-auth-fields[hidden] { display: none !important; }
+.ingress-grid-auth { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ingress-mode-btn:focus-visible, .ingress-link-btn:focus-visible { outline: none; box-shadow: var(--ring); border-radius: 7px; }
+.ingress-advanced {
+  margin-top: 12px; border: 1px solid var(--border); border-radius: 10px; background: rgba(5,9,16,.22);
+}
+.ingress-advanced > summary {
+  display: flex; align-items: center; gap: 8px; padding: 10px 12px;
+  color: var(--dim); font-size: 12px; font-weight: 500; cursor: pointer; list-style: none;
+}
+.ingress-advanced > summary::-webkit-details-marker { display: none; }
+.ingress-advanced > summary::after { content: "+"; margin-left: 2px; color: var(--faint); font-size: 14px; line-height: 1; }
+.ingress-advanced[open] > summary::after { content: "−"; }
+.ingress-advanced-state {
+  margin-left: auto; padding: 1px 7px; border-radius: 999px;
+  background: rgba(154,170,197,.1); color: var(--faint); font-size: 10.5px;
+}
+.ingress-advanced-state.is-set { background: var(--accent-soft); color: var(--accent2); }
+.ingress-advanced-body { padding: 0 12px 12px; border-top: 1px solid var(--border); padding-top: 11px; }
+.ingress-advanced-body .ingress-inline-help { margin-top: 5px; }
+.ingress-security-note {
+  margin-top: 10px; padding: 8px 10px; border-radius: 8px;
+  background: rgba(226,180,95,.06); border: 1px solid rgba(226,180,95,.16);
+  color: var(--dim); font-size: 11px; line-height: 1.5;
+}
+.ingress-list-head { margin-bottom: 10px; color: var(--dim); font-size: 11.5px; line-height: 1.5; }
+.ingress-cards { display: flex; flex-direction: column; gap: 10px; }
+.ingress-card {
+  padding: 13px 14px; border: 1px solid var(--border); border-radius: 12px;
+  background: rgba(9,13,21,.42);
+}
+.ingress-card.is-disabled { opacity: .66; }
+.ingress-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.ingress-card-title { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+.ingress-card-icon {
+  flex: none; width: 30px; height: 30px; border-radius: 9px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--accent-soft); color: var(--accent2); font-size: 15px;
+}
+.ingress-card-heading { min-width: 0; }
+.ingress-card-name { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13px; font-weight: 600; }
+.ingress-card-domain { margin-top: 1px; color: var(--dim); font-size: 11.5px; overflow-wrap: anywhere; }
+.ingress-card-switch { margin-top: 2px; }
+.ingress-card-flow {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 10px;
+  padding: 7px 9px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border);
+}
+.ingress-card-flow code { color: var(--dim); font-size: 11px; overflow-wrap: anywhere; }
+.ingress-card-flow .ingress-card-url { color: var(--text); }
+.ingress-card-arrow { color: var(--faint); font-size: 11px; }
+.ingress-card-target { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; margin-top: 9px; font-size: 11.5px; }
+.ingress-card-target span { color: var(--text); }
+.ingress-card-target small { color: var(--dim); font-size: 10.5px; }
+.ingress-card-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.ingress-chip {
+  padding: 1px 7px; border-radius: 999px; background: rgba(154,170,197,.1);
+  color: var(--dim); font-size: 10.5px;
+}
+.ingress-card-error {
+  display: flex; align-items: flex-start; gap: 7px; margin-top: 9px; padding: 8px 9px;
+  border-radius: 8px; font-size: 11.5px; line-height: 1.45;
+}
+.ingress-card-error.warn { color: var(--warn); background: var(--warn-soft); }
+.ingress-card-error.err { color: var(--err); background: var(--err-soft); }
+.ingress-card-error-mark {
+  flex: none; width: 15px; height: 15px; border-radius: 50%; display: inline-flex;
+  align-items: center; justify-content: center; border: 1px solid currentColor; font-size: 10px; font-weight: 700;
+}
+.ingress-card-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--border); }
+.ingress-empty {
+  display: flex; flex-direction: column; align-items: center; text-align: center; gap: 5px;
+  padding: 30px 20px; border: 1px dashed var(--border); border-radius: 12px;
+}
+.ingress-empty-icon {
+  width: 36px; height: 36px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--accent-soft); color: var(--accent2); font-size: 19px;
+}
+.ingress-empty strong { font-size: 13px; font-weight: 600; }
+.ingress-empty p { max-width: 390px; color: var(--dim); font-size: 11.5px; line-height: 1.55; }
+.ingress-empty .btn { margin-top: 6px; }
+.ingress-foot-msg { flex: 1; min-width: 0; align-self: center; color: var(--dim); font-size: 11.5px; line-height: 1.4; }
+.ingress-foot-msg.err { color: var(--err); }
+.ingress-foot-msg.ok { color: var(--ok); }
+@media (max-width: 600px) {
+  .modal.ingress-modal { width: 100%; max-width: 100vw; }
+  .ingress-modal-intro { padding: 14px 14px 10px; }
+  .ingress-help-panel { margin: 0 14px 12px; }
+  .ingress-help-steps { grid-template-columns: 1fr; }
+  .ingress-modal .service-warning { margin: 0 14px 12px; }
+  .ingress-modal .config-tabs { padding: 0 14px; }
+  .ingress-modal .config-tab-panel { padding: 0 14px 16px; }
+  .ingress-grid-entry, .ingress-grid-service, .ingress-grid-advanced, .ingress-grid-auth { grid-template-columns: 1fr; }
+  .ingress-auth-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ingress-route-match-grid { grid-template-columns: 1fr; }
+  .ingress-section { padding: 13px; }
+}
