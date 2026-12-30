@@ -734,6 +734,19 @@ img.console3d {
   line-height: 1.62;
   color: var(--ink-3);
 }
+.card__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 12px;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--accent);
+  transition: color var(--t-fast) var(--ease);
+}
+.card__link:hover {
+  color: var(--accent-2);
+}
 
 /* ---------- Architecture strip ---------- */
 .arch {
@@ -1877,9 +1890,10 @@ pre code {
             <div class="scenario__art" aria-hidden="true">
               <svg viewBox="0 0 200 128"><use href="#sc-team" /></svg>
             </div>
-            <span class="scenario__tag">04 · TEAM</span>
-            <h3 data-zh="小团队 / 自建网络" data-en="Small team / self-hosted">小团队 / 自建网络</h3>
-            <p data-zh="自建一套协调服务端，团队成员、权限与数据都掌握在自己手里。" data-en="Run your own coordination server so members, permissions and data stay in your hands.">自建一套协调服务端，团队成员、权限与数据都掌握在自己手里。</p>
+            <span class="scenario__tag">04 · AI TEAMS</span>
+            <h3 data-zh="AI 团队 / 高效协作" data-en="AI teams / efficient collaboration">AI 团队 / 高效协作</h3>
+            <p data-zh="用一张私有网连接办公室、云端研发环境、NAS 与本地 AI 服务，数据与入口由团队掌控。" data-en="Connect the office, cloud dev environments, NAS and local AI services on one private network, with data and ingress under the team's control.">用一张私有网连接办公室、云端研发环境、NAS 与本地 AI 服务，数据与入口由团队掌控。</p>
+            <a class="card__link" href="solutions/ai-team.html" data-zh="查看 AI 团队方案 →" data-en="Explore the AI team solution →">查看 AI 团队方案 →</a>
           </article>
         </div>
 
@@ -2092,6 +2106,7 @@ sudo ./deploy-prod/server/install-cell.sh \
         <h4 data-zh="产品" data-en="Product">产品</h4>
         <a href="#capabilities" data-zh="能力" data-en="Capabilities">能力</a>
         <a href="#scenarios" data-zh="场景" data-en="Use cases">场景</a>
+        <a href="solutions/ai-team.html" data-zh="AI 团队方案" data-en="For AI teams">AI 团队方案</a>
         <a href="#download" data-zh="下载与部署" data-en="Download &amp; deploy">下载与部署</a>
         <a href="help.html" data-zh="帮助与文档" data-en="Guide &amp; docs">帮助与文档</a>
       </nav>

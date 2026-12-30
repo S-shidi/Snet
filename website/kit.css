@@ -626,6 +626,19 @@ img.console3d {
   line-height: 1.62;
   color: var(--ink-3);
 }
+.card__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 12px;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--accent);
+  transition: color var(--t-fast) var(--ease);
+}
+.card__link:hover {
+  color: var(--accent-2);
+}
 
 /* ---------- Architecture strip ---------- */
 .arch {

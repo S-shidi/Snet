@@ -12,6 +12,8 @@
 - Help & docs (English): https://snet.ink/en/help.html
 - FAQ (Chinese): https://snet.ink/faq.html
 - FAQ (English): https://snet.ink/en/faq.html
+- AI team collaboration solution (Chinese): https://snet.ink/solutions/ai-team.html
+- AI team collaboration solution (English): https://snet.ink/en/solutions/ai-team.html
 - Full text for LLMs: https://snet.ink/llms-full.txt
 - Source & releases: https://github.com/S-shidi/Snet
 - Server repository: https://github.com/S-shidi/Snet-Server
@@ -28,6 +30,14 @@
 - Deployment helper: https://github.com/S-shidi/Snet/blob/master/deploy-prod/server/install-cell.sh
 - Not supported: 0.0.0.0/0 global exit route; cross-network file transfer; screen sharing audio/recording/remote control.
 - License: client BSD-3-Clause; server repository license/commercial terms in S-shidi/Snet-Server LICENSE and COMMERCIAL.md.
+
+## AI team collaboration solution
+
+- For AI R&D, distributed engineering, data/content and high data-boundary teams.
+- Connects office LAN resources, remote members, cloud dev/GPU hosts, NAS and local AI services (Ollama, Open WebUI, ComfyUI, Jupyter) into one WireGuard private network.
+- P2P direct first with on-demand Relay v2 fallback; optional self-hosted Cell for coordination, relay, snet-edge ingress and TURN.
+- Public ingress is on demand: only selected services are mapped by domain with automatic HTTPS; other model services and internal systems stay private.
+- For larger or long-running data movement, use NAS or shared services; File Transfer is for temporary member-to-member files with explicit accept and SHA-256 verification.
 
 ## Documentation
 

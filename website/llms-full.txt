@@ -4,9 +4,9 @@
 
 ## Overview / 概述
 
-Snet 是基于 WireGuard 的私有组网工具，面向个人、家庭、NAS、小团队和硬件网关场景。它把电脑、NAS、手机、路由器和内网服务接入同一个虚拟网络：优先 P2P 直连，直连失败时按需 Relay v2 中继；自带官方默认协调服务器，也可以完全自建协调服务端（Cell）。
+Snet 是基于 WireGuard 的私有组网工具，面向个人、家庭、AI 团队、分布式研发团队和硬件网关场景。它把电脑、NAS、手机、路由器和内网服务接入同一个虚拟网络：优先 P2P 直连，直连失败时按需 Relay v2 中继；自带官方默认协调服务器，也可以完全自建协调服务端（Cell）。
 
-Snet is a WireGuard-based private mesh networking tool for individuals, homes, NAS, small teams and hardware gateways. It puts computers, NAS, phones, routers and intranet services on one virtual network: P2P direct first, on-demand Relay v2 fallback; an official default coordination server is built in, and the entire coordination server (Cell) can be self-hosted.
+Snet is a WireGuard-based private mesh networking tool for individuals, homes, AI teams, distributed engineering teams and hardware gateways. It puts computers, NAS, phones, routers and intranet services on one virtual network: P2P direct first, on-demand Relay v2 fallback; an official default coordination server is built in, and the entire coordination server (Cell) can be self-hosted.
 
 ## Core capabilities / 核心能力
 
@@ -20,6 +20,28 @@ Snet is a WireGuard-based private mesh networking tool for individuals, homes, N
 - No native iOS app; use a standard WireGuard client. Android is single-network; desktop supports multiple networks in parallel.
 - Does not provide a 0.0.0.0/0 global exit route.
 
+## AI team collaboration solution / AI 团队协作方案
+
+Use-case pages:
+- Chinese: https://snet.ink/solutions/ai-team.html
+- English: https://snet.ink/en/solutions/ai-team.html
+
+### 中文摘要
+
+- 面向 AI 研发、分布式工程、数据与内容团队，以及有较高数据边界的团队。
+- 把办公室局域网、远程成员、云上研发/GPU 环境、NAS 与本地 AI 服务（Ollama、Open WebUI、ComfyUI、Jupyter 等）接入同一张 WireGuard 私有网；P2P 直连优先，失败时按需 Relay v2 回退。
+- 自建 Cell 可把 snetserv、relay、snet-edge 与 TURN 放到团队自己的服务器；公网入口按需映射单个 Web 服务并自动 HTTPS，其余模型服务、数据集与内部系统保持私有。
+- 临时文件可用文件互传（在线成员间经 WireGuard 直传、显式接受、SHA-256 校验）；大文件或长时间传输优先走 NAS / 共享服务。
+- 明确边界：不支持 0.0.0.0/0 全局出口；没有原生 iOS App（使用标准 WireGuard 配置导入）；Android 为单网络模式；屏幕共享仅传画面且不支持音频/录制/远程控制；文件互传不支持断点续传、跨网络发送或群发。
+
+### English summary
+
+- For AI R&D, distributed engineering, data/content teams and teams with strict data boundaries.
+- Connects office LANs, remote members, cloud dev/GPU hosts, NAS and local AI services (Ollama, Open WebUI, ComfyUI, Jupyter) on one WireGuard private network with P2P direct first and on-demand Relay v2 fallback.
+- A self-hosted Cell keeps snetserv, relay, snet-edge and TURN on the team's own server; public ingress maps only selected web services by domain with automatic HTTPS while other model services, datasets and internal systems stay private.
+- Temporary files can use File Transfer over the WireGuard tunnel with explicit accept and SHA-256 verification; use NAS or shared services for large or long-running transfers.
+- Boundaries: no 0.0.0.0/0 global exit; no native iOS app (use a standard WireGuard config); Android is single-network; screen sharing is video-only with no audio, recording or remote control; File Transfer has no resume, cross-network sends or broadcast.
+
 ## Self-hosting a Cell / 自建协调服务端
 
 Quick deploy:
@@ -28,7 +50,7 @@ git clone https://github.com/S-shidi/Snet.git
 cd Snet
 sudo ./deploy-prod/server/install-cell.sh --domain snet.example.com --email you@example.com
 ```
-The script creates /opt/stacks/<name>, generates .env secrets (0600), pulls server images, validates Compose and starts relay, server, edge and TURN. Default images use Aliyun ACR; GHCR is available with --registry ghcr.io/s-shidi.
+The script creates /opt/stacks/<name>, generates .env secrets (0600), pulls server images, validates Compose and starts relay, server, edge and TURN. Images default to GHCR (ghcr.io/s-shidi); pass --registry <prefix> (or set SNET_REGISTRY) to use an Aliyun ACR mirror.
 
 Prerequisites: Linux + Docker Compose v2; kernel wireguard module (modprobe wireguard); domain A record to host public IPv4; 80/443 must be free for a complete Cell; open TCP 80,443,8090,3478,5349 and UDP 3478,8091,8092,51821,49160-49200. Do not expose 8094/tcp or 8096/tcp.
 

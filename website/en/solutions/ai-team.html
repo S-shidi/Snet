@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Snet for AI Teams · Private Network for Local AI &amp; Engineering Collaboration</title>
+  <meta name="description" content="Snet for AI teams and high-performance engineering teams: connect your office LAN, cloud dev environments, NAS, GPUs and local AI services on one WireGuard private network with P2P-first routing, self-hosted coordination and on-demand public ingress." />
+  <meta name="theme-color" content="#08090c" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Snet for AI Teams · Private Network for Local AI &amp; Engineering Collaboration" />
+  <meta property="og:description" content="Connect office LANs, cloud dev environments, NAS, GPUs and local AI services on one WireGuard private network — P2P-first, relay on demand, self-hostable and with on-demand ingress." />
+  <meta property="og:url" content="https://snet.ink/en/solutions/ai-team.html" />
+  <meta property="og:image" content="https://snet.ink/assets/web-console.png" />
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+  <link rel="canonical" href="https://snet.ink/en/solutions/ai-team.html" />
+  <link rel="alternate" hreflang="zh-CN" href="https://snet.ink/solutions/ai-team.html" />
+  <link rel="alternate" hreflang="en" href="https://snet.ink/en/solutions/ai-team.html" />
+  <link rel="alternate" hreflang="x-default" href="https://snet.ink/solutions/ai-team.html" />
+  <link rel="stylesheet" href="/tokens.css" />
+  <link rel="stylesheet" href="/kit.css" />
+  <link rel="stylesheet" href="/solutions.css" />
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "@id": "https://snet.ink/en/solutions/ai-team.html#webpage",
+      "url": "https://snet.ink/en/solutions/ai-team.html",
+      "name": "Snet for AI Teams · Private Network for Local AI & Engineering Collaboration",
+      "description": "Snet for AI teams and high-performance engineering teams: connect your office LAN, cloud dev environments, NAS, GPUs and local AI services on one WireGuard private network with P2P-first routing, self-hosted coordination and on-demand public ingress.",
+      "inLanguage": "en",
+      "dateModified": "2026-12-30",
+      "isPartOf": {
+        "@id": "https://snet.ink/#website"
+      },
+      "about": {
+        "@id": "https://snet.ink/#software"
+      },
+      "breadcrumb": {
+        "@id": "https://snet.ink/en/solutions/ai-team.html#breadcrumb"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://snet.ink/en/solutions/ai-team.html#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Home",
+          "item": "https://snet.ink/en/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Snet for AI Teams",
+          "item": "https://snet.ink/en/solutions/ai-team.html"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://snet.ink/en/solutions/ai-team.html#faq",
+      "url": "https://snet.ink/en/solutions/ai-team.html#faq",
+      "inLanguage": "en",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Does a team have to self-host the coordination server?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. Start quickly on the official default coordination server; move to a self-hosted Cell when coordination data, keys, Relay v2, public ingress and TURN all need to live on your own server. Clients can switch to https://your-domain:8090 at any time."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can we reach the office NAS, dev machines and local AI without a public IP?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Clients work behind NAT. Put an always-on gateway device (Linux / Docker / NAS / OpenWrt / WankeCloud) on the office LAN, join it to the team network, and delegate the office private subnet. Connections prefer LAN / IPv6 / NAT hole-punching and fall back to Relay v2 on demand."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How do we keep local AI services private to the team?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Bind the AI service to the LAN or localhost only and avoid router port forwarding. Once the GPU workstation joins the team private network, members reach the ports via virtual IP or .snet names. For an external demo, map only the single web service through snet-edge and remove the mapping afterwards."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How should model weights, datasets and project files move between members?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Keep persistent shared assets on NAS and let members reach Samba / NFS / Web / SSH services over private addresses. For temporary files, use File Transfer: direct over the WireGuard tunnel between online members, explicit accept and SHA-256 verification; up to 64 files per offer, about a 120-second accept timeout, no resume, cross-network sends or broadcast. Prefer NAS for large or long-running transfers."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How can we demo an internal AI product to a customer temporarily?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Enable Relay HUB, add a public-access domain mapping for the single service being shown with protocol and port, and after the target device approves, Snet issues a certificate and enables HTTPS automatically. Remove the mapping when the demo ends. For mobile field demos, use Android screen sharing, watched on Web / macOS / Windows; it is video-only today."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What should we do when a member leaves or a device is lost?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "The creator removes the member from the member actions and, if needed, resets the invite link so old links stop working immediately; existing members are unaffected. For self-hosted Cells, also rotate relevant secrets per the server docs and back up the database periodically with the server stopped."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What host, domain and ports does self-hosting require?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Prepare a Linux host with a public IPv4, Docker Compose v2, the wireguard kernel module enabled, and a domain A record pointing to the host; a complete Cell needs 80/443 free. In practice 2 vCPU / 1.6GB can run a complete Cell including TURN, but monitor relay and TURN usage and scale as needed. Never expose 8094/tcp or 8096/tcp publicly."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What are Snet's important capability boundaries?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No 0.0.0.0/0 global exit; no native iOS app (use a standard WireGuard client config); Android is single-network; file transfer and screen sharing have count and concurrency limits; screen sharing has no audio, recording or remote control. Public access requires the target device to be online and approve the mapping, and snet-edge in a complete self-hosted Cell needs exclusive 80/443."
+          }
+        }
+      ]
+    }
+  ]
+}
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-head">
+    <div class="container">
+      <a class="brand" href="/en/index.html" aria-label="Snet">
+        <img class="brand__mark" src="/assets/snet-logo.svg" alt="" width="42" height="42" />
+        <span>Snet</span>
+        <small>AI Teams</small>
+      </a>
+
+      <nav class="nav" aria-label="Main">
+        <a href="/en/index.html#capabilities">Capabilities</a>
+        <a href="/en/index.html#scenarios">Use cases</a>
+        <a href="/en/index.html#download">Download &amp; deploy</a>
+        <a href="/en/help.html">Guide &amp; docs</a>
+      </nav>
+
+      <div class="head-actions">
+        <div class="lang-switch" role="group" aria-label="Language">
+          <a href="/solutions/ai-team.html" hreflang="zh-CN" lang="zh-CN">中</a>
+          <a href="/en/solutions/ai-team.html" hreflang="en" lang="en" aria-current="true">EN</a>
+        </div>
+        <a class="btn btn--ghost" href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener" aria-label="GitHub">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.72.5.1.68-.22.68-.49l-.01-1.9c-2.78.62-3.37-1.2-3.37-1.2-.46-1.18-1.12-1.5-1.12-1.5-.91-.64.07-.63.07-.63 1.01.07 1.54 1.06 1.54 1.06.9 1.57 2.36 1.12 2.94.86.09-.66.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.05 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.7 0 0 .84-.28 2.75 1.05a9.4 9.4 0 0 1 5 0c1.91-1.33 2.75-1.05 2.75-1.05.55 1.4.2 2.44.1 2.7.64.72 1.03 1.63 1.03 2.75 0 3.92-2.34 4.79-4.57 5.04.36.32.68.94.68 1.9l-.01 2.82c0 .27.18.6.69.49A10.02 10.02 0 0 0 22 12.25C22 6.58 17.52 2 12 2Z"/></svg>
+        </a>
+        <a class="btn btn--primary" href="/en/index.html#download">
+          <span>Download</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ================= HERO ================= -->
+    <section class="sol-hero" id="top">
+      <div class="container">
+        <div class="sol-hero__grid">
+          <div class="sol-hero__copy">
+            <div class="hero-kicker">
+              <b>SOLUTIONS · AI TEAMS</b>
+              <span>AI era · Private collaboration · Data ownership</span>
+            </div>
+            <h1>
+              <span>High-performance teams in the AI era</span><br />
+              <span class="grad">need their own private collaboration network</span>
+            </h1>
+            <p class="hero__sub">Bring the office, cloud dev environments, local AI workstations and data services onto one WireGuard private network. P2P direct first with on-demand relay; coordination and public ingress stay under the team's control.</p>
+            <div class="hero__cta">
+              <a class="btn btn--primary" href="/en/index.html#download">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 20h16"/></svg>
+                <span>Download client</span>
+              </a>
+              <a class="btn btn--secondary" href="/en/help.html#selfhost">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg>
+                <span>Deploy team coordination server</span>
+              </a>
+            </div>
+            <ul class="hero__meta">
+              <li>AI teams</li>
+              <li>Local AI / GPU</li>
+              <li>Distributed R&amp;D</li>
+              <li>Self-hosted Cell</li>
+              <li>On-demand ingress</li>
+            </ul>
+          </div>
+
+          <div class="sol-topology" role="img" aria-label="Snet private collaboration network topology for AI teams">
+            <div class="sol-topo__bar">
+              <span class="sol-topo__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <b>TEAM PRIVATE MESH</b>
+              <code>10.42.0.0/16</code>
+            </div>
+            <div class="sol-topo__sites">
+              <div class="sol-topo__site">
+                <small>OFFICE / LAN</small>
+                <b>Office &amp; lab</b>
+                <span>Dev hosts · NAS · GPU · test rigs</span>
+              </div>
+              <div class="sol-topo__site">
+                <small>REMOTE</small>
+                <b>Remote members</b>
+                <span>Laptops · phones · travel devices</span>
+              </div>
+              <div class="sol-topo__site">
+                <small>CLOUD</small>
+                <b>Cloud dev env</b>
+                <span>Cloud GPU · test hosts · jump box</span>
+              </div>
+            </div>
+            <div class="sol-topo__mesh">
+              <div>
+                <small>PRIVATE MESH</small>
+                <b>Snet private collaboration network</b>
+              </div>
+              <div class="sol-topo__pills">
+                <span>P2P direct first</span>
+                <span>Relay v2 fallback</span>
+                <span>Optional self-hosted Cell</span>
+              </div>
+            </div>
+            <div class="sol-topo__services">
+              <div class="sol-topo__service">
+                <small>LOCAL AI</small>
+                <b>Models · WebUI · training</b>
+              </div>
+              <div class="sol-topo__service">
+                <small>DATA</small>
+                <b>NAS · datasets · project files</b>
+              </div>
+              <div class="sol-topo__service">
+                <small>INGRESS</small>
+                <b>On-demand ingress + HTTPS</b>
+              </div>
+            </div>
+            <div class="sol-topo__foot">
+              <span><i class="sol-topo__dot"></i><span>Private access</span></span>
+              <span><i class="sol-topo__dot"></i><span>End-to-end WireGuard encryption</span></span>
+              <span><i class="sol-topo__dot sol-topo__dot--muted"></i><span>Public ingress only on demand</span></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-strip" aria-hidden="true">
+          <span><b>01</b> P2P-FIRST</span>
+          <span><b>02</b> RELAY V2</span>
+          <span><b>03</b> OPTIONAL CELL</span>
+          <span><b>04</b> EDGE INGRESS</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 01 · GAPS ================= -->
+    <section class="section" id="gaps">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>01</b><span>Collaboration gaps</span></div>
+          <h2 class="section-title">AI teams should not be slowed down by network boundaries</h2>
+          <p class="lead">Models, data, compute and dev environments are increasingly distributed, yet collaboration still relies on the office LAN or ad-hoc port forwarding.</p>
+        </div>
+
+        <div class="grid grid--4">
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M8 9h8M8 12h5"/></svg></span>
+              <span class="card__idx">01</span>
+            </div>
+            <h3>Intranet resources only reachable on site</h3>
+            <p>GPUs, NAS, test rigs and internal systems in the office have no public entry, leaving remote and travelling members blocked until they are back on site.</p>
+          </article>
+
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M7.4 11 16.6 7M7.4 13l9.2 4"/></svg></span>
+              <span class="card__idx">02</span>
+            </div>
+            <h3>Local and cloud dev environments stay separate</h3>
+            <p>Local machines, cloud GPUs, test environments and jump hosts sit on different networks with separate access setups, making switching costly.</p>
+          </article>
+
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9zM9 2v2M15 2v2M9 20v2M15 20v2M2 9h2M2 15h2M20 9h2M20 15h2"/></svg></span>
+              <span class="card__idx">03</span>
+            </div>
+            <h3>Local AI services are hard to share securely</h3>
+            <p>Ollama, Open WebUI, ComfyUI, Jupyter and other local services are only visible locally or on the LAN; exposing them via port forwarding widens the public attack surface.</p>
+          </article>
+
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 13h8m0 0-2.5-2.5M16 13l-2.5 2.5"/></svg></span>
+              <span class="card__idx">04</span>
+            </div>
+            <h3>Project data takes detours</h3>
+            <p>Model weights, datasets, design assets and experiment outputs bounce between NAS, workstations, chat tools and cloud drives, making control and provenance hard.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 02 · SOLUTION ================= -->
+    <section class="section section--alt" id="solution">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>02</b><span>Solution overview</span></div>
+          <h2 class="section-title">One private network across office, cloud and local AI</h2>
+          <p class="lead">Snet builds a team private network on WireGuard, placing distributed people, devices and services inside one controlled access boundary while keeping on-demand public connectivity.</p>
+        </div>
+
+        <div class="sol-layers">
+          <div class="sol-layer">
+            <div class="sol-layer__head"><b>01</b><span>ACCESS</span></div>
+            <h3>Access: bring team resources in</h3>
+            <ul>
+              <li>Dev machines, test rigs, NAS and GPU workstations on the office LAN</li>
+              <li>Laptops and phones of remote, distributed and travelling members</li>
+              <li>Cloud servers, cloud GPU instances and CI jump hosts</li>
+              <li>OpenWrt, WankeCloud, Docker and NAS gateways</li>
+            </ul>
+          </div>
+
+          <div class="sol-layer">
+            <div class="sol-layer__head"><b>02</b><span>PRIVATE MESH</span></div>
+            <h3>Private mesh: direct first, relay on demand</h3>
+            <ul>
+              <li>End-to-end encrypted WireGuard tunnels</li>
+              <li>P2P direct via LAN, IPv6 and NAT hole-punching first</li>
+              <li>On-demand fallback to Relay v2 when direct paths fail</li>
+              <li>Subnet routes, LAN NAT gateway and .snet device names</li>
+            </ul>
+          </div>
+
+          <div class="sol-layer">
+            <div class="sol-layer__head"><b>03</b><span>CONTROL &amp; INGRESS</span></div>
+            <h3>Control and ingress: own data and entry points</h3>
+            <ul>
+              <li>Official default coordination server or self-hosted Cell</li>
+              <li>snetserv, relay, snet-edge and TURN in one Cell</li>
+              <li>Domain-based 80/443 public ingress with automatic HTTPS</li>
+              <li>Creation policy, join approval, member removal and invite reset</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="grid grid--4">
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5v6a4 4 0 0 0 4 4h12"/><path d="m16 11 4 4-4 4"/><circle cx="4" cy="5" r="1.5" fill="currentColor" stroke="none"/><rect x="17" y="4" width="4" height="4" rx="1"/></svg></span>
+              <span class="card__idx">01</span>
+            </div>
+            <h3>Subnet routes &amp; gateway</h3>
+            <p>Delegate a private office or lab subnet to a gateway on the network so remote members can reach the whole LAN without installing a client on every device.</p>
+            <ul class="sol-list">
+              <li>Delegate private subnets such as 192.168.1.0/24</li>
+              <li>Supports CGNAT 100.64.0.0/10 and a single public IP (/32) egress</li>
+              <li>Reach members as device-name.subdomain.snet</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01M12 7h5M12 17h5"/></svg></span>
+              <span class="card__idx">02</span>
+            </div>
+            <h3>Self-hosted coordination server (Cell)</h3>
+            <p>When coordination, relay, ingress and keys must stay in-house, deploy a Cell on your own Linux host; one script handles directories, keys, images, certificates and startup.</p>
+            <ul class="sol-list">
+              <li>snetserv: coordination API, device and network registry, embedded Hub</li>
+              <li>relay: stateless Relay v2 fallback</li>
+              <li>snet-edge: 80/443 ingress and automatic HTTPS</li>
+              <li>TURN: fallback for screen sharing when direct paths fail</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.5 4 5.7 4 9s-1.4 6.5-4 9c-2.6-2.5-4-5.7-4-9s1.4-6.5 4-9Z"/></svg></span>
+              <span class="card__idx">03</span>
+            </div>
+            <h3>On-demand public ingress</h3>
+            <p>Expose only the service that needs an external demo or partner access; dev ports, model services and internal devices stay private.</p>
+            <ul class="sol-list">
+              <li>Only the network creator manages public access</li>
+              <li>Relay HUB must be enabled; the target device must approve before a mapping applies</li>
+              <li>Automatic certificate issuance and HTTPS</li>
+              <li>Remove the domain mapping whenever it is no longer needed</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 15h8m0 0-2.5-2.5M16 15l-2.5 2.5"/></svg></span>
+              <span class="card__idx">04</span>
+            </div>
+            <h3>Collaboration &amp; visibility</h3>
+            <p>Run connectivity tests, file transfer and mobile screen confirmation inside the same private network, without jumping between tools.</p>
+            <ul class="sol-list">
+              <li>One-click RTT and loss tests without relying on ICMP</li>
+              <li>Files go directly through WireGuard with explicit accept and SHA-256 verification</li>
+              <li>Android shares its screen; Web, macOS and Windows watch</li>
+              <li>Member path, public address and NAT type stay visible</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 03 · AI WORKFLOWS ================= -->
+    <section class="section" id="ai">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>03</b><span>AI-era enablement</span></div>
+          <h2 class="section-title">Keep AI services inside the private network and available to the team</h2>
+          <p class="lead">An AI team's core assets are models, data, compute and dev environments. Snet does not force them onto the public internet; it brings team members safely into the same private network.</p>
+        </div>
+
+        <div class="sol-workflows">
+          <article class="sol-workflow">
+            <div class="sol-workflow__top">
+              <span class="sol-workflow__num">01</span>
+              <span class="sol-workflow__tag">LOCAL AI</span>
+            </div>
+            <h3>Private remote access to local AI workstations</h3>
+            <p>When a GPU workstation in the office or lab runs Ollama, Open WebUI, ComfyUI, Jupyter or an internal API, members can reach it without being on site — and without mapping ports to the public internet.</p>
+            <div class="sol-workflow__stack">
+              <span>Ollama</span>
+              <span>Open WebUI</span>
+              <span>ComfyUI</span>
+              <span>Jupyter</span>
+            </div>
+            <div class="sol-workflow__grid">
+              <div>
+                <b>How</b>
+                <p>Join the GPU workstation to the team network and let members reach the relevant ports on its private address; configure ingress only for services that truly need it.</p>
+              </div>
+              <div>
+                <b>Outcome</b>
+                <p>Models, datasets and experiment environments stay inside the network while remote and travelling members get an office-like experience.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="sol-workflow">
+            <div class="sol-workflow__top">
+              <span class="sol-workflow__num">02</span>
+              <span class="sol-workflow__tag">HYBRID DEV</span>
+            </div>
+            <h3>Unify local and cloud development environments</h3>
+            <p>Dev machines, cloud GPUs, test hosts, jump boxes and CI helpers often sit on different networks. Put them on one private network and SSH, web consoles and internal ports share a single entry point.</p>
+            <div class="sol-workflow__stack">
+              <span>WireGuard</span>
+              <span>Subnet routes</span>
+              <span>.snet</span>
+              <span>Connectivity test</span>
+            </div>
+            <div class="sol-workflow__grid">
+              <div>
+                <b>How</b>
+                <p>Members install the client; delegate LAN subnets through a gateway, join cloud and local hosts as nodes, and reach them by .snet name or virtual IP.</p>
+              </div>
+              <div>
+                <b>Outcome</b>
+                <p>Less environment switching and ad-hoc access setup; new members join by invite and reach the environments they need under the network's permissions.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="sol-workflow">
+            <div class="sol-workflow__top">
+              <span class="sol-workflow__num">03</span>
+              <span class="sol-workflow__tag">DATA &amp; ASSETS</span>
+            </div>
+            <h3>Collaborate on models, datasets and project assets</h3>
+            <p>Model weights, datasets, design assets and experiment outputs move between NAS, workstations and member devices. Snet makes them reachable inside the network instead of uploading to third-party drives first.</p>
+            <div class="sol-workflow__stack">
+              <span>NAS</span>
+              <span>Samba / NFS</span>
+              <span>File transfer</span>
+              <span>SHA-256</span>
+            </div>
+            <div class="sol-workflow__grid">
+              <div>
+                <b>How</b>
+                <p>Join the NAS to the team network so members can use shared services via private addresses; send temporary files directly between online members over the WireGuard tunnel.</p>
+              </div>
+              <div>
+                <b>Outcome</b>
+                <p>Less detouring and re-uploading; receivers explicitly accept with SHA-256 verification. For large or long-running transfers, NAS or shared services remain the better fit.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="sol-workflow">
+            <div class="sol-workflow__top">
+              <span class="sol-workflow__num">04</span>
+              <span class="sol-workflow__tag">DEMO &amp; REVIEW</span>
+            </div>
+            <h3>External demos and collaborative reviews</h3>
+            <p>When demoing an internal AI tool to a customer or partner, expose only the web service being shown — not the whole office network or dev environment.</p>
+            <div class="sol-workflow__stack">
+              <span>snet-edge</span>
+              <span>HTTPS</span>
+              <span>Screen share</span>
+            </div>
+            <div class="sol-workflow__grid">
+              <div>
+                <b>How</b>
+                <p>Configure one domain mapping on Relay HUB; once the target device approves, snet-edge enables HTTPS automatically. For mobile field demos, use Android screen sharing.</p>
+              </div>
+              <div>
+                <b>Outcome</b>
+                <p>The public surface shrinks to one service and the mapping can be removed after the demo; other model services, datasets and internal systems stay private.</p>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <div class="sol-principles">
+          <div class="sol-principle">
+            <span class="sol-principle__mark">01</span>
+            <div>
+              <b>Private by default</b>
+              <span>Model services, datasets and dev environments are reachable only inside the network by default.</span>
+            </div>
+          </div>
+          <div class="sol-principle">
+            <span class="sol-principle__mark">02</span>
+            <div>
+              <b>Publish on demand</b>
+              <span>Configure domain mapping and HTTPS only for services that explicitly need external access.</span>
+            </div>
+          </div>
+          <div class="sol-principle">
+            <span class="sol-principle__mark">03</span>
+            <div>
+              <b>Visible paths</b>
+              <span>Inspect connection path, public address and NAT type, and verify connectivity with in-tunnel probes.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 04 · ROLLOUT ================= -->
+    <section class="section section--alt" id="rollout">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>04</b><span>Rollout path</span></div>
+          <h2 class="section-title">Four steps from the first device to a team network</h2>
+          <p class="lead">Validate quickly with the default coordination server or deploy a self-hosted Cell directly; then connect the office LAN and AI resources, and finally add public ingress and governance as needed.</p>
+        </div>
+
+        <div class="sol-rollout">
+          <ol class="sol-steps">
+            <li>
+              <h3>Install clients</h3>
+              <p>Install macOS, Windows, Android or Linux / NAS / Docker clients as appropriate; iPhone, iPad and standard WireGuard devices import the generated config. Android is single-network today, while desktop supports multiple networks in parallel.</p>
+            </li>
+            <li>
+              <h3>Create the team network</h3>
+              <p>Start on the official default coordination server or deploy a self-hosted Cell. Members join by invite link or QR code, with join approval available when needed and a creation policy set as appropriate.</p>
+            </li>
+            <li>
+              <h3>Connect office LAN and AI resources</h3>
+              <p>Pick an always-on device as the LAN gateway — a client or an OpenWrt / WankeCloud / Docker gateway — then delegate the office subnet to reach NAS, test rigs, printers and GPU workstations.</p>
+            </li>
+            <li>
+              <h3>Publish on demand and govern</h3>
+              <p>Expose only necessary services through snet-edge; remove members promptly when someone leaves or a device is lost, resetting the invite link if needed; for self-hosted Cells, back up the database with the server stopped and monitor certificate renewals.</p>
+            </li>
+          </ol>
+
+          <aside class="sol-checklist">
+            <div class="sol-checklist__tag">READINESS CHECKLIST</div>
+            <h3>Check before going live</h3>
+            <ul class="check-list">
+              <li>Server: Linux + Docker Compose v2 + public IPv4, wireguard module enabled, domain A record pointing to the host</li>
+              <li>Ports: allow 80/443, 8090/tcp, 8091/udp, 8092/udp, 51821/udp and TURN ports; never expose 8094/tcp or 8096/tcp</li>
+              <li>Capacity: 2 vCPU / 1.6GB can run a complete Cell including TURN in practice; monitor relay and TURN usage and scale as needed</li>
+              <li>TLS: default path /etc/letsencrypt/live/&lt;domain&gt;/; after renewal restart in the order server → edge → turn</li>
+              <li>Backup: stop the server before copying /opt/stacks/&lt;name&gt;/data/snet.db to avoid a hot copy</li>
+              <li>Governance: creation policy can be open / code / disabled; include member removal and invite reset in offboarding</li>
+            </ul>
+            <a class="btn btn--secondary" href="/en/help.html#selfhost">View self-hosting steps</a>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 05 · TEAMS ================= -->
+    <section class="section" id="teams">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>05</b><span>Who it fits</span></div>
+          <h2 class="section-title">Designed for these ways of working</h2>
+          <p class="lead">Not defined by headcount, but by how AI-era teams collaborate and where their data boundaries sit.</p>
+        </div>
+
+        <div class="grid grid--4">
+          <article class="card sol-team">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/><circle cx="12" cy="12" r="2"/></svg></span>
+              <span class="card__idx">01</span>
+            </div>
+            <span class="scenario__tag">AI R&amp;D</span>
+            <h3>AI R&amp;D teams</h3>
+            <p>Local GPUs, cloud GPUs, model serving and evaluation environments sit in different places; R&amp;D members need one network they can enter at any time.</p>
+            <div class="sol-team__tags">
+              <span>Local GPU</span>
+              <span>Cloud GPU</span>
+              <span>Model serving</span>
+            </div>
+          </article>
+
+          <article class="card sol-team">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M7.4 11 16.6 7M7.4 13l9.2 4"/></svg></span>
+              <span class="card__idx">02</span>
+            </div>
+            <span class="scenario__tag">DISTRIBUTED ENG</span>
+            <h3>Distributed engineering teams</h3>
+            <p>Members across cities need unified access to internal Git, CI, test environments and docs while keeping projects isolated.</p>
+            <div class="sol-team__tags">
+              <span>Multi-network</span>
+              <span>Internal Git</span>
+              <span>CI / Test</span>
+            </div>
+          </article>
+
+          <article class="card sol-team">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></svg></span>
+              <span class="card__idx">03</span>
+            </div>
+            <span class="scenario__tag">DATA &amp; CONTENT</span>
+            <h3>Data &amp; content teams</h3>
+            <p>Asset libraries, render nodes, NAS and review demos need to collaborate inside a controlled network with less file detouring and public exposure.</p>
+            <div class="sol-team__tags">
+              <span>NAS</span>
+              <span>Render nodes</span>
+              <span>Review</span>
+            </div>
+          </article>
+
+          <article class="card sol-team">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 2.8 8 7 10 4.2-2 7-5.5 7-10V6z"/><path d="m9.5 12 1.8 1.8 3.4-3.6"/></svg></span>
+              <span class="card__idx">04</span>
+            </div>
+            <span class="scenario__tag">PRIVATE AI</span>
+            <h3>High data-boundary teams</h3>
+            <p>Model weights, industry data and dev environments should not go public; they need private access that can be self-hosted, governed and revoked at any time.</p>
+            <div class="sol-team__tags">
+              <span>Self-hosted Cell</span>
+              <span>Private AI</span>
+              <span>Governance</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 06 · COMPARE ================= -->
+    <section class="section section--alt" id="compare">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>06</b><span>Comparison</span></div>
+          <h2 class="section-title">How different approaches fit AI team collaboration</h2>
+          <p class="lead">Teams have different boundaries and operational preferences. The table compares common approaches by key requirement and makes Snet's fit explicit.</p>
+        </div>
+
+        <div class="sol-table-wrap">
+          <table class="sol-table">
+            <thead>
+              <tr>
+                <th scope="col">Key need</th>
+                <th scope="col">General VPN / leased line</th>
+                <th scope="col">Commercial SaaS mesh</th>
+                <th scope="col">Snet</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Access &amp; operations</th>
+                <td>Requires gateway, routing and client configuration; cross-site expansion can be costly.</td>
+                <td>Fast to start and low-maintenance, but the control plane and identity live with a third party.</td>
+                <td>Join clients to form the network; self-host a Cell to keep coordination, relay and ingress in your hands.</td>
+              </tr>
+              <tr>
+                <th scope="row">Reach</th>
+                <td>Fits fixed office networks or controlled leased-line scenarios.</td>
+                <td>Mainly device-to-device connectivity; LAN and public ingress often require additional services.</td>
+                <td>Device mesh + subnet routes + .snet names + optional snet-edge public ingress.</td>
+              </tr>
+              <tr>
+                <th scope="row">Local AI &amp; data</th>
+                <td>Can reach the LAN, but remote setup and configuration are demanding.</td>
+                <td>Services can stay private, but traffic still depends on a third-party control plane.</td>
+                <td>Local AI services are private by default; open ingress only for one service when needed.</td>
+              </tr>
+              <tr>
+                <th scope="row">External demos</th>
+                <td>Usually requires an additional DMZ, reverse proxy or port forwarding.</td>
+                <td>Depends on the platform's ingress and domain capabilities.</td>
+                <td>Map a single service by domain, get automatic HTTPS, and remove it when the demo ends.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="sol-boundaries">
+          <h3 class="sol-boundaries__head">Capability boundaries, stated upfront</h3>
+          <div class="sol-boundary-grid">
+            <div class="sol-boundary">
+              <h3>Routing boundary</h3>
+              <p>No 0.0.0.0/0 global default exit; supports delegated private subnets and a single public IP (/32) egress.</p>
+            </div>
+            <div class="sol-boundary">
+              <h3>Platform boundary</h3>
+              <p>No native iOS / iPadOS app; import configs into a standard WireGuard client. Android is single-network today; desktop supports multiple networks in parallel.</p>
+            </div>
+            <div class="sol-boundary">
+              <h3>Collaboration boundary</h3>
+              <p>File transfer supports up to 64 files per offer and about a 120-second accept timeout; no resume, cross-network sends or broadcast. Screen sharing is Android-only as the source and watched on Web / macOS / Windows, video only, with no audio, recording or remote control; one stream per network and up to 4 viewers.</p>
+            </div>
+            <div class="sol-boundary">
+              <h3>Ingress boundary</h3>
+              <p>Only the creator can manage public access, Relay HUB must be enabled and the target device must approve. A complete Cell's snet-edge needs exclusive 80/443; not listening with zero mappings is expected.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 07 · FAQ ================= -->
+    <section class="section" id="faq">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>07</b><span>Team FAQ</span></div>
+          <h2 class="section-title">Common questions from AI teams</h2>
+          <p class="lead">Common questions about self-hosting, LAN access, local AI sharing, data movement, temporary demos and governance.</p>
+        </div>
+
+        <div class="sol-faq-list">
+          <details class="sol-faq" open>
+            <summary>Does a team have to self-host the coordination server?</summary>
+            <p>No. Start quickly on the official default coordination server; move to a self-hosted Cell when coordination data, keys, Relay v2, public ingress and TURN all need to live on your own server. Clients can switch to https://your-domain:8090 at any time.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>Can we reach the office NAS, dev machines and local AI without a public IP?</summary>
+            <p>Yes. Clients work behind NAT. Put an always-on gateway device (Linux / Docker / NAS / OpenWrt / WankeCloud) on the office LAN, join it to the team network, and delegate the office private subnet. Connections prefer LAN / IPv6 / NAT hole-punching and fall back to Relay v2 on demand.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>How do we keep local AI services private to the team?</summary>
+            <p>Bind the AI service to the LAN or localhost only and avoid router port forwarding. Once the GPU workstation joins the team private network, members reach the ports via virtual IP or .snet names. For an external demo, map only the single web service through snet-edge and remove the mapping afterwards.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>How should model weights, datasets and project files move between members?</summary>
+            <p>Keep persistent shared assets on NAS and let members reach Samba / NFS / Web / SSH services over private addresses. For temporary files, use File Transfer: direct over the WireGuard tunnel between online members, explicit accept and SHA-256 verification; up to 64 files per offer, about a 120-second accept timeout, no resume, cross-network sends or broadcast. Prefer NAS for large or long-running transfers.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>How can we demo an internal AI product to a customer temporarily?</summary>
+            <p>Enable Relay HUB, add a public-access domain mapping for the single service being shown with protocol and port, and after the target device approves, Snet issues a certificate and enables HTTPS automatically. Remove the mapping when the demo ends. For mobile field demos, use Android screen sharing, watched on Web / macOS / Windows; it is video-only today.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>What should we do when a member leaves or a device is lost?</summary>
+            <p>The creator removes the member from the member actions and, if needed, resets the invite link so old links stop working immediately; existing members are unaffected. For self-hosted Cells, also rotate relevant secrets per the server docs and back up the database periodically with the server stopped.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>What host, domain and ports does self-hosting require?</summary>
+            <p>Prepare a Linux host with a public IPv4, Docker Compose v2, the wireguard kernel module enabled, and a domain A record pointing to the host; a complete Cell needs 80/443 free. In practice 2 vCPU / 1.6GB can run a complete Cell including TURN, but monitor relay and TURN usage and scale as needed. Never expose 8094/tcp or 8096/tcp publicly.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>What are Snet's important capability boundaries?</summary>
+            <p>No 0.0.0.0/0 global exit; no native iOS app (use a standard WireGuard client config); Android is single-network; file transfer and screen sharing have count and concurrency limits; screen sharing has no audio, recording or remote control. Public access requires the target device to be online and approve the mapping, and snet-edge in a complete self-hosted Cell needs exclusive 80/443.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 08 · CTA ================= -->
+    <section class="sol-cta" id="start">
+      <div class="container">
+        <div class="sol-cta__inner">
+          <div class="section-tag"><b>08</b><span>Get started</span></div>
+          <h2>Put the office, cloud and local AI on one private team network</h2>
+          <p>Download the client to create the team network first; when data, coordination and ingress need to be fully in-house, deploy your own Cell with one script.</p>
+          <div class="sol-cta__actions">
+            <a class="btn btn--primary" href="/en/index.html#download">Download client</a>
+            <a class="btn btn--secondary" href="/en/help.html#selfhost">Deploy team coordination server</a>
+            <a class="btn btn--secondary" href="/en/help.html">Read the full guide</a>
+            <a class="btn btn--secondary" href="/en/faq.html">FAQ</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <div class="container site-foot__grid">
+      <div class="site-foot__brand">
+        <a class="brand" href="/en/index.html" aria-label="Snet">
+          <img class="brand__mark" src="/assets/snet-logo.svg" alt="" width="32" height="32" />
+          <span>Snet</span>
+        </a>
+        <p>Bring your computers, NAS, phones and intranet services into one private network.</p>
+      </div>
+      <nav class="site-foot__col" aria-label="Product">
+        <h4>Product</h4>
+        <a href="/en/index.html#capabilities">Capabilities</a>
+        <a href="/en/index.html#scenarios">Use cases</a>
+        <a href="/en/solutions/ai-team.html" aria-current="page">For AI teams</a>
+        <a href="/en/index.html#download">Download &amp; deploy</a>
+        <a href="/en/help.html">Guide &amp; docs</a>
+      </nav>
+      <nav class="site-foot__col" aria-label="Resources">
+        <h4>Resources</h4>
+        <a href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/S-shidi/Snet/tree/master/docs" target="_blank" rel="noopener">Docs repository</a>
+        <a href="/en/faq.html">FAQ</a>
+        <a href="/en/help.html#install">User guide</a>
+        <a href="/en/help.html#troubleshoot">Troubleshooting</a>
+      </nav>
+      <nav class="site-foot__col" aria-label="Security">
+        <h4>Security &amp; license</h4>
+        <a href="https://github.com/S-shidi/Snet/blob/master/SECURITY.md" target="_blank" rel="noopener">Security</a>
+        <a href="https://github.com/S-shidi/Snet/blob/master/LICENSE" target="_blank" rel="noopener">License (BSD-3)</a>
+        <a href="https://dl.snet.ink/stable/SHA256SUMS" target="_blank" rel="noopener">SHA256SUMS</a>
+      </nav>
+    </div>
+    <div class="container site-foot__bottom">
+      <span>© 2026 Snet</span>
+      <span>Client BSD-3-Clause</span>
+      <a class="icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">浙ICP备2026115736号-1</a>
+    </div>
+  </footer>
+</body>
+</html>

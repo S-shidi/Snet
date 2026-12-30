@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Snet AI 团队协作方案 · 私有网络、本地 AI 与研发协作</title>
+  <meta name="description" content="面向 AI 团队与高效团队的 Snet 私有协作网方案：把办公室、云端研发环境、NAS、GPU 与本地 AI 服务接入同一张 WireGuard 私有网，支持 P2P 直连、按需中继、自建协调服务端与按需公网发布。" />
+  <meta name="theme-color" content="#08090c" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Snet AI 团队协作方案 · 私有网络、本地 AI 与研发协作" />
+  <meta property="og:description" content="把办公室、云端研发环境、NAS、GPU 与本地 AI 服务接入同一张 WireGuard 私有网；P2P 直连优先、按需中继，可自建协调服务端并按需发布公网入口。" />
+  <meta property="og:url" content="https://snet.ink/solutions/ai-team.html" />
+  <meta property="og:image" content="https://snet.ink/assets/web-console.png" />
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+  <link rel="canonical" href="https://snet.ink/solutions/ai-team.html" />
+  <link rel="alternate" hreflang="zh-CN" href="https://snet.ink/solutions/ai-team.html" />
+  <link rel="alternate" hreflang="en" href="https://snet.ink/en/solutions/ai-team.html" />
+  <link rel="alternate" hreflang="x-default" href="https://snet.ink/solutions/ai-team.html" />
+  <link rel="stylesheet" href="/tokens.css" />
+  <link rel="stylesheet" href="/kit.css" />
+  <link rel="stylesheet" href="/solutions.css" />
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "@id": "https://snet.ink/solutions/ai-team.html#webpage",
+      "url": "https://snet.ink/solutions/ai-team.html",
+      "name": "Snet AI 团队协作方案 · 私有网络、本地 AI 与研发协作",
+      "description": "面向 AI 团队与高效团队的 Snet 私有协作网方案：把办公室、云端研发环境、NAS、GPU 与本地 AI 服务接入同一张 WireGuard 私有网，支持 P2P 直连、按需中继、自建协调服务端与按需公网发布。",
+      "inLanguage": "zh-CN",
+      "dateModified": "2026-12-30",
+      "isPartOf": {
+        "@id": "https://snet.ink/#website"
+      },
+      "about": {
+        "@id": "https://snet.ink/#software"
+      },
+      "breadcrumb": {
+        "@id": "https://snet.ink/solutions/ai-team.html#breadcrumb"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://snet.ink/solutions/ai-team.html#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "首页",
+          "item": "https://snet.ink/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "AI 团队协作方案",
+          "item": "https://snet.ink/solutions/ai-team.html"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://snet.ink/solutions/ai-team.html#faq",
+      "url": "https://snet.ink/solutions/ai-team.html#faq",
+      "inLanguage": "zh-CN",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "团队一定要自建协调服务端吗？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "不是必须。可以先用官方默认协调服务器快速建立团队网络；当需要把协调数据、密钥、Relay v2、公网入口与 TURN 全部放在自己的服务器上时，再部署自建 Cell。客户端可以随时切换到 https://你的域名:8090。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "办公室没有公网 IP，能访问 NAS、开发机和本地 AI 吗？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "可以。普通客户端可以在 NAT 后使用；在办公室放一台常开的网关设备（Linux / Docker / NAS / OpenWrt / 玩客云）加入团队网络，再委派办公室私网网段即可。连接优先尝试 LAN / IPv6 / NAT 打洞直连，失败时按需回退 Relay v2。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "如何让本地 AI 服务只给团队成员使用？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "让 AI 服务只监听内网或本机地址，不要做路由器端口映射；GPU 工作站加入团队私有网后，成员通过虚拟 IP 或 .snet 域名访问对应端口。确需对外演示时，只对单个 Web 服务配置 snet-edge 域名映射，并在演示后移除。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "模型权重、数据集和项目资料怎么传？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "常驻共享优先放 NAS，团队成员加入网络后通过私有地址访问 Samba / NFS / Web / SSH 等服务。临时文件可使用文件互传：在线成员间经 WireGuard 隧道直传，接收方显式接受并校验 SHA-256；单次最多 64 个文件、等待接受约 120 秒，不支持断点续传、跨网络发送或群发，大文件与长时间传输建议走 NAS。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "给客户临时演示内部 AI 产品怎么做？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "启用中继 HUB 后，为要演示的单个服务添加公网访问域名映射并选择协议与端口，目标设备允许后会自动申请证书并启用 HTTPS；演示结束移除映射即可。现场移动端演示可使用 Android 屏幕共享，Web / macOS / Windows 观看，目前只传画面。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "成员离职或设备遗失怎么处理？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "创建者在成员操作中移除对应成员，必要时重置邀请链接，让旧链接立即失效；已加入的其他成员不受影响。自建 Cell 时，还应按服务端文档轮换相关密钥，并定期在停服状态下备份数据库。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "自建服务端需要什么主机、域名和端口？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "准备带公网 IPv4 的 Linux 主机、Docker Compose v2、已启用的 wireguard 内核模块，以及 A 记录指向该主机的域名；完整 Cell 需要空闲的 80/443。实践中 2 vCPU / 1.6GB 可运行完整 Cell（含 TURN），实际容量需按中继与 TURN 用量监控扩容。不要将 8094/tcp 与 8096/tcp 暴露到公网。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Snet 有哪些需要提前了解的能力边界？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "不支持 0.0.0.0/0 全局出口；没有原生 iOS App，需用标准 WireGuard 客户端导入配置；Android 为单网络模式；文件互传与屏幕共享有数量和并发限制；屏幕共享不含音频、录制或远程控制。公网访问要求目标设备在线并允许映射，完整自建 Cell 的 snet-edge 需要独占 80/443。"
+          }
+        }
+      ]
+    }
+  ]
+}
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main" data-zh="跳到主要内容" data-en="Skip to content">跳到主要内容</a>
+
+  <header class="site-head">
+    <div class="container">
+      <a class="brand" href="/index.html" aria-label="Snet">
+        <img class="brand__mark" src="/assets/snet-logo.svg" alt="" width="42" height="42" />
+        <span>Snet</span>
+        <small>AI Teams</small>
+      </a>
+
+      <nav class="nav" aria-label="Main">
+        <a href="/index.html#capabilities" data-zh="能力" data-en="Capabilities">能力</a>
+        <a href="/index.html#scenarios" data-zh="场景" data-en="Use cases">场景</a>
+        <a href="/index.html#download" data-zh="下载与部署" data-en="Download &amp; deploy">下载与部署</a>
+        <a href="/help.html" data-zh="帮助与文档" data-en="Guide &amp; docs">帮助与文档</a>
+      </nav>
+
+      <div class="head-actions">
+        <div class="lang-switch" role="group" aria-label="Language">
+          <a href="/solutions/ai-team.html" hreflang="zh-CN" lang="zh-CN" aria-current="true">中</a>
+          <a href="/en/solutions/ai-team.html" hreflang="en" lang="en">EN</a>
+        </div>
+        <a class="btn btn--ghost" href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener" aria-label="GitHub">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.72.5.1.68-.22.68-.49l-.01-1.9c-2.78.62-3.37-1.2-3.37-1.2-.46-1.18-1.12-1.5-1.12-1.5-.91-.64.07-.63.07-.63 1.01.07 1.54 1.06 1.54 1.06.9 1.57 2.36 1.12 2.94.86.09-.66.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.05 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.7 0 0 .84-.28 2.75 1.05a9.4 9.4 0 0 1 5 0c1.91-1.33 2.75-1.05 2.75-1.05.55 1.4.2 2.44.1 2.7.64.72 1.03 1.63 1.03 2.75 0 3.92-2.34 4.79-4.57 5.04.36.32.68.94.68 1.9l-.01 2.82c0 .27.18.6.69.49A10.02 10.02 0 0 0 22 12.25C22 6.58 17.52 2 12 2Z"/></svg>
+        </a>
+        <a class="btn btn--primary" href="/index.html#download">
+          <span data-zh="下载客户端" data-en="Download">下载客户端</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ================= HERO ================= -->
+    <section class="sol-hero" id="top">
+      <div class="container">
+        <div class="sol-hero__grid">
+          <div class="sol-hero__copy">
+            <div class="hero-kicker">
+              <b>SOLUTIONS · AI TEAMS</b>
+              <span data-zh="AI 时代 · 私有协作 · 数据自持" data-en="AI era · Private collaboration · Data ownership">AI 时代 · 私有协作 · 数据自持</span>
+            </div>
+            <h1>
+              <span data-zh="AI 时代的高效团队，" data-en="High-performance teams in the AI era">AI 时代的高效团队，</span><br />
+              <span class="grad" data-zh="需要一张自己的私有协作网" data-en="need their own private collaboration network">需要一张自己的私有协作网</span>
+            </h1>
+            <p class="hero__sub" data-zh="把办公室、云端研发环境、本地 AI 工作站与数据服务接入同一张 WireGuard 私有网；P2P 直连优先、按需中继，协调服务与公网入口都由团队掌控。" data-en="Bring the office, cloud dev environments, local AI workstations and data services onto one WireGuard private network. P2P direct first with on-demand relay; coordination and public ingress stay under the team's control.">把办公室、云端研发环境、本地 AI 工作站与数据服务接入同一张 WireGuard 私有网；P2P 直连优先、按需中继，协调服务与公网入口都由团队掌控。</p>
+            <div class="hero__cta">
+              <a class="btn btn--primary" href="/index.html#download">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 20h16"/></svg>
+                <span data-zh="下载客户端" data-en="Download client">下载客户端</span>
+              </a>
+              <a class="btn btn--secondary" href="/help.html#selfhost">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg>
+                <span data-zh="部署团队协调服务端" data-en="Deploy team coordination server">部署团队协调服务端</span>
+              </a>
+            </div>
+            <ul class="hero__meta">
+              <li data-zh="AI 团队" data-en="AI teams">AI 团队</li>
+              <li data-zh="本地 AI / GPU" data-en="Local AI / GPU">本地 AI / GPU</li>
+              <li data-zh="分布式研发" data-en="Distributed R&amp;D">分布式研发</li>
+              <li data-zh="自建 Cell" data-en="Self-hosted Cell">自建 Cell</li>
+              <li data-zh="按需公网入口" data-en="On-demand ingress">按需公网入口</li>
+            </ul>
+          </div>
+
+          <div class="sol-topology" role="img" aria-label="Snet private collaboration network topology for AI teams">
+            <div class="sol-topo__bar">
+              <span class="sol-topo__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <b>TEAM PRIVATE MESH</b>
+              <code>10.42.0.0/16</code>
+            </div>
+            <div class="sol-topo__sites">
+              <div class="sol-topo__site">
+                <small>OFFICE / LAN</small>
+                <b data-zh="办公室与机房" data-en="Office &amp; lab">办公室与机房</b>
+                <span data-zh="开发机 · NAS · GPU · 测试机" data-en="Dev hosts · NAS · GPU · test rigs">开发机 · NAS · GPU · 测试机</span>
+              </div>
+              <div class="sol-topo__site">
+                <small>REMOTE</small>
+                <b data-zh="异地与居家成员" data-en="Remote members">异地与居家成员</b>
+                <span data-zh="笔记本 · 手机 · 出差设备" data-en="Laptops · phones · travel devices">笔记本 · 手机 · 出差设备</span>
+              </div>
+              <div class="sol-topo__site">
+                <small>CLOUD</small>
+                <b data-zh="云端研发环境" data-en="Cloud dev env">云端研发环境</b>
+                <span data-zh="云 GPU · 测试机 · 跳板机" data-en="Cloud GPU · test hosts · jump box">云 GPU · 测试机 · 跳板机</span>
+              </div>
+            </div>
+            <div class="sol-topo__mesh">
+              <div>
+                <small>PRIVATE MESH</small>
+                <b data-zh="Snet 私有协作网" data-en="Snet private collaboration network">Snet 私有协作网</b>
+              </div>
+              <div class="sol-topo__pills">
+                <span data-zh="P2P 直连优先" data-en="P2P direct first">P2P 直连优先</span>
+                <span data-zh="Relay v2 按需回退" data-en="Relay v2 fallback">Relay v2 按需回退</span>
+                <span data-zh="可选自建 Cell" data-en="Optional self-hosted Cell">可选自建 Cell</span>
+              </div>
+            </div>
+            <div class="sol-topo__services">
+              <div class="sol-topo__service">
+                <small>LOCAL AI</small>
+                <b data-zh="模型 · WebUI · 训练" data-en="Models · WebUI · training">模型 · WebUI · 训练</b>
+              </div>
+              <div class="sol-topo__service">
+                <small>DATA</small>
+                <b data-zh="NAS · 数据集 · 项目资料" data-en="NAS · datasets · project files">NAS · 数据集 · 项目资料</b>
+              </div>
+              <div class="sol-topo__service">
+                <small>INGRESS</small>
+                <b data-zh="按需公网入口 + HTTPS" data-en="On-demand ingress + HTTPS">按需公网入口 + HTTPS</b>
+              </div>
+            </div>
+            <div class="sol-topo__foot">
+              <span><i class="sol-topo__dot"></i><span data-zh="私有访问" data-en="Private access">私有访问</span></span>
+              <span><i class="sol-topo__dot"></i><span data-zh="端到端 WireGuard 加密" data-en="End-to-end WireGuard encryption">端到端 WireGuard 加密</span></span>
+              <span><i class="sol-topo__dot sol-topo__dot--muted"></i><span data-zh="公网入口按需开放" data-en="Public ingress only on demand">公网入口按需开放</span></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-strip" aria-hidden="true">
+          <span><b>01</b> P2P-FIRST</span>
+          <span><b>02</b> RELAY V2</span>
+          <span><b>03</b> OPTIONAL CELL</span>
+          <span><b>04</b> EDGE INGRESS</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 01 · GAPS ================= -->
+    <section class="section" id="gaps">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>01</b><span data-zh="协作断点" data-en="Collaboration gaps">协作断点</span></div>
+          <h2 class="section-title" data-zh="AI 团队的速度，不该被网络边界拖慢" data-en="AI teams should not be slowed down by network boundaries">AI 团队的速度，不该被网络边界拖慢</h2>
+          <p class="lead" data-zh="模型、数据、算力与研发环境越来越分散，但团队的协作方式仍停留在办公室局域网或临时端口映射。" data-en="Models, data, compute and dev environments are increasingly distributed, yet collaboration still relies on the office LAN or ad-hoc port forwarding.">模型、数据、算力与研发环境越来越分散，但团队的协作方式仍停留在办公室局域网或临时端口映射。</p>
+        </div>
+
+        <div class="grid grid--4">
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M8 9h8M8 12h5"/></svg></span>
+              <span class="card__idx">01</span>
+            </div>
+            <h3 data-zh="内网资源只能到现场访问" data-en="Intranet resources only reachable on site">内网资源只能到现场访问</h3>
+            <p data-zh="办公室里的 GPU 工作站、NAS、测试机与内部系统没有公网入口，异地成员和出差同事只能等回到工位。" data-en="GPUs, NAS, test rigs and internal systems in the office have no public entry, leaving remote and travelling members blocked until they are back on site.">办公室里的 GPU 工作站、NAS、测试机与内部系统没有公网入口，异地成员和出差同事只能等回到工位。</p>
+          </article>
+
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M7.4 11 16.6 7M7.4 13l9.2 4"/></svg></span>
+              <span class="card__idx">02</span>
+            </div>
+            <h3 data-zh="本地与云端研发环境割裂" data-en="Local and cloud dev environments stay separate">本地与云端研发环境割裂</h3>
+            <p data-zh="本地开发机、云 GPU、测试环境和跳板机分散在不同网络，访问方式与账号配置各自为政，切换成本高。" data-en="Local machines, cloud GPUs, test environments and jump hosts sit on different networks with separate access setups, making switching costly.">本地开发机、云 GPU、测试环境和跳板机分散在不同网络，访问方式与账号配置各自为政，切换成本高。</p>
+          </article>
+
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9zM9 2v2M15 2v2M9 20v2M15 20v2M2 9h2M2 15h2M20 9h2M20 15h2"/></svg></span>
+              <span class="card__idx">03</span>
+            </div>
+            <h3 data-zh="本地 AI 服务难安全共享" data-en="Local AI services are hard to share securely">本地 AI 服务难安全共享</h3>
+            <p data-zh="Ollama、Open WebUI、ComfyUI、Jupyter 等本地服务默认只在本机或内网可见；用端口映射开放，又会直接扩大公网暴露面。" data-en="Ollama, Open WebUI, ComfyUI, Jupyter and other local services are only visible locally or on the LAN; exposing them via port forwarding widens the public attack surface.">Ollama、Open WebUI、ComfyUI、Jupyter 等本地服务默认只在本机或内网可见；用端口映射开放，又会直接扩大公网暴露面。</p>
+          </article>
+
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 13h8m0 0-2.5-2.5M16 13l-2.5 2.5"/></svg></span>
+              <span class="card__idx">04</span>
+            </div>
+            <h3 data-zh="项目资料与数据绕路流转" data-en="Project data takes detours">项目资料与数据绕路流转</h3>
+            <p data-zh="模型权重、数据集、设计素材与实验产物在 NAS、工作站、聊天工具和网盘之间反复倒手，来源与边界难以控制。" data-en="Model weights, datasets, design assets and experiment outputs bounce between NAS, workstations, chat tools and cloud drives, making control and provenance hard.">模型权重、数据集、设计素材与实验产物在 NAS、工作站、聊天工具和网盘之间反复倒手，来源与边界难以控制。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 02 · SOLUTION ================= -->
+    <section class="section section--alt" id="solution">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>02</b><span data-zh="方案总览" data-en="Solution overview">方案总览</span></div>
+          <h2 class="section-title" data-zh="一张私有网，串起办公室、云端与本地 AI" data-en="One private network across office, cloud and local AI">一张私有网，串起办公室、云端与本地 AI</h2>
+          <p class="lead" data-zh="Snet 基于 WireGuard 建立团队私有网，把分散的人、设备与服务放进同一套受控的访问边界，同时保留按需连接公网的能力。" data-en="Snet builds a team private network on WireGuard, placing distributed people, devices and services inside one controlled access boundary while keeping on-demand public connectivity.">Snet 基于 WireGuard 建立团队私有网，把分散的人、设备与服务放进同一套受控的访问边界，同时保留按需连接公网的能力。</p>
+        </div>
+
+        <div class="sol-layers">
+          <div class="sol-layer">
+            <div class="sol-layer__head"><b>01</b><span>ACCESS</span></div>
+            <h3 data-zh="接入层：把团队资源接进来" data-en="Access: bring team resources in">接入层：把团队资源接进来</h3>
+            <ul>
+              <li data-zh="办公网内的开发机、测试机、NAS 与 GPU 工作站" data-en="Dev machines, test rigs, NAS and GPU workstations on the office LAN">办公网内的开发机、测试机、NAS 与 GPU 工作站</li>
+              <li data-zh="居家、异地与出差成员的电脑和手机" data-en="Laptops and phones of remote, distributed and travelling members">居家、异地与出差成员的电脑和手机</li>
+              <li data-zh="云服务器、云 GPU 实例与 CI 跳板机" data-en="Cloud servers, cloud GPU instances and CI jump hosts">云服务器、云 GPU 实例与 CI 跳板机</li>
+              <li data-zh="OpenWrt、玩客云、Docker 与 NAS 网关" data-en="OpenWrt, WankeCloud, Docker and NAS gateways">OpenWrt、玩客云、Docker 与 NAS 网关</li>
+            </ul>
+          </div>
+
+          <div class="sol-layer">
+            <div class="sol-layer__head"><b>02</b><span>PRIVATE MESH</span></div>
+            <h3 data-zh="私有网层：直连优先，按需中继" data-en="Private mesh: direct first, relay on demand">私有网层：直连优先，按需中继</h3>
+            <ul>
+              <li data-zh="WireGuard 端到端加密隧道" data-en="End-to-end encrypted WireGuard tunnels">WireGuard 端到端加密隧道</li>
+              <li data-zh="LAN、IPv6 与 NAT 打洞优先 P2P 直连" data-en="P2P direct via LAN, IPv6 and NAT hole-punching first">LAN、IPv6 与 NAT 打洞优先 P2P 直连</li>
+              <li data-zh="直连失败时按需回退 Relay v2" data-en="On-demand fallback to Relay v2 when direct paths fail">直连失败时按需回退 Relay v2</li>
+              <li data-zh="子网路由、LAN NAT 网关与 .snet 节点域名" data-en="Subnet routes, LAN NAT gateway and .snet device names">子网路由、LAN NAT 网关与 .snet 节点域名</li>
+            </ul>
+          </div>
+
+          <div class="sol-layer">
+            <div class="sol-layer__head"><b>03</b><span>CONTROL &amp; INGRESS</span></div>
+            <h3 data-zh="控制与入口层：数据与入口自持" data-en="Control and ingress: own data and entry points">控制与入口层：数据与入口自持</h3>
+            <ul>
+              <li data-zh="官方默认协调服务器，或自建 Cell" data-en="Official default coordination server or self-hosted Cell">官方默认协调服务器，或自建 Cell</li>
+              <li data-zh="snetserv、relay、snet-edge 与 TURN 一体化" data-en="snetserv, relay, snet-edge and TURN in one Cell">snetserv、relay、snet-edge 与 TURN 一体化</li>
+              <li data-zh="按域名配置 80/443 公网入口与自动 HTTPS" data-en="Domain-based 80/443 public ingress with automatic HTTPS">按域名配置 80/443 公网入口与自动 HTTPS</li>
+              <li data-zh="创建策略、加入审批、成员移除与邀请链接重置" data-en="Creation policy, join approval, member removal and invite reset">创建策略、加入审批、成员移除与邀请链接重置</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="grid grid--4">
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5v6a4 4 0 0 0 4 4h12"/><path d="m16 11 4 4-4 4"/><circle cx="4" cy="5" r="1.5" fill="currentColor" stroke="none"/><rect x="17" y="4" width="4" height="4" rx="1"/></svg></span>
+              <span class="card__idx">01</span>
+            </div>
+            <h3 data-zh="子网路由与网关" data-en="Subnet routes &amp; gateway">子网路由与网关</h3>
+            <p data-zh="把办公室或机房的一段私网委派给网内网关，远程成员即可访问整段内网，不必逐台安装客户端。" data-en="Delegate a private office or lab subnet to a gateway on the network so remote members can reach the whole LAN without installing a client on every device.">把办公室或机房的一段私网委派给网内网关，远程成员即可访问整段内网，不必逐台安装客户端。</p>
+            <ul class="sol-list">
+              <li data-zh="委派 192.168.1.0/24 等私网网段" data-en="Delegate private subnets such as 192.168.1.0/24">委派 192.168.1.0/24 等私网网段</li>
+              <li data-zh="支持 CGNAT 100.64.0.0/10 与单个公网 IP（/32）出口" data-en="Supports CGNAT 100.64.0.0/10 and a single public IP (/32) egress">支持 CGNAT 100.64.0.0/10 与单个公网 IP（/32）出口</li>
+              <li data-zh="通过 设备名.子域.snet 访问成员" data-en="Reach members as device-name.subdomain.snet">通过 设备名.子域.snet 访问成员</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01M12 7h5M12 17h5"/></svg></span>
+              <span class="card__idx">02</span>
+            </div>
+            <h3 data-zh="自建协调服务端（Cell）" data-en="Self-hosted coordination server (Cell)">自建协调服务端（Cell）</h3>
+            <p data-zh="需要完整掌控协调、中继、入口与密钥时，在自有 Linux 主机上部署一套 Cell；一条脚本完成目录、密钥、镜像、证书与启动。" data-en="When coordination, relay, ingress and keys must stay in-house, deploy a Cell on your own Linux host; one script handles directories, keys, images, certificates and startup.">需要完整掌控协调、中继、入口与密钥时，在自有 Linux 主机上部署一套 Cell；一条脚本完成目录、密钥、镜像、证书与启动。</p>
+            <ul class="sol-list">
+              <li data-zh="snetserv：协调 API、设备与网络注册、内嵌 Hub" data-en="snetserv: coordination API, device and network registry, embedded Hub">snetserv：协调 API、设备与网络注册、内嵌 Hub</li>
+              <li data-zh="relay：无状态 Relay v2 中继" data-en="relay: stateless Relay v2 fallback">relay：无状态 Relay v2 中继</li>
+              <li data-zh="snet-edge：80/443 入口与自动 HTTPS" data-en="snet-edge: 80/443 ingress and automatic HTTPS">snet-edge：80/443 入口与自动 HTTPS</li>
+              <li data-zh="TURN：屏幕共享直连失败时的中继回退" data-en="TURN: fallback for screen sharing when direct paths fail">TURN：屏幕共享直连失败时的中继回退</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.5 4 5.7 4 9s-1.4 6.5-4 9c-2.6-2.5-4-5.7-4-9s1.4-6.5 4-9Z"/></svg></span>
+              <span class="card__idx">03</span>
+            </div>
+            <h3 data-zh="按需公网入口" data-en="On-demand public ingress">按需公网入口</h3>
+            <p data-zh="只把需要对外演示或合作方访问的服务暴露到公网，其他开发端口、模型服务与内网设备继续保持私有。" data-en="Expose only the service that needs an external demo or partner access; dev ports, model services and internal devices stay private.">只把需要对外演示或合作方访问的服务暴露到公网，其他开发端口、模型服务与内网设备继续保持私有。</p>
+            <ul class="sol-list">
+              <li data-zh="仅创建者可管理公网访问" data-en="Only the network creator manages public access">仅创建者可管理公网访问</li>
+              <li data-zh="需启用中继 HUB，目标设备允许后映射生效" data-en="Relay HUB must be enabled; the target device must approve before a mapping applies">需启用中继 HUB，目标设备允许后映射生效</li>
+              <li data-zh="自动申请证书并启用 HTTPS" data-en="Automatic certificate issuance and HTTPS">自动申请证书并启用 HTTPS</li>
+              <li data-zh="不需要时随时移除域名映射" data-en="Remove the domain mapping whenever it is no longer needed">不需要时随时移除域名映射</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 15h8m0 0-2.5-2.5M16 15l-2.5 2.5"/></svg></span>
+              <span class="card__idx">04</span>
+            </div>
+            <h3 data-zh="协作与可见性" data-en="Collaboration &amp; visibility">协作与可见性</h3>
+            <p data-zh="在同一个私有网里完成成员连通性测试、文件互传与移动端屏幕确认，排障与协作不必来回切换工具。" data-en="Run connectivity tests, file transfer and mobile screen confirmation inside the same private network, without jumping between tools.">在同一个私有网里完成成员连通性测试、文件互传与移动端屏幕确认，排障与协作不必来回切换工具。</p>
+            <ul class="sol-list">
+              <li data-zh="一键测试 RTT 与丢包，不依赖 ICMP" data-en="One-click RTT and loss tests without relying on ICMP">一键测试 RTT 与丢包，不依赖 ICMP</li>
+              <li data-zh="文件经 WireGuard 隧道直传，显式接受并校验 SHA-256" data-en="Files go directly through WireGuard with explicit accept and SHA-256 verification">文件经 WireGuard 隧道直传，显式接受并校验 SHA-256</li>
+              <li data-zh="Android 共享屏幕，Web / macOS / Windows 观看" data-en="Android shares its screen; Web, macOS and Windows watch">Android 共享屏幕，Web / macOS / Windows 观看</li>
+              <li data-zh="成员路径、公网地址与 NAT 类型可见" data-en="Member path, public address and NAT type stay visible">成员路径、公网地址与 NAT 类型可见</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 03 · AI WORKFLOWS ================= -->
+    <section class="section" id="ai">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>03</b><span data-zh="AI 时代赋能" data-en="AI-era enablement">AI 时代赋能</span></div>
+          <h2 class="section-title" data-zh="让 AI 服务留在内网，让团队随时可用" data-en="Keep AI services inside the private network and available to the team">让 AI 服务留在内网，让团队随时可用</h2>
+          <p class="lead" data-zh="AI 团队的核心资产是模型、数据、算力与研发环境。Snet 不要求把它们搬到公网，而是把团队成员安全地带进同一张私有网。" data-en="An AI team's core assets are models, data, compute and dev environments. Snet does not force them onto the public internet; it brings team members safely into the same private network.">AI 团队的核心资产是模型、数据、算力与研发环境。Snet 不要求把它们搬到公网，而是把团队成员安全地带进同一张私有网。</p>
+        </div>
+
+        <div class="sol-workflows">
+          <article class="sol-workflow">
+            <div class="sol-workflow__top">
+              <span class="sol-workflow__num">01</span>
+              <span class="sol-workflow__tag">LOCAL AI</span>
+            </div>
+            <h3 data-zh="本地 AI 工作站的私有远程访问" data-en="Private remote access to local AI workstations">本地 AI 工作站的私有远程访问</h3>
+            <p data-zh="办公室或机房里的 GPU 工作站运行 Ollama、Open WebUI、ComfyUI、Jupyter 或内部 API 时，成员无需到现场，也不需要把服务端口映射到公网。" data-en="When a GPU workstation in the office or lab runs Ollama, Open WebUI, ComfyUI, Jupyter or an internal API, members can reach it without being on site — and without mapping ports to the public internet.">办公室或机房里的 GPU 工作站运行 Ollama、Open WebUI、ComfyUI、Jupyter 或内部 API 时，成员无需到现场，也不需要把服务端口映射到公网。</p>
+            <div class="sol-workflow__stack">
+              <span>Ollama</span>
+              <span>Open WebUI</span>
+              <span>ComfyUI</span>
+              <span>Jupyter</span>
+            </div>
+            <div class="sol-workflow__grid">
+              <div>
+                <b data-zh="做法" data-en="How">做法</b>
+                <p data-zh="让 GPU 工作站加入团队网络，成员通过私有地址访问对应端口；只对确实需要外部的服务单独配置入口。" data-en="Join the GPU workstation to the team network and let members reach the relevant ports on its private address; configure ingress only for services that truly need it.">让 GPU 工作站加入团队网络，成员通过私有地址访问对应端口；只对确实需要外部的服务单独配置入口。</p>
+              </div>
+              <div>
+                <b data-zh="团队收益" data-en="Outcome">团队收益</b>
+                <p data-zh="模型、数据集和实验环境留在内网，居家、异地与出差成员获得接近办公室的访问体验。" data-en="Models, datasets and experiment environments stay inside the network while remote and travelling members get an office-like experience.">模型、数据集和实验环境留在内网，居家、异地与出差成员获得接近办公室的访问体验。</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="sol-workflow">
+            <div class="sol-workflow__top">
+              <span class="sol-workflow__num">02</span>
+              <span class="sol-workflow__tag">HYBRID DEV</span>
+            </div>
+            <h3 data-zh="本地与云端研发环境统一编排" data-en="Unify local and cloud development environments">本地与云端研发环境统一编排</h3>
+            <p data-zh="开发机、云 GPU、测试机、跳板机与 CI 辅助节点常分散在不同网络。把它们接入同一张私有网，SSH、Web 控制台和内部端口有了统一入口。" data-en="Dev machines, cloud GPUs, test hosts, jump boxes and CI helpers often sit on different networks. Put them on one private network and SSH, web consoles and internal ports share a single entry point.">开发机、云 GPU、测试机、跳板机与 CI 辅助节点常分散在不同网络。把它们接入同一张私有网，SSH、Web 控制台和内部端口有了统一入口。</p>
+            <div class="sol-workflow__stack">
+              <span>WireGuard</span>
+              <span>Subnet routes</span>
+              <span>.snet</span>
+              <span>Connectivity test</span>
+            </div>
+            <div class="sol-workflow__grid">
+              <div>
+                <b data-zh="做法" data-en="How">做法</b>
+                <p data-zh="成员设备安装客户端；局域网资源通过网关委派网段，云主机与本地主机按节点加入，用 .snet 名称或虚拟 IP 访问。" data-en="Members install the client; delegate LAN subnets through a gateway, join cloud and local hosts as nodes, and reach them by .snet name or virtual IP.">成员设备安装客户端；局域网资源通过网关委派网段，云主机与本地主机按节点加入，用 .snet 名称或虚拟 IP 访问。</p>
+              </div>
+              <div>
+                <b data-zh="团队收益" data-en="Outcome">团队收益</b>
+                <p data-zh="减少环境切换与临时访问配置，新成员按邀请加入后即可按权限访问所需环境。" data-en="Less environment switching and ad-hoc access setup; new members join by invite and reach the environments they need under the network's permissions.">减少环境切换与临时访问配置，新成员按邀请加入后即可按权限访问所需环境。</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="sol-workflow">
+            <div class="sol-workflow__top">
+              <span class="sol-workflow__num">03</span>
+              <span class="sol-workflow__tag">DATA &amp; ASSETS</span>
+            </div>
+            <h3 data-zh="模型、数据集与项目资料协同" data-en="Collaborate on models, datasets and project assets">模型、数据集与项目资料协同</h3>
+            <p data-zh="模型权重、数据集、设计素材与实验产物在 NAS、工作站和成员设备之间流转。Snet 让它们在内网按需可达，而不是先上传到第三方网盘。" data-en="Model weights, datasets, design assets and experiment outputs move between NAS, workstations and member devices. Snet makes them reachable inside the network instead of uploading to third-party drives first.">模型权重、数据集、设计素材与实验产物在 NAS、工作站和成员设备之间流转。Snet 让它们在内网按需可达，而不是先上传到第三方网盘。</p>
+            <div class="sol-workflow__stack">
+              <span>NAS</span>
+              <span>Samba / NFS</span>
+              <span>File transfer</span>
+              <span>SHA-256</span>
+            </div>
+            <div class="sol-workflow__grid">
+              <div>
+                <b data-zh="做法" data-en="How">做法</b>
+                <p data-zh="NAS 加入团队网络后，成员直接通过私有地址访问共享服务；临时文件可经 WireGuard 隧道在在线成员间直传。" data-en="Join the NAS to the team network so members can use shared services via private addresses; send temporary files directly between online members over the WireGuard tunnel.">NAS 加入团队网络后，成员直接通过私有地址访问共享服务；临时文件可经 WireGuard 隧道在在线成员间直传。</p>
+              </div>
+              <div>
+                <b data-zh="团队收益" data-en="Outcome">团队收益</b>
+                <p data-zh="减少资料绕路与重复上传；接收方显式接受并按 SHA-256 校验。大文件或长时间传输仍建议走 NAS / 共享服务。" data-en="Less detouring and re-uploading; receivers explicitly accept with SHA-256 verification. For large or long-running transfers, NAS or shared services remain the better fit.">减少资料绕路与重复上传；接收方显式接受并按 SHA-256 校验。大文件或长时间传输仍建议走 NAS / 共享服务。</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="sol-workflow">
+            <div class="sol-workflow__top">
+              <span class="sol-workflow__num">04</span>
+              <span class="sol-workflow__tag">DEMO &amp; REVIEW</span>
+            </div>
+            <h3 data-zh="对外演示与协作评审" data-en="External demos and collaborative reviews">对外演示与协作评审</h3>
+            <p data-zh="向客户或合作方演示内部 AI 工具时，只需要开放当前演示的 Web 服务，不必把整个办公网或研发环境暴露到公网。" data-en="When demoing an internal AI tool to a customer or partner, expose only the web service being shown — not the whole office network or dev environment.">向客户或合作方演示内部 AI 工具时，只需要开放当前演示的 Web 服务，不必把整个办公网或研发环境暴露到公网。</p>
+            <div class="sol-workflow__stack">
+              <span>snet-edge</span>
+              <span>HTTPS</span>
+              <span>Screen share</span>
+            </div>
+            <div class="sol-workflow__grid">
+              <div>
+                <b data-zh="做法" data-en="How">做法</b>
+                <p data-zh="为中继 HUB 配置单条域名映射，目标设备允许后由 snet-edge 自动启用 HTTPS；移动端现场演示可使用 Android 屏幕共享。" data-en="Configure one domain mapping on Relay HUB; once the target device approves, snet-edge enables HTTPS automatically. For mobile field demos, use Android screen sharing.">为中继 HUB 配置单条域名映射，目标设备允许后由 snet-edge 自动启用 HTTPS；移动端现场演示可使用 Android 屏幕共享。</p>
+              </div>
+              <div>
+                <b data-zh="团队收益" data-en="Outcome">团队收益</b>
+                <p data-zh="公开面收敛到单个服务，演示结束即可移除映射；其他模型服务、数据集与内部系统保持私有。" data-en="The public surface shrinks to one service and the mapping can be removed after the demo; other model services, datasets and internal systems stay private.">公开面收敛到单个服务，演示结束即可移除映射；其他模型服务、数据集与内部系统保持私有。</p>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <div class="sol-principles">
+          <div class="sol-principle">
+            <span class="sol-principle__mark">01</span>
+            <div>
+              <b data-zh="默认私有" data-en="Private by default">默认私有</b>
+              <span data-zh="模型服务、数据集和研发环境只在内网可达，不默认暴露公网。" data-en="Model services, datasets and dev environments are reachable only inside the network by default.">模型服务、数据集和研发环境只在内网可达，不默认暴露公网。</span>
+            </div>
+          </div>
+          <div class="sol-principle">
+            <span class="sol-principle__mark">02</span>
+            <div>
+              <b data-zh="按需发布" data-en="Publish on demand">按需发布</b>
+              <span data-zh="只为明确需要外部访问的服务配置域名映射和 HTTPS。" data-en="Configure domain mapping and HTTPS only for services that explicitly need external access.">只为明确需要外部访问的服务配置域名映射和 HTTPS。</span>
+            </div>
+          </div>
+          <div class="sol-principle">
+            <span class="sol-principle__mark">03</span>
+            <div>
+              <b data-zh="路径可见" data-en="Visible paths">路径可见</b>
+              <span data-zh="查看连接路径、公网地址与 NAT 类型，并用隧道内探测检查连通性。" data-en="Inspect connection path, public address and NAT type, and verify connectivity with in-tunnel probes.">查看连接路径、公网地址与 NAT 类型，并用隧道内探测检查连通性。</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 04 · ROLLOUT ================= -->
+    <section class="section section--alt" id="rollout">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>04</b><span data-zh="落地路径" data-en="Rollout path">落地路径</span></div>
+          <h2 class="section-title" data-zh="四步落地：从第一台设备到团队协作网" data-en="Four steps from the first device to a team network">四步落地：从第一台设备到团队协作网</h2>
+          <p class="lead" data-zh="先用默认协调服务器快速验证，或直接部署自建 Cell；随后接入办公室内网与 AI 资源，再按需配置公网入口和治理规则。" data-en="Validate quickly with the default coordination server or deploy a self-hosted Cell directly; then connect the office LAN and AI resources, and finally add public ingress and governance as needed.">先用默认协调服务器快速验证，或直接部署自建 Cell；随后接入办公室内网与 AI 资源，再按需配置公网入口和治理规则。</p>
+        </div>
+
+        <div class="sol-rollout">
+          <ol class="sol-steps">
+            <li>
+              <h3 data-zh="安装客户端" data-en="Install clients">安装客户端</h3>
+              <p data-zh="成员按平台安装 macOS、Windows、Android 或 Linux / NAS / Docker 客户端；iPhone / iPad 与标准 WireGuard 设备导入配置即可。Android 目前为单网络模式，桌面端支持多网络并行。" data-en="Install macOS, Windows, Android or Linux / NAS / Docker clients as appropriate; iPhone, iPad and standard WireGuard devices import the generated config. Android is single-network today, while desktop supports multiple networks in parallel.">成员按平台安装 macOS、Windows、Android 或 Linux / NAS / Docker 客户端；iPhone / iPad 与标准 WireGuard 设备导入配置即可。Android 目前为单网络模式，桌面端支持多网络并行。</p>
+            </li>
+            <li>
+              <h3 data-zh="建立团队网络" data-en="Create the team network">建立团队网络</h3>
+              <p data-zh="可先用官方默认协调服务器快速验证，也可以直接部署自建 Cell。通过邀请链接或二维码加入，按需开启加入审批，并根据需要设置创建策略。" data-en="Start on the official default coordination server or deploy a self-hosted Cell. Members join by invite link or QR code, with join approval available when needed and a creation policy set as appropriate.">可先用官方默认协调服务器快速验证，也可以直接部署自建 Cell。通过邀请链接或二维码加入，按需开启加入审批，并根据需要设置创建策略。</p>
+            </li>
+            <li>
+              <h3 data-zh="接入办公室内网与 AI 资源" data-en="Connect office LAN and AI resources">接入办公室内网与 AI 资源</h3>
+              <p data-zh="选择一台常开设备作为局域网网关，安装客户端或使用 OpenWrt / 玩客云 / Docker 网关；委派办公室网段，将 NAS、测试机、打印机与 GPU 工作站接入。" data-en="Pick an always-on device as the LAN gateway — a client or an OpenWrt / WankeCloud / Docker gateway — then delegate the office subnet to reach NAS, test rigs, printers and GPU workstations.">选择一台常开设备作为局域网网关，安装客户端或使用 OpenWrt / 玩客云 / Docker 网关；委派办公室网段，将 NAS、测试机、打印机与 GPU 工作站接入。</p>
+            </li>
+            <li>
+              <h3 data-zh="按需发布与持续治理" data-en="Publish on demand and govern">按需发布与持续治理</h3>
+              <p data-zh="只对必要服务配置 snet-edge 公网入口；成员离职或设备遗失时及时移除成员，必要时重置邀请链接；自建 Cell 定期停服备份数据库并关注证书续期。" data-en="Expose only necessary services through snet-edge; remove members promptly when someone leaves or a device is lost, resetting the invite link if needed; for self-hosted Cells, back up the database with the server stopped and monitor certificate renewals.">只对必要服务配置 snet-edge 公网入口；成员离职或设备遗失时及时移除成员，必要时重置邀请链接；自建 Cell 定期停服备份数据库并关注证书续期。</p>
+            </li>
+          </ol>
+
+          <aside class="sol-checklist">
+            <div class="sol-checklist__tag">READINESS CHECKLIST</div>
+            <h3 data-zh="上线前推荐确认" data-en="Check before going live">上线前推荐确认</h3>
+            <ul class="check-list">
+              <li data-zh="服务器：Linux + Docker Compose v2 + 公网 IPv4，内核启用 wireguard，域名 A 记录指向主机" data-en="Server: Linux + Docker Compose v2 + public IPv4, wireguard module enabled, domain A record pointing to the host">服务器：Linux + Docker Compose v2 + 公网 IPv4，内核启用 wireguard，域名 A 记录指向主机</li>
+              <li data-zh="端口：放行 80/443、8090/tcp、8091/udp、8092/udp、51821/udp 及 TURN 端口；不要暴露 8094/tcp 与 8096/tcp" data-en="Ports: allow 80/443, 8090/tcp, 8091/udp, 8092/udp, 51821/udp and TURN ports; never expose 8094/tcp or 8096/tcp">端口：放行 80/443、8090/tcp、8091/udp、8092/udp、51821/udp 及 TURN 端口；不要暴露 8094/tcp 与 8096/tcp</li>
+              <li data-zh="容量：实践中 2 vCPU / 1.6GB 可运行完整 Cell（含 TURN），请按中继与 TURN 实际用量监控扩容" data-en="Capacity: 2 vCPU / 1.6GB can run a complete Cell including TURN in practice; monitor relay and TURN usage and scale as needed">容量：实践中 2 vCPU / 1.6GB 可运行完整 Cell（含 TURN），请按中继与 TURN 实际用量监控扩容</li>
+              <li data-zh="证书：默认目录 /etc/letsencrypt/live/&lt;域名&gt;/，续期后按 server → edge → turn 顺序重启" data-en="TLS: default path /etc/letsencrypt/live/&lt;domain&gt;/; after renewal restart in the order server → edge → turn">证书：默认目录 /etc/letsencrypt/live/&lt;域名&gt;/，续期后按 server → edge → turn 顺序重启</li>
+              <li data-zh="备份：先停止 server，再复制 /opt/stacks/&lt;name&gt;/data/snet.db，避免热拷贝" data-en="Backup: stop the server before copying /opt/stacks/&lt;name&gt;/data/snet.db to avoid a hot copy">备份：先停止 server，再复制 /opt/stacks/&lt;name&gt;/data/snet.db，避免热拷贝</li>
+              <li data-zh="治理：创建策略可选 open / code / disabled；把成员移除与邀请链接重置纳入离职流程" data-en="Governance: creation policy can be open / code / disabled; include member removal and invite reset in offboarding">治理：创建策略可选 open / code / disabled；把成员移除与邀请链接重置纳入离职流程</li>
+            </ul>
+            <a class="btn btn--secondary" href="/help.html#selfhost" data-zh="查看自建部署步骤" data-en="View self-hosting steps">查看自建部署步骤</a>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 05 · TEAMS ================= -->
+    <section class="section" id="teams">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>05</b><span data-zh="适用团队" data-en="Who it fits">适用团队</span></div>
+          <h2 class="section-title" data-zh="为这些工作方式而设计" data-en="Designed for these ways of working">为这些工作方式而设计</h2>
+          <p class="lead" data-zh="不以团队规模定义方案，而是围绕 AI 时代的协作方式与数据边界。" data-en="Not defined by headcount, but by how AI-era teams collaborate and where their data boundaries sit.">不以团队规模定义方案，而是围绕 AI 时代的协作方式与数据边界。</p>
+        </div>
+
+        <div class="grid grid--4">
+          <article class="card sol-team">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/><circle cx="12" cy="12" r="2"/></svg></span>
+              <span class="card__idx">01</span>
+            </div>
+            <span class="scenario__tag">AI R&amp;D</span>
+            <h3 data-zh="AI 研发团队" data-en="AI R&amp;D teams">AI 研发团队</h3>
+            <p data-zh="本地 GPU、云 GPU、模型服务与评测环境分布在不同位置，需要让研发成员随时进入同一张网。" data-en="Local GPUs, cloud GPUs, model serving and evaluation environments sit in different places; R&amp;D members need one network they can enter at any time.">本地 GPU、云 GPU、模型服务与评测环境分布在不同位置，需要让研发成员随时进入同一张网。</p>
+            <div class="sol-team__tags">
+              <span>Local GPU</span>
+              <span>Cloud GPU</span>
+              <span>Model serving</span>
+            </div>
+          </article>
+
+          <article class="card sol-team">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M7.4 11 16.6 7M7.4 13l9.2 4"/></svg></span>
+              <span class="card__idx">02</span>
+            </div>
+            <span class="scenario__tag">DISTRIBUTED ENG</span>
+            <h3 data-zh="分布式工程团队" data-en="Distributed engineering teams">分布式工程团队</h3>
+            <p data-zh="成员分布在不同城市，需要统一访问内部代码托管、CI、测试环境和文档服务，并保持项目隔离。" data-en="Members across cities need unified access to internal Git, CI, test environments and docs while keeping projects isolated.">成员分布在不同城市，需要统一访问内部代码托管、CI、测试环境和文档服务，并保持项目隔离。</p>
+            <div class="sol-team__tags">
+              <span>Multi-network</span>
+              <span>Internal Git</span>
+              <span>CI / Test</span>
+            </div>
+          </article>
+
+          <article class="card sol-team">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></svg></span>
+              <span class="card__idx">03</span>
+            </div>
+            <span class="scenario__tag">DATA &amp; CONTENT</span>
+            <h3 data-zh="数据与内容团队" data-en="Data &amp; content teams">数据与内容团队</h3>
+            <p data-zh="素材库、渲染机、NAS 与评审演示需要在受控网络内协作，减少大文件绕路与公网暴露。" data-en="Asset libraries, render nodes, NAS and review demos need to collaborate inside a controlled network with less file detouring and public exposure.">素材库、渲染机、NAS 与评审演示需要在受控网络内协作，减少大文件绕路与公网暴露。</p>
+            <div class="sol-team__tags">
+              <span>NAS</span>
+              <span>Render nodes</span>
+              <span>Review</span>
+            </div>
+          </article>
+
+          <article class="card sol-team">
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 2.8 8 7 10 4.2-2 7-5.5 7-10V6z"/><path d="m9.5 12 1.8 1.8 3.4-3.6"/></svg></span>
+              <span class="card__idx">04</span>
+            </div>
+            <span class="scenario__tag">PRIVATE AI</span>
+            <h3 data-zh="高数据边界团队" data-en="High data-boundary teams">高数据边界团队</h3>
+            <p data-zh="模型权重、行业数据和研发环境不宜上公网，需要可自建、可治理、可随时收回的私有访问方式。" data-en="Model weights, industry data and dev environments should not go public; they need private access that can be self-hosted, governed and revoked at any time.">模型权重、行业数据和研发环境不宜上公网，需要可自建、可治理、可随时收回的私有访问方式。</p>
+            <div class="sol-team__tags">
+              <span>Self-hosted Cell</span>
+              <span>Private AI</span>
+              <span>Governance</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 06 · COMPARE ================= -->
+    <section class="section section--alt" id="compare">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>06</b><span data-zh="方案对比" data-en="Comparison">方案对比</span></div>
+          <h2 class="section-title" data-zh="多种方式如何满足 AI 团队协作" data-en="How different approaches fit AI team collaboration">多种方式如何满足 AI 团队协作</h2>
+          <p class="lead" data-zh="不同团队有不同边界与运维偏好。下表按关键需求对比常见方式，并明确 Snet 的适用位置。" data-en="Teams have different boundaries and operational preferences. The table compares common approaches by key requirement and makes Snet's fit explicit.">不同团队有不同边界与运维偏好。下表按关键需求对比常见方式，并明确 Snet 的适用位置。</p>
+        </div>
+
+        <div class="sol-table-wrap">
+          <table class="sol-table">
+            <thead>
+              <tr>
+                <th scope="col" data-zh="关键需求" data-en="Key need">关键需求</th>
+                <th scope="col" data-zh="通用 VPN / 专线" data-en="General VPN / leased line">通用 VPN / 专线</th>
+                <th scope="col" data-zh="商业 SaaS 组网" data-en="Commercial SaaS mesh">商业 SaaS 组网</th>
+                <th scope="col">Snet</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row" data-zh="接入与维护" data-en="Access &amp; operations">接入与维护</th>
+                <td data-zh="需维护网关、路由与客户端配置，跨地域扩展成本较高。" data-en="Requires gateway, routing and client configuration; cross-site expansion can be costly.">需维护网关、路由与客户端配置，跨地域扩展成本较高。</td>
+                <td data-zh="开通快、省心，但控制面与账号体系在第三方。" data-en="Fast to start and low-maintenance, but the control plane and identity live with a third party.">开通快、省心，但控制面与账号体系在第三方。</td>
+                <td data-zh="客户端加入即可组网；可自建 Cell，把协调、中继与入口握在自己手里。" data-en="Join clients to form the network; self-host a Cell to keep coordination, relay and ingress in your hands.">客户端加入即可组网；可自建 Cell，把协调、中继与入口握在自己手里。</td>
+              </tr>
+              <tr>
+                <th scope="row" data-zh="访问范围" data-en="Reach">访问范围</th>
+                <td data-zh="适合固定办公网或受控专线场景。" data-en="Fits fixed office networks or controlled leased-line scenarios.">适合固定办公网或受控专线场景。</td>
+                <td data-zh="以设备互联为主，内网与公网入口常需组合其他服务。" data-en="Mainly device-to-device connectivity; LAN and public ingress often require additional services.">以设备互联为主，内网与公网入口常需组合其他服务。</td>
+                <td data-zh="设备互联 + 子网路由 + .snet 域名 + 可选 snet-edge 公网入口。" data-en="Device mesh + subnet routes + .snet names + optional snet-edge public ingress.">设备互联 + 子网路由 + .snet 域名 + 可选 snet-edge 公网入口。</td>
+              </tr>
+              <tr>
+                <th scope="row" data-zh="本地 AI 与数据" data-en="Local AI &amp; data">本地 AI 与数据</th>
+                <td data-zh="可访问内网，但远程部署和配置门槛高。" data-en="Can reach the LAN, but remote setup and configuration are demanding.">可访问内网，但远程部署和配置门槛高。</td>
+                <td data-zh="服务可私有，但流量长期依赖第三方控制面。" data-en="Services can stay private, but traffic still depends on a third-party control plane.">服务可私有，但流量长期依赖第三方控制面。</td>
+                <td data-zh="本地 AI 服务默认仅私有可达；需要时只为单个服务开放入口。" data-en="Local AI services are private by default; open ingress only for one service when needed.">本地 AI 服务默认仅私有可达；需要时只为单个服务开放入口。</td>
+              </tr>
+              <tr>
+                <th scope="row" data-zh="对外演示" data-en="External demos">对外演示</th>
+                <td data-zh="通常需要额外的 DMZ、反向代理或端口映射。" data-en="Usually requires an additional DMZ, reverse proxy or port forwarding.">通常需要额外的 DMZ、反向代理或端口映射。</td>
+                <td data-zh="依赖平台提供的入口与域名能力。" data-en="Depends on the platform's ingress and domain capabilities.">依赖平台提供的入口与域名能力。</td>
+                <td data-zh="按域名映射单个服务，自动 HTTPS，演示结束即可移除。" data-en="Map a single service by domain, get automatic HTTPS, and remove it when the demo ends.">按域名映射单个服务，自动 HTTPS，演示结束即可移除。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="sol-boundaries">
+          <h3 class="sol-boundaries__head" data-zh="能力边界，先讲清楚" data-en="Capability boundaries, stated upfront">能力边界，先讲清楚</h3>
+          <div class="sol-boundary-grid">
+            <div class="sol-boundary">
+              <h3 data-zh="路由边界" data-en="Routing boundary">路由边界</h3>
+              <p data-zh="不提供 0.0.0.0/0 全局默认出口；支持委派私网网段与单个公网 IP（/32）出口。" data-en="No 0.0.0.0/0 global default exit; supports delegated private subnets and a single public IP (/32) egress.">不提供 0.0.0.0/0 全局默认出口；支持委派私网网段与单个公网 IP（/32）出口。</p>
+            </div>
+            <div class="sol-boundary">
+              <h3 data-zh="平台边界" data-en="Platform boundary">平台边界</h3>
+              <p data-zh="没有原生 iOS / iPadOS App，使用标准 WireGuard 客户端导入配置；Android 当前为单网络模式，桌面端支持多网络并行。" data-en="No native iOS / iPadOS app; import configs into a standard WireGuard client. Android is single-network today; desktop supports multiple networks in parallel.">没有原生 iOS / iPadOS App，使用标准 WireGuard 客户端导入配置；Android 当前为单网络模式，桌面端支持多网络并行。</p>
+            </div>
+            <div class="sol-boundary">
+              <h3 data-zh="协作边界" data-en="Collaboration boundary">协作边界</h3>
+              <p data-zh="文件互传单次最多 64 个文件、等待接受约 120 秒，不支持断点续传、跨网络发送或群发。屏幕共享仅 Android 共享、Web / macOS / Windows 观看，只传画面，不支持音频、录制或远程控制；每个网络同时 1 路、最多 4 个观看者。" data-en="File transfer supports up to 64 files per offer and about a 120-second accept timeout; no resume, cross-network sends or broadcast. Screen sharing is Android-only as the source and watched on Web / macOS / Windows, video only, with no audio, recording or remote control; one stream per network and up to 4 viewers.">文件互传单次最多 64 个文件、等待接受约 120 秒，不支持断点续传、跨网络发送或群发。屏幕共享仅 Android 共享、Web / macOS / Windows 观看，只传画面，不支持音频、录制或远程控制；每个网络同时 1 路、最多 4 个观看者。</p>
+            </div>
+            <div class="sol-boundary">
+              <h3 data-zh="公网入口边界" data-en="Ingress boundary">公网入口边界</h3>
+              <p data-zh="公网访问仅创建者可管理且需启用中继 HUB，目标设备必须允许；完整 Cell 的 snet-edge 需独占 80/443，0 条映射时不监听属正常。" data-en="Only the creator can manage public access, Relay HUB must be enabled and the target device must approve. A complete Cell's snet-edge needs exclusive 80/443; not listening with zero mappings is expected.">公网访问仅创建者可管理且需启用中继 HUB，目标设备必须允许；完整 Cell 的 snet-edge 需独占 80/443，0 条映射时不监听属正常。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 07 · FAQ ================= -->
+    <section class="section" id="faq">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-tag"><b>07</b><span data-zh="团队 FAQ" data-en="Team FAQ">团队 FAQ</span></div>
+          <h2 class="section-title" data-zh="AI 团队落地常见问题" data-en="Common questions from AI teams">AI 团队落地常见问题</h2>
+          <p class="lead" data-zh="关于自建服务端、内网访问、本地 AI 共享、资料流转、临时演示与治理的常见问题。" data-en="Common questions about self-hosting, LAN access, local AI sharing, data movement, temporary demos and governance.">关于自建服务端、内网访问、本地 AI 共享、资料流转、临时演示与治理的常见问题。</p>
+        </div>
+
+        <div class="sol-faq-list">
+          <details class="sol-faq" open>
+            <summary data-zh="团队一定要自建协调服务端吗？" data-en="Does a team have to self-host the coordination server?">团队一定要自建协调服务端吗？</summary>
+            <p data-zh="不是必须。可以先用官方默认协调服务器快速建立团队网络；当需要把协调数据、密钥、Relay v2、公网入口与 TURN 全部放在自己的服务器上时，再部署自建 Cell。客户端可以随时切换到 https://你的域名:8090。" data-en="No. Start quickly on the official default coordination server; move to a self-hosted Cell when coordination data, keys, Relay v2, public ingress and TURN all need to live on your own server. Clients can switch to https://your-domain:8090 at any time.">不是必须。可以先用官方默认协调服务器快速建立团队网络；当需要把协调数据、密钥、Relay v2、公网入口与 TURN 全部放在自己的服务器上时，再部署自建 Cell。客户端可以随时切换到 https://你的域名:8090。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary data-zh="办公室没有公网 IP，能访问 NAS、开发机和本地 AI 吗？" data-en="Can we reach the office NAS, dev machines and local AI without a public IP?">办公室没有公网 IP，能访问 NAS、开发机和本地 AI 吗？</summary>
+            <p data-zh="可以。普通客户端可以在 NAT 后使用；在办公室放一台常开的网关设备（Linux / Docker / NAS / OpenWrt / 玩客云）加入团队网络，再委派办公室私网网段即可。连接优先尝试 LAN / IPv6 / NAT 打洞直连，失败时按需回退 Relay v2。" data-en="Yes. Clients work behind NAT. Put an always-on gateway device (Linux / Docker / NAS / OpenWrt / WankeCloud) on the office LAN, join it to the team network, and delegate the office private subnet. Connections prefer LAN / IPv6 / NAT hole-punching and fall back to Relay v2 on demand.">可以。普通客户端可以在 NAT 后使用；在办公室放一台常开的网关设备（Linux / Docker / NAS / OpenWrt / 玩客云）加入团队网络，再委派办公室私网网段即可。连接优先尝试 LAN / IPv6 / NAT 打洞直连，失败时按需回退 Relay v2。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary data-zh="如何让本地 AI 服务只给团队成员使用？" data-en="How do we keep local AI services private to the team?">如何让本地 AI 服务只给团队成员使用？</summary>
+            <p data-zh="让 AI 服务只监听内网或本机地址，不要做路由器端口映射；GPU 工作站加入团队私有网后，成员通过虚拟 IP 或 .snet 域名访问对应端口。确需对外演示时，只对单个 Web 服务配置 snet-edge 域名映射，并在演示后移除。" data-en="Bind the AI service to the LAN or localhost only and avoid router port forwarding. Once the GPU workstation joins the team private network, members reach the ports via virtual IP or .snet names. For an external demo, map only the single web service through snet-edge and remove the mapping afterwards.">让 AI 服务只监听内网或本机地址，不要做路由器端口映射；GPU 工作站加入团队私有网后，成员通过虚拟 IP 或 .snet 域名访问对应端口。确需对外演示时，只对单个 Web 服务配置 snet-edge 域名映射，并在演示后移除。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary data-zh="模型权重、数据集和项目资料怎么传？" data-en="How should model weights, datasets and project files move between members?">模型权重、数据集和项目资料怎么传？</summary>
+            <p data-zh="常驻共享优先放 NAS，团队成员加入网络后通过私有地址访问 Samba / NFS / Web / SSH 等服务。临时文件可使用文件互传：在线成员间经 WireGuard 隧道直传，接收方显式接受并校验 SHA-256；单次最多 64 个文件、等待接受约 120 秒，不支持断点续传、跨网络发送或群发，大文件与长时间传输建议走 NAS。" data-en="Keep persistent shared assets on NAS and let members reach Samba / NFS / Web / SSH services over private addresses. For temporary files, use File Transfer: direct over the WireGuard tunnel between online members, explicit accept and SHA-256 verification; up to 64 files per offer, about a 120-second accept timeout, no resume, cross-network sends or broadcast. Prefer NAS for large or long-running transfers.">常驻共享优先放 NAS，团队成员加入网络后通过私有地址访问 Samba / NFS / Web / SSH 等服务。临时文件可使用文件互传：在线成员间经 WireGuard 隧道直传，接收方显式接受并校验 SHA-256；单次最多 64 个文件、等待接受约 120 秒，不支持断点续传、跨网络发送或群发，大文件与长时间传输建议走 NAS。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary data-zh="给客户临时演示内部 AI 产品怎么做？" data-en="How can we demo an internal AI product to a customer temporarily?">给客户临时演示内部 AI 产品怎么做？</summary>
+            <p data-zh="启用中继 HUB 后，为要演示的单个服务添加公网访问域名映射并选择协议与端口，目标设备允许后会自动申请证书并启用 HTTPS；演示结束移除映射即可。现场移动端演示可使用 Android 屏幕共享，Web / macOS / Windows 观看，目前只传画面。" data-en="Enable Relay HUB, add a public-access domain mapping for the single service being shown with protocol and port, and after the target device approves, Snet issues a certificate and enables HTTPS automatically. Remove the mapping when the demo ends. For mobile field demos, use Android screen sharing, watched on Web / macOS / Windows; it is video-only today.">启用中继 HUB 后，为要演示的单个服务添加公网访问域名映射并选择协议与端口，目标设备允许后会自动申请证书并启用 HTTPS；演示结束移除映射即可。现场移动端演示可使用 Android 屏幕共享，Web / macOS / Windows 观看，目前只传画面。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary data-zh="成员离职或设备遗失怎么处理？" data-en="What should we do when a member leaves or a device is lost?">成员离职或设备遗失怎么处理？</summary>
+            <p data-zh="创建者在成员操作中移除对应成员，必要时重置邀请链接，让旧链接立即失效；已加入的其他成员不受影响。自建 Cell 时，还应按服务端文档轮换相关密钥，并定期在停服状态下备份数据库。" data-en="The creator removes the member from the member actions and, if needed, resets the invite link so old links stop working immediately; existing members are unaffected. For self-hosted Cells, also rotate relevant secrets per the server docs and back up the database periodically with the server stopped.">创建者在成员操作中移除对应成员，必要时重置邀请链接，让旧链接立即失效；已加入的其他成员不受影响。自建 Cell 时，还应按服务端文档轮换相关密钥，并定期在停服状态下备份数据库。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary data-zh="自建服务端需要什么主机、域名和端口？" data-en="What host, domain and ports does self-hosting require?">自建服务端需要什么主机、域名和端口？</summary>
+            <p data-zh="准备带公网 IPv4 的 Linux 主机、Docker Compose v2、已启用的 wireguard 内核模块，以及 A 记录指向该主机的域名；完整 Cell 需要空闲的 80/443。实践中 2 vCPU / 1.6GB 可运行完整 Cell（含 TURN），实际容量需按中继与 TURN 用量监控扩容。不要将 8094/tcp 与 8096/tcp 暴露到公网。" data-en="Prepare a Linux host with a public IPv4, Docker Compose v2, the wireguard kernel module enabled, and a domain A record pointing to the host; a complete Cell needs 80/443 free. In practice 2 vCPU / 1.6GB can run a complete Cell including TURN, but monitor relay and TURN usage and scale as needed. Never expose 8094/tcp or 8096/tcp publicly.">准备带公网 IPv4 的 Linux 主机、Docker Compose v2、已启用的 wireguard 内核模块，以及 A 记录指向该主机的域名；完整 Cell 需要空闲的 80/443。实践中 2 vCPU / 1.6GB 可运行完整 Cell（含 TURN），实际容量需按中继与 TURN 用量监控扩容。不要将 8094/tcp 与 8096/tcp 暴露到公网。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary data-zh="Snet 有哪些需要提前了解的能力边界？" data-en="What are Snet's important capability boundaries?">Snet 有哪些需要提前了解的能力边界？</summary>
+            <p data-zh="不支持 0.0.0.0/0 全局出口；没有原生 iOS App，需用标准 WireGuard 客户端导入配置；Android 为单网络模式；文件互传与屏幕共享有数量和并发限制；屏幕共享不含音频、录制或远程控制。公网访问要求目标设备在线并允许映射，完整自建 Cell 的 snet-edge 需要独占 80/443。" data-en="No 0.0.0.0/0 global exit; no native iOS app (use a standard WireGuard client config); Android is single-network; file transfer and screen sharing have count and concurrency limits; screen sharing has no audio, recording or remote control. Public access requires the target device to be online and approve the mapping, and snet-edge in a complete self-hosted Cell needs exclusive 80/443.">不支持 0.0.0.0/0 全局出口；没有原生 iOS App，需用标准 WireGuard 客户端导入配置；Android 为单网络模式；文件互传与屏幕共享有数量和并发限制；屏幕共享不含音频、录制或远程控制。公网访问要求目标设备在线并允许映射，完整自建 Cell 的 snet-edge 需要独占 80/443。</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 08 · CTA ================= -->
+    <section class="sol-cta" id="start">
+      <div class="container">
+        <div class="sol-cta__inner">
+          <div class="section-tag"><b>08</b><span data-zh="开始落地" data-en="Get started">开始落地</span></div>
+          <h2 data-zh="把办公室、云端与本地 AI，放进同一张团队私有网" data-en="Put the office, cloud and local AI on one private team network">把办公室、云端与本地 AI，放进同一张团队私有网</h2>
+          <p data-zh="先下载客户端建立团队网络；需要完整掌控数据、协调与入口时，再用一条脚本部署自己的 Cell。" data-en="Download the client to create the team network first; when data, coordination and ingress need to be fully in-house, deploy your own Cell with one script.">先下载客户端建立团队网络；需要完整掌控数据、协调与入口时，再用一条脚本部署自己的 Cell。</p>
+          <div class="sol-cta__actions">
+            <a class="btn btn--primary" href="/index.html#download" data-zh="下载客户端" data-en="Download client">下载客户端</a>
+            <a class="btn btn--secondary" href="/help.html#selfhost" data-zh="部署团队协调服务端" data-en="Deploy team coordination server">部署团队协调服务端</a>
+            <a class="btn btn--secondary" href="/help.html" data-zh="阅读完整帮助" data-en="Read the full guide">阅读完整帮助</a>
+            <a class="btn btn--secondary" href="/faq.html" data-zh="常见问题" data-en="FAQ">常见问题</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <div class="container site-foot__grid">
+      <div class="site-foot__brand">
+        <a class="brand" href="/index.html" aria-label="Snet">
+          <img class="brand__mark" src="/assets/snet-logo.svg" alt="" width="32" height="32" />
+          <span>Snet</span>
+        </a>
+        <p data-zh="把你的电脑、NAS、手机与内网服务放进同一个私有网络。" data-en="Bring your computers, NAS, phones and intranet services into one private network.">把你的电脑、NAS、手机与内网服务放进同一个私有网络。</p>
+      </div>
+      <nav class="site-foot__col" aria-label="Product">
+        <h4 data-zh="产品" data-en="Product">产品</h4>
+        <a href="/index.html#capabilities" data-zh="能力" data-en="Capabilities">能力</a>
+        <a href="/index.html#scenarios" data-zh="场景" data-en="Use cases">场景</a>
+        <a href="/solutions/ai-team.html" aria-current="page" data-zh="AI 团队方案" data-en="For AI teams">AI 团队方案</a>
+        <a href="/index.html#download" data-zh="下载与部署" data-en="Download &amp; deploy">下载与部署</a>
+        <a href="/help.html" data-zh="帮助与文档" data-en="Guide &amp; docs">帮助与文档</a>
+      </nav>
+      <nav class="site-foot__col" aria-label="Resources">
+        <h4 data-zh="资源" data-en="Resources">资源</h4>
+        <a href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/S-shidi/Snet/tree/master/docs" target="_blank" rel="noopener" data-zh="文档仓库" data-en="Docs repository">文档仓库</a>
+        <a href="/faq.html" data-zh="常见问题" data-en="FAQ">常见问题</a>
+        <a href="/help.html#install" data-zh="使用指南" data-en="User guide">使用指南</a>
+        <a href="/help.html#troubleshoot" data-zh="排障手册" data-en="Troubleshooting">排障手册</a>
+      </nav>
+      <nav class="site-foot__col" aria-label="Security">
+        <h4 data-zh="安全与许可" data-en="Security &amp; license">安全与许可</h4>
+        <a href="https://github.com/S-shidi/Snet/blob/master/SECURITY.md" target="_blank" rel="noopener" data-zh="安全说明" data-en="Security">安全说明</a>
+        <a href="https://github.com/S-shidi/Snet/blob/master/LICENSE" target="_blank" rel="noopener">License (BSD-3)</a>
+        <a href="https://dl.snet.ink/stable/SHA256SUMS" target="_blank" rel="noopener">SHA256SUMS</a>
+      </nav>
+    </div>
+    <div class="container site-foot__bottom">
+      <span>© 2026 Snet</span>
+      <span data-zh="客户端 BSD-3-Clause" data-en="Client BSD-3-Clause">客户端 BSD-3-Clause</span>
+      <a class="icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">浙ICP备2026115736号-1</a>
+    </div>
+  </footer>
+</body>
+</html>
