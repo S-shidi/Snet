@@ -2427,6 +2427,11 @@ sudo ./deploy-prod/server/install-cell.sh \
   var pointer = { x: 0, y: 0, active: false, inside: false, touchDown: false };
   var focus = { x: 0, y: 0, tx: 0, ty: 0 };
   var focusInit = false;
+  var magnet = { x: 0, y: 0, strength: 0, init: false };
+  var emitInit = false;
+  var lastEmitX = 0;
+  var lastEmitY = 0;
+  var trailCursor = 0;
 
   function clamp01(v) {
     return Math.max(0, Math.min(1, v));
@@ -2880,7 +2885,7 @@ sudo ./deploy-prod/server/install-cell.sh \
   }
 
   /* ---------- water shading (mirrors the WebGL liquid colour) ---------- */
-  var WATER_ALPHA = 0.72;
+  var WATER_ALPHA = 0.81;
   var REFR_BASE = [0.024, 0.034, 0.058];
   var LDIR = (function () {
     var l = Math.hypot(-0.42, -0.58, 0.7);
@@ -2924,18 +2929,18 @@ sudo ./deploy-prod/server/install-cell.sh \
     var glintPatch = smoothstep(0.22, 0.72, nFlow);
     var local = 0.5 + 0.7 * nFlow;
 
-    var r = REFR_BASE[0] * 0.96 + 0.003 * (0.08 + 0.24 * d);
-    var g = REFR_BASE[1] * 0.99 + 0.006 * (0.08 + 0.24 * d);
-    var b = REFR_BASE[2] * 1.03 + 0.012 * (0.08 + 0.24 * d);
+    var r = REFR_BASE[0] * 0.96 + 0.004 * (0.08 + 0.24 * d);
+    var g = REFR_BASE[1] * 0.99 + 0.008 * (0.08 + 0.24 * d);
+    var b = REFR_BASE[2] * 1.03 + 0.016 * (0.08 + 0.24 * d);
     // soft inner volume gradient (no silhouette line)
-    var vol = soft * 0.06;
+    var vol = soft * 0.078;
     r += 0.42 * vol;
     g += 0.58 * vol;
     b += 0.85 * vol;
 
     // broad, low-intensity highlights
-    var specSoft = Math.pow(ndh, 7) * 0.05 + Math.pow(ndh, 16) * 0.1 * glintPatch;
-    var specSpark = Math.pow(ndh, 44) * 0.26 * (0.3 + 0.7 * glintPatch);
+    var specSoft = Math.pow(ndh, 7) * 0.065 + Math.pow(ndh, 16) * 0.13 * glintPatch;
+    var specSpark = Math.pow(ndh, 44) * 0.34 * (0.3 + 0.7 * glintPatch);
     var spec = specSoft + specSpark;
     r += 0.92 * spec;
     g += 0.96 * spec;
@@ -2946,7 +2951,7 @@ sudo ./deploy-prod/server/install-cell.sh \
     var band = Math.exp(-Math.pow((d - 0.5) * 2.2, 2));
     var flowSeed = ix * 3 + iy * 2;
     var shim = 0.7 + 0.3 * Math.sin(flowSeed * 6 + d * 4);
-    var caus = side * side * band * 0.3 * shim * (0.5 + 0.5 * local);
+    var caus = side * side * band * 0.4 * shim * (0.5 + 0.5 * local);
     r += 0.42 * caus;
     g += 0.58 * caus;
     b += 0.85 * caus;
@@ -2954,13 +2959,13 @@ sudo ./deploy-prod/server/install-cell.sh \
     // faint internal caustic filaments
     var cweb = smoothstep(0.72, 0.9, tableNoise(5.0 + (ix + 1) * 2.0, 4.0 + (iy + 1) * 2.0));
     var cband = smoothstep(0.15, 0.55, d) * (1 - smoothstep(0.75, 1.0, d));
-    var cw2 = cweb * cband * 0.06;
+    var cw2 = cweb * cband * 0.085;
     r += 0.26 * cw2;
     g += 0.42 * cw2;
     b += 0.72 * cw2;
 
     var bounceD = Math.max(0, nx * BOUNCE[0] + ny * BOUNCE[1] + nz * BOUNCE[2]);
-    var bounce = Math.pow(bounceD, 9) * 0.025;
+    var bounce = Math.pow(bounceD, 9) * 0.035;
     r += 0.32 * bounce;
     g += 0.5 * bounce;
     b += 0.86 * bounce;
@@ -3059,13 +3064,13 @@ sudo ./deploy-prod/server/install-cell.sh \
         var ndl = Math.max(0, nx * LDIR[0] + ny * LDIR[1] + nz * LDIR[2]);
         var ndh = Math.max(0, nx * HDIR[0] + ny * HDIR[1] + nz * HDIR[2]);
         var fres = Math.pow(1 - Math.max(0, Math.min(1, nz)), 1.6);
-        var spec = Math.pow(ndh, 6) * 0.06 + Math.pow(ndh, 14) * 0.12 + Math.pow(ndh, 52) * 0.28;
-        var r = REFR_BASE[0] * 0.58 + 0.01 * (0.2 + 0.7 * qlc) + 0.02 * (0.3 + 0.7 * (1 - qlc)) + 0.45 * fres * (0.4 + 0.25 * ndl) + 0.94 * spec;
-        var g2 = REFR_BASE[1] * 0.94 + 0.05 * (0.2 + 0.7 * qlc) + 0.08 * (0.3 + 0.7 * (1 - qlc)) + 0.85 * fres * (0.4 + 0.25 * ndl) + 0.98 * spec;
-        var b = REFR_BASE[2] * 0.72 + 0.028 * (0.2 + 0.7 * qlc) + 0.045 * (0.3 + 0.7 * (1 - qlc)) + 0.6 * fres * (0.4 + 0.25 * ndl) + 0.95 * spec;
+        var spec = Math.pow(ndh, 6) * 0.075 + Math.pow(ndh, 14) * 0.15 + Math.pow(ndh, 52) * 0.34;
+        var r = REFR_BASE[0] * 0.58 + 0.012 * (0.2 + 0.7 * qlc) + 0.024 * (0.3 + 0.7 * (1 - qlc)) + 0.45 * fres * (0.5 + 0.28 * ndl) + 0.94 * spec;
+        var g2 = REFR_BASE[1] * 0.94 + 0.06 * (0.2 + 0.7 * qlc) + 0.096 * (0.3 + 0.7 * (1 - qlc)) + 0.85 * fres * (0.5 + 0.28 * ndl) + 0.98 * spec;
+        var b = REFR_BASE[2] * 0.72 + 0.034 * (0.2 + 0.7 * qlc) + 0.054 * (0.3 + 0.7 * (1 - qlc)) + 0.6 * fres * (0.5 + 0.28 * ndl) + 0.95 * spec;
         var side = Math.max(0, -qx * LXY[0] - qy * LXY[1]);
         var band = Math.exp(-Math.pow((qlc - 0.66) * 2.6, 2));
-        var caus = side * side * band * 0.3 * (0.72 + 0.28 * Math.sin(qlc * 4));
+        var caus = side * side * band * 0.36 * (0.72 + 0.28 * Math.sin(qlc * 4));
         r += 0.4 * caus;
         g2 += 0.8 * caus;
         b += 0.55 * caus;
@@ -3099,7 +3104,8 @@ sudo ./deploy-prod/server/install-cell.sh \
     return c;
   }
   var blueSprite = buildParticleSprite(110, 155, 235, 48);
-  var greenSprite = buildParticleSprite(100, 210, 140, 48);
+  var paleSprite = buildParticleSprite(192, 212, 255, 48);
+  var greenSprite = buildParticleSprite(110, 222, 148, 48);
 
   function sampleLogoPaths() {
     var ns = "http://www.w3.org/2000/svg";
@@ -3161,20 +3167,55 @@ sudo ./deploy-prod/server/install-cell.sh \
   /* ---------- ambient / green / burst particles ---------- */
   var ambient = [];
   function seedAmbient() {
-    var target = reduce ? 40 : isMobile ? 56 : 130;
+    var target = reduce ? 46 : isMobile ? 76 : 168;
     ambient.length = 0;
     for (var i = 0; i < target; i += 1) {
+      var big = Math.random() < 0.22;
+      var roll = Math.random();
+      var color = roll < 0.74 ? 0 : roll < 0.92 ? 1 : 2;
+      var bvx = (Math.random() - 0.5) * 0.008;
+      var bvy = (Math.random() - 0.5) * 0.006;
       ambient.push({
         x: Math.random(),
         y: Math.random(),
-        vx: (Math.random() - 0.5) * 0.012,
-        vy: (Math.random() - 0.5) * 0.008,
-        size: 2.4 + Math.random() * 3.6,
-        alpha: 0.14 + Math.random() * 0.28,
+        vx: bvx,
+        vy: bvy,
+        bvx: bvx,
+        bvy: bvy,
+        wander: 0.35 + Math.random() * 0.65,
         phase: Math.random() * TAU,
-        speed: 0.4 + Math.random() * 1.0,
+        twSpeed: 0.35 + Math.random() * 0.8,
+        size: big ? 7.0 + Math.random() * 4.0 : 3.2 + Math.random() * 2.8,
+        alpha: big ? 0.16 + Math.random() * 0.14 : 0.3 + Math.random() * 0.3,
+        color: color,
+        swirl: Math.random(),
+        swirlDir: Math.random() < 0.5 ? 1 : -1,
+        fadeIn: 1,
+        dead: false,
+        respawn: 0,
       });
     }
+  }
+  function spawnAmbient(p, away) {
+    var tries = 0;
+    do {
+      p.x = 0.03 + Math.random() * 0.94;
+      p.y = 0.04 + Math.random() * 0.92;
+      tries += 1;
+    } while (
+      away &&
+      magnet.init &&
+      tries < 8 &&
+      Math.hypot((p.x - magnet.x) * W, (p.y - magnet.y) * H) < (isMobile ? 120 : 225) * 1.25
+    );
+    p.vx = (Math.random() - 0.5) * 0.008;
+    p.vy = (Math.random() - 0.5) * 0.006;
+    p.bvx = (Math.random() - 0.5) * 0.008;
+    p.bvy = (Math.random() - 0.5) * 0.006;
+    p.phase = Math.random() * TAU;
+    p.fadeIn = 0;
+    p.dead = false;
+    p.respawn = 0;
   }
   seedAmbient();
 
@@ -3199,6 +3240,24 @@ sudo ./deploy-prod/server/install-cell.sh \
       maxLife: 1,
       size: 5,
       green: false,
+    });
+  }
+
+  var trailParticles = [];
+  for (var ti = 0; ti < (isMobile ? 36 : 72); ti += 1) {
+    trailParticles.push({
+      active: false,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      life: 0,
+      maxLife: 1,
+      age: 0,
+      size: 5,
+      alpha: 0.6,
+      color: 1,
+      swirlDir: 1,
     });
   }
 
@@ -3348,8 +3407,8 @@ sudo ./deploy-prod/server/install-cell.sh \
     ctx.globalCompositeOperation = "source-over";
     ctx.globalAlpha = Math.min(1, alpha);
     if (glow > 0) {
-      ctx.shadowColor = "rgba(52,102,200," + 0.24 * glow + ")";
-      ctx.shadowBlur = Math.max(5, logoSize * 0.04 * dpr);
+      ctx.shadowColor = "rgba(52,102,200," + 0.32 * glow + ")";
+      ctx.shadowBlur = Math.max(5, logoSize * 0.044 * dpr);
     }
     ctx.drawImage(img, dx, dy, size, size);
     ctx.restore();
@@ -3375,8 +3434,8 @@ sudo ./deploy-prod/server/install-cell.sh \
     var cx = travel * S;
     var cy = S * 0.5 + (cx - S * 0.5) * 0.62;
     var rg = g.createRadialGradient(cx, cy, 0, cx, cy, S * 0.26);
-    rg.addColorStop(0, "rgba(210,232,255,0.12)");
-    rg.addColorStop(0.45, "rgba(180,212,255,0.05)");
+    rg.addColorStop(0, "rgba(210,232,255,0.15)");
+    rg.addColorStop(0.45, "rgba(180,212,255,0.065)");
     rg.addColorStop(1, "rgba(150,195,255,0)");
     g.fillStyle = rg;
     g.fillRect(0, 0, S, S);
@@ -3421,9 +3480,9 @@ sudo ./deploy-prod/server/install-cell.sh \
     var cy = center.y + ((LOGO_DOT.y - 24) / 48) * logoScale;
     ctx.save();
     ctx.globalCompositeOperation = "source-over";
-    ctx.globalAlpha = Math.min(1, dotM * 0.74);
-    ctx.shadowColor = "rgba(38,186,92," + 0.28 * dotM + ")";
-    ctx.shadowBlur = Math.max(4, logoSize * 0.024 * dpr);
+    ctx.globalAlpha = Math.min(1, dotM * 0.81);
+    ctx.shadowColor = "rgba(38,186,92," + 0.34 * dotM + ")";
+    ctx.shadowBlur = Math.max(4, logoSize * 0.028 * dpr);
     ctx.drawImage(greenBead, cx - size / 2, cy - size / 2, size, size);
     ctx.restore();
   }
@@ -3432,8 +3491,8 @@ sudo ./deploy-prod/server/install-cell.sh \
     if (strength <= 0.01) return;
     var rad = H * 0.46;
     var ag = ctx.createRadialGradient(center.x, center.y, 0, center.x, center.y, rad);
-    ag.addColorStop(0, "rgba(32,62,140," + 0.08 * strength + ")");
-    ag.addColorStop(0.45, "rgba(24,48,112," + 0.03 * strength + ")");
+    ag.addColorStop(0, "rgba(32,62,140," + 0.09 * strength + ")");
+    ag.addColorStop(0.45, "rgba(24,48,112," + 0.034 * strength + ")");
     ag.addColorStop(1, "rgba(12,26,70,0)");
     ctx.fillStyle = ag;
     ctx.beginPath();
@@ -3664,22 +3723,89 @@ sudo ./deploy-prod/server/install-cell.sh \
     var auraStrength = activeReduced ? 0.7 : isGather ? smoothstep(0.1, 2.0, phaseTime) : isBurst ? 1 - burstP * 0.4 : 1;
     drawAura(center, auraStrength);
 
-    // Ambient particles
+    // Pointer magnet state
+    if (activeReduced) {
+      magnet.strength = 0;
+    } else {
+      if (pointer.inside && !magnet.init) {
+        magnet.x = pointer.x / W;
+        magnet.y = pointer.y / H;
+        magnet.init = true;
+      }
+      if (pointer.inside) {
+        var mEase = 1 - Math.exp(-dt * 16);
+        magnet.x += (pointer.x / W - magnet.x) * mEase;
+        magnet.y += (pointer.y / H - magnet.y) * mEase;
+      }
+      var sTarget = pointer.inside ? 1 : 0;
+      magnet.strength += (sTarget - magnet.strength) * (1 - Math.exp(-dt * (sTarget > magnet.strength ? 6.5 : 2.8)));
+    }
+    var mRadius = isMobile ? 120 : 225;
+    var absorbR = isMobile ? 7 : 11;
+
+    // Ambient star-dust
     for (var ai = 0; ai < ambient.length; ai += 1) {
       var p = ambient[ai];
       if (!activeReduced) {
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        if (p.x < -0.02) p.x = 1.02;
-        else if (p.x > 1.02) p.x = -0.02;
-        if (p.y < -0.02) p.y = 1.02;
-        else if (p.y > 1.02) p.y = -0.02;
+        if (p.dead) {
+          p.respawn -= dt;
+          if (p.respawn <= 0) spawnAmbient(p, true);
+        } else {
+          var wx =
+            p.bvx +
+            Math.sin(p.y * 10.5 + time * 0.7 * p.wander + p.phase) * 0.005 +
+            Math.cos(p.x * 7.5 - time * 0.55 * p.wander + p.phase * 1.6) * 0.0026;
+          var wy =
+            p.bvy +
+            Math.cos(p.x * 9.5 + time * 0.62 * p.wander + p.phase * 1.4) * 0.005 +
+            Math.sin(p.y * 7.0 - time * 0.48 * p.wander + p.phase * 0.7) * 0.0026;
+          var steer = Math.min(1, dt * 1.15);
+          p.vx += (wx - p.vx) * steer;
+          p.vy += (wy - p.vy) * steer;
+          if (magnet.strength > 0.004 && magnet.init) {
+            var ppx = p.x * W;
+            var ppy = p.y * H;
+            var dxm = ppx - magnet.x * W;
+            var dym = ppy - magnet.y * H;
+            var dist = Math.hypot(dxm, dym) || 1;
+            if (dist < mRadius) {
+              var f = 1 - dist / mRadius;
+              var ux = dxm / dist;
+              var uy = dym / dist;
+              var pull = f * f * 1750 * magnet.strength;
+              var swirl = f * (520 + 300 * p.swirl) * magnet.strength;
+              var ax = -ux * pull - uy * swirl * p.swirlDir;
+              var ay = -uy * pull + ux * swirl * p.swirlDir;
+              p.vx += (ax / W) * dt;
+              p.vy += (ay / H) * dt;
+              var damp = Math.max(0, 1 - f * magnet.strength * dt * 2.0);
+              p.vx *= damp;
+              p.vy *= damp;
+              if (dist < absorbR) {
+                p.dead = true;
+                p.respawn = 0.35 + Math.random() * 0.55;
+              }
+            }
+          }
+          if (!p.dead) {
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            var margin = 0.03;
+            if (p.x < -margin) p.x = 1 + margin;
+            else if (p.x > 1 + margin) p.x = -margin;
+            if (p.y < -margin) p.y = 1 + margin;
+            else if (p.y > 1 + margin) p.y = -margin;
+            p.fadeIn = Math.min(1, p.fadeIn + dt * 1.7);
+          }
+        }
       }
-      var tw = activeReduced ? 0.7 : 0.55 + 0.45 * Math.sin(time * p.speed + p.phase);
-      var pa = p.alpha * tw * (activeReduced ? 0.6 : 1);
+      if (p.dead) continue;
+      var tw = activeReduced ? 0.7 : 0.62 + 0.38 * Math.sin(time * p.twSpeed + p.phase);
+      var pa = p.alpha * tw * (activeReduced ? 0.62 : p.fadeIn);
       if (pa <= 0.012) continue;
       ctx.globalAlpha = Math.min(1, pa);
-      ctx.drawImage(blueSprite, p.x * W - p.size / 2, p.y * H - p.size / 2, p.size, p.size);
+      var dustSprite = p.color === 2 ? greenSprite : p.color === 1 ? paleSprite : blueSprite;
+      ctx.drawImage(dustSprite, p.x * W - p.size / 2, p.y * H - p.size / 2, p.size, p.size);
     }
     ctx.globalAlpha = 1;
 
@@ -3702,13 +3828,96 @@ sudo ./deploy-prod/server/install-cell.sh \
         var px = center.x + Math.cos(ang) * radius;
         var py = center.y + Math.sin(ang) * radius;
         var ga = isGather
-          ? smoothstep(0, 0.16, local) * (1 - smoothstep(0.82, 1, local)) * 0.7
-          : (1 - e) * 0.45;
+          ? smoothstep(0, 0.16, local) * (1 - smoothstep(0.82, 1, local)) * 0.78
+          : (1 - e) * 0.5;
         if (ga > 0.008) {
           var gs = gp.size * (0.7 + 0.3 * (1 - e));
           ctx.globalAlpha = Math.min(1, ga);
           ctx.drawImage(greenSprite, px - gs / 2, py - gs / 2, gs, gs);
         }
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // Magnet trail motes
+    if (!activeReduced && pointer.inside && magnet.strength > 0.25) {
+      if (!emitInit) {
+        emitInit = true;
+        lastEmitX = pointer.x;
+        lastEmitY = pointer.y;
+      }
+      var mdx = pointer.x - lastEmitX;
+      var mdy = pointer.y - lastEmitY;
+      var md = Math.hypot(mdx, mdy);
+      var stepLen = isMobile ? 10 : 13;
+      if (md > stepLen) {
+        var moveAng = Math.atan2(mdy, mdx);
+        var nEmit = Math.min(4, 1 + Math.floor(md / (stepLen * 1.6)));
+        for (var k = 0; k < nEmit; k += 1) {
+          var tr = trailParticles[trailCursor];
+          trailCursor = (trailCursor + 1) % trailParticles.length;
+          var ang = moveAng + Math.PI + (Math.random() - 0.5) * 2.6;
+          var rad = (isMobile ? 22 : 30) + Math.random() * mRadius * 0.55;
+          tr.active = true;
+          tr.x = Math.min(0.98, Math.max(0.02, (pointer.x + Math.cos(ang) * rad) / W));
+          tr.y = Math.min(0.98, Math.max(0.02, (pointer.y + Math.sin(ang) * rad) / H));
+          var tang = 0.4 + Math.random() * 0.8;
+          tr.vx = (Math.cos(ang) * 40 - Math.sin(ang) * tang * 60) / W;
+          tr.vy = (Math.sin(ang) * 40 + Math.cos(ang) * tang * 60) / H;
+          tr.maxLife = 1.1 + Math.random() * 0.9;
+          tr.life = tr.maxLife;
+          tr.age = 0;
+          tr.size = isMobile ? 4.8 + Math.random() * 4.0 : 5.2 + Math.random() * 4.4;
+          tr.alpha = 0.62 + Math.random() * 0.3;
+          tr.color = Math.random() < 0.08 ? 2 : 1;
+          tr.swirlDir = Math.random() < 0.5 ? 1 : -1;
+        }
+        lastEmitX = pointer.x;
+        lastEmitY = pointer.y;
+      }
+    } else if (!pointer.inside) {
+      emitInit = false;
+    }
+    if (!activeReduced) {
+      for (var tri = 0; tri < trailParticles.length; tri += 1) {
+        var tp = trailParticles[tri];
+        if (!tp.active) continue;
+        tp.age += dt;
+        tp.life -= dt;
+        var tpx = tp.x * W;
+        var tpy = tp.y * H;
+        var tdx = tpx - magnet.x * W;
+        var tdy = tpy - magnet.y * H;
+        var tdist = Math.hypot(tdx, tdy) || 1;
+        var mstr = Math.max(magnet.strength, 0.25);
+        if (tdist < mRadius * 1.45 && magnet.init) {
+          var tf = Math.max(0, 1 - tdist / (mRadius * 1.45));
+          var tux = tdx / tdist;
+          var tuy = tdy / tdist;
+          var tpull = (800 + tf * tf * 2400) * mstr;
+          var tswirl = (380 + tf * 850) * mstr;
+          var tax = -tux * tpull - tuy * tswirl * tp.swirlDir;
+          var tay = -tuy * tpull + tux * tswirl * tp.swirlDir;
+          tp.vx += (tax / W) * dt;
+          tp.vy += (tay / H) * dt;
+          var tdamp = Math.max(0, 1 - dt * 1.1);
+          tp.vx *= tdamp;
+          tp.vy *= tdamp;
+        }
+        tp.x += tp.vx * dt;
+        tp.y += tp.vy * dt;
+        if (tp.life <= 0 || tdist < absorbR + 2) {
+          tp.active = false;
+          continue;
+        }
+        var ageFade = smoothstep(0, 0.12, tp.age);
+        var lifeFade = Math.pow(Math.max(0, tp.life / tp.maxLife), 0.7);
+        var ta = tp.alpha * ageFade * lifeFade * (0.7 + 0.3 * magnet.strength);
+        if (ta <= 0.008) continue;
+        var ts = tp.size * (0.7 + 0.3 * lifeFade);
+        ctx.globalAlpha = Math.min(1, ta);
+        var trailSprite = tp.color === 2 ? greenSprite : paleSprite;
+        ctx.drawImage(trailSprite, tp.x * W - ts / 2, tp.y * H - ts / 2, ts, ts);
       }
       ctx.globalAlpha = 1;
     }

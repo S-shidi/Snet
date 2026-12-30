@@ -223,14 +223,14 @@ const POST_FRAG = `
     refr.b = texture2D(uScene, clamp(uv + off * 1.22, 0.001, 0.999)).b;
 
     vec3 col = refr * vec3(0.96, 0.99, 1.03);
-    col += vec3(0.003, 0.006, 0.012) * (0.08 + 0.24 * d) * (1.0 - streamMix * 0.2);
+    col += vec3(0.004, 0.008, 0.016) * (0.08 + 0.24 * d) * (1.0 - streamMix * 0.2);
 
     // Very soft inner volume gradient instead of a crisp edge line.
-    col += vec3(0.42, 0.58, 0.85) * soft * 0.06 * mix(1.0, 0.7, streamMix);
+    col += vec3(0.42, 0.58, 0.85) * soft * 0.078 * mix(1.0, 0.7, streamMix);
 
     // Broad, low-intensity localized highlights.
-    float specSoft = pow(ndh, 7.0) * 0.05 + pow(ndh, 16.0) * 0.10 * glintPatch;
-    float specSpark = pow(ndh, 44.0) * 0.26 * (0.3 + 0.7 * glintPatch);
+    float specSoft = pow(ndh, 7.0) * 0.065 + pow(ndh, 16.0) * 0.13 * glintPatch;
+    float specSpark = pow(ndh, 44.0) * 0.34 * (0.3 + 0.7 * glintPatch);
     col += vec3(0.92, 0.96, 1.0) * (specSoft + specSpark) * mix(1.0, 0.65, streamMix);
 
     // Soft caustic lobe inside the water.
@@ -238,20 +238,20 @@ const POST_FRAG = `
     float side = max(dot(inward, Lxy), 0.0);
     float band = exp(-pow((d - 0.5) * 2.2, 2.0));
     float shim = 0.7 + 0.3 * sin(flowSeed * 6.0 + uTime * 0.75 + d * 4.0);
-    col += vec3(0.42, 0.58, 0.85) * (side * side) * band * 0.30 * shim
+    col += vec3(0.42, 0.58, 0.85) * (side * side) * band * 0.40 * shim
       * mix(1.0, 0.35, streamMix) * (0.5 + 0.5 * local);
 
     // Slow, faint caustic filaments in the interior.
     float cweb = smoothstep(0.72, 0.9, vnoise(p * 8.0 + vec2(uTime * 0.1, -uTime * 0.07)));
     float cband = smoothstep(0.15, 0.55, d) * (1.0 - smoothstep(0.75, 1.0, d));
-    col += vec3(0.26, 0.42, 0.72) * cweb * cband * 0.06 * mix(1.0, 0.4, streamMix);
+    col += vec3(0.26, 0.42, 0.72) * cweb * cband * 0.085 * mix(1.0, 0.4, streamMix);
 
     float bounceD = max(dot(N, normalize(vec3(0.40, 0.66, 0.50))), 0.0);
-    col += vec3(0.32, 0.5, 0.86) * pow(bounceD, 9.0) * 0.025 * mix(1.0, 0.5, streamMix);
+    col += vec3(0.32, 0.5, 0.86) * pow(bounceD, 9.0) * 0.035 * mix(1.0, 0.5, streamMix);
 
     float sweep = sin(uTime * 0.22 - (p.x * 1.5 + p.y) * 3.4);
     float glint = smoothstep(0.88, 1.0, sweep) * (0.3 + 0.7 * soft);
-    col += vec3(0.85, 0.93, 1.0) * glint * 0.10;
+    col += vec3(0.85, 0.93, 1.0) * glint * 0.13;
 
     return col;
   }
@@ -279,7 +279,7 @@ const POST_FRAG = `
       float sBody = smoothstep(0.03, 0.28, mSoft);
       float sDepth = clamp((mSoft - 0.05) / 0.68, 0.0, 1.0);
       vec3 sWater = liquidColor(vUv, p, sDepth, sgn, mSoft * 4.0 + p.x, 1.0);
-      col = mix(col, sWater, sBody * 0.66);
+      col = mix(col, sWater, sBody * 0.76);
     }
 
     // ---------- Glyph formed by geodesic flooding ----------
@@ -310,7 +310,7 @@ const POST_FRAG = `
     if (wet > 0.003) {
       float depth = clamp(dist / 1.55, 0.0, 1.0);
       vec3 gWater = liquidColor(vUv, p, depth, gn, p.x * 3.0 + p.y * 2.0, 0.0);
-      col = mix(col, gWater, wet * 0.72);
+      col = mix(col, gWater, wet * 0.81);
       float front = wetRaw * (1.0 - wetRaw) * 4.0 * edgeMask * fade;
       col += vec3(0.46, 0.66, 0.95) * front * 0.13 * (0.35 + 0.65 * depth);
     }
@@ -319,7 +319,7 @@ const POST_FRAG = `
     if (fade > 0.01) {
       float haloGate = smoothstep(0.4, 0.9, wetRaw * fade);
       float haloDist = exp(-max(-dist, 0.0) * 1.25) * (1.0 - smoothstep(0.0, 1.9, dist));
-      col += vec3(0.10, 0.22, 0.5) * haloGate * haloDist * 0.05 * inBox;
+      col += vec3(0.10, 0.22, 0.5) * haloGate * haloDist * 0.075 * inBox;
     }
 
     // Tiny endpoint ripple where each stroke's final drop is absorbed.
@@ -352,7 +352,7 @@ const POST_FRAG = `
         float dndl = max(dot(Nd, L), 0.0);
         float dndh = max(dot(Nd, Hv), 0.0);
         float fres = pow(1.0 - clamp(Nd.z, 0.0, 1.0), 1.6);
-        float dSpec = pow(dndh, 6.0) * 0.06 + pow(dndh, 14.0) * 0.12 + pow(dndh, 52.0) * 0.28;
+        float dSpec = pow(dndh, 6.0) * 0.075 + pow(dndh, 14.0) * 0.15 + pow(dndh, 52.0) * 0.34;
 
         float offAmt = (0.02 + 0.06 * clamp(ql, 0.0, 1.0)) * 0.34;
         vec2 offDot = vec2(qn.x * offAmt * uLogoSize / uResolution.x,
@@ -360,19 +360,19 @@ const POST_FRAG = `
         vec3 refrG = texture2D(uScene, clamp(vUv + offDot, 0.001, 0.999)).rgb;
         vec3 green = refrG * vec3(0.58, 0.94, 0.72);
         float qlc = clamp(ql, 0.0, 1.0);
-        green += vec3(0.01, 0.05, 0.028) * (0.2 + 0.7 * qlc);
-        green += vec3(0.02, 0.08, 0.045) * (0.3 + 0.7 * (1.0 - qlc));
-        green += vec3(0.45, 0.85, 0.6) * fres * (0.4 + 0.25 * clamp(dndl, 0.0, 1.0));
+        green += vec3(0.012, 0.06, 0.034) * (0.2 + 0.7 * qlc);
+        green += vec3(0.024, 0.096, 0.054) * (0.3 + 0.7 * (1.0 - qlc));
+        green += vec3(0.45, 0.85, 0.6) * fres * (0.5 + 0.28 * clamp(dndl, 0.0, 1.0));
 
         vec2 Lxy = normalize(vec2(-0.42, -0.58));
         float side = max(dot(-qn, Lxy), 0.0);
         float band = exp(-pow((qlc - 0.66) * 2.6, 2.0));
-        green += vec3(0.40, 0.80, 0.55) * (side * side) * band * 0.30
+        green += vec3(0.40, 0.80, 0.55) * (side * side) * band * 0.36
           * (0.72 + 0.28 * sin(uTime * 0.8 + qlc * 4.0));
         green += vec3(0.94, 0.98, 0.95) * dSpec;
 
-        col = mix(col, green, bead * 0.74);
-        float beadHalo = exp(-max(ql - 1.0, 0.0) * 4.5) * dotM * 0.055 * inBox;
+        col = mix(col, green, bead * 0.81);
+        float beadHalo = exp(-max(ql - 1.0, 0.0) * 4.5) * dotM * 0.07 * inBox;
         col += vec3(0.05, 0.22, 0.12) * beadHalo;
       }
     }
@@ -954,29 +954,45 @@ function bootHeroBackground() {
     return { spec, mesh, geo, mat };
   });
 
-  /* Ambient particles */
-  const ambientCount = reduced ? 44 : isMobile ? 56 : 150;
+  /* Ambient star-dust particles: disorderly drift + pointer magnet */
+  const ambientCount = reduced ? 48 : isMobile ? 84 : 200;
   const aPositions = new Float32Array(ambientCount * 3);
   const aSizes = new Float32Array(ambientCount);
   const aAlphas = new Float32Array(ambientCount);
   const aColors = new Float32Array(ambientCount * 3);
   const ambient = [];
+  const pickDustColor = () => {
+    const roll = Math.random();
+    if (roll < 0.74) return [0.58 + Math.random() * 0.12, 0.74 + Math.random() * 0.08, 1.0];
+    if (roll < 0.92) return [0.86, 0.92, 1.0];
+    return [0.5, 0.84, 0.66];
+  };
   for (let i = 0; i < ambientCount; i += 1) {
+    const big = Math.random() < 0.22;
+    const col = pickDustColor();
     const p = {
       x: Math.random(),
       y: Math.random(),
-      vx: (Math.random() - 0.5) * 0.012,
-      vy: (Math.random() - 0.5) * 0.008,
-      size: 1.8 + Math.random() * 2.4,
-      alpha: 0.16 + Math.random() * 0.3,
+      vx: (Math.random() - 0.5) * 0.008,
+      vy: (Math.random() - 0.5) * 0.006,
+      bvx: (Math.random() - 0.5) * 0.008,
+      bvy: (Math.random() - 0.5) * 0.006,
+      wander: 0.35 + Math.random() * 0.65,
       phase: Math.random() * TAU,
-      speed: 0.4 + Math.random() * 1.0,
+      twSpeed: 0.35 + Math.random() * 0.8,
+      size: big ? 4.8 + Math.random() * 2.2 : 1.8 + Math.random() * 2.0,
+      alpha: big ? 0.15 + Math.random() * 0.13 : 0.28 + Math.random() * 0.28,
+      swirl: Math.random(),
+      swirlDir: Math.random() < 0.5 ? 1 : -1,
+      fadeIn: 1,
+      dead: false,
+      respawn: 0,
     };
     ambient.push(p);
     aSizes[i] = p.size;
-    aColors[i * 3] = 0.55;
-    aColors[i * 3 + 1] = 0.72;
-    aColors[i * 3 + 2] = 1.0;
+    aColors[i * 3] = col[0];
+    aColors[i * 3 + 1] = col[1];
+    aColors[i * 3 + 2] = col[2];
   }
   const ambientGeo = new THREE.BufferGeometry();
   ambientGeo.setAttribute("position", new THREE.BufferAttribute(aPositions, 3).setUsage(THREE.DynamicDrawUsage));
@@ -998,6 +1014,41 @@ function bootHeroBackground() {
   ambientPoints.frustumCulled = false;
   ambientPoints.renderOrder = 1;
   scene.add(ambientPoints);
+
+  /* Extra trail motes emitted while the pointer sweeps (pulled into the magnet) */
+  const trailCount = reduced ? 0 : isMobile ? 36 : 72;
+  const tPositions = new Float32Array(Math.max(1, trailCount) * 3);
+  const tSizes = new Float32Array(Math.max(1, trailCount));
+  const tAlphas = new Float32Array(Math.max(1, trailCount));
+  const tColors = new Float32Array(Math.max(1, trailCount) * 3);
+  const trailParticles = [];
+  for (let i = 0; i < trailCount; i += 1) {
+    trailParticles.push({
+      active: false,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      life: 0,
+      maxLife: 1,
+      age: 0,
+      size: 2.4,
+      alpha: 0.6,
+      green: false,
+      swirlDir: 1,
+    });
+  }
+  const trailGeo = new THREE.BufferGeometry();
+  trailGeo.setAttribute("position", new THREE.BufferAttribute(tPositions, 3).setUsage(THREE.DynamicDrawUsage));
+  trailGeo.setAttribute("aSize", new THREE.BufferAttribute(tSizes, 1).setUsage(THREE.DynamicDrawUsage));
+  trailGeo.setAttribute("aAlpha", new THREE.BufferAttribute(tAlphas, 1).setUsage(THREE.DynamicDrawUsage));
+  trailGeo.setAttribute("aColor", new THREE.BufferAttribute(tColors, 3).setUsage(THREE.DynamicDrawUsage));
+  const trailMat = particleMaterial();
+  const trailPoints = new THREE.Points(trailGeo, trailMat);
+  trailPoints.frustumCulled = false;
+  trailPoints.renderOrder = 3;
+  trailPoints.visible = false;
+  scene.add(trailPoints);
 
   /* Green converging particles */
   const greenCount = isMobile ? 36 : 56;
@@ -1103,6 +1154,34 @@ function bootHeroBackground() {
   const pointer = { x: 0, y: 0, active: false, touchDown: false, inside: false };
   const focus = { x: 0, y: 0, tx: 0, ty: 0 };
   let focusInit = false;
+  const magnet = { x: 0, y: 0, strength: 0, init: false };
+  let emitInit = false;
+  let lastEmitX = 0;
+  let lastEmitY = 0;
+  let trailCursor = 0;
+  const magnetRadius = () => (isMobile ? 120 : 225);
+  const absorbRadius = () => (isMobile ? 7 : 11);
+  const spawnAmbient = (p, away) => {
+    let tries = 0;
+    do {
+      p.x = 0.03 + Math.random() * 0.94;
+      p.y = 0.04 + Math.random() * 0.92;
+      tries += 1;
+    } while (
+      away &&
+      magnet.init &&
+      tries < 8 &&
+      Math.hypot((p.x - magnet.x) * width, (p.y - magnet.y) * height) < magnetRadius() * 1.25
+    );
+    p.vx = (Math.random() - 0.5) * 0.008;
+    p.vy = (Math.random() - 0.5) * 0.006;
+    p.bvx = (Math.random() - 0.5) * 0.008;
+    p.bvy = (Math.random() - 0.5) * 0.006;
+    p.phase = Math.random() * TAU;
+    p.fadeIn = 0;
+    p.dead = false;
+    p.respawn = 0;
+  };
 
   const getAnchor = () => ({
     x: width * (isMobile ? 0.5 : 0.565),
@@ -1362,6 +1441,7 @@ function bootHeroBackground() {
     bgMaterial.uniforms.uAspect.value = width / height;
     bgMaterial.uniforms.uTime.value = time;
     ambientMat.uniforms.uPixelRatio.value = dpr;
+    trailMat.uniforms.uPixelRatio.value = dpr;
     greenMat.uniforms.uPixelRatio.value = dpr;
     burstMat.uniforms.uPixelRatio.value = dpr;
     postMaterial.uniforms.uResolution.value.set(width, height);
@@ -1481,7 +1561,7 @@ function bootHeroBackground() {
         gp[i * 3 + 1] = height - (center.y + Math.sin(ang) * radius);
         gp[i * 3 + 2] = 0.2;
         if (phase === "gather") {
-          ga[i] = smoothstep(0, 0.16, local) * (1 - smoothstep(0.82, 1, local)) * 0.72;
+          ga[i] = smoothstep(0, 0.16, local) * (1 - smoothstep(0.82, 1, local)) * 0.8;
         } else {
           ga[i] = (1 - e) * 0.48;
         }
@@ -1534,27 +1614,200 @@ function bootHeroBackground() {
       burstPoints.visible = anyVisible;
     }
 
-    // Ambient particles
+    // Pointer magnet state
+    if (activeReduced) {
+      magnet.strength = 0;
+    } else {
+      if (pointer.inside && !magnet.init) {
+        magnet.x = pointer.x / width;
+        magnet.y = pointer.y / height;
+        magnet.init = true;
+      }
+      if (pointer.inside) {
+        const mEase = 1 - Math.exp(-dt * 16);
+        magnet.x += (pointer.x / width - magnet.x) * mEase;
+        magnet.y += (pointer.y / height - magnet.y) * mEase;
+      }
+      const sTarget = pointer.inside ? 1 : 0;
+      magnet.strength += (sTarget - magnet.strength) * (1 - Math.exp(-dt * (sTarget > magnet.strength ? 6.5 : 2.8)));
+    }
+    const mRadius = magnetRadius();
+    const absorbR = absorbRadius();
+
+    // Ambient star-dust: disorderly wander + magnet attraction and respawn
     const ap = ambientGeo.attributes.position.array;
     const aa = ambientGeo.attributes.aAlpha.array;
     for (let i = 0; i < ambient.length; i += 1) {
       const p = ambient[i];
       if (!activeReduced) {
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        if (p.x < -0.02) p.x = 1.02;
-        else if (p.x > 1.02) p.x = -0.02;
-        if (p.y < -0.02) p.y = 1.02;
-        else if (p.y > 1.02) p.y = -0.02;
+        if (p.dead) {
+          p.respawn -= dt;
+          if (p.respawn <= 0) spawnAmbient(p, true);
+        } else {
+          const wx =
+            p.bvx +
+            Math.sin(p.y * 10.5 + time * 0.7 * p.wander + p.phase) * 0.005 +
+            Math.cos(p.x * 7.5 - time * 0.55 * p.wander + p.phase * 1.6) * 0.0026;
+          const wy =
+            p.bvy +
+            Math.cos(p.x * 9.5 + time * 0.62 * p.wander + p.phase * 1.4) * 0.005 +
+            Math.sin(p.y * 7.0 - time * 0.48 * p.wander + p.phase * 0.7) * 0.0026;
+          const steer = Math.min(1, dt * 1.15);
+          p.vx += (wx - p.vx) * steer;
+          p.vy += (wy - p.vy) * steer;
+          if (magnet.strength > 0.004 && magnet.init) {
+            const ppx = p.x * width;
+            const ppy = p.y * height;
+            const dxm = ppx - magnet.x * width;
+            const dym = ppy - magnet.y * height;
+            const dist = Math.hypot(dxm, dym) || 1;
+            if (dist < mRadius) {
+              const f = 1 - dist / mRadius;
+              const ux = dxm / dist;
+              const uy = dym / dist;
+              const pull = f * f * 1750 * magnet.strength;
+              const swirl = f * (520 + 300 * p.swirl) * magnet.strength;
+              const ax = -ux * pull - uy * swirl * p.swirlDir;
+              const ay = -uy * pull + ux * swirl * p.swirlDir;
+              p.vx += (ax / width) * dt;
+              p.vy += (ay / height) * dt;
+              const damp = Math.max(0, 1 - f * magnet.strength * dt * 2.0);
+              p.vx *= damp;
+              p.vy *= damp;
+              if (dist < absorbR) {
+                p.dead = true;
+                p.respawn = 0.35 + Math.random() * 0.55;
+              }
+            }
+          }
+          if (!p.dead) {
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            const margin = 0.03;
+            if (p.x < -margin) p.x = 1 + margin;
+            else if (p.x > 1 + margin) p.x = -margin;
+            if (p.y < -margin) p.y = 1 + margin;
+            else if (p.y > 1 + margin) p.y = -margin;
+            p.fadeIn = Math.min(1, p.fadeIn + dt * 1.7);
+          }
+        }
       }
       ap[i * 3] = p.x * width;
       ap[i * 3 + 1] = (1 - p.y) * height;
       ap[i * 3 + 2] = 0.04;
-      const tw = activeReduced ? 0.7 : 0.55 + 0.45 * Math.sin(time * p.speed + p.phase);
-      aa[i] = p.alpha * tw * (activeReduced ? 0.65 : 1);
+      const tw = activeReduced ? 0.7 : 0.62 + 0.38 * Math.sin(time * p.twSpeed + p.phase);
+      aa[i] = p.dead ? 0 : p.alpha * tw * (activeReduced ? 0.62 : p.fadeIn);
     }
     ambientGeo.attributes.position.needsUpdate = true;
     ambientGeo.attributes.aAlpha.needsUpdate = true;
+
+    // Trail motes: emitted around a moving pointer, then sucked into the magnet
+    if (trailCount) {
+      if (!activeReduced && pointer.inside && magnet.strength > 0.25) {
+        if (!emitInit) {
+          emitInit = true;
+          lastEmitX = pointer.x;
+          lastEmitY = pointer.y;
+        }
+        const mdx = pointer.x - lastEmitX;
+        const mdy = pointer.y - lastEmitY;
+        const md = Math.hypot(mdx, mdy);
+        const stepLen = isMobile ? 10 : 13;
+        if (md > stepLen) {
+          const moveAng = Math.atan2(mdy, mdx);
+          const nEmit = Math.min(4, 1 + Math.floor(md / (stepLen * 1.6)));
+          for (let k = 0; k < nEmit; k += 1) {
+            const tr = trailParticles[trailCursor];
+            trailCursor = (trailCursor + 1) % trailCount;
+            const ang = moveAng + Math.PI + (Math.random() - 0.5) * 2.6;
+            const rad = (isMobile ? 22 : 30) + Math.random() * mRadius * 0.55;
+            tr.active = true;
+            tr.x = Math.min(0.98, Math.max(0.02, (pointer.x + Math.cos(ang) * rad) / width));
+            tr.y = Math.min(0.98, Math.max(0.02, (pointer.y + Math.sin(ang) * rad) / height));
+            const tang = 0.4 + Math.random() * 0.8;
+            tr.vx = (Math.cos(ang) * 40 - Math.sin(ang) * tang * 60) / width;
+            tr.vy = (Math.sin(ang) * 40 + Math.cos(ang) * tang * 60) / height;
+            tr.maxLife = 1.1 + Math.random() * 0.9;
+            tr.life = tr.maxLife;
+            tr.age = 0;
+            tr.size = isMobile ? 2.4 + Math.random() * 2.6 : 2.6 + Math.random() * 3.0;
+            tr.alpha = 0.62 + Math.random() * 0.3;
+            tr.green = Math.random() < 0.08;
+            tr.swirlDir = Math.random() < 0.5 ? 1 : -1;
+          }
+          lastEmitX = pointer.x;
+          lastEmitY = pointer.y;
+        }
+      } else if (!pointer.inside) {
+        emitInit = false;
+      }
+
+      const tp = trailGeo.attributes.position.array;
+      const ts = trailGeo.attributes.aSize.array;
+      const ta = trailGeo.attributes.aAlpha.array;
+      const tc = trailGeo.attributes.aColor.array;
+      let anyTrail = false;
+      for (let i = 0; i < trailCount; i += 1) {
+        const tr = trailParticles[i];
+        if (!tr.active) {
+          ta[i] = 0;
+          continue;
+        }
+        if (!activeReduced) {
+          tr.age += dt;
+          tr.life -= dt;
+          const tpx = tr.x * width;
+          const tpy = tr.y * height;
+          const dxm = tpx - magnet.x * width;
+          const dym = tpy - magnet.y * height;
+          const dist = Math.hypot(dxm, dym) || 1;
+          const mstr = Math.max(magnet.strength, 0.25);
+          if (dist < mRadius * 1.45 && magnet.init) {
+            const f = Math.max(0, 1 - dist / (mRadius * 1.45));
+            const ux = dxm / dist;
+            const uy = dym / dist;
+            const pull = (800 + f * f * 2400) * mstr;
+            const swirl = (380 + f * 850) * mstr;
+            const ax = -ux * pull - uy * swirl * tr.swirlDir;
+            const ay = -uy * pull + ux * swirl * tr.swirlDir;
+            tr.vx += (ax / width) * dt;
+            tr.vy += (ay / height) * dt;
+            const damp = Math.max(0, 1 - dt * 1.1);
+            tr.vx *= damp;
+            tr.vy *= damp;
+          }
+          tr.x += tr.vx * dt;
+          tr.y += tr.vy * dt;
+          if (tr.life <= 0 || dist < absorbR + 2) {
+            tr.active = false;
+            ta[i] = 0;
+            continue;
+          }
+        }
+        const ageFade = smoothstep(0, 0.12, tr.age);
+        const lifeFade = Math.pow(Math.max(0, tr.life / tr.maxLife), 0.7);
+        tp[i * 3] = tr.x * width;
+        tp[i * 3 + 1] = (1 - tr.y) * height;
+        tp[i * 3 + 2] = 0.3;
+        ts[i] = tr.size * (0.7 + 0.3 * lifeFade);
+        ta[i] = tr.alpha * ageFade * lifeFade * (0.7 + 0.3 * magnet.strength);
+        if (tr.green) {
+          tc[i * 3] = 0.5;
+          tc[i * 3 + 1] = 0.86;
+          tc[i * 3 + 2] = 0.64;
+        } else {
+          tc[i * 3] = 0.76;
+          tc[i * 3 + 1] = 0.88;
+          tc[i * 3 + 2] = 1.0;
+        }
+        if (ta[i] > 0.008) anyTrail = true;
+      }
+      trailGeo.attributes.position.needsUpdate = true;
+      trailGeo.attributes.aSize.needsUpdate = true;
+      trailGeo.attributes.aAlpha.needsUpdate = true;
+      trailGeo.attributes.aColor.needsUpdate = true;
+      trailPoints.visible = anyTrail;
+    }
   };
 
   const renderFrame = () => {
