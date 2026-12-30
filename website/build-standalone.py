@@ -24,9 +24,11 @@ html = html.replace(
     '<link rel="stylesheet" href="tokens.css" />',
     "<style>\n" + read("tokens.css") + "\n</style>",
 )
-html = html.replace(
-    '<link rel="stylesheet" href="kit.css" />',
-    "<style>\n" + read("kit.css") + "\n</style>",
+html = re.sub(
+    r'<link rel="stylesheet" href="kit\.css(?:\?[^"]*)?" />',
+    lambda m: "<style>\n" + read("kit.css") + "\n</style>",
+    html,
+    count=1,
 )
 
 # WebGL hero module -> Canvas2D for the single file
