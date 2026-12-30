@@ -11,7 +11,7 @@ Snet 官网：介绍 Snet 是什么、核心能力与场景，并提供全平台
 | `help.html` | 单页使用指南与文档：安装、创建网络、邀请加入、成员与连通性、公网访问、子网路由、文件互传与屏幕共享、玩客云/OpenWrt、自建服务端（Cell）、排障与 FAQ |
 | `faq.html` | 常见问题页：基础、功能、自建服务端、证书/TURN、安全与下载 |
 | `solutions/ai-team.html` | AI 团队协作方案落地页：协作断点、方案总览、AI 时代赋能、落地路径、适用团队、对比与边界、团队 FAQ |
-| `solutions/multi-site.html` | 异地组网与多设备互联方案落地页：异地互联断点、方案总览、跨 NAT 与子网路由、多网络、落地路径、对比与边界、场景 FAQ |
+| `solutions/multi-site.html` | 多设备异地互联方案落地页：异地互联断点、方案总览、跨 NAT 与子网路由、多网络、落地路径、对比与边界、场景 FAQ |
 | `en/` | 独立英文静态页：`en/index.html`、`en/help.html`、`en/faq.html`、`en/solutions/ai-team.html`、`en/solutions/multi-site.html`，不依赖前端语言切换 |
 | `robots.txt` / `sitemap.xml` | 搜索引擎与 AI 爬虫抓取策略、站点地图（含中英文 `hreflang` 互指） |
 | `llms.txt` / `llms-full.txt` | 面向 AI 工具的站点摘要与完整文档文本入口 |
@@ -30,7 +30,7 @@ Snet 官网：介绍 Snet 是什么、核心能力与场景，并提供全平台
 
 ## 应用场景导航
 
-顶部主导航不再包含「能力」入口，现为「应用场景」下拉、「下载与部署」「帮助与文档」（FAQ 页保留 FAQ 入口）。「应用场景」当前包含「场景总览」（首页 `#scenarios`）与独立页面「AI 团队协作」（`solutions/ai-team.html`）、「异地组网 / 多设备互联」（`solutions/multi-site.html`），英文对应 `en/solutions/ai-team.html`、`en/solutions/multi-site.html`。后续新增应用场景时，在 `website/solutions/` 与 `website/en/solutions/` 下创建独立介绍页，并同步更新全站页面顶部导航下拉、`sitemap.xml`、`llms*.txt` 与 `hreflang`。
+顶部主导航不再包含「能力」入口，现为「应用场景」悬停下拉、「下载与部署」「帮助与文档」（FAQ 页保留 FAQ 入口）。「应用场景」悬停或键盘聚焦时显示下拉，当前包含独立页面「AI 团队协作」（`solutions/ai-team.html`）与「多设备异地互联」（`solutions/multi-site.html`），英文对应 `en/solutions/ai-team.html`、`en/solutions/multi-site.html`。后续新增应用场景时，在 `website/solutions/` 与 `website/en/solutions/` 下创建独立介绍页，并同步更新全站页面顶部导航下拉、`sitemap.xml`、`llms*.txt` 与 `hreflang`。
 
 ## 首页结构（三段式）
 
@@ -38,7 +38,7 @@ Snet 官网：介绍 Snet 是什么、核心能力与场景，并提供全平台
 2. **中间部分**：
    - 核心能力（8 格）：P2P 直连优先、标准 WireGuard 接入、公网访问 80/443、子网路由与网关、文件互传、屏幕共享、连通性测试、可自建服务端；
    - 连接路径架构条：直连优先 → Relay v2 按需中继 → 中继HUB / `snet-edge`；
-   - 应用场景（4 格）：远程办公/回家、本地 AI 与 NAS、异地组网/多设备互联（卡片链接到 `solutions/multi-site.html`）、AI 团队/高效协作（卡片链接到 `solutions/ai-team.html`）+ 补充标签。
+   - 应用场景（4 格）：远程办公/回家、本地 AI 与 NAS、多设备异地互联（卡片链接到 `solutions/multi-site.html`）、AI 团队/高效协作（卡片链接到 `solutions/ai-team.html`）+ 补充标签。
 3. **底部下载与部署**：
    - 客户端下载：macOS / Windows / Android（含二维码）/ NAS·Linux，自动识别当前系统并在卡片左上角悬浮斜切标签「当前系统」（不占卡片布局、不遮挡标题），保留 Docker 部署折叠区（GHCR / 阿里云 ACR 可选镜像）与 iOS 标准 WireGuard 提示；
    - 自建服务端（Cell）区块：三容器 `snetserv` / `relay` / `snet-edge`、前置条件、一键命令（带复制按钮，支持 `--registry` 切换 GHCR / 阿里云 ACR）、跳转 `help.html#selfhost` 与 GitHub 完整文档。
@@ -62,7 +62,7 @@ Snet 官网：介绍 Snet 是什么、核心能力与场景，并提供全平台
 - 英文页面：`en/index.html`、`en/help.html`、`en/faq.html`、`en/solutions/ai-team.html`、`en/solutions/multi-site.html`；帮助/FAQ/首页沿用独立英文页面模式，方案页通过顶部「中 / EN」链接与中文页互指，不依赖前端 JS 切换，便于搜索引擎与 AI 抓取。
 - 结构化数据：首页包含 `Organization` / `WebSite` / `SoftwareApplication`，帮助页包含 `TechArticle` / `HowTo`，FAQ 页包含 `FAQPage`，两个方案页均包含 `WebPage` / `BreadcrumbList` / `FAQPage`。
 - `robots.txt` 允许搜索引擎与主流 AI 搜索/引用爬虫并声明 sitemap；`sitemap.xml` 声明十个中英文页面及 `lastmod`。
-- `llms.txt` / `llms-full.txt` 提供一句话定义、官方链接、核心事实、AI 团队方案与异地组网方案摘要、部署要点与中英文 FAQ 文本。
+- `llms.txt` / `llms-full.txt` 提供一句话定义、官方链接、核心事实、AI 团队方案与多设备异地互联方案摘要、部署要点与中英文 FAQ 文本。
 - 修改中文帮助/FAQ 或新增页面后，需同步更新对应英文页面、`sitemap.xml`、`llms*.txt`，修改首页时重新运行 `build-standalone.py`。
 
 ## 中英双语

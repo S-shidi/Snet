@@ -42,7 +42,7 @@ Use-case pages:
 - Temporary files can use File Transfer over the WireGuard tunnel with explicit accept and SHA-256 verification; use NAS or shared services for large or long-running transfers.
 - Boundaries: no 0.0.0.0/0 global exit; no native iOS app (use a standard WireGuard config); Android is single-network; screen sharing is video-only with no audio, recording or remote control; File Transfer has no resume, cross-network sends or broadcast.
 
-## Cross-city mesh & multi-device connectivity / 异地组网与多设备互联
+## Cross-city mesh & multi-device connectivity / 多设备异地互联
 
 Use-case pages:
 - Chinese: https://snet.ink/solutions/multi-site.html

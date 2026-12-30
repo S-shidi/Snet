@@ -303,24 +303,20 @@ button {
 .nav-menu {
   position: relative;
 }
-.nav-menu > summary {
+.nav-menu__trigger {
   display: inline-flex;
   align-items: center;
   min-height: 46px;
   padding: 8px 12px;
   border-radius: var(--r-pill);
   cursor: pointer;
-  list-style: none;
   white-space: nowrap;
   font-size: 0.92rem;
   font-weight: 600;
   color: var(--ink-2);
   transition: color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
 }
-.nav-menu > summary::-webkit-details-marker {
-  display: none;
-}
-.nav-menu > summary::after {
+.nav-menu__trigger::after {
   content: "";
   width: 5px;
   height: 5px;
@@ -331,16 +327,14 @@ button {
   transform: rotate(45deg);
   transition: transform var(--t-fast) var(--ease), margin var(--t-fast) var(--ease);
 }
-.nav-menu > summary:hover {
+.nav-menu:hover > .nav-menu__trigger,
+.nav-menu:focus-within > .nav-menu__trigger,
+.nav-menu--active > .nav-menu__trigger {
   color: var(--accent);
   background: var(--accent-soft);
 }
-.nav-menu[open] > summary,
-.nav-menu--active > summary {
-  color: var(--accent);
-  background: var(--accent-soft);
-}
-.nav-menu[open] > summary::after {
+.nav-menu:hover > .nav-menu__trigger::after,
+.nav-menu:focus-within > .nav-menu__trigger::after {
   transform: rotate(225deg);
   margin-top: 2px;
 }
@@ -349,7 +343,7 @@ button {
   top: calc(100% + 4px);
   left: 0;
   z-index: 60;
-  display: grid;
+  display: none;
   gap: 2px;
   min-width: 230px;
   padding: 6px;
@@ -357,6 +351,18 @@ button {
   border-radius: var(--r);
   background: var(--bg-elev);
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
+}
+.nav-menu__panel::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  left: 0;
+  right: 0;
+  height: 8px;
+}
+.nav-menu:hover > .nav-menu__panel,
+.nav-menu:focus-within > .nav-menu__panel {
+  display: grid;
 }
 .nav-menu__panel a {
   display: flex;
@@ -1460,7 +1466,7 @@ pre code {
     display: none;
   }
   .nav > a,
-  .nav-menu > summary {
+  .nav-menu__trigger {
     padding: 8px 10px;
   }
 }
