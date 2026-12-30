@@ -554,7 +554,7 @@ button {
   background:
     linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 28px 28px,
     linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 28px 28px,
-    rgba(10, 15, 26, 0.56);
+    rgba(10, 15, 26, 0.3);
 }
 .console-stage::before,
 .console-stage::after {

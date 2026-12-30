@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 500" width="600" height="500" role="img" aria-label="Snet private mesh console blueprint illustration">
   <defs>
     <linearGradient id="panelFill" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#0e1626" stop-opacity=".9"/>
-      <stop offset="1" stop-color="#0a0f1a" stop-opacity=".72"/>
+      <stop offset="0" stop-color="#0e1626" stop-opacity=".58"/>
+      <stop offset="1" stop-color="#0a0f1a" stop-opacity=".38"/>
     </linearGradient>
     <radialGradient id="nodeGlow" cx="50%" cy="50%" r="50%">
       <stop offset="0" stop-color="#5b96ff" stop-opacity=".22"/>
