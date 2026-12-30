@@ -296,7 +296,8 @@ button {
   color: var(--ink-2);
   transition: color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
 }
-.nav a:hover {
+.nav a:hover,
+.nav > a[aria-current="page"] {
   color: var(--accent);
   background: var(--accent-soft);
 }

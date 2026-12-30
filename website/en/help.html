@@ -84,6 +84,7 @@
             <a href="solutions/multi-site.html">Cross-city mesh</a>
           </div>
         </div>
+        <a href="security.html">Security</a>
         <a href="index.html#download">Download &amp; deploy</a>
         <a href="help.html" aria-current="page">Guide &amp; docs</a>
       </nav>
@@ -107,7 +108,7 @@
         <h1>From your first network to self-hosting, all in one guide</h1>
         <p>Step-by-step beginner guides plus advanced feature, deployment and troubleshooting references. Follow the chapters on desktop, mobile or NAS.</p>
         <div class="guide-meta">
-          <span>10 chapters</span>
+          <span>11 chapters</span>
           <span>Desktop, mobile or NAS</span>
           <span>Client v1.6.5</span>
         </div>
@@ -127,7 +128,8 @@
           <a href="#transfer"><span class="toc__num">06</span><span>File transfer &amp; screen sharing</span></a>
           <a href="#wankecloud"><span class="toc__num">07</span><span>WankeCloud / OpenWrt gateway</span></a>
           <a href="#selfhost"><span class="toc__num">08</span><span>Self-host server (Cell)</span></a>
-          <a href="#troubleshoot"><span class="toc__num">09</span><span>Troubleshooting &amp; FAQ</span></a>
+          <a href="#security"><span class="toc__num">09</span><span>Governance, access control &amp; security</span></a>
+          <a href="#troubleshoot"><span class="toc__num">10</span><span>Troubleshooting &amp; FAQ</span></a>
 
           <div class="toc__group">Full docs · GitHub</div>
           <div class="toc__ext">
@@ -266,7 +268,7 @@
             </div>
             <div class="ref-item">
               <b>Path &amp; NAT</b>
-              <span>Shows direct/relay status, public address and NAT type; the creator sees additional member details.</span>
+              <span>Shows direct/relay status, public address and NAT type; owner/admin see additional member details.</span>
             </div>
             <div class="ref-item">
               <b>Connectivity test</b>
@@ -294,7 +296,12 @@
           <h2><span class="section-num">04</span><span>Public access</span></h2>
           <p class="lead">Want the internet to reach a device in your network (NAS panel, local AI WebUI)? Use public access to map a domain — no router changes.</p>
           <div class="callout">
-            <span>Only the creator can manage public access, and “Relay HUB” must be enabled first.</span>
+            <span>Only owner/admin can manage public access, and “Relay HUB” must be enabled first.</span>
+          </div>
+          <div class="callout">
+            <b>Ingress auth &amp; restrictions</b><br />
+            <span>Mappings can enable basic / PIN / OIDC ingress auth, IP / CIDR allowlists, HTTP method allowlists, denied paths and edge rate limiting; ingress auth does not replace upstream application auth.</span>
+            <a href="security.html#ingress">See ingress protection →</a>
           </div>
           <ol class="steps">
             <li>
@@ -339,7 +346,7 @@
           <ol class="steps">
             <li>
               <b>Open “Subnet routes”</b>
-              <p>Network detail → “Subnet routes”. Only the creator can delegate routes.</p>
+              <p>Network detail → “Subnet routes”. Only owner/admin can delegate routes.</p>
             </li>
             <li>
               <b>Pick the target node</b>
@@ -562,9 +569,36 @@ sudo ./deploy-prod/server/install-cell.sh \
           </details>
         </section>
 
-        <!-- 09. TROUBLESHOOT -->
+        <!-- 09. GOVERNANCE & SECURITY -->
+        <section class="guide-section" data-reveal id="security">
+          <h2><span class="section-num">09</span><span>Governance, access control &amp; security</span></h2>
+          <p class="lead">Snet v1.6.5 brings role permissions, group/tag L3 ACL, ingress auth and restrictions, audit logs and backup/restore into one governance system.</p>
+          <div class="ref-grid">
+            <div class="ref-item">
+              <b>owner / admin / member roles</b>
+              <span>owner can transfer ownership, delete the network and manage roles; admin can approve joins, remove ordinary members and manage network settings, target routes, public access and audit; member reaches only permitted targets.</span>
+            </div>
+            <div class="ref-item">
+              <b>Group &amp; tag L3 ACL</b>
+              <span>Supports open / restricted modes, group rules, bulk member-group assignment, presets and conflict hints; deny takes precedence over allow, and standard WireGuard clients narrow AllowedIPs by reachability under restricted ACL.</span>
+            </div>
+            <div class="ref-item">
+              <b>Ingress auth &amp; restrictions</b>
+              <span>Supports basic / PIN / OIDC ingress auth, OIDC username/group allowlists, IP/CIDR allowlists, HTTP method allowlists, denied paths, edge rate limiting and access-log redaction; ingress auth does not replace upstream application auth.</span>
+            </div>
+            <div class="ref-item">
+              <b>Audit logs &amp; backup/restore</b>
+              <span>Audit covers login/join, approvals, removals, role changes, network settings, routes, public access, admin actions and backup/restore without recording passwords/tokens/private keys; supports filtering, CSV/JSONL export and admin/CLI backup-restore.</span>
+            </div>
+          </div>
+          <div class="callout">
+            <a href="security.html">Read the full governance &amp; access security guide →</a>
+          </div>
+        </section>
+
+        <!-- 10. TROUBLESHOOT -->
         <section class="guide-section" data-reveal id="troubleshoot">
-          <h2><span class="section-num">09</span><span>Troubleshooting &amp; FAQ</span></h2>
+          <h2><span class="section-num">10</span><span>Troubleshooting &amp; FAQ</span></h2>
           <p class="lead">When something goes wrong, check the categories below first; see the full docs in the repository for details.</p>
           <div class="ref-grid">
             <div class="ref-item">
@@ -593,7 +627,7 @@ sudo ./deploy-prod/server/install-cell.sh \
             </div>
             <div class="ref-item">
               <b>Security &amp; permissions</b>
-              <span>Only the creator manages public access with Relay HUB enabled; the target device must allow before a mapping applies. Never expose 8094/8096, .env or private keys publicly.</span>
+              <span>Only owner/admin can manage public access with Relay HUB enabled; the target device must allow before a mapping applies. Never expose 8094/8096, .env or private keys publicly.</span>
             </div>
           </div>
 
@@ -644,6 +678,7 @@ sudo ./deploy-prod/server/install-cell.sh \
         <a href="index.html#scenarios">Use cases</a>
         <a href="solutions/ai-team.html">For AI teams</a>
         <a href="solutions/multi-site.html">Cross-city mesh</a>
+        <a href="security.html">Security</a>
         <a href="index.html#download">Download &amp; deploy</a>
         <a href="help.html">Guide &amp; docs</a>
       </nav>

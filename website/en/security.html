@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Snet Team Governance &amp; Access Security · Roles, ACL, Audit &amp; Ingress Protection</title>
+  <meta name="description" content="Snet team governance and access security: owner / admin / member roles, group/tag L3 ACL, public-ingress basic / PIN / OIDC auth, IP allowlists and request restrictions, audit logs, backup/restore and admin console security." />
+  <meta name="theme-color" content="#08090c" />
+  <script>document.documentElement.classList.add('reveal');</script>
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Snet Team Governance &amp; Access Security · Roles, ACL, Audit &amp; Ingress Protection" />
+  <meta property="og:description" content="From owner / admin / member roles and group/tag L3 ACL to ingress auth, audit logs and backup/restore, Snet v1.6.5 brings access boundaries and operations governance into one system." />
+  <meta property="og:url" content="https://snet.ink/en/security.html" />
+  <meta property="og:image" content="https://snet.ink/assets/web-console.png" />
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+  <link rel="canonical" href="https://snet.ink/en/security.html" />
+  <link rel="alternate" hreflang="zh-CN" href="https://snet.ink/security.html" />
+  <link rel="alternate" hreflang="en" href="https://snet.ink/en/security.html" />
+  <link rel="alternate" hreflang="x-default" href="https://snet.ink/security.html" />
+  <link rel="stylesheet" href="/tokens.css" />
+  <link rel="stylesheet" href="/kit.css" />
+  <link rel="stylesheet" href="/solutions.css" />
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "@id": "https://snet.ink/en/security.html#webpage",
+      "url": "https://snet.ink/en/security.html",
+      "name": "Snet Team Governance & Access Security · Roles, ACL, Audit & Ingress Protection",
+      "description": "Snet team governance and access security: owner / admin / member roles, group/tag L3 ACL, public-ingress basic / PIN / OIDC auth, IP allowlists and request restrictions, audit logs, backup/restore and admin console security.",
+      "inLanguage": "en",
+      "dateModified": "2026-12-30",
+      "isPartOf": {
+        "@id": "https://snet.ink/#website"
+      },
+      "about": {
+        "@id": "https://snet.ink/#software"
+      },
+      "breadcrumb": {
+        "@id": "https://snet.ink/en/security.html#breadcrumb"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://snet.ink/en/security.html#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Home",
+          "item": "https://snet.ink/en/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Team Governance & Access Security",
+          "item": "https://snet.ink/en/security.html"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://snet.ink/en/security.html#faq",
+      "url": "https://snet.ink/en/security.html#faq",
+      "inLanguage": "en",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What is the difference between owner, admin and member?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Owner has the highest authority: transfer ownership, delete the network and appoint/remove roles. Admin can approve joins, remove ordinary members and manage network settings, target routes, public access and audit, but cannot transfer/delete the network or change roles. Member is a regular member who can only reach ACL-permitted targets."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What is the difference between open and restricted L3 ACL modes?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Open is full-mesh access; restricted evaluates group rules and member groups so regular members reach only permitted targets."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How are conflicting allow and deny ACL rules handled?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Deny takes precedence over allow. The configuration panel provides rule presets and conflict hints; map member groups and target services before enabling restricted mode."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Are standard WireGuard clients affected by ACL?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Under restricted ACL, Hub-managed standard WireGuard clients narrow AllowedIPs by reachability to reduce misrouting; regular members still reach only permitted targets."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Which authentication modes does public ingress support?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Public mappings support none, basic, pin and oidc ingress auth. PIN login failures are rate-limited; OIDC supports issuer/client/secret configuration plus username and group allowlists."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can ingress auth such as PIN or OIDC replace application authentication?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. Ingress authentication and restrictions are a management boundary and do not replace upstream application auth; old mappings without auth keep their previous behavior."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What do audit logs record and how long are they retained?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Audit covers login/join, approvals/rejections, removals, role changes, network settings and route changes, public access, plans, admin actions and backup/restore; logs do not record passwords, tokens or private keys. Defaults are 90 days / 20,000 entries, adjustable via SNET_AUDIT_RETENTION_DAYS and SNET_AUDIT_MAX_ENTRIES, with filtering and CSV/JSONL export."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What does a backup contain and how is it restored?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "A backup package contains snet.db, hub.db and SHA-256 metadata. Download or upload-restore it through the admin console, or use CLI backup/restore. Package format and checksums are validated before restore, and a pre-restore copy is kept."
+          }
+        }
+      ]
+    }
+  ]
+}
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-head">
+    <div class="container">
+      <a class="brand" href="/en/index.html" aria-label="Snet">
+        <img class="brand__mark" src="/assets/snet-logo.svg" alt="" width="42" height="42" />
+        <span>Snet</span>
+        <small>Security</small>
+      </a>
+
+      <nav class="nav" aria-label="Main">
+        <div class="nav-menu">
+          <button type="button" class="nav-menu__trigger" aria-haspopup="true">Use cases</button>
+          <div class="nav-menu__panel">
+            <a href="/en/solutions/ai-team.html">AI teams</a>
+            <a href="/en/solutions/multi-site.html">Cross-city mesh</a>
+          </div>
+        </div>
+        <a href="/en/security.html" aria-current="page">Security</a>
+        <a href="/en/index.html#download">Download &amp; deploy</a>
+        <a href="/en/help.html">Guide &amp; docs</a>
+      </nav>
+
+      <div class="head-actions">
+        <div class="lang-switch" role="group" aria-label="Language">
+          <a href="/security.html" hreflang="zh-CN" lang="zh-CN">中</a>
+          <a href="/en/security.html" hreflang="en" lang="en" aria-current="true">EN</a>
+        </div>
+        <a class="btn btn--ghost" href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener" aria-label="GitHub">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.72.5.1.68-.22.68-.49l-.01-1.9c-2.78.62-3.37-1.2-3.37-1.2-.46-1.18-1.12-1.5-1.12-1.5-.91-.64.07-.63.07-.63 1.01.07 1.54 1.06 1.54 1.06.9 1.57 2.36 1.12 2.94.86.09-.66.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.05 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.7 0 0 .84-.28 2.75 1.05a9.4 9.4 0 0 1 5 0c1.91-1.33 2.75-1.05 2.75-1.05.55 1.4.2 2.44.1 2.7.64.72 1.03 1.63 1.03 2.75 0 3.92-2.34 4.79-4.57 5.04.36.32.68.94.68 1.9l-.01 2.82c0 .27.18.6.69.49A10.02 10.02 0 0 0 22 12.25C22 6.58 17.52 2 12 2Z"/></svg>
+        </a>
+        <a class="btn btn--primary" href="/en/help.html#selfhost">
+          <span>Deploy server</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ================= HERO ================= -->
+    <section class="sol-hero" id="top">
+      <div class="container">
+        <div class="sol-hero__grid">
+          <div class="sol-hero__copy">
+            <div class="hero-kicker">
+              <b>PLATFORM · GOVERNANCE &amp; SECURITY</b>
+              <span>Roles · L3 ACL · Ingress protection · Audit &amp; backup</span>
+            </div>
+            <h1>
+              <span>Make governance and security</span><br />
+              <span class="grad">default capabilities of your private network</span>
+            </h1>
+            <p class="hero__sub">From owner / admin / member roles and group/tag L3 ACL to public-ingress authentication, audit logs and backup/restore, Snet v1.6.5 brings access boundaries and operations governance into one system.</p>
+            <div class="hero__cta">
+              <a class="btn btn--primary" href="/en/help.html#selfhost">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg>
+                <span>Deploy team coordination server</span>
+              </a>
+              <a class="btn btn--secondary" href="/en/help.html#security">
+                <span>Read security &amp; governance guide</span>
+              </a>
+            </div>
+            <ul class="hero__meta">
+              <li>v1.6.5</li>
+              <li>owner · admin · member</li>
+              <li>L3 ACL</li>
+              <li>OIDC · PIN</li>
+              <li>Audit &amp; backup</li>
+            </ul>
+          </div>
+
+          <div class="sol-topology" role="img" aria-label="Snet governance and access security layers">
+            <span class="sol-topo__scan" aria-hidden="true"></span>
+            <div class="sol-topo__bar">
+              <span class="sol-topo__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <b>GOVERNANCE &amp; ACCESS SECURITY</b>
+              <code>v1.6.5</code>
+            </div>
+            <div class="sol-topo__sites">
+              <div class="sol-topo__site">
+                <small>OWNER</small>
+                <b>Owner</b>
+                <span>Ownership · roles · delete network</span>
+              </div>
+              <div class="sol-topo__site">
+                <small>ADMIN</small>
+                <b>Administrator</b>
+                <span>Approvals · settings · ingress · audit</span>
+              </div>
+              <div class="sol-topo__site">
+                <small>MEMBER</small>
+                <b>Member</b>
+                <span>Only ACL-permitted targets</span>
+              </div>
+            </div>
+            <div class="sol-topo__mesh">
+              <div>
+                <small>POLICY BOUNDARY</small>
+                <b>Identity + group/tag L3 ACL</b>
+              </div>
+              <div class="sol-topo__pills">
+                <span>Deny first</span>
+                <span>Open / restricted</span>
+                <span>WireGuard AllowedIPs</span>
+              </div>
+            </div>
+            <div class="sol-topo__services">
+              <div class="sol-topo__service">
+                <small>INGRESS AUTH</small>
+                <b>basic · PIN · OIDC</b>
+              </div>
+              <div class="sol-topo__service">
+                <small>AUDIT</small>
+                <b>Filter · export CSV / JSONL</b>
+              </div>
+              <div class="sol-topo__service">
+                <small>BACKUP</small>
+                <b>Download · restore · checksum</b>
+              </div>
+            </div>
+            <div class="sol-topo__foot">
+              <span><i class="sol-topo__dot"></i><span>Visible roles &amp; policies</span></span>
+              <span><i class="sol-topo__dot"></i><span>Least-privilege reachability</span></span>
+              <span><i class="sol-topo__dot sol-topo__dot--muted"></i><span>Auditable and recoverable</span></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-strip" aria-hidden="true">
+          <span><b>01</b> ROLE-BASED</span>
+          <span><b>02</b> L3 ACL</span>
+          <span><b>03</b> INGRESS AUTH</span>
+          <span><b>04</b> AUDIT &amp; BACKUP</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 01 · ROLES ================= -->
+    <section class="section" id="roles">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>01</b><span>Roles &amp; permissions</span></div>
+          <h2 class="section-title">Clear permission boundaries from owner to member</h2>
+          <p class="lead">Networks support owner, admin and member roles. Management actions are authorized by role; the member list hides unavailable actions and admins get a network management view.</p>
+        </div>
+
+        <div class="grid grid--3">
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 2.8 8 7 10 4.2-2 7-5.5 7-10V6z"/><path d="m9.5 12 1.8 1.8 3.4-3.6"/></svg></span>
+              <span class="card__idx">OWNER</span>
+            </div>
+            <h3>owner · Owner</h3>
+            <p>Holds the highest network authority: transfer ownership, delete the network, appoint or remove admins/members and perform every management action.</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"/><circle cx="10" cy="7" r="3"/><path d="m17 11 2 2 3-4"/></svg></span>
+              <span class="card__idx">ADMIN</span>
+            </div>
+            <h3>admin · Administrator</h3>
+            <p>Can approve joins, remove ordinary members, manage network settings, target routes, public access and audit; cannot transfer/delete the network or change roles.</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="8" r="3.2"/><path d="M5 20a7 7 0 0 1 14 0"/></svg></span>
+              <span class="card__idx">MEMBER</span>
+            </div>
+            <h3>member · Member</h3>
+            <p>Regular member: can only reach ACL-permitted targets and cannot manage public access, target routes, network settings or audit.</p>
+          </article>
+        </div>
+
+        <div class="sol-table-wrap" data-reveal>
+          <table class="sol-table">
+            <thead>
+              <tr>
+                <th scope="col">Capability</th>
+                <th scope="col">owner</th>
+                <th scope="col">admin</th>
+                <th scope="col">member</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Approve joins / remove ordinary members</th>
+                <td>Yes</td>
+                <td>Yes</td>
+                <td>No</td>
+              </tr>
+              <tr>
+                <th scope="row">Network settings, target routes &amp; public access</th>
+                <td>Yes</td>
+                <td>Yes</td>
+                <td>No</td>
+              </tr>
+              <tr>
+                <th scope="row">View / export audit logs</th>
+                <td>Yes</td>
+                <td>Yes</td>
+                <td>No</td>
+              </tr>
+              <tr>
+                <th scope="row">Manage roles, transfer ownership, delete network</th>
+                <td>Yes</td>
+                <td>No</td>
+                <td>No</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 02 · ACL ================= -->
+    <section class="section section--alt" id="acl">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>02</b><span>Group &amp; tag L3 ACL</span></div>
+          <h2 class="section-title">Control reachability by group, with deny always first</h2>
+          <p class="lead">Beyond open full-mesh access, switch to restricted mode and control which targets members can reach through groups, tags and access policies.</p>
+        </div>
+
+        <div class="grid grid--4">
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></span>
+              <span class="card__idx">01</span>
+            </div>
+            <h3>open / restricted access modes</h3>
+            <p>open keeps full-mesh access; restricted evaluates group rules and member groups so regular members reach only permitted targets.</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="10" cy="18" r="1.5" fill="currentColor" stroke="none"/></svg></span>
+              <span class="card__idx">02</span>
+            </div>
+            <h3>Groups and bulk member assignment</h3>
+            <p>Create groups and tags by role, project or device type, with bulk member assignment to reduce one-by-one maintenance.</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 2.8 8 7 10 4.2-2 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/></svg></span>
+              <span class="card__idx">03</span>
+            </div>
+            <h3>Deny precedence and conflict hints</h3>
+            <p>Policies support rule editing, enable/disable, presets and conflict hints; when allow and deny both match, deny wins.</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="10" width="18" height="10" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v2.5"/></svg></span>
+              <span class="card__idx">04</span>
+            </div>
+            <h3>Narrow AllowedIPs for standard WireGuard clients</h3>
+            <p>Under restricted ACL, Hub-ed standard WireGuard clients narrow AllowedIPs by reachability to reduce misrouting and unintended access.</p>
+          </article>
+        </div>
+
+        <div class="sol-route" data-reveal>
+          <div class="sol-route__head">
+            <div class="sol-route__title">ACL evaluation · group rules → deny / allow → target services</div>
+            <span class="sol-route__hint">GROUP POLICY → DENY FIRST → ALLOW</span>
+          </div>
+          <p class="lead" style="margin-top: 8px">In restricted mode, reachability is evaluated from group rules and target services; deny takes precedence over allow, and regular members can reach only permitted targets.</p>
+          <svg viewBox="0 0 980 188" aria-hidden="true" focusable="false">
+            <rect x="20" y="34" width="150" height="118" rx="10" fill="#0b101a" stroke="#30425f"/>
+            <text x="95" y="54" text-anchor="middle" fill="#a6c8ff" font-family="monospace" font-size="8">MEMBER GROUPS</text>
+            <rect x="38" y="68" width="114" height="20" rx="4" fill="#12213b" stroke="#5b96ff"/><text x="95" y="82" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="7">GROUP A</text>
+            <rect x="38" y="94" width="114" height="20" rx="4" fill="#12213b" stroke="#5b96ff"/><text x="95" y="108" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="7">GROUP B</text>
+            <rect x="38" y="120" width="114" height="20" rx="4" fill="#0b101a" stroke="#30425f"/><text x="95" y="134" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">GROUP C</text>
+            <rect x="360" y="42" width="260" height="104" rx="12" fill="#10203a" stroke="#5b96ff" class="sol-pulse"/>
+            <path d="M490 62l18 10v22c0 14-8 25-18 31-10-6-18-17-18-31V72z" fill="none" stroke="#a6c8ff" stroke-width="1.4"/>
+            <text x="490" y="134" text-anchor="middle" fill="#a6c8ff" font-family="monospace" font-size="8">L3 ACL POLICY · DENY FIRST</text>
+            <rect x="776" y="34" width="184" height="118" rx="10" fill="#0b101a" stroke="#30425f"/>
+            <text x="868" y="54" text-anchor="middle" fill="#a6c8ff" font-family="monospace" font-size="8">TARGET SERVICES</text>
+            <rect x="796" y="68" width="144" height="20" rx="4" fill="#12213b" stroke="#5b96ff"/><text x="868" y="82" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="7">SHARED · ALLOW</text>
+            <rect x="796" y="94" width="144" height="20" rx="4" fill="#12213b" stroke="#5b96ff"/><text x="868" y="108" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="7">DATABASE · ALLOW</text>
+            <rect x="796" y="120" width="144" height="20" rx="4" fill="#0b101a" stroke="#30425f"/><text x="868" y="134" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">RESTRICTED · DENY</text>
+            <path d="M170 78c70 0 80-8 190-8M170 108h190" stroke="#1f2c44" stroke-width="2"/>
+            <path d="M170 78c70 0 80-8 190-8M170 108h190" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+            <path d="M620 86h156M620 118c60 0 70 18 156 18" stroke="#1f2c44" stroke-width="2"/>
+            <path d="M620 86h156" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+            <path d="M620 118c60 0 70 18 156 18" stroke="#5b96ff" stroke-width="1.4" stroke-dasharray="5 5" class="sol-flow sol-flow--reverse"/>
+            <circle cx="494" cy="44" r="3" fill="#5b96ff" class="sol-blink"/>
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 03 · INGRESS SECURITY ================= -->
+    <section class="section" id="ingress">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>03</b><span>Public ingress protection</span></div>
+          <h2 class="section-title">Public ingress needs more than HTTPS: authentication and request boundaries</h2>
+          <p class="lead">Public mappings can enable ingress authentication, IP/CIDR allowlists, HTTP method allowlists, denied paths and edge rate limiting, with sensitive headers redacted from access logs.</p>
+        </div>
+
+        <div class="grid grid--2">
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v2"/></svg></span>
+              <span class="card__idx">01</span>
+            </div>
+            <h3>Ingress auth: none / basic / pin / oidc</h3>
+            <p>Supports Basic auth, PIN access codes and OIDC SSO; PIN login failures are rate-limited and OIDC supports username and group allowlists. Old mappings without auth keep their previous behavior.</p>
+            <div class="sec-auth-modes" aria-label="Supported ingress auth modes">
+              <span>none</span><span>basic</span><span>pin</span><span>oidc</span>
+            </div>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.5 4 5.7 4 9s-1.4 6.5-4 9c-2.6-2.5-4-5.7-4-9s1.4-6.5 4-9Z"/></svg></span>
+              <span class="card__idx">02</span>
+            </div>
+            <h3>Network and request restrictions</h3>
+            <p>Supports IP / CIDR allowlists (up to 32 entries), HTTP method allowlists, denied paths, edge rate limiting and access-log redaction without logging Authorization or Cookie.</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"/><circle cx="10" cy="7" r="3"/><path d="m17 11 2 2 3-4"/></svg></span>
+              <span class="card__idx">03</span>
+            </div>
+            <h3>Visibility and management permissions</h3>
+            <p>Public mappings are visible to all members but only owner/admin can configure them; the target device keeps its allow-public-access switch, and mappings support custom names.</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 2.8 8 7 10 4.2-2 7-5.5 7-10V6z"/><path d="M12 9v4M12 16h.01"/></svg></span>
+              <span class="card__idx">04</span>
+            </div>
+            <h3>Security boundary of ingress auth</h3>
+            <p>Ingress authentication and restrictions are a management boundary and do not replace upstream application auth; OIDC / PIN require correct snet-edge configuration.</p>
+          </article>
+        </div>
+
+        <div class="sol-route" data-reveal>
+          <div class="sol-route__head">
+            <div class="sol-route__title">Public ingress path · every layer can restrict</div>
+            <span class="sol-route__hint">AUTH → NETWORK → REQUEST → TARGET</span>
+          </div>
+          <p class="lead" style="margin-top: 8px">Public requests pass ingress auth, IP allowlists, method/path restrictions and edge rate limiting before reaching the target service, with redacted access logs.</p>
+          <svg viewBox="0 0 980 188" aria-hidden="true" focusable="false">
+            <circle cx="84" cy="94" r="34" fill="#0b101a" stroke="#30425f"/>
+            <path d="M62 94h44M84 72c13 13 13 31 0 44-13-13-13-31 0-44M66 82h36M66 106h36" fill="none" stroke="#5b96ff" stroke-width="1.2"/>
+            <text x="84" y="148" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="8">PUBLIC CLIENT</text>
+            <rect x="188" y="30" width="360" height="128" rx="12" fill="#10203a" stroke="#5b96ff" class="sol-pulse"/>
+            <text x="368" y="52" text-anchor="middle" fill="#a6c8ff" font-family="monospace" font-size="9">snet-edge · HTTPS + ACME</text>
+            <rect x="208" y="66" width="150" height="24" rx="4" fill="#0b101a" stroke="#5b96ff"/><text x="283" y="82" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="7">AUTH · basic / pin / oidc</text>
+            <rect x="374" y="66" width="154" height="24" rx="4" fill="#0b101a" stroke="#5b96ff"/><text x="451" y="82" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="7">IP / CIDR ALLOWLIST</text>
+            <rect x="208" y="98" width="150" height="24" rx="4" fill="#0b101a" stroke="#5b96ff"/><text x="283" y="114" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="7">METHOD WHITELIST</text>
+            <rect x="374" y="98" width="154" height="24" rx="4" fill="#0b101a" stroke="#5b96ff"/><text x="451" y="114" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="7">DENY PATHS · RATE LIMIT</text>
+            <text x="368" y="146" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">REDACTED ACCESS LOGS</text>
+            <rect x="676" y="54" width="270" height="80" rx="10" fill="#0b101a" stroke="#5b96ff"/>
+            <path d="M704 78h214M704 94h152M704 110h184" stroke="#5b96ff" stroke-width="1.2"/>
+            <text x="811" y="122" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="8">TARGET SERVICE · upstream auth still required</text>
+            <path d="M118 94h58" stroke="#1f2c44" stroke-width="2"/><path d="M118 94h58" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+            <path d="M548 94h116" stroke="#1f2c44" stroke-width="2"/><path d="M548 94h116" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+            <circle cx="368" cy="30" r="3" fill="#5b96ff" class="sol-blink"/>
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 04 · AUDIT & BACKUP ================= -->
+    <section class="section section--alt" id="audit">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>04</b><span>Audit, backup &amp; admin console</span></div>
+          <h2 class="section-title">Traceable actions, recoverable configuration and tighter admin access</h2>
+          <p class="lead">From network audit logs to admin sessions and backup/restore, add the traceability and recovery capabilities real operations need.</p>
+        </div>
+
+        <div class="grid grid--2">
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg></span>
+              <span class="card__idx">01</span>
+            </div>
+            <h3>Network audit logs</h3>
+            <p>Covers login/join, approvals/rejections, member removal, role changes, network settings and route changes, public access, plans, admin actions and backup/restore; owner/admin can filter, query and export CSV/JSONL.</p>
+            <ul class="sol-list">
+              <li>Defaults to 90 days / 20,000 entries, adjustable via environment variables</li>
+              <li>Does not record passwords, tokens or private keys</li>
+            </ul>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M12 11v6m0 0-2.5-2.5M12 17l2.5-2.5"/></svg></span>
+              <span class="card__idx">02</span>
+            </div>
+            <h3>Backup and restore</h3>
+            <p>Supports online backup, admin-console download and upload restore staging, plus CLI backup/restore. Packages include snet.db, hub.db and SHA-256 metadata.</p>
+            <ul class="sol-list">
+              <li>Validates package format and checksums before restore</li>
+              <li>Keeps a .pre-restore-&lt;timestamp&gt; copy before restore</li>
+            </ul>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h4"/></svg></span>
+              <span class="card__idx">03</span>
+            </div>
+            <h3>Admin accounts and session security</h3>
+            <p>The admin console supports separate admin users, invite registration, OIDC login, optional TOTP, session lists and termination, with hardened login sessions and internal admin RPC auth.</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 2.8 8 7 10 4.2-2 7-5.5 7-10V6z"/><circle cx="12" cy="11" r="2.5"/><path d="M8.5 16a4 4 0 0 1 7 0"/></svg></span>
+              <span class="card__idx">04</span>
+            </div>
+            <h3>File transfer record privacy</h3>
+            <p>File transfer history is visible only to the sender and receiver; owner/admin also see only their own records. Ended records persist and can be deleted individually or cleared for the current user.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 05 · ROLLOUT & BOUNDARIES ================= -->
+    <section class="section" id="rollout">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>05</b><span>Rollout &amp; boundaries</span></div>
+          <h2 class="section-title">Four steps to put governance and security into practice</h2>
+          <p class="lead">Upgrade to matching versions first, then design roles and groups around the team. After ACL and ingress protection are in place, include audit retention and backup/restore in daily operations.</p>
+        </div>
+
+        <div class="sol-rollout">
+          <ol class="sol-steps" data-reveal>
+            <li>
+              <h3>Upgrade to matching versions</h3>
+              <p>Keep client, server and admin console on matching versions; read release notes and back up existing configuration and databases before upgrading.</p>
+            </li>
+            <li>
+              <h3>Design roles and member groups</h3>
+              <p>Clarify owner and admin responsibilities, create groups and tags by project, device type or security level, then assign member groups in bulk.</p>
+            </li>
+            <li>
+              <h3>Enable ACL and ingress protection</h3>
+              <p>Map member groups and target services before enabling restricted ACL; configure ingress auth, IP allowlists, method/path restrictions and edge rate limits as needed.</p>
+            </li>
+            <li>
+              <h3>Configure audit retention and backup/restore</h3>
+              <p>Adjust audit retention for compliance and troubleshooting needs, export audit logs regularly, and establish backup, verification and restore drills while keeping pre-restore copies.</p>
+            </li>
+          </ol>
+
+          <aside class="sol-checklist" data-reveal>
+            <div class="sol-checklist__tag">SECURITY CHECKLIST</div>
+            <h3>Check before going live</h3>
+            <ul class="check-list">
+              <li>Versions: keep client, server and admin console matched; read release notes and back up before upgrading</li>
+              <li>ACL: map member groups and targets first; review conflict hints before enabling restricted mode</li>
+              <li>Ingress: owner/admin configure auth, IP allowlists and method/path limits; the target device can still decline</li>
+              <li>Boundaries: ingress auth does not replace upstream app auth; ACL does not replace application-layer identity</li>
+              <li>Audit: defaults to 90 days / 20,000 entries, adjustable via SNET_AUDIT_RETENTION_DAYS and SNET_AUDIT_MAX_ENTRIES</li>
+              <li>Backup: keep SHA-256 verification and pre-restore copies; never expose 8094/tcp or 8096/tcp publicly</li>
+            </ul>
+            <a class="btn btn--secondary" href="/en/help.html#security">Read security &amp; governance guide</a>
+          </aside>
+        </div>
+
+        <div class="sol-boundaries">
+          <h3 class="sol-boundaries__head">Capability boundaries, stated upfront</h3>
+          <div class="sol-boundary-grid">
+            <div class="sol-boundary">
+              <h3>Version &amp; component boundary</h3>
+              <p>Roles, ACL, ingress auth, audit and backup require matching server, client and admin-console versions; the admin console is a separate component and ingress auth runs in snet-edge.</p>
+            </div>
+            <div class="sol-boundary">
+              <h3>ACL boundary</h3>
+              <p>ACL controls network-layer reachability and does not replace application-layer authentication; deny takes precedence over allow, and conflict hints surface issues before rollout.</p>
+            </div>
+            <div class="sol-boundary">
+              <h3>Ingress auth boundary</h3>
+              <p>Ingress auth and restrictions do not replace upstream application auth; old mappings without auth keep prior behavior, and the target device still controls the allow-public-access switch.</p>
+            </div>
+            <div class="sol-boundary">
+              <h3>Audit &amp; log boundary</h3>
+              <p>Audit logs do not record passwords, tokens or private keys; public access logs omit Authorization and Cookie and apply redaction policies.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 06 · FAQ ================= -->
+    <section class="section section--alt" id="faq">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>06</b><span>FAQ</span></div>
+          <h2 class="section-title">Governance and access security FAQ</h2>
+          <p class="lead">Common questions about roles, L3 ACL, ingress authentication, audit logs and backup/restore.</p>
+        </div>
+
+        <div class="sol-faq-list" data-reveal>
+          <details class="sol-faq" open>
+            <summary>What is the difference between owner, admin and member?</summary>
+            <p>Owner has the highest authority: transfer ownership, delete the network and appoint/remove roles. Admin can approve joins, remove ordinary members and manage network settings, target routes, public access and audit, but cannot transfer/delete the network or change roles. Member is a regular member who can only reach ACL-permitted targets.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>What is the difference between open and restricted L3 ACL modes?</summary>
+            <p>Open is full-mesh access; restricted evaluates group rules and member groups so regular members reach only permitted targets.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>How are conflicting allow and deny ACL rules handled?</summary>
+            <p>Deny takes precedence over allow. The configuration panel provides rule presets and conflict hints; map member groups and target services before enabling restricted mode.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>Are standard WireGuard clients affected by ACL?</summary>
+            <p>Under restricted ACL, Hub-managed standard WireGuard clients narrow AllowedIPs by reachability to reduce misrouting; regular members still reach only permitted targets.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>Which authentication modes does public ingress support?</summary>
+            <p>Public mappings support none, basic, pin and oidc ingress auth. PIN login failures are rate-limited; OIDC supports issuer/client/secret configuration plus username and group allowlists.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>Can ingress auth such as PIN or OIDC replace application authentication?</summary>
+            <p>No. Ingress authentication and restrictions are a management boundary and do not replace upstream application auth; old mappings without auth keep their previous behavior.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>What do audit logs record and how long are they retained?</summary>
+            <p>Audit covers login/join, approvals/rejections, removals, role changes, network settings and route changes, public access, plans, admin actions and backup/restore; logs do not record passwords, tokens or private keys. Defaults are 90 days / 20,000 entries, adjustable via SNET_AUDIT_RETENTION_DAYS and SNET_AUDIT_MAX_ENTRIES, with filtering and CSV/JSONL export.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>What does a backup contain and how is it restored?</summary>
+            <p>A backup package contains snet.db, hub.db and SHA-256 metadata. Download or upload-restore it through the admin console, or use CLI backup/restore. Package format and checksums are validated before restore, and a pre-restore copy is kept.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 07 · CTA ================= -->
+    <section class="sol-cta" id="start">
+      <div class="container">
+        <div class="sol-cta__inner" data-reveal>
+          <div class="section-tag"><b>07</b><span>Get started</span></div>
+          <h2>Bring access control, audit and recovery into your team's private network</h2>
+          <p>Deploy or upgrade to matching versions, then enable roles, L3 ACL, ingress protection, audit and backup around your team structure.</p>
+          <div class="sol-cta__actions">
+            <a class="btn btn--primary" href="/en/help.html#selfhost">Deploy team coordination server</a>
+            <a class="btn btn--secondary" href="/en/help.html#security">Read security &amp; governance guide</a>
+            <a class="btn btn--secondary" href="/en/help.html">Read the full guide</a>
+            <a class="btn btn--secondary" href="/en/faq.html">FAQ</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <div class="container site-foot__grid">
+      <div class="site-foot__brand">
+        <a class="brand" href="/en/index.html" aria-label="Snet">
+          <img class="brand__mark" src="/assets/snet-logo.svg" alt="" width="32" height="32" />
+          <span>Snet</span>
+        </a>
+        <p>Bring your computers, NAS, phones and intranet services into one private network.</p>
+      </div>
+      <nav class="site-foot__col" aria-label="Product">
+        <h4>Product</h4>
+        <a href="/en/index.html#capabilities">Capabilities</a>
+        <a href="/en/index.html#scenarios">Use cases</a>
+        <a href="/en/solutions/ai-team.html">For AI teams</a>
+        <a href="/en/solutions/multi-site.html">Cross-city mesh</a>
+        <a href="/en/security.html" aria-current="page">Security</a>
+        <a href="/en/index.html#download">Download &amp; deploy</a>
+        <a href="/en/help.html">Guide &amp; docs</a>
+      </nav>
+      <nav class="site-foot__col" aria-label="Resources">
+        <h4>Resources</h4>
+        <a href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/S-shidi/Snet/tree/master/docs" target="_blank" rel="noopener">Docs repository</a>
+        <a href="/en/faq.html">FAQ</a>
+        <a href="/en/help.html#install">User guide</a>
+        <a href="/en/help.html#troubleshoot">Troubleshooting</a>
+      </nav>
+      <nav class="site-foot__col" aria-label="Security">
+        <h4>Security &amp; license</h4>
+        <a href="https://github.com/S-shidi/Snet/blob/master/SECURITY.md" target="_blank" rel="noopener">Security</a>
+        <a href="https://github.com/S-shidi/Snet/blob/master/LICENSE" target="_blank" rel="noopener">License (BSD-3)</a>
+        <a href="https://dl.snet.ink/stable/SHA256SUMS" target="_blank" rel="noopener">SHA256SUMS</a>
+      </nav>
+    </div>
+    <div class="container site-foot__bottom">
+      <span>© 2026 Snet</span>
+      <span>Client BSD-3-Clause</span>
+      <a class="icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">浙ICP备2026115736号-1</a>
+    </div>
+  </footer>
+
+  <script src="/solutions.js" defer onerror="document.documentElement.classList.remove('reveal')"></script>
+</body>
+</html>

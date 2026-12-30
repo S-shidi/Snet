@@ -200,6 +200,38 @@
     },
     {
       "@type": "Question",
+      "name": "owner、admin、member 角色有什么区别？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "owner 可转移所有权、删除网络和任免角色；admin 可审批加入、移除普通成员、管理网络设置、目标路由、公网访问与审计，但不能转让/删除网络或任免角色；member 仅访问 ACL 允许的目标。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "什么是组与标签 L3 ACL？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "网络支持 open 全员互通与 restricted 受限模式；受限模式下按分组规则和成员分组求值，deny 优先于 allow，普通成员只能访问被允许的目标；标准 WireGuard 客户端会按可达性收窄 AllowedIPs。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "公网访问有哪些认证和访问限制？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "公网映射可选启用 none / basic / pin / oidc 入口认证，OIDC 支持用户名与分组白名单；还支持 IP / CIDR 白名单、HTTP 方法白名单、禁止路径、边缘限流与访问日志脱敏。入口认证不替代上游应用自身鉴权。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "审计日志记录什么，备份如何恢复？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "审计覆盖登录/加入、审批、移除、角色变更、网络设置与路由变更、公网访问、管理员操作与备份恢复等，不记录密码、Token 或私钥，默认保留 90 天 / 20000 条并可筛选导出 CSV / JSONL。备份包含 snet.db、hub.db 与 SHA-256 元数据，可通过管理台或 CLI 恢复，恢复前校验并保留副本。"
+      }
+    },
+    {
+      "@type": "Question",
       "name": "客户端从哪里下载和检查更新？",
       "acceptedAnswer": {
         "@type": "Answer",
@@ -235,6 +267,7 @@
             <a href="solutions/multi-site.html">多设备异地互联</a>
           </div>
         </div>
+        <a href="security.html">安全治理</a>
         <a href="index.html#download">下载与部署</a>
         <a href="help.html">帮助与文档</a>
         <a href="faq.html" aria-current="page">FAQ</a>
@@ -375,6 +408,23 @@
             <h3>协调服务器能看到或保存业务流量内容吗？</h3>
             <p>不会解析或保存业务明文。Relay v2 转发的是 WireGuard 加密后的数据面；文件互传走 WireGuard 隧道直传；公网 ingress 由 snet-edge 转发到目标设备；服务端数据库保存网络元数据、设备公钥与路由配置等。</p>
           </div>
+          <div class="faq-item">
+            <h3>owner、admin、member 角色有什么区别？</h3>
+            <p>owner 可转移所有权、删除网络和任免角色；admin 可审批加入、移除普通成员、管理网络设置、目标路由、公网访问与审计，但不能转让/删除网络或任免角色；member 仅访问 ACL 允许的目标。</p>
+          </div>
+          <div class="faq-item">
+            <h3>什么是组与标签 L3 ACL？</h3>
+            <p>网络支持 open 全员互通与 restricted 受限模式；受限模式下按分组规则和成员分组求值，deny 优先于 allow，普通成员只能访问被允许的目标；标准 WireGuard 客户端会按可达性收窄 AllowedIPs。</p>
+          </div>
+          <div class="faq-item">
+            <h3>公网访问有哪些认证和访问限制？</h3>
+            <p>公网映射可选启用 none / basic / pin / oidc 入口认证，OIDC 支持用户名与分组白名单；还支持 IP / CIDR 白名单、HTTP 方法白名单、禁止路径、边缘限流与访问日志脱敏。入口认证不替代上游应用自身鉴权。</p>
+          </div>
+          <div class="faq-item">
+            <h3>审计日志记录什么，备份如何恢复？</h3>
+            <p>审计覆盖登录/加入、审批、移除、角色变更、网络设置与路由变更、公网访问、管理员操作与备份恢复等，不记录密码、Token 或私钥，默认保留 90 天 / 20000 条并可筛选导出 CSV / JSONL。备份包含 snet.db、hub.db 与 SHA-256 元数据，可通过管理台或 CLI 恢复，恢复前校验并保留副本。</p>
+          </div>
+          <p><a href="security.html">查看完整的治理与访问安全说明 →</a></p>
         </section>
         <section class="guide-section" id="download">
           <h2><span class="section-num">05</span>下载与文档</h2>
@@ -405,6 +455,7 @@
         <a href="index.html#scenarios">场景</a>
         <a href="solutions/ai-team.html">AI 团队方案</a>
         <a href="solutions/multi-site.html">多设备异地互联方案</a>
+        <a href="security.html">安全治理</a>
         <a href="index.html#download">下载与部署</a>
         <a href="help.html">帮助与文档</a>
         <a href="faq.html">FAQ</a>

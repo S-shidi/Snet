@@ -88,6 +88,7 @@
             <a href="solutions/multi-site.html" data-zh="多设备异地互联" data-en="Cross-city mesh">多设备异地互联</a>
           </div>
         </div>
+        <a href="security.html" data-zh="安全治理" data-en="Security">安全治理</a>
         <a href="index.html#download" data-zh="下载与部署" data-en="Download &amp; deploy">下载与部署</a>
         <a href="help.html" data-zh="帮助与文档" data-en="Guide &amp; docs" aria-current="page">帮助与文档</a>
       </nav>
@@ -116,7 +117,7 @@
           面向新手的图文步骤，加上进阶功能与部署排障参考。按章节操作即可；桌面、手机与 NAS 都能照着做。
         </p>
         <div class="guide-meta">
-          <span data-zh="10 个章节" data-en="10 chapters">10 个章节</span>
+          <span data-zh="11 个章节" data-en="11 chapters">11 个章节</span>
           <span data-zh="电脑 / 手机 / NAS 均可" data-en="Desktop, mobile or NAS">电脑 / 手机 / NAS 均可</span>
           <span data-zh="对应客户端 v1.6.5" data-en="Client v1.6.5">对应客户端 v1.6.5</span>
         </div>
@@ -136,7 +137,8 @@
           <a href="#transfer"><span class="toc__num">06</span><span data-zh="文件互传与屏幕共享" data-en="File transfer &amp; screen sharing">文件互传与屏幕共享</span></a>
           <a href="#wankecloud"><span class="toc__num">07</span><span data-zh="玩客云 / OpenWrt 网关" data-en="WankeCloud / OpenWrt gateway">玩客云 / OpenWrt 网关</span></a>
           <a href="#selfhost"><span class="toc__num">08</span><span data-zh="自建服务端（Cell）" data-en="Self-host server (Cell)">自建服务端（Cell）</span></a>
-          <a href="#troubleshoot"><span class="toc__num">09</span><span data-zh="排障与常见问题" data-en="Troubleshooting &amp; FAQ">排障与常见问题</span></a>
+          <a href="#security"><span class="toc__num">09</span><span data-zh="团队治理、访问控制与安全" data-en="Governance, access control &amp; security">团队治理、访问控制与安全</span></a>
+          <a href="#troubleshoot"><span class="toc__num">10</span><span data-zh="排障与常见问题" data-en="Troubleshooting &amp; FAQ">排障与常见问题</span></a>
 
           <div class="toc__group" data-zh="完整文档 · GITHUB" data-en="Full docs · GitHub">完整文档 · GITHUB</div>
           <div class="toc__ext">
@@ -275,7 +277,7 @@
             </div>
             <div class="ref-item">
               <b data-zh="路径与 NAT" data-en="Path &amp; NAT">路径与 NAT</b>
-              <span data-zh="直接显示直连 / 中继状态、公网地址与 NAT 类型；创建者可见更多成员信息。" data-en="Shows direct/relay status, public address and NAT type; the creator sees additional member details.">直接显示直连 / 中继状态、公网地址与 NAT 类型；创建者可见更多成员信息。</span>
+              <span data-zh="直接显示直连 / 中继状态、公网地址与 NAT 类型；owner / admin 可见更多成员信息。" data-en="Shows direct/relay status, public address and NAT type; owner/admin see additional member details.">直接显示直连 / 中继状态、公网地址与 NAT 类型；owner / admin 可见更多成员信息。</span>
             </div>
             <div class="ref-item">
               <b data-zh="连通性测试" data-en="Connectivity test">连通性测试</b>
@@ -303,7 +305,12 @@
           <h2><span class="section-num">04</span><span data-zh="配置公网访问" data-en="Public access">配置公网访问</span></h2>
           <p class="lead" data-zh="想让公网访问你网络里的某台设备（如 NAS 面板、本地 AI WebUI），用「公网访问」做域名映射，不用改路由器。" data-en="Want the internet to reach a device in your network (NAS panel, local AI WebUI)? Use public access to map a domain — no router changes.">想让公网访问你网络里的某台设备（如 NAS 面板、本地 AI WebUI），用「公网访问」做域名映射，不用改路由器。</p>
           <div class="callout">
-            <span data-zh="仅创建者可以管理公网访问，并且需要先启用「中继HUB」。" data-en="Only the creator can manage public access, and “Relay HUB” must be enabled first.">仅创建者可以管理公网访问，并且需要先启用「中继HUB」。</span>
+            <span data-zh="仅 owner / admin 可以管理公网访问，并且需要先启用「中继HUB」。" data-en="Only owner/admin can manage public access, and “Relay HUB” must be enabled first.">仅 owner / admin 可以管理公网访问，并且需要先启用「中继HUB」。</span>
+          </div>
+          <div class="callout">
+            <b data-zh="入口认证与限制" data-en="Ingress auth &amp; restrictions">入口认证与限制</b><br />
+            <span data-zh="公网映射可选启用 basic / PIN / OIDC 入口认证、IP / CIDR 白名单、HTTP 方法白名单、禁止路径与边缘限流；入口认证不替代上游应用自身鉴权。" data-en="Mappings can enable basic / PIN / OIDC ingress auth, IP / CIDR allowlists, HTTP method allowlists, denied paths and edge rate limiting; ingress auth does not replace upstream application auth.">公网映射可选启用 basic / PIN / OIDC 入口认证、IP / CIDR 白名单、HTTP 方法白名单、禁止路径与边缘限流；入口认证不替代上游应用自身鉴权。</span>
+            <a href="security.html#ingress" data-zh="查看公网访问防护 →" data-en="See ingress protection →">查看公网访问防护 →</a>
           </div>
           <ol class="steps">
             <li>
@@ -348,7 +355,7 @@
           <ol class="steps">
             <li>
               <b data-zh="打开「子网路由」" data-en="Open “Subnet routes”">打开「子网路由」</b>
-              <p data-zh="网络详情 →「子网路由」。只有创建者可以委派路由。" data-en="Network detail → “Subnet routes”. Only the creator can delegate routes.">网络详情 →「子网路由」。只有创建者可以委派路由。</p>
+              <p data-zh="网络详情 →「子网路由」。仅 owner / admin 可以委派路由。" data-en="Network detail → “Subnet routes”. Only owner/admin can delegate routes.">网络详情 →「子网路由」。仅 owner / admin 可以委派路由。</p>
             </li>
             <li>
               <b data-zh="选择目标节点" data-en="Pick the target node">选择目标节点</b>
@@ -571,9 +578,36 @@ sudo ./deploy-prod/server/install-cell.sh \
           </details>
         </section>
 
-        <!-- 09. TROUBLESHOOT -->
+        <!-- 09. GOVERNANCE & SECURITY -->
+        <section class="guide-section" data-reveal id="security">
+          <h2><span class="section-num">09</span><span data-zh="团队治理、访问控制与安全" data-en="Governance, access control &amp; security">团队治理、访问控制与安全</span></h2>
+          <p class="lead" data-zh="Snet v1.6.5 将角色权限、组与标签 L3 ACL、公网访问认证与限制、审计日志和备份恢复放到同一套治理体系中。" data-en="Snet v1.6.5 brings role permissions, group/tag L3 ACL, ingress auth and restrictions, audit logs and backup/restore into one governance system.">Snet v1.6.5 将角色权限、组与标签 L3 ACL、公网访问认证与限制、审计日志和备份恢复放到同一套治理体系中。</p>
+          <div class="ref-grid">
+            <div class="ref-item">
+              <b data-zh="owner / admin / member 三级角色" data-en="owner / admin / member roles">owner / admin / member 三级角色</b>
+              <span data-zh="owner 可转移所有权、删除网络与任免角色；admin 可审批加入、移除普通成员、管理网络设置、目标路由、公网访问与审计；member 仅访问被允许的目标。" data-en="owner can transfer ownership, delete the network and manage roles; admin can approve joins, remove ordinary members and manage network settings, target routes, public access and audit; member reaches only permitted targets.">owner 可转移所有权、删除网络与任免角色；admin 可审批加入、移除普通成员、管理网络设置、目标路由、公网访问与审计；member 仅访问被允许的目标。</span>
+            </div>
+            <div class="ref-item">
+              <b data-zh="组与标签 L3 ACL" data-en="Group &amp; tag L3 ACL">组与标签 L3 ACL</b>
+              <span data-zh="支持 open / restricted 访问模式、分组规则、成员分组批量设置、规则预设与冲突提示；deny 优先于 allow，受限模式下标准 WireGuard 客户端会按可达性收窄 AllowedIPs。" data-en="Supports open / restricted modes, group rules, bulk member-group assignment, presets and conflict hints; deny takes precedence over allow, and standard WireGuard clients narrow AllowedIPs by reachability under restricted ACL.">支持 open / restricted 访问模式、分组规则、成员分组批量设置、规则预设与冲突提示；deny 优先于 allow，受限模式下标准 WireGuard 客户端会按可达性收窄 AllowedIPs。</span>
+            </div>
+            <div class="ref-item">
+              <b data-zh="公网访问认证与限制" data-en="Ingress auth &amp; restrictions">公网访问认证与限制</b>
+              <span data-zh="支持 basic / PIN / OIDC 入口认证、OIDC 用户名与分组白名单、IP / CIDR 白名单、HTTP 方法白名单、禁止路径、边缘限流与访问日志脱敏；入口认证不替代上游应用鉴权。" data-en="Supports basic / PIN / OIDC ingress auth, OIDC username/group allowlists, IP/CIDR allowlists, HTTP method allowlists, denied paths, edge rate limiting and access-log redaction; ingress auth does not replace upstream application auth.">支持 basic / PIN / OIDC 入口认证、OIDC 用户名与分组白名单、IP / CIDR 白名单、HTTP 方法白名单、禁止路径、边缘限流与访问日志脱敏；入口认证不替代上游应用鉴权。</span>
+            </div>
+            <div class="ref-item">
+              <b data-zh="审计日志与备份恢复" data-en="Audit logs &amp; backup/restore">审计日志与备份恢复</b>
+              <span data-zh="审计覆盖登录/加入、审批、移除、角色变更、网络设置、路由、公网访问、管理员操作与备份恢复等，不记录密码/Token/私钥；支持筛选与导出 CSV / JSONL，以及管理台和 CLI 备份恢复。" data-en="Audit covers login/join, approvals, removals, role changes, network settings, routes, public access, admin actions and backup/restore without recording passwords/tokens/private keys; supports filtering, CSV/JSONL export and admin/CLI backup-restore.">审计覆盖登录/加入、审批、移除、角色变更、网络设置、路由、公网访问、管理员操作与备份恢复等，不记录密码/Token/私钥；支持筛选与导出 CSV / JSONL，以及管理台和 CLI 备份恢复。</span>
+            </div>
+          </div>
+          <div class="callout">
+            <a href="security.html" data-zh="查看完整的团队治理与访问安全说明 →" data-en="Read the full governance &amp; access security guide →">查看完整的团队治理与访问安全说明 →</a>
+          </div>
+        </section>
+
+        <!-- 10. TROUBLESHOOT -->
         <section class="guide-section" data-reveal id="troubleshoot">
-          <h2><span class="section-num">09</span><span data-zh="排障与常见问题" data-en="Troubleshooting &amp; FAQ">排障与常见问题</span></h2>
+          <h2><span class="section-num">10</span><span data-zh="排障与常见问题" data-en="Troubleshooting &amp; FAQ">排障与常见问题</span></h2>
           <p class="lead" data-zh="遇到问题时，先按下面几类检查；更详细的说明见仓库 docs/ 下的完整文档。" data-en="When something goes wrong, check the categories below first; see the full docs in the repository for details.">遇到问题时，先按下面几类检查；更详细的说明见仓库 docs/ 下的完整文档。</p>
           <div class="ref-grid">
             <div class="ref-item">
@@ -602,7 +636,7 @@ sudo ./deploy-prod/server/install-cell.sh \
             </div>
             <div class="ref-item">
               <b data-zh="安全与权限" data-en="Security &amp; permissions">安全与权限</b>
-              <span data-zh="公网访问仅创建者可管理，且需先启用中继HUB；目标设备必须允许才会应用映射；不要把 8094/8096、.env 或私钥暴露到公网。" data-en="Only the creator manages public access with Relay HUB enabled; the target device must allow before a mapping applies. Never expose 8094/8096, .env or private keys publicly.">公网访问仅创建者可管理，且需先启用中继HUB；目标设备必须允许才会应用映射；不要把 8094/8096、.env 或私钥暴露到公网。</span>
+              <span data-zh="公网访问仅 owner / admin 可管理，且需先启用中继HUB；目标设备必须允许才会应用映射；不要把 8094/8096、.env 或私钥暴露到公网。" data-en="Only owner/admin can manage public access with Relay HUB enabled; the target device must allow before a mapping applies. Never expose 8094/8096, .env or private keys publicly.">公网访问仅 owner / admin 可管理，且需先启用中继HUB；目标设备必须允许才会应用映射；不要把 8094/8096、.env 或私钥暴露到公网。</span>
             </div>
           </div>
 
@@ -653,6 +687,7 @@ sudo ./deploy-prod/server/install-cell.sh \
         <a href="index.html#scenarios" data-zh="场景" data-en="Use cases">场景</a>
         <a href="solutions/ai-team.html" data-zh="AI 团队方案" data-en="For AI teams">AI 团队方案</a>
         <a href="solutions/multi-site.html" data-zh="多设备异地互联方案" data-en="Cross-city mesh">多设备异地互联方案</a>
+        <a href="security.html" data-zh="安全治理" data-en="Security">安全治理</a>
         <a href="index.html#download" data-zh="下载与部署" data-en="Download &amp; deploy">下载与部署</a>
         <a href="help.html" data-zh="帮助与文档" data-en="Guide &amp; docs">帮助与文档</a>
       </nav>

@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Snet 团队治理与访问安全 · 角色权限、ACL、审计与入口防护</title>
+  <meta name="description" content="Snet 团队治理与访问安全：owner / admin / member 三级角色、组与标签 L3 ACL、公网访问 basic / PIN / OIDC 认证、IP 白名单与请求限制、审计日志、备份恢复与管理台安全。" />
+  <meta name="theme-color" content="#08090c" />
+  <script>document.documentElement.classList.add('reveal');</script>
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Snet 团队治理与访问安全 · 角色权限、ACL、审计与入口防护" />
+  <meta property="og:description" content="从 owner / admin / member 三级角色、组与标签 L3 ACL，到公网访问认证、审计日志与备份恢复，Snet v1.6.5 把访问边界和运维治理放到同一套体系里。" />
+  <meta property="og:url" content="https://snet.ink/security.html" />
+  <meta property="og:image" content="https://snet.ink/assets/web-console.png" />
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+  <link rel="canonical" href="https://snet.ink/security.html" />
+  <link rel="alternate" hreflang="zh-CN" href="https://snet.ink/security.html" />
+  <link rel="alternate" hreflang="en" href="https://snet.ink/en/security.html" />
+  <link rel="alternate" hreflang="x-default" href="https://snet.ink/security.html" />
+  <link rel="stylesheet" href="/tokens.css" />
+  <link rel="stylesheet" href="/kit.css" />
+  <link rel="stylesheet" href="/solutions.css" />
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "@id": "https://snet.ink/security.html#webpage",
+      "url": "https://snet.ink/security.html",
+      "name": "Snet 团队治理与访问安全 · 角色权限、ACL、审计与入口防护",
+      "description": "Snet 团队治理与访问安全：owner / admin / member 三级角色、组与标签 L3 ACL、公网访问 basic / PIN / OIDC 认证、IP 白名单与请求限制、审计日志、备份恢复与管理台安全。",
+      "inLanguage": "zh-CN",
+      "dateModified": "2026-12-30",
+      "isPartOf": {
+        "@id": "https://snet.ink/#website"
+      },
+      "about": {
+        "@id": "https://snet.ink/#software"
+      },
+      "breadcrumb": {
+        "@id": "https://snet.ink/security.html#breadcrumb"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://snet.ink/security.html#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "首页",
+          "item": "https://snet.ink/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "团队治理与访问安全",
+          "item": "https://snet.ink/security.html"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://snet.ink/security.html#faq",
+      "url": "https://snet.ink/security.html#faq",
+      "inLanguage": "zh-CN",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "owner、admin、member 有什么区别？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "owner 拥有最高权限，可转移所有权、删除网络、任免角色；admin 可审批加入、移除普通成员、管理网络设置、目标路由、公网访问与审计，但不能转让/删除网络或任免角色；member 为普通成员，仅能访问 ACL 允许的目标。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "L3 ACL 的 open 与 restricted 模式有什么区别？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "open 为全员互通模式；restricted 为受限模式，按分组规则和成员分组求值，普通成员仅能访问被允许的目标。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "ACL 中 allow 和 deny 冲突时如何处理？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "deny 优先于 allow。配置面板提供规则预设与冲突提示，建议先梳理成员分组与目标服务，再启用受限模式。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "标准 WireGuard 客户端会受 ACL 限制吗？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "受限 ACL 下，Hub 标准 WireGuard 客户端会按可达性收窄 AllowedIPs，减少误转发；普通成员仍只能访问规则允许的目标。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "公网访问支持哪些认证方式？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "公网访问映射支持 none、basic、pin 与 oidc 四种入口认证。PIN 登录失败有限流；OIDC 支持 issuer/client/secret 配置以及用户名和分组白名单。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "PIN、OIDC 等入口认证能替代应用自身鉴权吗？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "不能。公网入口认证与访问限制属于管理边界，不替代上游应用自身的鉴权；未启用认证的旧映射保持原行为。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "审计日志记录哪些内容，保留多久？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "审计覆盖登录/加入、审批/拒绝、移除、角色变更、网络设置与路由变更、公网访问、套餐、管理员操作与备份恢复等；日志不记录密码、Token 或私钥。默认保留 90 天 / 20000 条，可通过 SNET_AUDIT_RETENTION_DAYS 与 SNET_AUDIT_MAX_ENTRIES 调整，并支持筛选与导出 CSV / JSONL。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "备份包含什么，如何恢复？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "备份包包含 snet.db、hub.db 与 SHA-256 元数据；可通过管理台下载或上传恢复，也支持 CLI 备份与恢复。恢复前会校验包格式与校验和，并保留恢复前副本。"
+          }
+        }
+      ]
+    }
+  ]
+}
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main" data-zh="跳到主要内容" data-en="Skip to content">跳到主要内容</a>
+
+  <header class="site-head">
+    <div class="container">
+      <a class="brand" href="/index.html" aria-label="Snet">
+        <img class="brand__mark" src="/assets/snet-logo.svg" alt="" width="42" height="42" />
+        <span>Snet</span>
+        <small>Security</small>
+      </a>
+
+      <nav class="nav" aria-label="Main">
+        <div class="nav-menu">
+          <button type="button" class="nav-menu__trigger" aria-haspopup="true" data-zh="应用场景" data-en="Use cases">应用场景</button>
+          <div class="nav-menu__panel">
+            <a href="/solutions/ai-team.html" data-zh="AI 团队协作" data-en="AI teams">AI 团队协作</a>
+            <a href="/solutions/multi-site.html" data-zh="多设备异地互联" data-en="Cross-city mesh">多设备异地互联</a>
+          </div>
+        </div>
+        <a href="/security.html" aria-current="page" data-zh="安全治理" data-en="Security">安全治理</a>
+        <a href="/index.html#download" data-zh="下载与部署" data-en="Download &amp; deploy">下载与部署</a>
+        <a href="/help.html" data-zh="帮助与文档" data-en="Guide &amp; docs">帮助与文档</a>
+      </nav>
+
+      <div class="head-actions">
+        <div class="lang-switch" role="group" aria-label="Language">
+          <a href="/security.html" hreflang="zh-CN" lang="zh-CN" aria-current="true">中</a>
+          <a href="/en/security.html" hreflang="en" lang="en">EN</a>
+        </div>
+        <a class="btn btn--ghost" href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener" aria-label="GitHub">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.72.5.1.68-.22.68-.49l-.01-1.9c-2.78.62-3.37-1.2-3.37-1.2-.46-1.18-1.12-1.5-1.12-1.5-.91-.64.07-.63.07-.63 1.01.07 1.54 1.06 1.54 1.06.9 1.57 2.36 1.12 2.94.86.09-.66.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.05 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.7 0 0 .84-.28 2.75 1.05a9.4 9.4 0 0 1 5 0c1.91-1.33 2.75-1.05 2.75-1.05.55 1.4.2 2.44.1 2.7.64.72 1.03 1.63 1.03 2.75 0 3.92-2.34 4.79-4.57 5.04.36.32.68.94.68 1.9l-.01 2.82c0 .27.18.6.69.49A10.02 10.02 0 0 0 22 12.25C22 6.58 17.52 2 12 2Z"/></svg>
+        </a>
+        <a class="btn btn--primary" href="/help.html#selfhost">
+          <span data-zh="部署服务端" data-en="Deploy server">部署服务端</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ================= HERO ================= -->
+    <section class="sol-hero" id="top">
+      <div class="container">
+        <div class="sol-hero__grid">
+          <div class="sol-hero__copy">
+            <div class="hero-kicker">
+              <b>PLATFORM · GOVERNANCE &amp; SECURITY</b>
+              <span data-zh="角色权限 · L3 ACL · 公网访问防护 · 审计与备份" data-en="Roles · L3 ACL · Ingress protection · Audit &amp; backup">角色权限 · L3 ACL · 公网访问防护 · 审计与备份</span>
+            </div>
+            <h1>
+              <span data-zh="让治理与安全，" data-en="Make governance and security">让治理与安全，</span><br />
+              <span class="grad" data-zh="成为团队私有网的默认能力" data-en="default capabilities of your private network">成为团队私有网的默认能力</span>
+            </h1>
+            <p class="hero__sub" data-zh="从 owner / admin / member 三级角色、组与标签 L3 ACL，到公网访问认证、审计日志与备份恢复，Snet v1.6.5 把访问边界和运维治理放到同一套体系里。" data-en="From owner / admin / member roles and group/tag L3 ACL to public-ingress authentication, audit logs and backup/restore, Snet v1.6.5 brings access boundaries and operations governance into one system.">从 owner / admin / member 三级角色、组与标签 L3 ACL，到公网访问认证、审计日志与备份恢复，Snet v1.6.5 把访问边界和运维治理放到同一套体系里。</p>
+            <div class="hero__cta">
+              <a class="btn btn--primary" href="/help.html#selfhost">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg>
+                <span data-zh="部署团队协调服务端" data-en="Deploy team coordination server">部署团队协调服务端</span>
+              </a>
+              <a class="btn btn--secondary" href="/help.html#security">
+                <span data-zh="查看治理与安全帮助" data-en="Read security &amp; governance guide">查看治理与安全帮助</span>
+              </a>
+            </div>
+            <ul class="hero__meta">
+              <li>v1.6.5</li>
+              <li>owner · admin · member</li>
+              <li>L3 ACL</li>
+              <li>OIDC · PIN</li>
+              <li data-zh="审计与备份" data-en="Audit &amp; backup">审计与备份</li>
+            </ul>
+          </div>
+
+          <div class="sol-topology" role="img" aria-label="Snet governance and access security layers">
+            <span class="sol-topo__scan" aria-hidden="true"></span>
+            <div class="sol-topo__bar">
+              <span class="sol-topo__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <b>GOVERNANCE &amp; ACCESS SECURITY</b>
+              <code>v1.6.5</code>
+            </div>
+            <div class="sol-topo__sites">
+              <div class="sol-topo__site">
+                <small>OWNER</small>
+                <b data-zh="所有者" data-en="Owner">所有者</b>
+                <span data-zh="所有权 · 任免角色 · 删除网络" data-en="Ownership · roles · delete network">所有权 · 任免角色 · 删除网络</span>
+              </div>
+              <div class="sol-topo__site">
+                <small>ADMIN</small>
+                <b data-zh="管理员" data-en="Administrator">管理员</b>
+                <span data-zh="审批 · 网络设置 · 公网访问 · 审计" data-en="Approvals · settings · ingress · audit">审批 · 网络设置 · 公网访问 · 审计</span>
+              </div>
+              <div class="sol-topo__site">
+                <small>MEMBER</small>
+                <b data-zh="成员" data-en="Member">成员</b>
+                <span data-zh="仅访问 ACL 允许的目标" data-en="Only ACL-permitted targets">仅访问 ACL 允许的目标</span>
+              </div>
+            </div>
+            <div class="sol-topo__mesh">
+              <div>
+                <small>POLICY BOUNDARY</small>
+                <b data-zh="身份 + 组与标签 L3 ACL" data-en="Identity + group/tag L3 ACL">身份 + 组与标签 L3 ACL</b>
+              </div>
+              <div class="sol-topo__pills">
+                <span data-zh="deny 优先" data-en="Deny first">deny 优先</span>
+                <span data-zh="open / restricted" data-en="Open / restricted">open / restricted</span>
+                <span data-zh="WireGuard AllowedIPs" data-en="WireGuard AllowedIPs">WireGuard AllowedIPs</span>
+              </div>
+            </div>
+            <div class="sol-topo__services">
+              <div class="sol-topo__service">
+                <small>INGRESS AUTH</small>
+                <b data-zh="basic · PIN · OIDC" data-en="basic · PIN · OIDC">basic · PIN · OIDC</b>
+              </div>
+              <div class="sol-topo__service">
+                <small>AUDIT</small>
+                <b data-zh="筛选 · 导出 CSV / JSONL" data-en="Filter · export CSV / JSONL">筛选 · 导出 CSV / JSONL</b>
+              </div>
+              <div class="sol-topo__service">
+                <small>BACKUP</small>
+                <b data-zh="下载 · 恢复 · 校验和" data-en="Download · restore · checksum">下载 · 恢复 · 校验和</b>
+              </div>
+            </div>
+            <div class="sol-topo__foot">
+              <span><i class="sol-topo__dot"></i><span data-zh="角色与策略可见" data-en="Visible roles &amp; policies">角色与策略可见</span></span>
+              <span><i class="sol-topo__dot"></i><span data-zh="最小权限可达" data-en="Least-privilege reachability">最小权限可达</span></span>
+              <span><i class="sol-topo__dot sol-topo__dot--muted"></i><span data-zh="审计与恢复可追溯" data-en="Auditable and recoverable">审计与恢复可追溯</span></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-strip" aria-hidden="true">
+          <span><b>01</b> ROLE-BASED</span>
+          <span><b>02</b> L3 ACL</span>
+          <span><b>03</b> INGRESS AUTH</span>
+          <span><b>04</b> AUDIT &amp; BACKUP</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 01 · ROLES ================= -->
+    <section class="section" id="roles">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>01</b><span data-zh="角色与权限" data-en="Roles &amp; permissions">角色与权限</span></div>
+          <h2 class="section-title" data-zh="从创建者到管理员，权限边界清晰可管理" data-en="Clear permission boundaries from owner to member">从创建者到管理员，权限边界清晰可管理</h2>
+          <p class="lead" data-zh="网络支持 owner / admin / member 三级角色。管理操作按角色授权，成员列表会按权限隐藏不可用操作，管理员可进入网络管理视图。" data-en="Networks support owner, admin and member roles. Management actions are authorized by role; the member list hides unavailable actions and admins get a network management view.">网络支持 owner / admin / member 三级角色。管理操作按角色授权，成员列表会按权限隐藏不可用操作，管理员可进入网络管理视图。</p>
+        </div>
+
+        <div class="grid grid--3">
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 2.8 8 7 10 4.2-2 7-5.5 7-10V6z"/><path d="m9.5 12 1.8 1.8 3.4-3.6"/></svg></span>
+              <span class="card__idx">OWNER</span>
+            </div>
+            <h3 data-zh="owner · 所有者" data-en="owner · Owner">owner · 所有者</h3>
+            <p data-zh="拥有网络最高权限：可转移所有权、删除网络、任免 admin / member，并执行全部管理操作。" data-en="Holds the highest network authority: transfer ownership, delete the network, appoint or remove admins/members and perform every management action.">拥有网络最高权限：可转移所有权、删除网络、任免 admin / member，并执行全部管理操作。</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"/><circle cx="10" cy="7" r="3"/><path d="m17 11 2 2 3-4"/></svg></span>
+              <span class="card__idx">ADMIN</span>
+            </div>
+            <h3 data-zh="admin · 管理员" data-en="admin · Administrator">admin · 管理员</h3>
+            <p data-zh="可审批加入、移除普通成员、管理网络设置、目标路由、公网访问与审计；不能转让/删除网络或任免角色。" data-en="Can approve joins, remove ordinary members, manage network settings, target routes, public access and audit; cannot transfer/delete the network or change roles.">可审批加入、移除普通成员、管理网络设置、目标路由、公网访问与审计；不能转让/删除网络或任免角色。</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="8" r="3.2"/><path d="M5 20a7 7 0 0 1 14 0"/></svg></span>
+              <span class="card__idx">MEMBER</span>
+            </div>
+            <h3 data-zh="member · 成员" data-en="member · Member">member · 成员</h3>
+            <p data-zh="普通成员权限：仅能访问 ACL 允许的目标，不能管理公网访问、目标路由、网络设置或审计。" data-en="Regular member: can only reach ACL-permitted targets and cannot manage public access, target routes, network settings or audit.">普通成员权限：仅能访问 ACL 允许的目标，不能管理公网访问、目标路由、网络设置或审计。</p>
+          </article>
+        </div>
+
+        <div class="sol-table-wrap" data-reveal>
+          <table class="sol-table">
+            <thead>
+              <tr>
+                <th scope="col" data-zh="管理能力" data-en="Capability">管理能力</th>
+                <th scope="col">owner</th>
+                <th scope="col">admin</th>
+                <th scope="col">member</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row" data-zh="审批加入 / 移除普通成员" data-en="Approve joins / remove ordinary members">审批加入 / 移除普通成员</th>
+                <td data-zh="可" data-en="Yes">可</td>
+                <td data-zh="可" data-en="Yes">可</td>
+                <td data-zh="不可" data-en="No">不可</td>
+              </tr>
+              <tr>
+                <th scope="row" data-zh="网络设置、目标路由与公网访问" data-en="Network settings, target routes &amp; public access">网络设置、目标路由与公网访问</th>
+                <td data-zh="可" data-en="Yes">可</td>
+                <td data-zh="可" data-en="Yes">可</td>
+                <td data-zh="不可" data-en="No">不可</td>
+              </tr>
+              <tr>
+                <th scope="row" data-zh="查看 / 导出审计日志" data-en="View / export audit logs">查看 / 导出审计日志</th>
+                <td data-zh="可" data-en="Yes">可</td>
+                <td data-zh="可" data-en="Yes">可</td>
+                <td data-zh="不可" data-en="No">不可</td>
+              </tr>
+              <tr>
+                <th scope="row" data-zh="任免角色、转移所有权、删除网络" data-en="Manage roles, transfer ownership, delete network">任免角色、转移所有权、删除网络</th>
+                <td data-zh="可" data-en="Yes">可</td>
+                <td data-zh="不可" data-en="No">不可</td>
+                <td data-zh="不可" data-en="No">不可</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 02 · ACL ================= -->
+    <section class="section section--alt" id="acl">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>02</b><span data-zh="组与标签 L3 ACL" data-en="Group &amp; tag L3 ACL">组与标签 L3 ACL</span></div>
+          <h2 class="section-title" data-zh="按分组控制可达范围，deny 始终优先" data-en="Control reachability by group, with deny always first">按分组控制可达范围，deny 始终优先</h2>
+          <p class="lead" data-zh="在 open 全员互通之外，可切换到 restricted 受限模式，通过分组、标签与访问策略控制成员能访问哪些目标。" data-en="Beyond open full-mesh access, switch to restricted mode and control which targets members can reach through groups, tags and access policies.">在 open 全员互通之外，可切换到 restricted 受限模式，通过分组、标签与访问策略控制成员能访问哪些目标。</p>
+        </div>
+
+        <div class="grid grid--4">
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></span>
+              <span class="card__idx">01</span>
+            </div>
+            <h3 data-zh="open / restricted 访问模式" data-en="open / restricted access modes">open / restricted 访问模式</h3>
+            <p data-zh="open 保持全员互通；restricted 按分组规则与成员分组求值，普通成员只能访问被允许的目标。" data-en="open keeps full-mesh access; restricted evaluates group rules and member groups so regular members reach only permitted targets.">open 保持全员互通；restricted 按分组规则与成员分组求值，普通成员只能访问被允许的目标。</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="10" cy="18" r="1.5" fill="currentColor" stroke="none"/></svg></span>
+              <span class="card__idx">02</span>
+            </div>
+            <h3 data-zh="分组与成员批量设置" data-en="Groups and bulk member assignment">分组与成员批量设置</h3>
+            <p data-zh="按角色、项目或设备类型建立分组与标签，支持成员分组批量设置，减少逐条维护。" data-en="Create groups and tags by role, project or device type, with bulk member assignment to reduce one-by-one maintenance.">按角色、项目或设备类型建立分组与标签，支持成员分组批量设置，减少逐条维护。</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 2.8 8 7 10 4.2-2 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/></svg></span>
+              <span class="card__idx">03</span>
+            </div>
+            <h3 data-zh="deny 优先与冲突提示" data-en="Deny precedence and conflict hints">deny 优先与冲突提示</h3>
+            <p data-zh="访问策略支持规则编辑、启停、规则预设与冲突提示；当 allow 与 deny 同时匹配时，deny 优先。" data-en="Policies support rule editing, enable/disable, presets and conflict hints; when allow and deny both match, deny wins.">访问策略支持规则编辑、启停、规则预设与冲突提示；当 allow 与 deny 同时匹配时，deny 优先。</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="10" width="18" height="10" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v2.5"/></svg></span>
+              <span class="card__idx">04</span>
+            </div>
+            <h3 data-zh="标准 WireGuard 客户端收窄 AllowedIPs" data-en="Narrow AllowedIPs for standard WireGuard clients">标准 WireGuard 客户端收窄 AllowedIPs</h3>
+            <p data-zh="受限 ACL 下，Hub 标准 WireGuard 客户端会按可达性收窄 AllowedIPs，降低误转发与非预期访问。" data-en="Under restricted ACL, Hub-ed standard WireGuard clients narrow AllowedIPs by reachability to reduce misrouting and unintended access.">受限 ACL 下，Hub 标准 WireGuard 客户端会按可达性收窄 AllowedIPs，降低误转发与非预期访问。</p>
+          </article>
+        </div>
+
+        <div class="sol-route" data-reveal>
+          <div class="sol-route__head">
+            <div class="sol-route__title" data-zh="ACL 求值流程 · 分组规则 → deny / allow → 目标服务" data-en="ACL evaluation · group rules → deny / allow → target services">ACL 求值流程 · 分组规则 → deny / allow → 目标服务</div>
+            <span class="sol-route__hint">GROUP POLICY → DENY FIRST → ALLOW</span>
+          </div>
+          <p class="lead" style="margin-top: 8px" data-zh="受限模式下，成员按分组规则与目标可达性求值；deny 优先于 allow，普通成员只能访问被允许的目标。" data-en="In restricted mode, reachability is evaluated from group rules and target services; deny takes precedence over allow, and regular members can reach only permitted targets.">受限模式下，成员按分组规则与目标可达性求值；deny 优先于 allow，普通成员只能访问被允许的目标。</p>
+          <svg viewBox="0 0 980 188" aria-hidden="true" focusable="false">
+            <rect x="20" y="34" width="150" height="118" rx="10" fill="#0b101a" stroke="#30425f"/>
+            <text x="95" y="54" text-anchor="middle" fill="#a6c8ff" font-family="monospace" font-size="8">MEMBER GROUPS</text>
+            <rect x="38" y="68" width="114" height="20" rx="4" fill="#12213b" stroke="#5b96ff"/><text x="95" y="82" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="7">GROUP A</text>
+            <rect x="38" y="94" width="114" height="20" rx="4" fill="#12213b" stroke="#5b96ff"/><text x="95" y="108" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="7">GROUP B</text>
+            <rect x="38" y="120" width="114" height="20" rx="4" fill="#0b101a" stroke="#30425f"/><text x="95" y="134" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">GROUP C</text>
+            <rect x="360" y="42" width="260" height="104" rx="12" fill="#10203a" stroke="#5b96ff" class="sol-pulse"/>
+            <path d="M490 62l18 10v22c0 14-8 25-18 31-10-6-18-17-18-31V72z" fill="none" stroke="#a6c8ff" stroke-width="1.4"/>
+            <text x="490" y="134" text-anchor="middle" fill="#a6c8ff" font-family="monospace" font-size="8">L3 ACL POLICY · DENY FIRST</text>
+            <rect x="776" y="34" width="184" height="118" rx="10" fill="#0b101a" stroke="#30425f"/>
+            <text x="868" y="54" text-anchor="middle" fill="#a6c8ff" font-family="monospace" font-size="8">TARGET SERVICES</text>
+            <rect x="796" y="68" width="144" height="20" rx="4" fill="#12213b" stroke="#5b96ff"/><text x="868" y="82" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="7">SHARED · ALLOW</text>
+            <rect x="796" y="94" width="144" height="20" rx="4" fill="#12213b" stroke="#5b96ff"/><text x="868" y="108" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="7">DATABASE · ALLOW</text>
+            <rect x="796" y="120" width="144" height="20" rx="4" fill="#0b101a" stroke="#30425f"/><text x="868" y="134" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">RESTRICTED · DENY</text>
+            <path d="M170 78c70 0 80-8 190-8M170 108h190" stroke="#1f2c44" stroke-width="2"/>
+            <path d="M170 78c70 0 80-8 190-8M170 108h190" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+            <path d="M620 86h156M620 118c60 0 70 18 156 18" stroke="#1f2c44" stroke-width="2"/>
+            <path d="M620 86h156" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+            <path d="M620 118c60 0 70 18 156 18" stroke="#5b96ff" stroke-width="1.4" stroke-dasharray="5 5" class="sol-flow sol-flow--reverse"/>
+            <circle cx="494" cy="44" r="3" fill="#5b96ff" class="sol-blink"/>
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 03 · INGRESS SECURITY ================= -->
+    <section class="section" id="ingress">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>03</b><span data-zh="公网访问防护" data-en="Public ingress protection">公网访问防护</span></div>
+          <h2 class="section-title" data-zh="公网入口不止 HTTPS，还要认证与边界限制" data-en="Public ingress needs more than HTTPS: authentication and request boundaries">公网入口不止 HTTPS，还要认证与边界限制</h2>
+          <p class="lead" data-zh="公网访问映射可选启用入口认证、IP / CIDR 白名单、HTTP 方法白名单、禁止路径与边缘限流，访问日志对敏感头进行脱敏。" data-en="Public mappings can enable ingress authentication, IP/CIDR allowlists, HTTP method allowlists, denied paths and edge rate limiting, with sensitive headers redacted from access logs.">公网访问映射可选启用入口认证、IP / CIDR 白名单、HTTP 方法白名单、禁止路径与边缘限流，访问日志对敏感头进行脱敏。</p>
+        </div>
+
+        <div class="grid grid--2">
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v2"/></svg></span>
+              <span class="card__idx">01</span>
+            </div>
+            <h3 data-zh="入口认证：none / basic / pin / oidc" data-en="Ingress auth: none / basic / pin / oidc">入口认证：none / basic / pin / oidc</h3>
+            <p data-zh="支持基础认证、PIN 访问码与 OIDC SSO；PIN 登录失败有限流，OIDC 支持用户名与分组白名单。未启用认证的旧映射保持原行为。" data-en="Supports Basic auth, PIN access codes and OIDC SSO; PIN login failures are rate-limited and OIDC supports username and group allowlists. Old mappings without auth keep their previous behavior.">支持基础认证、PIN 访问码与 OIDC SSO；PIN 登录失败有限流，OIDC 支持用户名与分组白名单。未启用认证的旧映射保持原行为。</p>
+            <div class="sec-auth-modes" aria-label="Supported ingress auth modes">
+              <span>none</span><span>basic</span><span>pin</span><span>oidc</span>
+            </div>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.5 4 5.7 4 9s-1.4 6.5-4 9c-2.6-2.5-4-5.7-4-9s1.4-6.5 4-9Z"/></svg></span>
+              <span class="card__idx">02</span>
+            </div>
+            <h3 data-zh="网络与请求限制" data-en="Network and request restrictions">网络与请求限制</h3>
+            <p data-zh="支持 IP / CIDR 白名单（最多 32 条）、HTTP 方法白名单、禁止路径、边缘限流与访问日志脱敏，日志不记录 Authorization / Cookie。" data-en="Supports IP / CIDR allowlists (up to 32 entries), HTTP method allowlists, denied paths, edge rate limiting and access-log redaction without logging Authorization or Cookie.">支持 IP / CIDR 白名单（最多 32 条）、HTTP 方法白名单、禁止路径、边缘限流与访问日志脱敏，日志不记录 Authorization / Cookie。</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"/><circle cx="10" cy="7" r="3"/><path d="m17 11 2 2 3-4"/></svg></span>
+              <span class="card__idx">03</span>
+            </div>
+            <h3 data-zh="可见性与管理权限" data-en="Visibility and management permissions">可见性与管理权限</h3>
+            <p data-zh="公网映射对所有成员可见，仅 owner / admin 可配置；目标设备保留「允许公网访问」开关，支持自定义映射名称。" data-en="Public mappings are visible to all members but only owner/admin can configure them; the target device keeps its allow-public-access switch, and mappings support custom names.">公网映射对所有成员可见，仅 owner / admin 可配置；目标设备保留「允许公网访问」开关，支持自定义映射名称。</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 2.8 8 7 10 4.2-2 7-5.5 7-10V6z"/><path d="M12 9v4M12 16h.01"/></svg></span>
+              <span class="card__idx">04</span>
+            </div>
+            <h3 data-zh="入口认证的安全边界" data-en="Security boundary of ingress auth">入口认证的安全边界</h3>
+            <p data-zh="入口认证与访问限制属于管理边界，不替代上游应用自身鉴权；OIDC / PIN 等能力需要 snet-edge 正确配置。" data-en="Ingress authentication and restrictions are a management boundary and do not replace upstream application auth; OIDC / PIN require correct snet-edge configuration.">入口认证与访问限制属于管理边界，不替代上游应用自身鉴权；OIDC / PIN 等能力需要 snet-edge 正确配置。</p>
+          </article>
+        </div>
+
+        <div class="sol-route" data-reveal>
+          <div class="sol-route__head">
+            <div class="sol-route__title" data-zh="公网访问链路 · 每一层都可限制" data-en="Public ingress path · every layer can restrict">公网访问链路 · 每一层都可限制</div>
+            <span class="sol-route__hint">AUTH → NETWORK → REQUEST → TARGET</span>
+          </div>
+          <p class="lead" style="margin-top: 8px" data-zh="公网请求依次经过入口认证、IP 白名单、方法与路径限制、边缘限流后到达目标服务；访问日志脱敏保留。" data-en="Public requests pass ingress auth, IP allowlists, method/path restrictions and edge rate limiting before reaching the target service, with redacted access logs.">公网请求依次经过入口认证、IP 白名单、方法与路径限制、边缘限流后到达目标服务；访问日志脱敏保留。</p>
+          <svg viewBox="0 0 980 188" aria-hidden="true" focusable="false">
+            <circle cx="84" cy="94" r="34" fill="#0b101a" stroke="#30425f"/>
+            <path d="M62 94h44M84 72c13 13 13 31 0 44-13-13-13-31 0-44M66 82h36M66 106h36" fill="none" stroke="#5b96ff" stroke-width="1.2"/>
+            <text x="84" y="148" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="8">PUBLIC CLIENT</text>
+            <rect x="188" y="30" width="360" height="128" rx="12" fill="#10203a" stroke="#5b96ff" class="sol-pulse"/>
+            <text x="368" y="52" text-anchor="middle" fill="#a6c8ff" font-family="monospace" font-size="9">snet-edge · HTTPS + ACME</text>
+            <rect x="208" y="66" width="150" height="24" rx="4" fill="#0b101a" stroke="#5b96ff"/><text x="283" y="82" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="7">AUTH · basic / pin / oidc</text>
+            <rect x="374" y="66" width="154" height="24" rx="4" fill="#0b101a" stroke="#5b96ff"/><text x="451" y="82" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="7">IP / CIDR ALLOWLIST</text>
+            <rect x="208" y="98" width="150" height="24" rx="4" fill="#0b101a" stroke="#5b96ff"/><text x="283" y="114" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="7">METHOD WHITELIST</text>
+            <rect x="374" y="98" width="154" height="24" rx="4" fill="#0b101a" stroke="#5b96ff"/><text x="451" y="114" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="7">DENY PATHS · RATE LIMIT</text>
+            <text x="368" y="146" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">REDACTED ACCESS LOGS</text>
+            <rect x="676" y="54" width="270" height="80" rx="10" fill="#0b101a" stroke="#5b96ff"/>
+            <path d="M704 78h214M704 94h152M704 110h184" stroke="#5b96ff" stroke-width="1.2"/>
+            <text x="811" y="122" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="8">TARGET SERVICE · upstream auth still required</text>
+            <path d="M118 94h58" stroke="#1f2c44" stroke-width="2"/><path d="M118 94h58" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+            <path d="M548 94h116" stroke="#1f2c44" stroke-width="2"/><path d="M548 94h116" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+            <circle cx="368" cy="30" r="3" fill="#5b96ff" class="sol-blink"/>
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 04 · AUDIT & BACKUP ================= -->
+    <section class="section section--alt" id="audit">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>04</b><span data-zh="审计、备份与管理台" data-en="Audit, backup &amp; admin console">审计、备份与管理台</span></div>
+          <h2 class="section-title" data-zh="操作可追溯，配置可恢复，管理入口更可控" data-en="Traceable actions, recoverable configuration and tighter admin access">操作可追溯，配置可恢复，管理入口更可控</h2>
+          <p class="lead" data-zh="从网络审计日志到管理台会话与备份恢复，把日常运维中真正需要的可追溯性和恢复能力补齐。" data-en="From network audit logs to admin sessions and backup/restore, add the traceability and recovery capabilities real operations need.">从网络审计日志到管理台会话与备份恢复，把日常运维中真正需要的可追溯性和恢复能力补齐。</p>
+        </div>
+
+        <div class="grid grid--2">
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg></span>
+              <span class="card__idx">01</span>
+            </div>
+            <h3 data-zh="网络审计日志" data-en="Network audit logs">网络审计日志</h3>
+            <p data-zh="覆盖登录 / 加入、审批 / 拒绝、移除成员、角色变更、网络设置与路由变更、公网访问、套餐、管理员操作与备份恢复等；owner / admin 可筛选查询并导出 CSV / JSONL。" data-en="Covers login/join, approvals/rejections, member removal, role changes, network settings and route changes, public access, plans, admin actions and backup/restore; owner/admin can filter, query and export CSV/JSONL.">覆盖登录 / 加入、审批 / 拒绝、移除成员、角色变更、网络设置与路由变更、公网访问、套餐、管理员操作与备份恢复等；owner / admin 可筛选查询并导出 CSV / JSONL。</p>
+            <ul class="sol-list">
+              <li data-zh="默认保留 90 天 / 20000 条，可通过环境变量调整" data-en="Defaults to 90 days / 20,000 entries, adjustable via environment variables">默认保留 90 天 / 20000 条，可通过环境变量调整</li>
+              <li data-zh="不记录密码、Token 或私钥" data-en="Does not record passwords, tokens or private keys">不记录密码、Token 或私钥</li>
+            </ul>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M12 11v6m0 0-2.5-2.5M12 17l2.5-2.5"/></svg></span>
+              <span class="card__idx">02</span>
+            </div>
+            <h3 data-zh="备份与恢复" data-en="Backup and restore">备份与恢复</h3>
+            <p data-zh="支持在线备份、管理台下载与上传恢复暂存，以及 CLI 备份 / 恢复。备份包包含 snet.db、hub.db 与 SHA-256 元数据。" data-en="Supports online backup, admin-console download and upload restore staging, plus CLI backup/restore. Packages include snet.db, hub.db and SHA-256 metadata.">支持在线备份、管理台下载与上传恢复暂存，以及 CLI 备份 / 恢复。备份包包含 snet.db、hub.db 与 SHA-256 元数据。</p>
+            <ul class="sol-list">
+              <li data-zh="恢复前校验包格式与校验和" data-en="Validates package format and checksums before restore">恢复前校验包格式与校验和</li>
+              <li data-zh="恢复前保留 .pre-restore-&lt;timestamp&gt; 副本" data-en="Keeps a .pre-restore-&lt;timestamp&gt; copy before restore">恢复前保留 .pre-restore-&lt;timestamp&gt; 副本</li>
+            </ul>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h4"/></svg></span>
+              <span class="card__idx">03</span>
+            </div>
+            <h3 data-zh="管理台账号与会话安全" data-en="Admin accounts and session security">管理台账号与会话安全</h3>
+            <p data-zh="管理台支持独立管理员用户、邀请注册、OIDC 登录、可选 TOTP、会话列表与下线，并加固登录会话与内部管理 RPC 认证。" data-en="The admin console supports separate admin users, invite registration, OIDC login, optional TOTP, session lists and termination, with hardened login sessions and internal admin RPC auth.">管理台支持独立管理员用户、邀请注册、OIDC 登录、可选 TOTP、会话列表与下线，并加固登录会话与内部管理 RPC 认证。</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 2.8 8 7 10 4.2-2 7-5.5 7-10V6z"/><circle cx="12" cy="11" r="2.5"/><path d="M8.5 16a4 4 0 0 1 7 0"/></svg></span>
+              <span class="card__idx">04</span>
+            </div>
+            <h3 data-zh="文件互传记录隐私" data-en="File transfer record privacy">文件互传记录隐私</h3>
+            <p data-zh="文件互传记录仅发送方 / 接收方本人可见，owner / admin 同样只看到自己的相关记录；已结束记录持久化，支持删除单条或清理本人记录。" data-en="File transfer history is visible only to the sender and receiver; owner/admin also see only their own records. Ended records persist and can be deleted individually or cleared for the current user.">文件互传记录仅发送方 / 接收方本人可见，owner / admin 同样只看到自己的相关记录；已结束记录持久化，支持删除单条或清理本人记录。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 05 · ROLLOUT & BOUNDARIES ================= -->
+    <section class="section" id="rollout">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>05</b><span data-zh="落地与边界" data-en="Rollout &amp; boundaries">落地与边界</span></div>
+          <h2 class="section-title" data-zh="四步落地，把治理与安全能力真正用起来" data-en="Four steps to put governance and security into practice">四步落地，把治理与安全能力真正用起来</h2>
+          <p class="lead" data-zh="先升级到匹配版本，再按团队结构设计角色与分组；完成 ACL 与公网入口防护后，把审计保留和备份恢复纳入日常运维。" data-en="Upgrade to matching versions first, then design roles and groups around the team. After ACL and ingress protection are in place, include audit retention and backup/restore in daily operations.">先升级到匹配版本，再按团队结构设计角色与分组；完成 ACL 与公网入口防护后，把审计保留和备份恢复纳入日常运维。</p>
+        </div>
+
+        <div class="sol-rollout">
+          <ol class="sol-steps" data-reveal>
+            <li>
+              <h3 data-zh="升级到匹配版本" data-en="Upgrade to matching versions">升级到匹配版本</h3>
+              <p data-zh="客户端、服务端与管理台使用匹配版本；升级前阅读发布说明，并对现有配置与数据库做备份。" data-en="Keep client, server and admin console on matching versions; read release notes and back up existing configuration and databases before upgrading.">客户端、服务端与管理台使用匹配版本；升级前阅读发布说明，并对现有配置与数据库做备份。</p>
+            </li>
+            <li>
+              <h3 data-zh="设计角色与成员分组" data-en="Design roles and member groups">设计角色与成员分组</h3>
+              <p data-zh="明确 owner 与 admin 分工，按项目、设备类型或安全等级建立分组与标签，再批量设置成员分组。" data-en="Clarify owner and admin responsibilities, create groups and tags by project, device type or security level, then assign member groups in bulk.">明确 owner 与 admin 分工，按项目、设备类型或安全等级建立分组与标签，再批量设置成员分组。</p>
+            </li>
+            <li>
+              <h3 data-zh="启用 ACL 与公网入口防护" data-en="Enable ACL and ingress protection">启用 ACL 与公网入口防护</h3>
+              <p data-zh="先梳理成员分组与目标服务，再启用 restricted ACL；对公网映射按需配置认证、IP 白名单、方法与路径限制和边缘限流。" data-en="Map member groups and target services before enabling restricted ACL; configure ingress auth, IP allowlists, method/path restrictions and edge rate limits as needed.">先梳理成员分组与目标服务，再启用 restricted ACL；对公网映射按需配置认证、IP 白名单、方法与路径限制和边缘限流。</p>
+            </li>
+            <li>
+              <h3 data-zh="配置审计保留与备份恢复" data-en="Configure audit retention and backup/restore">配置审计保留与备份恢复</h3>
+              <p data-zh="按合规与排障需求调整审计保留策略，定期导出审计；建立备份、校验与恢复演练流程，保留恢复前副本。" data-en="Adjust audit retention for compliance and troubleshooting needs, export audit logs regularly, and establish backup, verification and restore drills while keeping pre-restore copies.">按合规与排障需求调整审计保留策略，定期导出审计；建立备份、校验与恢复演练流程，保留恢复前副本。</p>
+            </li>
+          </ol>
+
+          <aside class="sol-checklist" data-reveal>
+            <div class="sol-checklist__tag">SECURITY CHECKLIST</div>
+            <h3 data-zh="上线前确认" data-en="Check before going live">上线前确认</h3>
+            <ul class="check-list">
+              <li data-zh="版本：客户端、服务端与管理台使用匹配版本；升级前阅读发布说明并备份" data-en="Versions: keep client, server and admin console matched; read release notes and back up before upgrading">版本：客户端、服务端与管理台使用匹配版本；升级前阅读发布说明并备份</li>
+              <li data-zh="ACL：先梳理成员分组与目标服务，启用 restricted 前检查规则冲突提示" data-en="ACL: map member groups and targets first; review conflict hints before enabling restricted mode">ACL：先梳理成员分组与目标服务，启用 restricted 前检查规则冲突提示</li>
+              <li data-zh="公网入口：认证、IP 白名单、方法与路径限制由 owner / admin 配置，目标设备仍可拒绝" data-en="Ingress: owner/admin configure auth, IP allowlists and method/path limits; the target device can still decline">公网入口：认证、IP 白名单、方法与路径限制由 owner / admin 配置，目标设备仍可拒绝</li>
+              <li data-zh="边界：入口认证不替代上游应用鉴权；ACL 不替代应用层身份认证" data-en="Boundaries: ingress auth does not replace upstream app auth; ACL does not replace application-layer identity">边界：入口认证不替代上游应用鉴权；ACL 不替代应用层身份认证</li>
+              <li data-zh="审计：默认保留 90 天 / 20000 条，可通过 SNET_AUDIT_RETENTION_DAYS 与 SNET_AUDIT_MAX_ENTRIES 调整" data-en="Audit: defaults to 90 days / 20,000 entries, adjustable via SNET_AUDIT_RETENTION_DAYS and SNET_AUDIT_MAX_ENTRIES">审计：默认保留 90 天 / 20000 条，可通过 SNET_AUDIT_RETENTION_DAYS 与 SNET_AUDIT_MAX_ENTRIES 调整</li>
+              <li data-zh="备份：保留 SHA-256 校验与恢复前副本；8094/tcp 与 8096/tcp 不要暴露公网" data-en="Backup: keep SHA-256 verification and pre-restore copies; never expose 8094/tcp or 8096/tcp publicly">备份：保留 SHA-256 校验与恢复前副本；8094/tcp 与 8096/tcp 不要暴露公网</li>
+            </ul>
+            <a class="btn btn--secondary" href="/help.html#security" data-zh="查看治理与安全帮助" data-en="Read security &amp; governance guide">查看治理与安全帮助</a>
+          </aside>
+        </div>
+
+        <div class="sol-boundaries">
+          <h3 class="sol-boundaries__head" data-zh="能力边界，先讲清楚" data-en="Capability boundaries, stated upfront">能力边界，先讲清楚</h3>
+          <div class="sol-boundary-grid">
+            <div class="sol-boundary">
+              <h3 data-zh="版本与组件边界" data-en="Version &amp; component boundary">版本与组件边界</h3>
+              <p data-zh="角色、ACL、公网认证、审计与备份能力需要匹配版本的服务端、客户端与管理台组件；管理台为独立组件，公网入口认证由 snet-edge 承载。" data-en="Roles, ACL, ingress auth, audit and backup require matching server, client and admin-console versions; the admin console is a separate component and ingress auth runs in snet-edge.">角色、ACL、公网认证、审计与备份能力需要匹配版本的服务端、客户端与管理台组件；管理台为独立组件，公网入口认证由 snet-edge 承载。</p>
+            </div>
+            <div class="sol-boundary">
+              <h3 data-zh="ACL 边界" data-en="ACL boundary">ACL 边界</h3>
+              <p data-zh="ACL 控制网络层可达性，不替代应用层身份认证；deny 优先于 allow，冲突规则可通过配置面板的提示提前发现。" data-en="ACL controls network-layer reachability and does not replace application-layer authentication; deny takes precedence over allow, and conflict hints surface issues before rollout.">ACL 控制网络层可达性，不替代应用层身份认证；deny 优先于 allow，冲突规则可通过配置面板的提示提前发现。</p>
+            </div>
+            <div class="sol-boundary">
+              <h3 data-zh="公网认证边界" data-en="Ingress auth boundary">公网认证边界</h3>
+              <p data-zh="入口认证与访问限制不替代上游应用鉴权；未启用认证的旧映射保持原行为，目标设备仍保留允许公网访问的开关。" data-en="Ingress auth and restrictions do not replace upstream application auth; old mappings without auth keep prior behavior, and the target device still controls the allow-public-access switch.">入口认证与访问限制不替代上游应用鉴权；未启用认证的旧映射保持原行为，目标设备仍保留允许公网访问的开关。</p>
+            </div>
+            <div class="sol-boundary">
+              <h3 data-zh="审计与日志边界" data-en="Audit &amp; log boundary">审计与日志边界</h3>
+              <p data-zh="审计日志不记录密码、Token 或私钥；公网访问日志不记录 Authorization / Cookie，且记录会按脱敏策略处理。" data-en="Audit logs do not record passwords, tokens or private keys; public access logs omit Authorization and Cookie and apply redaction policies.">审计日志不记录密码、Token 或私钥；公网访问日志不记录 Authorization / Cookie，且记录会按脱敏策略处理。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 06 · FAQ ================= -->
+    <section class="section section--alt" id="faq">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>06</b><span data-zh="常见问题" data-en="FAQ">常见问题</span></div>
+          <h2 class="section-title" data-zh="治理与访问安全常见问题" data-en="Governance and access security FAQ">治理与访问安全常见问题</h2>
+          <p class="lead" data-zh="关于角色、L3 ACL、公网访问认证、审计日志与备份恢复的常见问题。" data-en="Common questions about roles, L3 ACL, ingress authentication, audit logs and backup/restore.">关于角色、L3 ACL、公网访问认证、审计日志与备份恢复的常见问题。</p>
+        </div>
+
+        <div class="sol-faq-list" data-reveal>
+          <details class="sol-faq" open>
+            <summary data-zh="owner、admin、member 有什么区别？" data-en="What is the difference between owner, admin and member?">owner、admin、member 有什么区别？</summary>
+            <p data-zh="owner 拥有最高权限，可转移所有权、删除网络、任免角色；admin 可审批加入、移除普通成员、管理网络设置、目标路由、公网访问与审计，但不能转让/删除网络或任免角色；member 为普通成员，仅能访问 ACL 允许的目标。" data-en="Owner has the highest authority: transfer ownership, delete the network and appoint/remove roles. Admin can approve joins, remove ordinary members and manage network settings, target routes, public access and audit, but cannot transfer/delete the network or change roles. Member is a regular member who can only reach ACL-permitted targets.">owner 拥有最高权限，可转移所有权、删除网络、任免角色；admin 可审批加入、移除普通成员、管理网络设置、目标路由、公网访问与审计，但不能转让/删除网络或任免角色；member 为普通成员，仅能访问 ACL 允许的目标。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary data-zh="L3 ACL 的 open 与 restricted 模式有什么区别？" data-en="What is the difference between open and restricted L3 ACL modes?">L3 ACL 的 open 与 restricted 模式有什么区别？</summary>
+            <p data-zh="open 为全员互通模式；restricted 为受限模式，按分组规则和成员分组求值，普通成员仅能访问被允许的目标。" data-en="Open is full-mesh access; restricted evaluates group rules and member groups so regular members reach only permitted targets.">open 为全员互通模式；restricted 为受限模式，按分组规则和成员分组求值，普通成员仅能访问被允许的目标。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary data-zh="ACL 中 allow 和 deny 冲突时如何处理？" data-en="How are conflicting allow and deny ACL rules handled?">ACL 中 allow 和 deny 冲突时如何处理？</summary>
+            <p data-zh="deny 优先于 allow。配置面板提供规则预设与冲突提示，建议先梳理成员分组与目标服务，再启用受限模式。" data-en="Deny takes precedence over allow. The configuration panel provides rule presets and conflict hints; map member groups and target services before enabling restricted mode.">deny 优先于 allow。配置面板提供规则预设与冲突提示，建议先梳理成员分组与目标服务，再启用受限模式。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary data-zh="标准 WireGuard 客户端会受 ACL 限制吗？" data-en="Are standard WireGuard clients affected by ACL?">标准 WireGuard 客户端会受 ACL 限制吗？</summary>
+            <p data-zh="受限 ACL 下，Hub 标准 WireGuard 客户端会按可达性收窄 AllowedIPs，减少误转发；普通成员仍只能访问规则允许的目标。" data-en="Under restricted ACL, Hub-managed standard WireGuard clients narrow AllowedIPs by reachability to reduce misrouting; regular members still reach only permitted targets.">受限 ACL 下，Hub 标准 WireGuard 客户端会按可达性收窄 AllowedIPs，减少误转发；普通成员仍只能访问规则允许的目标。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary data-zh="公网访问支持哪些认证方式？" data-en="Which authentication modes does public ingress support?">公网访问支持哪些认证方式？</summary>
+            <p data-zh="公网访问映射支持 none、basic、pin 与 oidc 四种入口认证。PIN 登录失败有限流；OIDC 支持 issuer/client/secret 配置以及用户名和分组白名单。" data-en="Public mappings support none, basic, pin and oidc ingress auth. PIN login failures are rate-limited; OIDC supports issuer/client/secret configuration plus username and group allowlists.">公网访问映射支持 none、basic、pin 与 oidc 四种入口认证。PIN 登录失败有限流；OIDC 支持 issuer/client/secret 配置以及用户名和分组白名单。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary data-zh="PIN、OIDC 等入口认证能替代应用自身鉴权吗？" data-en="Can ingress auth such as PIN or OIDC replace application authentication?">PIN、OIDC 等入口认证能替代应用自身鉴权吗？</summary>
+            <p data-zh="不能。公网入口认证与访问限制属于管理边界，不替代上游应用自身的鉴权；未启用认证的旧映射保持原行为。" data-en="No. Ingress authentication and restrictions are a management boundary and do not replace upstream application auth; old mappings without auth keep their previous behavior.">不能。公网入口认证与访问限制属于管理边界，不替代上游应用自身的鉴权；未启用认证的旧映射保持原行为。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary data-zh="审计日志记录哪些内容，保留多久？" data-en="What do audit logs record and how long are they retained?">审计日志记录哪些内容，保留多久？</summary>
+            <p data-zh="审计覆盖登录/加入、审批/拒绝、移除、角色变更、网络设置与路由变更、公网访问、套餐、管理员操作与备份恢复等；日志不记录密码、Token 或私钥。默认保留 90 天 / 20000 条，可通过 SNET_AUDIT_RETENTION_DAYS 与 SNET_AUDIT_MAX_ENTRIES 调整，并支持筛选与导出 CSV / JSONL。" data-en="Audit covers login/join, approvals/rejections, removals, role changes, network settings and route changes, public access, plans, admin actions and backup/restore; logs do not record passwords, tokens or private keys. Defaults are 90 days / 20,000 entries, adjustable via SNET_AUDIT_RETENTION_DAYS and SNET_AUDIT_MAX_ENTRIES, with filtering and CSV/JSONL export.">审计覆盖登录/加入、审批/拒绝、移除、角色变更、网络设置与路由变更、公网访问、套餐、管理员操作与备份恢复等；日志不记录密码、Token 或私钥。默认保留 90 天 / 20000 条，可通过 SNET_AUDIT_RETENTION_DAYS 与 SNET_AUDIT_MAX_ENTRIES 调整，并支持筛选与导出 CSV / JSONL。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary data-zh="备份包含什么，如何恢复？" data-en="What does a backup contain and how is it restored?">备份包含什么，如何恢复？</summary>
+            <p data-zh="备份包包含 snet.db、hub.db 与 SHA-256 元数据；可通过管理台下载或上传恢复，也支持 CLI 备份与恢复。恢复前会校验包格式与校验和，并保留恢复前副本。" data-en="A backup package contains snet.db, hub.db and SHA-256 metadata. Download or upload-restore it through the admin console, or use CLI backup/restore. Package format and checksums are validated before restore, and a pre-restore copy is kept.">备份包包含 snet.db、hub.db 与 SHA-256 元数据；可通过管理台下载或上传恢复，也支持 CLI 备份与恢复。恢复前会校验包格式与校验和，并保留恢复前副本。</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 07 · CTA ================= -->
+    <section class="sol-cta" id="start">
+      <div class="container">
+        <div class="sol-cta__inner" data-reveal>
+          <div class="section-tag"><b>07</b><span data-zh="开始落地" data-en="Get started">开始落地</span></div>
+          <h2 data-zh="把访问控制、审计与恢复能力，放进团队的私有网" data-en="Bring access control, audit and recovery into your team's private network">把访问控制、审计与恢复能力，放进团队的私有网</h2>
+          <p data-zh="先部署或升级到匹配版本，再按团队结构启用角色、L3 ACL、公网入口防护与审计备份。" data-en="Deploy or upgrade to matching versions, then enable roles, L3 ACL, ingress protection, audit and backup around your team structure.">先部署或升级到匹配版本，再按团队结构启用角色、L3 ACL、公网入口防护与审计备份。</p>
+          <div class="sol-cta__actions">
+            <a class="btn btn--primary" href="/help.html#selfhost" data-zh="部署团队协调服务端" data-en="Deploy team coordination server">部署团队协调服务端</a>
+            <a class="btn btn--secondary" href="/help.html#security" data-zh="查看治理与安全帮助" data-en="Read security &amp; governance guide">查看治理与安全帮助</a>
+            <a class="btn btn--secondary" href="/help.html" data-zh="阅读完整帮助" data-en="Read the full guide">阅读完整帮助</a>
+            <a class="btn btn--secondary" href="/faq.html" data-zh="常见问题" data-en="FAQ">常见问题</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <div class="container site-foot__grid">
+      <div class="site-foot__brand">
+        <a class="brand" href="/index.html" aria-label="Snet">
+          <img class="brand__mark" src="/assets/snet-logo.svg" alt="" width="32" height="32" />
+          <span>Snet</span>
+        </a>
+        <p data-zh="把你的电脑、NAS、手机与内网服务放进同一个私有网络。" data-en="Bring your computers, NAS, phones and intranet services into one private network.">把你的电脑、NAS、手机与内网服务放进同一个私有网络。</p>
+      </div>
+      <nav class="site-foot__col" aria-label="Product">
+        <h4 data-zh="产品" data-en="Product">产品</h4>
+        <a href="/index.html#capabilities" data-zh="能力" data-en="Capabilities">能力</a>
+        <a href="/index.html#scenarios" data-zh="场景" data-en="Use cases">场景</a>
+        <a href="/solutions/ai-team.html" data-zh="AI 团队方案" data-en="For AI teams">AI 团队方案</a>
+        <a href="/solutions/multi-site.html" data-zh="多设备异地互联方案" data-en="Cross-city mesh">多设备异地互联方案</a>
+        <a href="/security.html" aria-current="page" data-zh="安全治理" data-en="Security">安全治理</a>
+        <a href="/index.html#download" data-zh="下载与部署" data-en="Download &amp; deploy">下载与部署</a>
+        <a href="/help.html" data-zh="帮助与文档" data-en="Guide &amp; docs">帮助与文档</a>
+      </nav>
+      <nav class="site-foot__col" aria-label="Resources">
+        <h4 data-zh="资源" data-en="Resources">资源</h4>
+        <a href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/S-shidi/Snet/tree/master/docs" target="_blank" rel="noopener" data-zh="文档仓库" data-en="Docs repository">文档仓库</a>
+        <a href="/faq.html" data-zh="常见问题" data-en="FAQ">常见问题</a>
+        <a href="/help.html#install" data-zh="使用指南" data-en="User guide">使用指南</a>
+        <a href="/help.html#troubleshoot" data-zh="排障手册" data-en="Troubleshooting">排障手册</a>
+      </nav>
+      <nav class="site-foot__col" aria-label="Security">
+        <h4 data-zh="安全与许可" data-en="Security &amp; license">安全与许可</h4>
+        <a href="https://github.com/S-shidi/Snet/blob/master/SECURITY.md" target="_blank" rel="noopener" data-zh="安全说明" data-en="Security">安全说明</a>
+        <a href="https://github.com/S-shidi/Snet/blob/master/LICENSE" target="_blank" rel="noopener">License (BSD-3)</a>
+        <a href="https://dl.snet.ink/stable/SHA256SUMS" target="_blank" rel="noopener">SHA256SUMS</a>
+      </nav>
+    </div>
+    <div class="container site-foot__bottom">
+      <span>© 2026 Snet</span>
+      <span data-zh="客户端 BSD-3-Clause" data-en="Client BSD-3-Clause">客户端 BSD-3-Clause</span>
+      <a class="icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">浙ICP备2026115736号-1</a>
+    </div>
+  </footer>
+
+  <script src="/solutions.js" defer onerror="document.documentElement.classList.remove('reveal')"></script>
+</body>
+</html>

@@ -95,6 +95,7 @@
             <a href="solutions/multi-site.html" data-zh="多设备异地互联" data-en="Cross-city mesh">多设备异地互联</a>
           </div>
         </div>
+        <a href="security.html" data-zh="安全治理" data-en="Security">安全治理</a>
         <a href="#download" data-zh="下载与部署" data-en="Download &amp; deploy">下载与部署</a>
         <a href="help.html" data-zh="帮助与文档" data-en="Guide &amp; docs">帮助与文档</a>
       </nav>
@@ -352,11 +353,64 @@
       </div>
     </section>
 
-    <!-- ================= 04 · DOWNLOAD & DEPLOY ================= -->
-    <section class="section" id="download">
+    <!-- ================= 03 · GOVERNANCE & SECURITY ================= -->
+    <section class="section" id="governance">
       <div class="container">
         <div class="section-head" data-reveal>
-          <div class="section-tag"><b>03</b><span data-zh="下载与部署" data-en="Download &amp; deploy">下载与部署</span></div>
+          <div class="section-tag"><b>03</b><span data-zh="治理与访问安全" data-en="Governance &amp; access security">治理与访问安全</span></div>
+          <h2 class="section-title" data-zh="从角色到审计，让访问边界真正可管理" data-en="From roles to audit: access boundaries made manageable">从角色到审计，让访问边界真正可管理</h2>
+          <p class="lead" data-zh="Snet v1.6.5 将团队角色、组与标签 L3 ACL、公网入口防护、审计与备份放到同一套治理体系里，覆盖日常管理、网络控制与安全追溯。" data-en="Snet v1.6.5 brings team roles, group/tag L3 ACL, ingress protection, audit and backup into one governance system covering daily management, network control and security traceability.">Snet v1.6.5 将团队角色、组与标签 L3 ACL、公网入口防护、审计与备份放到同一套治理体系里，覆盖日常管理、网络控制与安全追溯。</p>
+        </div>
+
+        <div class="grid grid--4">
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 2.8 8 7 10 4.2-2 7-5.5 7-10V6z"/><path d="m9.5 12 1.8 1.8 3.4-3.6"/></svg></span>
+              <span class="card__idx">01</span>
+            </div>
+            <h3 data-zh="三级角色与权限" data-en="Role-based permissions">三级角色与权限</h3>
+            <p data-zh="owner / admin / member 分级授权，支持管理员任免、所有权转移与按角色隐藏无权限操作。" data-en="owner / admin / member role-based authorization, admin appointment, ownership transfer and role-aware UI actions.">owner / admin / member 分级授权，支持管理员任免、所有权转移与按角色隐藏无权限操作。</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></span>
+              <span class="card__idx">02</span>
+            </div>
+            <h3 data-zh="组与标签 L3 ACL" data-en="Group &amp; tag L3 ACL">组与标签 L3 ACL</h3>
+            <p data-zh="open / restricted 访问模式，按分组规则控制可达目标，deny 优先于 allow，普通成员只能访问被允许的目标。" data-en="open / restricted access modes with group rules, deny precedence over allow and ACL-permitted reachability for regular members.">open / restricted 访问模式，按分组规则控制可达目标，deny 优先于 allow，普通成员只能访问被允许的目标。</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v2.5"/></svg></span>
+              <span class="card__idx">03</span>
+            </div>
+            <h3 data-zh="公网访问认证与限制" data-en="Ingress auth &amp; restrictions">公网访问认证与限制</h3>
+            <p data-zh="basic / PIN / OIDC 入口认证、IP / CIDR 白名单、HTTP 方法白名单、禁止路径与边缘限流。" data-en="basic / PIN / OIDC ingress auth, IP/CIDR allowlists, HTTP method allowlists, denied paths and edge rate limiting.">basic / PIN / OIDC 入口认证、IP / CIDR 白名单、HTTP 方法白名单、禁止路径与边缘限流。</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg></span>
+              <span class="card__idx">04</span>
+            </div>
+            <h3 data-zh="审计、备份与管理台安全" data-en="Audit, backup &amp; admin security">审计、备份与管理台安全</h3>
+            <p data-zh="审计日志筛选与导出、在线备份与恢复、管理台 OIDC / TOTP 登录及会话管理。" data-en="Audit filtering and export, online backup/restore, admin-console OIDC / TOTP login and session management.">审计日志筛选与导出、在线备份与恢复、管理台 OIDC / TOTP 登录及会话管理。</p>
+          </article>
+        </div>
+
+        <p style="margin-top: 24px; text-align: center">
+          <a class="btn btn--primary" href="security.html" data-zh="查看治理与访问安全" data-en="Explore governance &amp; security">查看治理与访问安全</a>
+        </p>
+      </div>
+    </section>
+
+    <!-- ================= 04 · DOWNLOAD & DEPLOY ================= -->
+    <section class="section section--alt" id="download">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>04</b><span data-zh="下载与部署" data-en="Download &amp; deploy">下载与部署</span></div>
           <h2 class="section-title" data-zh="选择你的平台，开始组网" data-en="Pick your platform and get connected">选择你的平台，开始组网</h2>
           <p class="lead" data-zh="选择你的平台，点击即下载最新稳定版（国内 CDN 直连，无需访问 GitHub）。想完全掌控链路，也可以在页面下方自建服务端。" data-en="Pick your platform and download the latest stable build directly from our CDN — no GitHub required. Want full control? Self-host the server below.">
             选择你的平台，点击即下载最新稳定版（国内 CDN 直连，无需访问 GitHub）。想完全掌控链路，也可以在页面下方自建服务端。
@@ -552,6 +606,7 @@ sudo ./deploy-prod/server/install-cell.sh \
         <a href="#scenarios" data-zh="场景" data-en="Use cases">场景</a>
         <a href="solutions/ai-team.html" data-zh="AI 团队方案" data-en="For AI teams">AI 团队方案</a>
         <a href="solutions/multi-site.html" data-zh="多设备异地互联方案" data-en="Cross-city mesh">多设备异地互联方案</a>
+        <a href="security.html" data-zh="安全治理" data-en="Security">安全治理</a>
         <a href="#download" data-zh="下载与部署" data-en="Download &amp; deploy">下载与部署</a>
         <a href="help.html" data-zh="帮助与文档" data-en="Guide &amp; docs">帮助与文档</a>
       </nav>

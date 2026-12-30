@@ -774,6 +774,322 @@
   margin-top: 24px;
 }
 
+/* ---------- Security governance page helpers ---------- */
+.sec-auth-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.sec-auth-modes span {
+  padding: 6px 10px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--accent-2);
+}
+.sec-perm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 42px;
+  padding: 3px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+}
+.sec-perm--yes {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-2);
+}
+.sec-perm--no {
+  color: var(--ink-dim);
+}
+
+/* ---------- Blueprint illustrations & motion ---------- */
+.sol-workflow {
+  transition: border-color var(--t) var(--ease), background var(--t) var(--ease),
+    transform var(--t) var(--ease), box-shadow var(--t) var(--ease);
+}
+.sol-workflow:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.2);
+}
+.sol-workflow__art {
+  position: relative;
+  height: 132px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background:
+    linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 22px 22px,
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 22px 22px,
+    var(--bg);
+  overflow: hidden;
+  transition: border-color var(--t) var(--ease);
+}
+.sol-workflow__art svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.sol-workflow:hover .sol-workflow__art {
+  border-color: var(--accent-line);
+}
+
+.sol-route {
+  margin-top: 18px;
+  padding: clamp(1rem, 2.2vw, 1.5rem);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background:
+    linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 28px 28px,
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 28px 28px,
+    var(--bg-1);
+}
+.sol-route__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.sol-route__title {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.sol-route__hint {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+}
+.sol-route svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.sol-route__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 12px;
+  font-size: var(--fs-xs);
+  color: var(--ink-3);
+}
+.sol-route__legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sol-route__legend i {
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--accent);
+  border-radius: 2px;
+  background: var(--accent-soft);
+}
+
+.sol-flow {
+  stroke-dasharray: 6 8;
+  animation: solFlow 3.2s linear infinite;
+}
+.sol-flow--slow {
+  animation-duration: 4.6s;
+}
+.sol-flow--reverse {
+  animation-direction: reverse;
+}
+@keyframes solFlow {
+  to {
+    stroke-dashoffset: -56;
+  }
+}
+.sol-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: solPulse 2.8s ease-in-out infinite;
+}
+@keyframes solPulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.86);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.14);
+  }
+}
+.sol-blink {
+  animation: solBlink 2.4s ease-in-out infinite;
+}
+@keyframes solBlink {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.sol-ready .sol-draw {
+  stroke-dasharray: 320;
+  stroke-dashoffset: 320;
+  animation: solDraw 1.5s var(--ease) forwards;
+}
+.sol-paused .sol-flow,
+.sol-paused .sol-pulse,
+.sol-paused .sol-blink,
+.sol-paused .sol-topo__scan::before,
+.sol-paused .sol-topo__site::after,
+.sol-paused .sol-topo__mesh,
+.sol-paused .sol-topo__mesh::before,
+.sol-paused .sol-topo__mesh::after,
+.sol-paused .sol-topo__pills span {
+  animation-play-state: paused !important;
+}
+@keyframes solDraw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Hero topology live states */
+.sol-topology {
+  isolation: isolate;
+}
+.sol-topology > * {
+  position: relative;
+  z-index: 1;
+}
+.sol-topo__scan {
+  position: absolute !important;
+  inset: 0;
+  z-index: 0 !important;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.sol-topo__scan::before {
+  content: "";
+  position: absolute;
+  top: -80px;
+  left: 0;
+  right: 0;
+  height: 76px;
+  background: linear-gradient(to bottom, transparent, rgba(91, 150, 255, 0.1), transparent);
+  animation: solScan 7.5s linear infinite;
+}
+@keyframes solScan {
+  0% {
+    top: -80px;
+  }
+  100% {
+    top: 100%;
+  }
+}
+.sol-topo__site {
+  position: relative;
+  padding-right: 24px;
+}
+.sol-topo__site::after {
+  content: "";
+  position: absolute;
+  top: 12px;
+  right: 10px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  animation: solBlink 2.8s ease-in-out infinite;
+}
+.sol-topo__site:nth-child(2)::after {
+  animation-delay: 0.6s;
+}
+.sol-topo__site:nth-child(3)::after {
+  animation-delay: 1.2s;
+}
+.sol-topo__mesh {
+  animation: solMeshGlow 4.2s ease-in-out infinite;
+}
+@keyframes solMeshGlow {
+  0%,
+  100% {
+    box-shadow: inset 0 0 0 1px rgba(91, 150, 255, 0), 0 0 0 rgba(59, 123, 255, 0);
+  }
+  50% {
+    box-shadow: inset 0 0 0 1px rgba(91, 150, 255, 0.18), 0 0 26px rgba(59, 123, 255, 0.1);
+  }
+}
+.sol-topo__mesh::before,
+.sol-topo__mesh::after {
+  animation: solBlink 2.2s ease-in-out infinite;
+}
+.sol-topo__pills span {
+  animation: solPill 5.4s ease-in-out infinite;
+}
+.sol-topo__pills span:nth-child(2) {
+  animation-delay: 0.9s;
+}
+.sol-topo__pills span:nth-child(3) {
+  animation-delay: 1.8s;
+}
+@keyframes solPill {
+  0%,
+  100% {
+    border-color: var(--accent-line);
+  }
+  50% {
+    border-color: var(--accent);
+    color: #ffffff;
+  }
+}
+.sol-topology:hover .sol-topo__mesh {
+  border-color: var(--accent);
+}
+.sol-topology:hover .sol-topo__site {
+  border-color: var(--line-strong);
+}
+
+@media (max-width: 760px) {
+  .sol-route {
+    overflow-x: auto;
+  }
+  .sol-route svg {
+    min-width: 680px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sol-hero *,
+  .sol-topology *,
+  .sol-workflow *,
+  .sol-route *,
+  .sol-faq *,
+  .sol-cta *,
+  [data-reveal] {
+    animation: none !important;
+    transition: none !important;
+  }
+  .sol-topo__scan {
+    display: none;
+  }
+  .reveal [data-reveal] {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
 /* ---------- Responsive ---------- */
 @media (max-width: 1120px) {
   .sol-boundary-grid {

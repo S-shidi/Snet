@@ -64,6 +64,28 @@ Use-case pages:
 - Desktop supports multiple networks in parallel; Android is single-network today; iPhone / iPad and routers import standard WireGuard configs; optional self-hosted Cell and on-demand snet-edge public ingress.
 - Boundaries: no 0.0.0.0/0 global exit; no native iOS app; File Transfer and screen sharing have count/concurrency and feature limits; public access requires Relay HUB enabled and target-device approval.
 
+## Team governance & access security / 团队治理与访问安全
+
+Use-case pages:
+- Chinese: https://snet.ink/security.html
+- English: https://snet.ink/en/security.html
+
+### 中文摘要
+
+- 角色体系：owner 可转移所有权、删除网络与任免角色；admin 可审批加入、移除普通成员、管理网络设置、目标路由、公网访问与审计；member 仅访问 ACL 允许的目标。
+- 组与标签 L3 ACL：支持 open / restricted、分组规则、成员分组批量设置、规则预设与冲突提示；deny 优先于 allow，受限模式下标准 WireGuard 客户端按可达性收窄 AllowedIPs。
+- 公网访问防护：none / basic / pin / oidc 入口认证、OIDC 用户名与分组白名单、PIN 失败限流、IP/CIDR 白名单（最多 32 条）、HTTP 方法白名单、禁止路径、边缘限流与访问日志脱敏；入口认证不替代上游应用鉴权。
+- 审计与运维：审计日志支持筛选与 CSV / JSONL 导出（默认保留 90 天 / 20000 条，可通过环境变量调整），不记录密码、Token 或私钥；在线与管理台 / CLI 备份恢复含校验和与恢复前副本；管理台支持独立管理员、OIDC 登录、可选 TOTP 与会话管理。
+- 明确边界：管理台为独立组件，公网认证由 snet-edge 承载；能力需要匹配版本的服务端、客户端与管理台组件；ACL 不替代应用层身份认证。
+
+### English summary
+
+- Roles: owner can transfer ownership, delete the network and manage roles; admin can approve joins, remove ordinary members and manage network settings, target routes, public access and audit; member reaches only ACL-permitted targets.
+- Group/tag L3 ACL: open and restricted modes, group rules, bulk member-group assignment, presets and conflict hints; deny takes precedence over allow, and standard WireGuard clients narrow AllowedIPs by reachability in restricted mode.
+- Public ingress protection: none / basic / pin / oidc auth, OIDC username and group allowlists, PIN failure rate limiting, IP/CIDR allowlists (up to 32), HTTP method allowlists, denied paths, edge rate limiting and redacted access logs; ingress auth does not replace upstream application auth.
+- Audit and operations: audit logs with filtering and CSV/JSONL export (defaults 90 days / 20,000 entries, adjustable via environment variables), without passwords, tokens or private keys; online and admin/CLI backup-restore with checksums and pre-restore copy; admin console supports separate admins, OIDC login, optional TOTP and session management.
+- Boundaries: admin console is a separate component and ingress auth runs in snet-edge; capabilities require matching server, client and admin-console versions; ACL does not replace application-layer identity.
+
 ## Self-hosting a Cell / 自建协调服务端
 
 Quick deploy:

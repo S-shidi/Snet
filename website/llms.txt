@@ -16,6 +16,8 @@
 - AI team collaboration solution (English): https://snet.ink/en/solutions/ai-team.html
 - Cross-city mesh & multi-device connectivity (Chinese): https://snet.ink/solutions/multi-site.html
 - Cross-city mesh & multi-device connectivity (English): https://snet.ink/en/solutions/multi-site.html
+- Team governance & access security (Chinese): https://snet.ink/security.html
+- Team governance & access security (English): https://snet.ink/en/security.html
 - Full text for LLMs: https://snet.ink/llms-full.txt
 - Source & releases: https://github.com/S-shidi/Snet
 - Server repository: https://github.com/S-shidi/Snet-Server
@@ -48,6 +50,14 @@
 - Extend access to a whole office or home LAN through subnet routes and a LAN NAT gateway; OpenWrt, WankeCloud, Linux, Docker, NAS and macOS can act as gateways.
 - Desktop supports multiple networks in parallel; Android is single-network today; iOS/iPadOS and routers use standard WireGuard config import.
 - Multi-site page: https://snet.ink/solutions/multi-site.html (Chinese) / https://snet.ink/en/solutions/multi-site.html (English).
+
+## Team governance & access security
+
+- Roles: owner can transfer ownership, delete the network and manage roles; admin can approve joins, remove ordinary members and manage network settings, target routes, public access and audit; member reaches only ACL-permitted targets.
+- Group/tag L3 ACL: open and restricted modes, group rules, bulk member-group assignment, presets/conflict hints, deny precedence over allow; restricted mode narrows standard WireGuard AllowedIPs by reachability.
+- Public ingress protection: none / basic / pin / oidc auth, OIDC username and group allowlists, PIN failure rate limiting, IP/CIDR allowlists (up to 32), HTTP method allowlists, denied paths, edge rate limiting and redacted access logs.
+- Audit and operations: audit logs with filtering and CSV/JSONL export (default 90 days / 20,000 entries), no passwords/tokens/private keys; online and CLI backup/restore with checksums and pre-restore copy; admin console separate admins, OIDC login, optional TOTP and session management.
+- Security & governance page: https://snet.ink/security.html (Chinese) / https://snet.ink/en/security.html (English).
 
 ## Documentation
 

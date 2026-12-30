@@ -6,6 +6,7 @@
   <title>Snet AI 团队协作方案 · 私有网络、本地 AI 与研发协作</title>
   <meta name="description" content="面向 AI 团队与高效团队的 Snet 私有协作网方案：把办公室、云端研发环境、NAS、GPU 与本地 AI 服务接入同一张 WireGuard 私有网，支持 P2P 直连、按需中继、自建协调服务端与按需公网发布。" />
   <meta name="theme-color" content="#08090c" />
+  <script>document.documentElement.classList.add('reveal');</script>
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Snet AI 团队协作方案 · 私有网络、本地 AI 与研发协作" />
   <meta property="og:description" content="把办公室、云端研发环境、NAS、GPU 与本地 AI 服务接入同一张 WireGuard 私有网；P2P 直连优先、按需中继，可自建协调服务端并按需发布公网入口。" />
@@ -154,6 +155,7 @@
             <a href="/solutions/multi-site.html" data-zh="多设备异地互联" data-en="Cross-city mesh">多设备异地互联</a>
           </div>
         </div>
+        <a href="/security.html" data-zh="安全治理" data-en="Security">安全治理</a>
         <a href="/index.html#download" data-zh="下载与部署" data-en="Download &amp; deploy">下载与部署</a>
         <a href="/help.html" data-zh="帮助与文档" data-en="Guide &amp; docs">帮助与文档</a>
       </nav>
@@ -208,6 +210,7 @@
           </div>
 
           <div class="sol-topology" role="img" aria-label="Snet private collaboration network topology for AI teams">
+            <span class="sol-topo__scan" aria-hidden="true"></span>
             <div class="sol-topo__bar">
               <span class="sol-topo__dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <b>TEAM PRIVATE MESH</b>
@@ -275,14 +278,14 @@
     <!-- ================= 01 · GAPS ================= -->
     <section class="section" id="gaps">
       <div class="container">
-        <div class="section-head">
+        <div class="section-head" data-reveal>
           <div class="section-tag"><b>01</b><span data-zh="协作断点" data-en="Collaboration gaps">协作断点</span></div>
           <h2 class="section-title" data-zh="AI 团队的速度，不该被网络边界拖慢" data-en="AI teams should not be slowed down by network boundaries">AI 团队的速度，不该被网络边界拖慢</h2>
           <p class="lead" data-zh="模型、数据、算力与研发环境越来越分散，但团队的协作方式仍停留在办公室局域网或临时端口映射。" data-en="Models, data, compute and dev environments are increasingly distributed, yet collaboration still relies on the office LAN or ad-hoc port forwarding.">模型、数据、算力与研发环境越来越分散，但团队的协作方式仍停留在办公室局域网或临时端口映射。</p>
         </div>
 
         <div class="grid grid--4">
-          <article class="card">
+          <article class="card" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M8 9h8M8 12h5"/></svg></span>
               <span class="card__idx">01</span>
@@ -291,7 +294,7 @@
             <p data-zh="办公室里的 GPU 工作站、NAS、测试机与内部系统没有公网入口，异地成员和出差同事只能等回到工位。" data-en="GPUs, NAS, test rigs and internal systems in the office have no public entry, leaving remote and travelling members blocked until they are back on site.">办公室里的 GPU 工作站、NAS、测试机与内部系统没有公网入口，异地成员和出差同事只能等回到工位。</p>
           </article>
 
-          <article class="card">
+          <article class="card" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M7.4 11 16.6 7M7.4 13l9.2 4"/></svg></span>
               <span class="card__idx">02</span>
@@ -300,7 +303,7 @@
             <p data-zh="本地开发机、云 GPU、测试环境和跳板机分散在不同网络，访问方式与账号配置各自为政，切换成本高。" data-en="Local machines, cloud GPUs, test environments and jump hosts sit on different networks with separate access setups, making switching costly.">本地开发机、云 GPU、测试环境和跳板机分散在不同网络，访问方式与账号配置各自为政，切换成本高。</p>
           </article>
 
-          <article class="card">
+          <article class="card" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9zM9 2v2M15 2v2M9 20v2M15 20v2M2 9h2M2 15h2M20 9h2M20 15h2"/></svg></span>
               <span class="card__idx">03</span>
@@ -309,7 +312,7 @@
             <p data-zh="Ollama、Open WebUI、ComfyUI、Jupyter 等本地服务默认只在本机或内网可见；用端口映射开放，又会直接扩大公网暴露面。" data-en="Ollama, Open WebUI, ComfyUI, Jupyter and other local services are only visible locally or on the LAN; exposing them via port forwarding widens the public attack surface.">Ollama、Open WebUI、ComfyUI、Jupyter 等本地服务默认只在本机或内网可见；用端口映射开放，又会直接扩大公网暴露面。</p>
           </article>
 
-          <article class="card">
+          <article class="card" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 13h8m0 0-2.5-2.5M16 13l-2.5 2.5"/></svg></span>
               <span class="card__idx">04</span>
@@ -324,14 +327,14 @@
     <!-- ================= 02 · SOLUTION ================= -->
     <section class="section section--alt" id="solution">
       <div class="container">
-        <div class="section-head">
+        <div class="section-head" data-reveal>
           <div class="section-tag"><b>02</b><span data-zh="方案总览" data-en="Solution overview">方案总览</span></div>
           <h2 class="section-title" data-zh="一张私有网，串起办公室、云端与本地 AI" data-en="One private network across office, cloud and local AI">一张私有网，串起办公室、云端与本地 AI</h2>
           <p class="lead" data-zh="Snet 基于 WireGuard 建立团队私有网，把分散的人、设备与服务放进同一套受控的访问边界，同时保留按需连接公网的能力。" data-en="Snet builds a team private network on WireGuard, placing distributed people, devices and services inside one controlled access boundary while keeping on-demand public connectivity.">Snet 基于 WireGuard 建立团队私有网，把分散的人、设备与服务放进同一套受控的访问边界，同时保留按需连接公网的能力。</p>
         </div>
 
         <div class="sol-layers">
-          <div class="sol-layer">
+          <div class="sol-layer" data-reveal>
             <div class="sol-layer__head"><b>01</b><span>ACCESS</span></div>
             <h3 data-zh="接入层：把团队资源接进来" data-en="Access: bring team resources in">接入层：把团队资源接进来</h3>
             <ul>
@@ -342,7 +345,7 @@
             </ul>
           </div>
 
-          <div class="sol-layer">
+          <div class="sol-layer" data-reveal>
             <div class="sol-layer__head"><b>02</b><span>PRIVATE MESH</span></div>
             <h3 data-zh="私有网层：直连优先，按需中继" data-en="Private mesh: direct first, relay on demand">私有网层：直连优先，按需中继</h3>
             <ul>
@@ -353,7 +356,7 @@
             </ul>
           </div>
 
-          <div class="sol-layer">
+          <div class="sol-layer" data-reveal>
             <div class="sol-layer__head"><b>03</b><span>CONTROL &amp; INGRESS</span></div>
             <h3 data-zh="控制与入口层：数据与入口自持" data-en="Control and ingress: own data and entry points">控制与入口层：数据与入口自持</h3>
             <ul>
@@ -366,7 +369,7 @@
         </div>
 
         <div class="grid grid--4">
-          <article class="card">
+          <article class="card" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5v6a4 4 0 0 0 4 4h12"/><path d="m16 11 4 4-4 4"/><circle cx="4" cy="5" r="1.5" fill="currentColor" stroke="none"/><rect x="17" y="4" width="4" height="4" rx="1"/></svg></span>
               <span class="card__idx">01</span>
@@ -380,7 +383,7 @@
             </ul>
           </article>
 
-          <article class="card">
+          <article class="card" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01M12 7h5M12 17h5"/></svg></span>
               <span class="card__idx">02</span>
@@ -395,7 +398,7 @@
             </ul>
           </article>
 
-          <article class="card">
+          <article class="card" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.5 4 5.7 4 9s-1.4 6.5-4 9c-2.6-2.5-4-5.7-4-9s1.4-6.5 4-9Z"/></svg></span>
               <span class="card__idx">03</span>
@@ -403,14 +406,14 @@
             <h3 data-zh="按需公网入口" data-en="On-demand public ingress">按需公网入口</h3>
             <p data-zh="只把需要对外演示或合作方访问的服务暴露到公网，其他开发端口、模型服务与内网设备继续保持私有。" data-en="Expose only the service that needs an external demo or partner access; dev ports, model services and internal devices stay private.">只把需要对外演示或合作方访问的服务暴露到公网，其他开发端口、模型服务与内网设备继续保持私有。</p>
             <ul class="sol-list">
-              <li data-zh="仅创建者可管理公网访问" data-en="Only the network creator manages public access">仅创建者可管理公网访问</li>
+              <li data-zh="仅 owner / admin 可管理公网访问" data-en="Only owner/admin can manage public access">仅 owner / admin 可管理公网访问</li>
               <li data-zh="需启用中继 HUB，目标设备允许后映射生效" data-en="Relay HUB must be enabled; the target device must approve before a mapping applies">需启用中继 HUB，目标设备允许后映射生效</li>
               <li data-zh="自动申请证书并启用 HTTPS" data-en="Automatic certificate issuance and HTTPS">自动申请证书并启用 HTTPS</li>
               <li data-zh="不需要时随时移除域名映射" data-en="Remove the domain mapping whenever it is no longer needed">不需要时随时移除域名映射</li>
             </ul>
           </article>
 
-          <article class="card">
+          <article class="card" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 15h8m0 0-2.5-2.5M16 15l-2.5 2.5"/></svg></span>
               <span class="card__idx">04</span>
@@ -425,23 +428,73 @@
             </ul>
           </article>
         </div>
+
+        <div class="sol-route" data-reveal>
+          <div class="sol-route__head">
+            <div class="sol-route__title" data-zh="数据流 · 默认私有，按需公开" data-en="Data flow · Private by default, published on demand">数据流 · 默认私有，按需公开</div>
+            <span class="sol-route__hint">PRIVATE BY DEFAULT / INGRESS ON DEMAND</span>
+          </div>
+          <p class="lead" style="margin-top: 8px" data-zh="本地 AI、NAS 与数据集留在私有网；只有需要外部访问的单个服务经 snet-edge 映射，并自动启用 HTTPS。" data-en="Local AI, NAS and datasets stay on the private network; only a single service that truly needs external access is mapped through snet-edge with automatic HTTPS.">本地 AI、NAS 与数据集留在私有网；只有需要外部访问的单个服务经 snet-edge 映射，并自动启用 HTTPS。</p>
+          <svg viewBox="0 0 980 188" aria-hidden="true" focusable="false">
+              <rect x="8" y="18" width="646" height="152" rx="12" fill="rgba(59,123,255,0.04)" stroke="#1f2c44" stroke-dasharray="4 5"/>
+              <text x="24" y="38" fill="#8794ad" font-family="monospace" font-size="9" letter-spacing="1.2">PRIVATE NETWORK</text>
+              <rect x="28" y="58" width="138" height="78" rx="8" fill="#0b101a" stroke="#30425f"/>
+              <path d="M46 76h100M46 88h68M46 100h84" stroke="#5b96ff" stroke-width="1.2"/>
+              <text x="97" y="124" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="8">LOCAL AI / GPU</text>
+              <rect x="190" y="58" width="132" height="78" rx="8" fill="#0b101a" stroke="#30425f"/>
+              <ellipse cx="256" cy="82" rx="26" ry="8" fill="#12213b" stroke="#5b96ff"/><path d="M230 82v22c0 5 12 8 26 8s26-3 26-8V82" fill="none" stroke="#5b96ff" stroke-width="1.1"/>
+              <text x="256" y="124" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="8">NAS / DATASETS</text>
+              <rect x="356" y="50" width="160" height="94" rx="10" fill="#10203a" stroke="#5b96ff" class="sol-pulse"/>
+              <path d="M436 72l16 9v18c0 12-7 21-16 26-9-5-16-14-16-26V81z" fill="none" stroke="#a6c8ff" stroke-width="1.3"/>
+              <text x="436" y="132" text-anchor="middle" fill="#a6c8ff" font-family="monospace" font-size="8">PRIVATE MESH</text>
+              <rect x="550" y="58" width="92" height="78" rx="8" fill="#0b101a" stroke="#5b96ff"/>
+              <path d="M568 78h56M568 92h40M568 106h48" stroke="#5b96ff" stroke-width="1.2"/>
+              <text x="596" y="124" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="8">SERVICE</text>
+              <rect x="682" y="50" width="132" height="94" rx="10" fill="#0b1a2f" stroke="#5b96ff"/>
+              <path d="M748 70l18 10v20c0 13-8 23-18 29-10-6-18-16-18-29V80z" fill="none" stroke="#a6c8ff" stroke-width="1.3"/>
+              <text x="748" y="134" text-anchor="middle" fill="#a6c8ff" font-family="monospace" font-size="8">snet-edge</text>
+              <circle cx="896" cy="96" r="34" fill="#0b101a" stroke="#30425f"/>
+              <path d="M874 96h44M896 74c13 13 13 31 0 44-13-13-13-31 0-44M878 84h36M878 108h36" fill="none" stroke="#5b96ff" stroke-width="1.2"/>
+              <text x="896" y="148" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="8">PUBLIC</text>
+              <path d="M166 96h24M322 96h34" stroke="#1f2c44" stroke-width="2"/><path d="M166 96h24M322 96h34" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+              <path d="M516 96h34" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+              <path d="M642 96h40" stroke="#5b96ff" stroke-width="1.4" stroke-dasharray="5 5" class="sol-flow sol-flow--reverse"/>
+              <path d="M814 96h48" stroke="#5b96ff" stroke-width="1.4" stroke-dasharray="5 5" class="sol-flow sol-flow--reverse"/>
+              <circle cx="748" cy="48" r="3" fill="#5b96ff" class="sol-blink"/><text x="760" y="46" fill="#8794ad" font-family="monospace" font-size="8">HTTPS · AUTH</text>
+            </svg>
+        </div>
       </div>
     </section>
 
     <!-- ================= 03 · AI WORKFLOWS ================= -->
     <section class="section" id="ai">
       <div class="container">
-        <div class="section-head">
+        <div class="section-head" data-reveal>
           <div class="section-tag"><b>03</b><span data-zh="AI 时代赋能" data-en="AI-era enablement">AI 时代赋能</span></div>
           <h2 class="section-title" data-zh="让 AI 服务留在内网，让团队随时可用" data-en="Keep AI services inside the private network and available to the team">让 AI 服务留在内网，让团队随时可用</h2>
           <p class="lead" data-zh="AI 团队的核心资产是模型、数据、算力与研发环境。Snet 不要求把它们搬到公网，而是把团队成员安全地带进同一张私有网。" data-en="An AI team's core assets are models, data, compute and dev environments. Snet does not force them onto the public internet; it brings team members safely into the same private network.">AI 团队的核心资产是模型、数据、算力与研发环境。Snet 不要求把它们搬到公网，而是把团队成员安全地带进同一张私有网。</p>
         </div>
 
         <div class="sol-workflows">
-          <article class="sol-workflow">
+          <article class="sol-workflow" data-reveal>
             <div class="sol-workflow__top">
               <span class="sol-workflow__num">01</span>
               <span class="sol-workflow__tag">LOCAL AI</span>
+            </div>
+            <div class="sol-workflow__art" aria-hidden="true">
+              <svg viewBox="0 0 300 120" aria-hidden="true" focusable="false">
+                <defs><pattern id="ai-g1" width="18" height="18" patternUnits="userSpaceOnUse"><path d="M18 0H0V18" fill="none" stroke="#1f2c44" stroke-width="0.5"/></pattern></defs>
+                <rect width="300" height="120" fill="url(#ai-g1)" opacity="0.55"/>
+                <rect x="18" y="36" width="70" height="44" rx="4" fill="#0b101a" stroke="#30425f"/><path d="M14 84h78M30 46h46M30 54h30" stroke="#5b96ff" stroke-width="1.2"/>
+                <text x="53" y="100" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">MEMBER</text>
+                <path d="M88 58h58" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/><circle cx="117" cy="58" r="3" fill="#5b96ff" class="sol-pulse"/>
+                <circle cx="162" cy="58" r="15" fill="#10203a" stroke="#5b96ff" class="sol-pulse"/><path d="M155 58h14M162 51v14" stroke="#a6c8ff" stroke-width="1.4"/>
+                <path d="M177 58h46" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+                <rect x="226" y="22" width="58" height="72" rx="6" fill="#0b101a" stroke="#5b96ff"/>
+                <rect x="236" y="34" width="38" height="26" rx="3" fill="#12213b" stroke="#5b96ff"/><path d="M242 46h26M242 52h16" stroke="#a6c8ff" stroke-width="1.1"/>
+                <circle cx="241" cy="72" r="2.5" fill="#5b96ff" class="sol-blink"/><path d="M252 84h8M256 84v9M246 94h20" stroke="#30425f"/>
+                <text x="255" y="108" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">GPU / AI</text>
+              </svg>
             </div>
             <h3 data-zh="本地 AI 工作站的私有远程访问" data-en="Private remote access to local AI workstations">本地 AI 工作站的私有远程访问</h3>
             <p data-zh="办公室或机房里的 GPU 工作站运行 Ollama、Open WebUI、ComfyUI、Jupyter 或内部 API 时，成员无需到现场，也不需要把服务端口映射到公网。" data-en="When a GPU workstation in the office or lab runs Ollama, Open WebUI, ComfyUI, Jupyter or an internal API, members can reach it without being on site — and without mapping ports to the public internet.">办公室或机房里的 GPU 工作站运行 Ollama、Open WebUI、ComfyUI、Jupyter 或内部 API 时，成员无需到现场，也不需要把服务端口映射到公网。</p>
@@ -463,10 +516,23 @@
             </div>
           </article>
 
-          <article class="sol-workflow">
+          <article class="sol-workflow" data-reveal>
             <div class="sol-workflow__top">
               <span class="sol-workflow__num">02</span>
               <span class="sol-workflow__tag">HYBRID DEV</span>
+            </div>
+            <div class="sol-workflow__art" aria-hidden="true">
+              <svg viewBox="0 0 300 120" aria-hidden="true" focusable="false">
+                <defs><pattern id="ai-g2" width="18" height="18" patternUnits="userSpaceOnUse"><path d="M18 0H0V18" fill="none" stroke="#1f2c44" stroke-width="0.5"/></pattern></defs>
+                <rect width="300" height="120" fill="url(#ai-g2)" opacity="0.55"/>
+                <rect x="18" y="30" width="70" height="50" rx="4" fill="#0b101a" stroke="#30425f"/><path d="M18 68h70M30 42h34M30 50h22" stroke="#5b96ff" stroke-width="1.2"/>
+                <text x="53" y="96" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">LOCAL</text>
+                <path d="M90 55h42M168 55h44" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+                <rect x="134" y="31" width="32" height="48" rx="5" fill="#10203a" stroke="#5b96ff" class="sol-pulse"/><path d="M144 45h12M144 53h12M144 61h8" stroke="#a6c8ff" stroke-width="1.2"/>
+                <path d="M212 52c0-10 8-16 18-16 8 0 14 4 16 11 9 0 15 6 15 14 0 7-5 11-13 11h-34c-9 0-15-7-15-15 0-5 5-9 13-9" fill="#0b101a" stroke="#5b96ff" stroke-width="1.3"/>
+                <text x="237" y="96" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">CLOUD</text>
+                <path d="M102 84h96" stroke="#30425f" stroke-dasharray="3 5"/><circle cx="150" cy="84" r="2.5" fill="#5b96ff" class="sol-blink"/>
+              </svg>
             </div>
             <h3 data-zh="本地与云端研发环境统一编排" data-en="Unify local and cloud development environments">本地与云端研发环境统一编排</h3>
             <p data-zh="开发机、云 GPU、测试机、跳板机与 CI 辅助节点常分散在不同网络。把它们接入同一张私有网，SSH、Web 控制台和内部端口有了统一入口。" data-en="Dev machines, cloud GPUs, test hosts, jump boxes and CI helpers often sit on different networks. Put them on one private network and SSH, web consoles and internal ports share a single entry point.">开发机、云 GPU、测试机、跳板机与 CI 辅助节点常分散在不同网络。把它们接入同一张私有网，SSH、Web 控制台和内部端口有了统一入口。</p>
@@ -488,10 +554,23 @@
             </div>
           </article>
 
-          <article class="sol-workflow">
+          <article class="sol-workflow" data-reveal>
             <div class="sol-workflow__top">
               <span class="sol-workflow__num">03</span>
               <span class="sol-workflow__tag">DATA &amp; ASSETS</span>
+            </div>
+            <div class="sol-workflow__art" aria-hidden="true">
+              <svg viewBox="0 0 300 120" aria-hidden="true" focusable="false">
+                <defs><pattern id="ai-g3" width="18" height="18" patternUnits="userSpaceOnUse"><path d="M18 0H0V18" fill="none" stroke="#1f2c44" stroke-width="0.5"/></pattern></defs>
+                <rect width="300" height="120" fill="url(#ai-g3)" opacity="0.55"/>
+                <ellipse cx="62" cy="44" rx="30" ry="10" fill="#12213b" stroke="#5b96ff"/><path d="M32 44v34c0 6 14 10 30 10s30-4 30-10V44" fill="#0b101a" stroke="#30425f"/><path d="M32 60c0 6 14 10 30 10s30-4 30-10M32 74c0 6 14 10 30 10s30-4 30-10" fill="none" stroke="#30425f"/>
+                <text x="62" y="100" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">NAS</text>
+                <path d="M96 58h68" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/><circle cx="130" cy="58" r="3" fill="#5b96ff" class="sol-pulse"/>
+                <rect x="148" y="40" width="34" height="36" rx="4" fill="#10203a" stroke="#5b96ff" class="sol-pulse"/><path d="M157 53h16M157 60h16M157 67h10" stroke="#a6c8ff" stroke-width="1.2"/>
+                <path d="M204 58h40" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+                <path d="M254 38l18 9v16c0 12-8 21-18 25-10-4-18-13-18-25V47z" fill="#0b101a" stroke="#5b96ff"/><path d="m246 60 5 5 9-10" fill="none" stroke="#a6c8ff" stroke-width="1.5"/>
+                <text x="254" y="102" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">SHA-256</text>
+              </svg>
             </div>
             <h3 data-zh="模型、数据集与项目资料协同" data-en="Collaborate on models, datasets and project assets">模型、数据集与项目资料协同</h3>
             <p data-zh="模型权重、数据集、设计素材与实验产物在 NAS、工作站和成员设备之间流转。Snet 让它们在内网按需可达，而不是先上传到第三方网盘。" data-en="Model weights, datasets, design assets and experiment outputs move between NAS, workstations and member devices. Snet makes them reachable inside the network instead of uploading to third-party drives first.">模型权重、数据集、设计素材与实验产物在 NAS、工作站和成员设备之间流转。Snet 让它们在内网按需可达，而不是先上传到第三方网盘。</p>
@@ -513,10 +592,24 @@
             </div>
           </article>
 
-          <article class="sol-workflow">
+          <article class="sol-workflow" data-reveal>
             <div class="sol-workflow__top">
               <span class="sol-workflow__num">04</span>
               <span class="sol-workflow__tag">DEMO &amp; REVIEW</span>
+            </div>
+            <div class="sol-workflow__art" aria-hidden="true">
+              <svg viewBox="0 0 300 120" aria-hidden="true" focusable="false">
+                <defs><pattern id="ai-g4" width="18" height="18" patternUnits="userSpaceOnUse"><path d="M18 0H0V18" fill="none" stroke="#1f2c44" stroke-width="0.5"/></pattern></defs>
+                <rect width="300" height="120" fill="url(#ai-g4)" opacity="0.55"/>
+                <rect x="18" y="28" width="60" height="56" rx="7" fill="#0b101a" stroke="#5b96ff"/><rect x="28" y="38" width="40" height="34" rx="2" fill="#12213b" stroke="#5b96ff"/><circle cx="48" cy="80" r="2" fill="#a6c8ff"/>
+                <text x="48" y="100" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">MOBILE</text>
+                <path d="M84 56h42" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+                <path d="M152 28l22 12v22c0 16-10 28-22 34-12-6-22-18-22-34V40z" fill="#0b1a2f" stroke="#5b96ff" class="sol-pulse"/><path d="M142 58h20v12h-20zM146 70v6h12v-6" fill="none" stroke="#a6c8ff" stroke-width="1.3"/>
+                <text x="152" y="108" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">snet-edge</text>
+                <path d="M178 56h48" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+                <rect x="230" y="26" width="54" height="54" rx="5" fill="#0b101a" stroke="#5b96ff"/><path d="M230 38h54M242 30h2M248 30h2M254 30h2" stroke="#5b96ff" stroke-width="1"; fill="none"/>
+                <text x="257" y="98" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">HTTPS</text>
+              </svg>
             </div>
             <h3 data-zh="对外演示与协作评审" data-en="External demos and collaborative reviews">对外演示与协作评审</h3>
             <p data-zh="向客户或合作方演示内部 AI 工具时，只需要开放当前演示的 Web 服务，不必把整个办公网或研发环境暴露到公网。" data-en="When demoing an internal AI tool to a customer or partner, expose only the web service being shown — not the whole office network or dev environment.">向客户或合作方演示内部 AI 工具时，只需要开放当前演示的 Web 服务，不必把整个办公网或研发环境暴露到公网。</p>
@@ -539,21 +632,21 @@
         </div>
 
         <div class="sol-principles">
-          <div class="sol-principle">
+          <div class="sol-principle" data-reveal>
             <span class="sol-principle__mark">01</span>
             <div>
               <b data-zh="默认私有" data-en="Private by default">默认私有</b>
               <span data-zh="模型服务、数据集和研发环境只在内网可达，不默认暴露公网。" data-en="Model services, datasets and dev environments are reachable only inside the network by default.">模型服务、数据集和研发环境只在内网可达，不默认暴露公网。</span>
             </div>
           </div>
-          <div class="sol-principle">
+          <div class="sol-principle" data-reveal>
             <span class="sol-principle__mark">02</span>
             <div>
               <b data-zh="按需发布" data-en="Publish on demand">按需发布</b>
               <span data-zh="只为明确需要外部访问的服务配置域名映射和 HTTPS。" data-en="Configure domain mapping and HTTPS only for services that explicitly need external access.">只为明确需要外部访问的服务配置域名映射和 HTTPS。</span>
             </div>
           </div>
-          <div class="sol-principle">
+          <div class="sol-principle" data-reveal>
             <span class="sol-principle__mark">03</span>
             <div>
               <b data-zh="路径可见" data-en="Visible paths">路径可见</b>
@@ -567,14 +660,14 @@
     <!-- ================= 04 · ROLLOUT ================= -->
     <section class="section section--alt" id="rollout">
       <div class="container">
-        <div class="section-head">
+        <div class="section-head" data-reveal>
           <div class="section-tag"><b>04</b><span data-zh="落地路径" data-en="Rollout path">落地路径</span></div>
           <h2 class="section-title" data-zh="四步落地：从第一台设备到团队协作网" data-en="Four steps from the first device to a team network">四步落地：从第一台设备到团队协作网</h2>
           <p class="lead" data-zh="先用默认协调服务器快速验证，或直接部署自建 Cell；随后接入办公室内网与 AI 资源，再按需配置公网入口和治理规则。" data-en="Validate quickly with the default coordination server or deploy a self-hosted Cell directly; then connect the office LAN and AI resources, and finally add public ingress and governance as needed.">先用默认协调服务器快速验证，或直接部署自建 Cell；随后接入办公室内网与 AI 资源，再按需配置公网入口和治理规则。</p>
         </div>
 
         <div class="sol-rollout">
-          <ol class="sol-steps">
+          <ol class="sol-steps" data-reveal>
             <li>
               <h3 data-zh="安装客户端" data-en="Install clients">安装客户端</h3>
               <p data-zh="成员按平台安装 macOS、Windows、Android 或 Linux / NAS / Docker 客户端；iPhone / iPad 与标准 WireGuard 设备导入配置即可。Android 目前为单网络模式，桌面端支持多网络并行。" data-en="Install macOS, Windows, Android or Linux / NAS / Docker clients as appropriate; iPhone, iPad and standard WireGuard devices import the generated config. Android is single-network today, while desktop supports multiple networks in parallel.">成员按平台安装 macOS、Windows、Android 或 Linux / NAS / Docker 客户端；iPhone / iPad 与标准 WireGuard 设备导入配置即可。Android 目前为单网络模式，桌面端支持多网络并行。</p>
@@ -593,7 +686,7 @@
             </li>
           </ol>
 
-          <aside class="sol-checklist">
+          <aside class="sol-checklist" data-reveal>
             <div class="sol-checklist__tag">READINESS CHECKLIST</div>
             <h3 data-zh="上线前推荐确认" data-en="Check before going live">上线前推荐确认</h3>
             <ul class="check-list">
@@ -613,14 +706,14 @@
     <!-- ================= 05 · TEAMS ================= -->
     <section class="section" id="teams">
       <div class="container">
-        <div class="section-head">
+        <div class="section-head" data-reveal>
           <div class="section-tag"><b>05</b><span data-zh="适用团队" data-en="Who it fits">适用团队</span></div>
           <h2 class="section-title" data-zh="为这些工作方式而设计" data-en="Designed for these ways of working">为这些工作方式而设计</h2>
           <p class="lead" data-zh="不以团队规模定义方案，而是围绕 AI 时代的协作方式与数据边界。" data-en="Not defined by headcount, but by how AI-era teams collaborate and where their data boundaries sit.">不以团队规模定义方案，而是围绕 AI 时代的协作方式与数据边界。</p>
         </div>
 
         <div class="grid grid--4">
-          <article class="card sol-team">
+          <article class="card sol-team" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/><circle cx="12" cy="12" r="2"/></svg></span>
               <span class="card__idx">01</span>
@@ -635,7 +728,7 @@
             </div>
           </article>
 
-          <article class="card sol-team">
+          <article class="card sol-team" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M7.4 11 16.6 7M7.4 13l9.2 4"/></svg></span>
               <span class="card__idx">02</span>
@@ -650,7 +743,7 @@
             </div>
           </article>
 
-          <article class="card sol-team">
+          <article class="card sol-team" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></svg></span>
               <span class="card__idx">03</span>
@@ -665,7 +758,7 @@
             </div>
           </article>
 
-          <article class="card sol-team">
+          <article class="card sol-team" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 2.8 8 7 10 4.2-2 7-5.5 7-10V6z"/><path d="m9.5 12 1.8 1.8 3.4-3.6"/></svg></span>
               <span class="card__idx">04</span>
@@ -686,13 +779,13 @@
     <!-- ================= 06 · COMPARE ================= -->
     <section class="section section--alt" id="compare">
       <div class="container">
-        <div class="section-head">
+        <div class="section-head" data-reveal>
           <div class="section-tag"><b>06</b><span data-zh="方案对比" data-en="Comparison">方案对比</span></div>
           <h2 class="section-title" data-zh="多种方式如何满足 AI 团队协作" data-en="How different approaches fit AI team collaboration">多种方式如何满足 AI 团队协作</h2>
           <p class="lead" data-zh="不同团队有不同边界与运维偏好。下表按关键需求对比常见方式，并明确 Snet 的适用位置。" data-en="Teams have different boundaries and operational preferences. The table compares common approaches by key requirement and makes Snet's fit explicit.">不同团队有不同边界与运维偏好。下表按关键需求对比常见方式，并明确 Snet 的适用位置。</p>
         </div>
 
-        <div class="sol-table-wrap">
+        <div class="sol-table-wrap" data-reveal>
           <table class="sol-table">
             <thead>
               <tr>
@@ -731,7 +824,7 @@
           </table>
         </div>
 
-        <div class="sol-boundaries">
+        <div class="sol-boundaries" data-reveal>
           <h3 class="sol-boundaries__head" data-zh="能力边界，先讲清楚" data-en="Capability boundaries, stated upfront">能力边界，先讲清楚</h3>
           <div class="sol-boundary-grid">
             <div class="sol-boundary">
@@ -748,7 +841,7 @@
             </div>
             <div class="sol-boundary">
               <h3 data-zh="公网入口边界" data-en="Ingress boundary">公网入口边界</h3>
-              <p data-zh="公网访问仅创建者可管理且需启用中继 HUB，目标设备必须允许；完整 Cell 的 snet-edge 需独占 80/443，0 条映射时不监听属正常。" data-en="Only the creator can manage public access, Relay HUB must be enabled and the target device must approve. A complete Cell's snet-edge needs exclusive 80/443; not listening with zero mappings is expected.">公网访问仅创建者可管理且需启用中继 HUB，目标设备必须允许；完整 Cell 的 snet-edge 需独占 80/443，0 条映射时不监听属正常。</p>
+              <p data-zh="公网访问仅 owner / admin 可管理且需启用中继 HUB，目标设备必须允许；完整 Cell 的 snet-edge 需独占 80/443，0 条映射时不监听属正常。" data-en="Only owner/admin can manage public access, Relay HUB must be enabled and the target device must approve. A complete Cell's snet-edge needs exclusive 80/443; not listening with zero mappings is expected.">公网访问仅 owner / admin 可管理且需启用中继 HUB，目标设备必须允许；完整 Cell 的 snet-edge 需独占 80/443，0 条映射时不监听属正常。</p>
             </div>
           </div>
         </div>
@@ -758,13 +851,13 @@
     <!-- ================= 07 · FAQ ================= -->
     <section class="section" id="faq">
       <div class="container">
-        <div class="section-head">
+        <div class="section-head" data-reveal>
           <div class="section-tag"><b>07</b><span data-zh="团队 FAQ" data-en="Team FAQ">团队 FAQ</span></div>
           <h2 class="section-title" data-zh="AI 团队落地常见问题" data-en="Common questions from AI teams">AI 团队落地常见问题</h2>
           <p class="lead" data-zh="关于自建服务端、内网访问、本地 AI 共享、资料流转、临时演示与治理的常见问题。" data-en="Common questions about self-hosting, LAN access, local AI sharing, data movement, temporary demos and governance.">关于自建服务端、内网访问、本地 AI 共享、资料流转、临时演示与治理的常见问题。</p>
         </div>
 
-        <div class="sol-faq-list">
+        <div class="sol-faq-list" data-reveal>
           <details class="sol-faq" open>
             <summary data-zh="团队一定要自建协调服务端吗？" data-en="Does a team have to self-host the coordination server?">团队一定要自建协调服务端吗？</summary>
             <p data-zh="不是必须。可以先用官方默认协调服务器快速建立团队网络；当需要把协调数据、密钥、Relay v2、公网入口与 TURN 全部放在自己的服务器上时，再部署自建 Cell。客户端可以随时切换到 https://你的域名:8090。" data-en="No. Start quickly on the official default coordination server; move to a self-hosted Cell when coordination data, keys, Relay v2, public ingress and TURN all need to live on your own server. Clients can switch to https://your-domain:8090 at any time.">不是必须。可以先用官方默认协调服务器快速建立团队网络；当需要把协调数据、密钥、Relay v2、公网入口与 TURN 全部放在自己的服务器上时，再部署自建 Cell。客户端可以随时切换到 https://你的域名:8090。</p>
@@ -811,7 +904,7 @@
     <!-- ================= 08 · CTA ================= -->
     <section class="sol-cta" id="start">
       <div class="container">
-        <div class="sol-cta__inner">
+        <div class="sol-cta__inner" data-reveal>
           <div class="section-tag"><b>08</b><span data-zh="开始落地" data-en="Get started">开始落地</span></div>
           <h2 data-zh="把办公室、云端与本地 AI，放进同一张团队私有网" data-en="Put the office, cloud and local AI on one private team network">把办公室、云端与本地 AI，放进同一张团队私有网</h2>
           <p data-zh="先下载客户端建立团队网络；需要完整掌控数据、协调与入口时，再用一条脚本部署自己的 Cell。" data-en="Download the client to create the team network first; when data, coordination and ingress need to be fully in-house, deploy your own Cell with one script.">先下载客户端建立团队网络；需要完整掌控数据、协调与入口时，再用一条脚本部署自己的 Cell。</p>
@@ -841,6 +934,7 @@
         <a href="/index.html#scenarios" data-zh="场景" data-en="Use cases">场景</a>
         <a href="/solutions/ai-team.html" aria-current="page" data-zh="AI 团队方案" data-en="For AI teams">AI 团队方案</a>
         <a href="/solutions/multi-site.html" data-zh="多设备异地互联方案" data-en="Cross-city mesh">多设备异地互联方案</a>
+        <a href="/security.html" data-zh="安全治理" data-en="Security">安全治理</a>
         <a href="/index.html#download" data-zh="下载与部署" data-en="Download &amp; deploy">下载与部署</a>
         <a href="/help.html" data-zh="帮助与文档" data-en="Guide &amp; docs">帮助与文档</a>
       </nav>
@@ -865,5 +959,6 @@
       <a class="icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">浙ICP备2026115736号-1</a>
     </div>
   </footer>
+  <script src="/solutions.js" defer onerror="document.documentElement.classList.remove('reveal')"></script>
 </body>
 </html>

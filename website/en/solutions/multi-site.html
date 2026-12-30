@@ -6,6 +6,7 @@
   <title>Snet Cross-City Mesh · Multi-Device Private Networking</title>
   <meta name="description" content="Snet for multi-site networking and multi-device connectivity: connect laptops, desktops, phones, NAS, cloud hosts and routers across cities and NATs on one WireGuard private network with P2P-first routing, subnet routes, relay on demand and self-hosting." />
   <meta name="theme-color" content="#08090c" />
+  <script>document.documentElement.classList.add('reveal');</script>
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Snet Cross-City Mesh · Multi-Device Private Networking" />
   <meta property="og:description" content="Bring devices across cities and NATs onto one WireGuard private network — P2P direct first, relay on demand, whole-LAN subnet access and an optional self-hosted Cell." />
@@ -154,6 +155,7 @@
             <a href="/en/solutions/multi-site.html" aria-current="page">Cross-city mesh</a>
           </div>
         </div>
+        <a href="/en/security.html">Security</a>
         <a href="/en/index.html#download">Download &amp; deploy</a>
         <a href="/en/help.html">Guide &amp; docs</a>
       </nav>
@@ -208,6 +210,7 @@
           </div>
 
           <div class="sol-topology" role="img" aria-label="Snet multi-site private network topology">
+            <span class="sol-topo__scan" aria-hidden="true"></span>
             <div class="sol-topo__bar">
               <span class="sol-topo__dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <b>MULTI-SITE PRIVATE MESH</b>
@@ -275,14 +278,14 @@
     <!-- ================= 01 · GAPS ================= -->
     <section class="section" id="gaps">
       <div class="container">
-        <div class="section-head">
+        <div class="section-head" data-reveal>
           <div class="section-tag"><b>01</b><span>Multi-site gaps</span></div>
           <h2 class="section-title">Devices are in different places; collaboration should not be split by distance</h2>
           <p class="lead">Offices, homes, labs and mobile devices sit behind different networks and NATs with no stable public address, turning access into a patchwork of temporary setups.</p>
         </div>
 
         <div class="grid grid--4">
-          <article class="card">
+          <article class="card" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="5" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M7.4 11 16.6 6.5M7.4 13l9.2 4.5"/></svg></span>
               <span class="card__idx">01</span>
@@ -291,7 +294,7 @@
             <p>Devices in different locations sit behind layered NATs with no stable public address; reaching each other often needs extra relays or temporary port openings.</p>
           </article>
 
-          <article class="card">
+          <article class="card" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M12 7.5h5M12 16.5h5"/></svg></span>
               <span class="card__idx">02</span>
@@ -300,7 +303,7 @@
             <p>NAS, printers, router admin pages and test rigs cannot each install a client; reaching the whole subnet remotely becomes difficult.</p>
           </article>
 
-          <article class="card">
+          <article class="card" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5v6a4 4 0 0 0 4 4h12"/><path d="m16 11 4 4-4 4"/><path d="M4 19h6"/></svg></span>
               <span class="card__idx">03</span>
@@ -309,7 +312,7 @@
             <p>Remote desktop, port forwarding and temporary relays are maintained separately, increasing exposure and configuration cost whenever devices change.</p>
           </article>
 
-          <article class="card">
+          <article class="card" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5 6.5 16.5M12 7.5l5.5 9M7.5 19h9"/></svg></span>
               <span class="card__idx">04</span>
@@ -324,14 +327,14 @@
     <!-- ================= 02 · SOLUTION ================= -->
     <section class="section section--alt" id="solution">
       <div class="container">
-        <div class="section-head">
+        <div class="section-head" data-reveal>
           <div class="section-tag"><b>02</b><span>Solution overview</span></div>
           <h2 class="section-title">One private network for scattered sites and devices</h2>
           <p class="lead">Snet puts multi-platform devices on a WireGuard private network, extends LANs to remote members through subnet routes, and adds relay, self-hosting and public ingress on demand.</p>
         </div>
 
         <div class="sol-layers">
-          <div class="sol-layer">
+          <div class="sol-layer" data-reveal>
             <div class="sol-layer__head"><b>01</b><span>ACCESS</span></div>
             <h3>Access: bring every device in</h3>
             <ul>
@@ -342,7 +345,7 @@
             </ul>
           </div>
 
-          <div class="sol-layer">
+          <div class="sol-layer" data-reveal>
             <div class="sol-layer__head"><b>02</b><span>PRIVATE MESH</span></div>
             <h3>Private mesh: direct first, relay on demand</h3>
             <ul>
@@ -353,7 +356,7 @@
             </ul>
           </div>
 
-          <div class="sol-layer">
+          <div class="sol-layer" data-reveal>
             <div class="sol-layer__head"><b>03</b><span>EXTEND</span></div>
             <h3>Extend: from devices to whole networks</h3>
             <ul>
@@ -366,7 +369,7 @@
         </div>
 
         <div class="grid grid--4">
-          <article class="card">
+          <article class="card" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M7.4 11 16.6 7M7.4 13l9.2 4"/></svg></span>
               <span class="card__idx">01</span>
@@ -380,7 +383,7 @@
             </ul>
           </article>
 
-          <article class="card">
+          <article class="card" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5v6a4 4 0 0 0 4 4h12"/><path d="m16 11 4 4-4 4"/><circle cx="4" cy="5" r="1.5" fill="currentColor" stroke="none"/><rect x="17" y="4" width="4" height="4" rx="1"/></svg></span>
               <span class="card__idx">02</span>
@@ -394,7 +397,7 @@
             </ul>
           </article>
 
-          <article class="card">
+          <article class="card" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>
               <span class="card__idx">03</span>
@@ -408,7 +411,7 @@
             </ul>
           </article>
 
-          <article class="card">
+          <article class="card" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01M12 7h5M12 17h5"/></svg></span>
               <span class="card__idx">04</span>
@@ -422,23 +425,67 @@
             </ul>
           </article>
         </div>
+
+        <div class="sol-route" data-reveal>
+          <div class="sol-route__head">
+            <div class="sol-route__title">Path selection · Direct first, relay fallback, gateway covers the whole LAN</div>
+            <span class="sol-route__hint">DIRECT → RELAY → SUBNET ROUTE</span>
+          </div>
+          <p class="lead" style="margin-top: 8px">Devices try LAN / IPv6 / NAT hole-punching first, fall back to Relay v2 when needed, and reach a whole LAN by delegating subnets through a gateway.</p>
+          <svg viewBox="0 0 980 188" aria-hidden="true" focusable="false">
+              <rect x="20" y="58" width="128" height="76" rx="8" fill="#0b101a" stroke="#30425f"/>
+              <path d="M42 76h84M42 88h58M42 100h70" stroke="#5b96ff" stroke-width="1.2"/>
+              <text x="84" y="122" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="8">REMOTE DEVICE</text>
+              <rect x="214" y="24" width="180" height="64" rx="8" fill="#10203a" stroke="#5b96ff"/>
+              <path d="M238 44h132M238 56h86" stroke="#5b96ff" stroke-width="1.2"/>
+              <text x="304" y="74" text-anchor="middle" fill="#a6c8ff" font-family="monospace" font-size="8">DIRECT · LAN / IPv6 / NAT</text>
+              <rect x="214" y="112" width="180" height="56" rx="8" fill="#0b101a" stroke="#30425f"/>
+              <path d="M238 132h132M238 144h72" stroke="#5b96ff" stroke-width="1.2"/>
+              <text x="304" y="154" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="8">RELAY V2 FALLBACK</text>
+              <rect x="468" y="50" width="144" height="94" rx="10" fill="#10203a" stroke="#5b96ff" class="sol-pulse"/>
+              <path d="M540 72l16 9v18c0 12-7 21-16 26-9-5-16-14-16-26V81z" fill="none" stroke="#a6c8ff" stroke-width="1.3"/>
+              <text x="540" y="130" text-anchor="middle" fill="#a6c8ff" font-family="monospace" font-size="8">LAN GATEWAY</text>
+              <rect x="686" y="58" width="142" height="76" rx="8" fill="#0b101a" stroke="#30425f"/>
+              <path d="M706 76h102M706 88h72M706 100h88" stroke="#5b96ff" stroke-width="1.2"/>
+              <text x="757" y="122" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="8">NAS · PRINTER · LAB</text>
+              <rect x="852" y="70" width="104" height="52" rx="8" fill="#0b1a2f" stroke="#5b96ff"/>
+              <text x="904" y="100" text-anchor="middle" fill="#a6c8ff" font-family="monospace" font-size="8">192.168.1.0/24</text>
+              <path d="M148 90h40M394 64h52M394 140c34 0 34-38 74-38M612 98h74" stroke="#1f2c44" stroke-width="2"/>
+              <path d="M148 90h40M394 64h52M612 98h74" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+              <path d="M394 140c34 0 34-38 74-38" stroke="#5b96ff" stroke-width="1.4" stroke-dasharray="5 5" class="sol-flow sol-flow--reverse"/>
+              <path d="M828 98h22" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+              <circle cx="304" cy="64" r="3" fill="#5b96ff" class="sol-blink"/><circle cx="304" cy="140" r="3" fill="#5b96ff" class="sol-blink sol-blink--delay"/>
+            </svg>
+        </div>
       </div>
     </section>
 
     <!-- ================= 03 · WORKFLOWS ================= -->
     <section class="section" id="capabilities">
       <div class="container">
-        <div class="section-head">
+        <div class="section-head" data-reveal>
           <div class="section-tag"><b>03</b><span>Typical use</span></div>
           <h2 class="section-title">From device-to-device links to whole-LAN access</h2>
           <p class="lead">Cross-city devices, office LANs, multi-network separation and self-hosting can be enabled step by step according to real team boundaries.</p>
         </div>
 
         <div class="sol-workflows">
-          <article class="sol-workflow">
+          <article class="sol-workflow" data-reveal>
             <div class="sol-workflow__top">
               <span class="sol-workflow__num">01</span>
               <span class="sol-workflow__tag">CROSS-CITY</span>
+            </div>
+            <div class="sol-workflow__art" aria-hidden="true">
+              <svg viewBox="0 0 300 120" aria-hidden="true" focusable="false">
+                <defs><pattern id="ms-g1" width="18" height="18" patternUnits="userSpaceOnUse"><path d="M18 0H0V18" fill="none" stroke="#1f2c44" stroke-width="0.5"/></pattern></defs>
+                <rect width="300" height="120" fill="url(#ms-g1)" opacity="0.55"/>
+                <circle cx="54" cy="50" r="12" fill="#0b101a" stroke="#5b96ff"/><circle cx="54" cy="50" r="3" fill="#a6c8ff" class="sol-pulse"/><text x="54" y="80" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">CITY A</text>
+                <circle cx="150" cy="40" r="12" fill="#0b101a" stroke="#5b96ff"/><circle cx="150" cy="40" r="3" fill="#a6c8ff" class="sol-pulse"/><text x="150" y="70" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">CITY B</text>
+                <circle cx="246" cy="52" r="12" fill="#0b101a" stroke="#5b96ff"/><circle cx="246" cy="52" r="3" fill="#a6c8ff" class="sol-pulse"/><text x="246" y="82" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">MOBILE</text>
+                <path d="M66 48 138 41M162 42l72 9M67 56c45 28 108 30 166-3M151 52v22" fill="none" stroke="#5b96ff" stroke-width="1.3" class="sol-flow"/>
+                <circle cx="150" cy="88" r="13" fill="#10203a" stroke="#5b96ff" class="sol-pulse"/><path d="M144 88h12M150 82v12" stroke="#a6c8ff" stroke-width="1.3"/>
+                <text x="150" y="112" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">PRIVATE MESH</text>
+              </svg>
             </div>
             <h3>Connect devices across cities</h3>
             <p>Laptops, desktops, phones and cloud hosts in different cities and NATs can reach each other by virtual IP or .snet name once they join the same network.</p>
@@ -460,10 +507,26 @@
             </div>
           </article>
 
-          <article class="sol-workflow">
+          <article class="sol-workflow" data-reveal>
             <div class="sol-workflow__top">
               <span class="sol-workflow__num">02</span>
               <span class="sol-workflow__tag">LAN ACCESS</span>
+            </div>
+            <div class="sol-workflow__art" aria-hidden="true">
+              <svg viewBox="0 0 300 120" aria-hidden="true" focusable="false">
+                <defs><pattern id="ms-g2" width="18" height="18" patternUnits="userSpaceOnUse"><path d="M18 0H0V18" fill="none" stroke="#1f2c44" stroke-width="0.5"/></pattern></defs>
+                <rect width="300" height="120" fill="url(#ms-g2)" opacity="0.55"/>
+                <rect x="18" y="38" width="58" height="40" rx="5" fill="#0b101a" stroke="#30425f"/><path d="M28 50h38M28 58h24M28 66h30" stroke="#5b96ff" stroke-width="1.1"/>
+                <text x="47" y="94" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">REMOTE</text>
+                <path d="M76 58h40" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+                <rect x="116" y="36" width="66" height="44" rx="6" fill="#10203a" stroke="#5b96ff" class="sol-pulse"/><path d="M128 50h42M144 42v16M136 62h26" stroke="#a6c8ff" stroke-width="1.2"/>
+                <text x="149" y="98" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">GATEWAY</text>
+                <path d="M182 46h40M182 58h40M182 70h40" stroke="#5b96ff" stroke-width="1.2" class="sol-flow"/>
+                <rect x="224" y="24" width="56" height="24" rx="4" fill="#0b101a" stroke="#30425f"/><path d="M236 32h32M236 39h20" stroke="#5b96ff" stroke-width="1"/>
+                <rect x="224" y="52" width="56" height="24" rx="4" fill="#0b101a" stroke="#30425f"/><path d="M236 61h32M236 68h18" stroke="#5b96ff" stroke-width="1"/>
+                <rect x="224" y="80" width="56" height="22" rx="4" fill="#10203a" stroke="#5b96ff"/><text x="252" y="94" text-anchor="middle" fill="#a6c8ff" font-family="monospace" font-size="7">192.168.1.0/24</text>
+                <text x="252" y="114" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">LAN</text>
+              </svg>
             </div>
             <h3>Reach an entire office or home LAN remotely</h3>
             <p>NAS, printers, router admin pages and test rigs without Snet can still be reached through a gateway on the network.</p>
@@ -485,10 +548,24 @@
             </div>
           </article>
 
-          <article class="sol-workflow">
+          <article class="sol-workflow" data-reveal>
             <div class="sol-workflow__top">
               <span class="sol-workflow__num">03</span>
               <span class="sol-workflow__tag">MULTI-NETWORK</span>
+            </div>
+            <div class="sol-workflow__art" aria-hidden="true">
+              <svg viewBox="0 0 300 120" aria-hidden="true" focusable="false">
+                <defs><pattern id="ms-g3" width="18" height="18" patternUnits="userSpaceOnUse"><path d="M18 0H0V18" fill="none" stroke="#1f2c44" stroke-width="0.5"/></pattern></defs>
+                <rect width="300" height="120" fill="url(#ms-g3)" opacity="0.55"/>
+                <rect x="26" y="30" width="94" height="54" rx="5" fill="#0b101a" stroke="#5b96ff"/><path d="M26 42h94M38 36h2M44 36h2M50 36h2" stroke="#5b96ff" stroke-width="1"/><path d="M42 52h62M42 60h44M42 68h52" stroke="#30425f" stroke-width="1.2"/>
+                <text x="73" y="98" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">DESKTOP · A + B</text>
+                <ellipse cx="176" cy="56" rx="40" ry="20" fill="none" stroke="#5b96ff" stroke-width="1.3" class="sol-flow sol-flow--slow" stroke-dasharray="4 5"/>
+                <rect x="206" y="34" width="30" height="52" rx="6" fill="#0b101a" stroke="#5b96ff"/><rect x="214" y="44" width="14" height="26" rx="2" fill="#12213b" stroke="#5b96ff"/><circle cx="221" cy="78" r="1.8" fill="#a6c8ff"/>
+                <text x="221" y="98" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">ANDROID · 1</text>
+                <rect x="252" y="34" width="32" height="40" rx="5" fill="#10203a" stroke="#5b96ff" class="sol-pulse"/><path d="M260 48h16M260 56h16M260 64h10" stroke="#a6c8ff" stroke-width="1.1"/>
+                <text x="268" y="88" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">WG</text>
+                <path d="M120 56h16M242 56h8" stroke="#5b96ff" stroke-width="1.3" class="sol-flow"/>
+              </svg>
             </div>
             <h3>Multiple devices, platforms and networks</h3>
             <p>Create separate networks per project or region; desktop can join multiple networks at once, while phones and standard WireGuard devices connect according to platform capabilities.</p>
@@ -510,10 +587,24 @@
             </div>
           </article>
 
-          <article class="sol-workflow">
+          <article class="sol-workflow" data-reveal>
             <div class="sol-workflow__top">
               <span class="sol-workflow__num">04</span>
               <span class="sol-workflow__tag">OPTIONAL CELL</span>
+            </div>
+            <div class="sol-workflow__art" aria-hidden="true">
+              <svg viewBox="0 0 300 120" aria-hidden="true" focusable="false">
+                <defs><pattern id="ms-g4" width="18" height="18" patternUnits="userSpaceOnUse"><path d="M18 0H0V18" fill="none" stroke="#1f2c44" stroke-width="0.5"/></pattern></defs>
+                <rect width="300" height="120" fill="url(#ms-g4)" opacity="0.55"/>
+                <rect x="22" y="34" width="76" height="50" rx="5" fill="#0b101a" stroke="#5b96ff"/><path d="M22 50h76M22 66h76" stroke="#30425f"/><circle cx="34" cy="42" r="2" fill="#5b96ff" class="sol-blink"/><circle cx="34" cy="58" r="2" fill="#5b96ff" class="sol-blink"/><circle cx="34" cy="74" r="2" fill="#5b96ff" class="sol-blink"/>
+                <text x="60" y="98" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">CELL</text>
+                <path d="M102 58h42" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+                <path d="M176 28l22 12v22c0 16-10 28-22 34-12-6-22-18-22-34V40z" fill="#0b1a2f" stroke="#5b96ff" class="sol-pulse"/><path d="M166 58h20v12h-20zM170 70v6h12v-6" fill="none" stroke="#a6c8ff" stroke-width="1.3"/>
+                <text x="176" y="108" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">snet-edge</text>
+                <path d="M202 58h42" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+                <circle cx="260" cy="58" r="18" fill="#0b101a" stroke="#5b96ff"/><path d="M250 58h20M260 48c6 6 6 14 0 20-6-6-6-14 0-20M252 52h16M252 64h16" fill="none" stroke="#a6c8ff" stroke-width="1.1"/>
+                <text x="260" y="92" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">HTTPS</text>
+              </svg>
             </div>
             <h3>Optional self-hosted Cell and on-demand ingress</h3>
             <p>Deploy a self-hosted Cell when coordination, relay, ingress and keys must stay in-house; expose public mappings only for services that truly need external access.</p>
@@ -526,7 +617,7 @@
             <div class="sol-workflow__grid">
               <div>
                 <b>How</b>
-                <p>Deploy snetserv, relay, snet-edge and TURN on your own Linux host; only the creator manages public access, and after Relay HUB is enabled and the target approves, snet-edge maps by domain with automatic HTTPS.</p>
+                <p>Deploy snetserv, relay, snet-edge and TURN on your own Linux host; only owner/admin manage public access, and after Relay HUB is enabled and the target approves, snet-edge maps by domain with automatic HTTPS.</p>
               </div>
               <div>
                 <b>Outcome</b>
@@ -537,21 +628,21 @@
         </div>
 
         <div class="sol-principles">
-          <div class="sol-principle">
+          <div class="sol-principle" data-reveal>
             <span class="sol-principle__mark">01</span>
             <div>
               <b>Direct first</b>
               <span>Prefer LAN / IPv6 / NAT hole-punching, relay on demand only when needed, and keep path and NAT type visible.</span>
             </div>
           </div>
-          <div class="sol-principle">
+          <div class="sol-principle" data-reveal>
             <span class="sol-principle__mark">02</span>
             <div>
               <b>Whole-LAN reach</b>
               <span>Delegate private subnets through a gateway without installing a client on every LAN device.</span>
             </div>
           </div>
-          <div class="sol-principle">
+          <div class="sol-principle" data-reveal>
             <span class="sol-principle__mark">03</span>
             <div>
               <b>Clear boundaries</b>
@@ -565,14 +656,14 @@
     <!-- ================= 04 · ROLLOUT ================= -->
     <section class="section section--alt" id="rollout">
       <div class="container">
-        <div class="section-head">
+        <div class="section-head" data-reveal>
           <div class="section-tag"><b>04</b><span>Rollout path</span></div>
           <h2 class="section-title">Four steps to one private network across sites</h2>
           <p class="lead">Link distributed devices first, then extend to whole LANs through gateways; add a self-hosted Cell and on-demand ingress when needed.</p>
         </div>
 
         <div class="sol-rollout">
-          <ol class="sol-steps">
+          <ol class="sol-steps" data-reveal>
             <li>
               <h3>Install clients across devices</h3>
               <p>Install macOS, Windows or Linux clients on laptops and desktops, or use Docker on NAS / Linux hosts; import standard WireGuard configs on iPhone / iPad and routers. Android is single-network today while desktop supports multiple networks in parallel.</p>
@@ -591,7 +682,7 @@
             </li>
           </ol>
 
-          <aside class="sol-checklist">
+          <aside class="sol-checklist" data-reveal>
             <div class="sol-checklist__tag">DEPLOYMENT CHECKLIST</div>
             <h3>Check before going multi-site</h3>
             <ul class="check-list">
@@ -611,14 +702,14 @@
     <!-- ================= 05 · FIT ================= -->
     <section class="section" id="fit">
       <div class="container">
-        <div class="section-head">
+        <div class="section-head" data-reveal>
           <div class="section-tag"><b>05</b><span>Who it fits</span></div>
           <h2 class="section-title">One private network for these multi-site scenarios</h2>
           <p class="lead">Designed around device locations, network boundaries and ways of working, not tied to one fixed deployment shape.</p>
         </div>
 
         <div class="grid grid--4">
-          <article class="card sol-team">
+          <article class="card sol-team" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M8 9h8M8 12h5"/></svg></span>
               <span class="card__idx">01</span>
@@ -633,7 +724,7 @@
             </div>
           </article>
 
-          <article class="card sol-team">
+          <article class="card sol-team" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/><path d="M8 7h.01M8 17h.01M13 7h4M13 17h4"/></svg></span>
               <span class="card__idx">02</span>
@@ -648,7 +739,7 @@
             </div>
           </article>
 
-          <article class="card sol-team">
+          <article class="card sol-team" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="10" cy="18" r="1.5" fill="currentColor" stroke="none"/></svg></span>
               <span class="card__idx">03</span>
@@ -663,7 +754,7 @@
             </div>
           </article>
 
-          <article class="card sol-team">
+          <article class="card sol-team" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>
               <span class="card__idx">04</span>
@@ -684,13 +775,13 @@
     <!-- ================= 06 · COMPARE ================= -->
     <section class="section section--alt" id="compare">
       <div class="container">
-        <div class="section-head">
+        <div class="section-head" data-reveal>
           <div class="section-tag"><b>06</b><span>Comparison</span></div>
           <h2 class="section-title">How multi-site connectivity options compare</h2>
           <p class="lead">Each approach has its place. The table compares common options by cross-region access, cross-NAT paths, LAN coverage and multi-network management.</p>
         </div>
 
-        <div class="sol-table-wrap">
+        <div class="sol-table-wrap" data-reveal>
           <table class="sol-table">
             <thead>
               <tr>
@@ -729,7 +820,7 @@
           </table>
         </div>
 
-        <div class="sol-boundaries">
+        <div class="sol-boundaries" data-reveal>
           <h3 class="sol-boundaries__head">Capability boundaries, stated upfront</h3>
           <div class="sol-boundary-grid">
             <div class="sol-boundary">
@@ -746,7 +837,7 @@
             </div>
             <div class="sol-boundary">
               <h3>Self-hosting &amp; ingress boundary</h3>
-              <p>Only the creator can manage public access, Relay HUB must be enabled and the target device must approve. A complete Cell's snet-edge needs exclusive 80/443; not listening with zero mappings is expected.</p>
+              <p>Only owner/admin can manage public access, Relay HUB must be enabled and the target device must approve. A complete Cell's snet-edge needs exclusive 80/443; not listening with zero mappings is expected.</p>
             </div>
           </div>
         </div>
@@ -756,13 +847,13 @@
     <!-- ================= 07 · FAQ ================= -->
     <section class="section" id="faq">
       <div class="container">
-        <div class="section-head">
+        <div class="section-head" data-reveal>
           <div class="section-tag"><b>07</b><span>Scenario FAQ</span></div>
           <h2 class="section-title">Multi-site networking FAQ</h2>
           <p class="lead">Common questions about cross-NAT connectivity, LAN access, multiple networks, path verification and self-hosting.</p>
         </div>
 
-        <div class="sol-faq-list">
+        <div class="sol-faq-list" data-reveal>
           <details class="sol-faq" open>
             <summary>Can devices in different locations connect directly?</summary>
             <p>Snet tries LAN, IPv6 and NAT hole-punching first for a P2P direct path; if the network environment prevents a direct connection, it falls back to Relay v2 on demand. The client shows the current path, public address and NAT type, and in-tunnel UDP probes report RTT and loss.</p>
@@ -809,7 +900,7 @@
     <!-- ================= 08 · CTA ================= -->
     <section class="sol-cta" id="start">
       <div class="container">
-        <div class="sol-cta__inner">
+        <div class="sol-cta__inner" data-reveal>
           <div class="section-tag"><b>08</b><span>Get started</span></div>
           <h2>Bring devices from everywhere onto one private network</h2>
           <p>Download the client to connect devices across sites first; when coordination, relay and ingress need to live on your own server, deploy a self-hosted Cell.</p>
@@ -839,6 +930,7 @@
         <a href="/en/index.html#scenarios">Use cases</a>
         <a href="/en/solutions/ai-team.html">For AI teams</a>
         <a href="/en/solutions/multi-site.html" aria-current="page">Cross-city mesh</a>
+        <a href="/en/security.html">Security</a>
         <a href="/en/index.html#download">Download &amp; deploy</a>
         <a href="/en/help.html">Guide &amp; docs</a>
       </nav>
@@ -863,5 +955,6 @@
       <a class="icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">浙ICP备2026115736号-1</a>
     </div>
   </footer>
+  <script src="/solutions.js" defer onerror="document.documentElement.classList.remove('reveal')"></script>
 </body>
 </html>

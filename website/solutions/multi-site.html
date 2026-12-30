@@ -6,6 +6,7 @@
   <title>Snet 多设备异地互联方案 · 跨城市私有网络</title>
   <meta name="description" content="面向异地组网与多设备互联的 Snet 方案：把不同城市、不同 NAT 后的笔记本、台式机、手机、NAS、云主机与路由器接入同一张 WireGuard 私有网，支持 P2P 直连、子网路由、按需中继与自建服务端。" />
   <meta name="theme-color" content="#08090c" />
+  <script>document.documentElement.classList.add('reveal');</script>
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Snet 多设备异地互联方案 · 跨城市私有网络" />
   <meta property="og:description" content="把不同城市、不同 NAT 后的多台设备接入同一张 WireGuard 私有网；P2P 直连优先，支持子网路由、按需中继与可选自建 Cell。" />
@@ -154,6 +155,7 @@
             <a href="/solutions/multi-site.html" aria-current="page" data-zh="多设备异地互联" data-en="Cross-city mesh">多设备异地互联</a>
           </div>
         </div>
+        <a href="/security.html" data-zh="安全治理" data-en="Security">安全治理</a>
         <a href="/index.html#download" data-zh="下载与部署" data-en="Download &amp; deploy">下载与部署</a>
         <a href="/help.html" data-zh="帮助与文档" data-en="Guide &amp; docs">帮助与文档</a>
       </nav>
@@ -208,6 +210,7 @@
           </div>
 
           <div class="sol-topology" role="img" aria-label="Snet multi-site private network topology">
+            <span class="sol-topo__scan" aria-hidden="true"></span>
             <div class="sol-topo__bar">
               <span class="sol-topo__dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <b>MULTI-SITE PRIVATE MESH</b>
@@ -275,14 +278,14 @@
     <!-- ================= 01 · GAPS ================= -->
     <section class="section" id="gaps">
       <div class="container">
-        <div class="section-head">
+        <div class="section-head" data-reveal>
           <div class="section-tag"><b>01</b><span data-zh="异地互联断点" data-en="Multi-site gaps">异地互联断点</span></div>
           <h2 class="section-title" data-zh="设备不在一个地方，协作不该被距离切开" data-en="Devices are in different places; collaboration should not be split by distance">设备不在一个地方，协作不该被距离切开</h2>
           <p class="lead" data-zh="办公室、家里、机房与移动设备处在不同网络和 NAT 之后，公共地址不固定，传统访问方式很容易变成一堆临时配置。" data-en="Offices, homes, labs and mobile devices sit behind different networks and NATs with no stable public address, turning access into a patchwork of temporary setups.">办公室、家里、机房与移动设备处在不同网络和 NAT 之后，公共地址不固定，传统访问方式很容易变成一堆临时配置。</p>
         </div>
 
         <div class="grid grid--4">
-          <article class="card">
+          <article class="card" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="5" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M7.4 11 16.6 6.5M7.4 13l9.2 4.5"/></svg></span>
               <span class="card__idx">01</span>
@@ -291,7 +294,7 @@
             <p data-zh="不同地点的设备处于多层 NAT 后，公网地址不固定，互相访问往往需要额外中转或临时开放端口。" data-en="Devices in different locations sit behind layered NATs with no stable public address; reaching each other often needs extra relays or temporary port openings.">不同地点的设备处于多层 NAT 后，公网地址不固定，互相访问往往需要额外中转或临时开放端口。</p>
           </article>
 
-          <article class="card">
+          <article class="card" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M12 7.5h5M12 16.5h5"/></svg></span>
               <span class="card__idx">02</span>
@@ -300,7 +303,7 @@
             <p data-zh="NAS、打印机、路由器管理页、测试机等设备无法逐台安装客户端，远程访问整段网段变得困难。" data-en="NAS, printers, router admin pages and test rigs cannot each install a client; reaching the whole subnet remotely becomes difficult.">NAS、打印机、路由器管理页、测试机等设备无法逐台安装客户端，远程访问整段网段变得困难。</p>
           </article>
 
-          <article class="card">
+          <article class="card" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5v6a4 4 0 0 0 4 4h12"/><path d="m16 11 4 4-4 4"/><path d="M4 19h6"/></svg></span>
               <span class="card__idx">03</span>
@@ -309,7 +312,7 @@
             <p data-zh="远程桌面、端口映射、临时中继各自维护，暴露面与配置成本上升，设备调整后还要重新处理。" data-en="Remote desktop, port forwarding and temporary relays are maintained separately, increasing exposure and configuration cost whenever devices change.">远程桌面、端口映射、临时中继各自维护，暴露面与配置成本上升，设备调整后还要重新处理。</p>
           </article>
 
-          <article class="card">
+          <article class="card" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5 6.5 16.5M12 7.5l5.5 9M7.5 19h9"/></svg></span>
               <span class="card__idx">04</span>
@@ -324,14 +327,14 @@
     <!-- ================= 02 · SOLUTION ================= -->
     <section class="section section--alt" id="solution">
       <div class="container">
-        <div class="section-head">
+        <div class="section-head" data-reveal>
           <div class="section-tag"><b>02</b><span data-zh="方案总览" data-en="Solution overview">方案总览</span></div>
           <h2 class="section-title" data-zh="一张私有网，把分散的站点和设备连成同一网段" data-en="One private network for scattered sites and devices">一张私有网，把分散的站点和设备连成同一网段</h2>
           <p class="lead" data-zh="Snet 基于 WireGuard 将多端设备纳入私有网，再通过子网路由把局域网延伸到远程成员，并按需提供中继、自建服务端与公网入口。" data-en="Snet puts multi-platform devices on a WireGuard private network, extends LANs to remote members through subnet routes, and adds relay, self-hosting and public ingress on demand.">Snet 基于 WireGuard 将多端设备纳入私有网，再通过子网路由把局域网延伸到远程成员，并按需提供中继、自建服务端与公网入口。</p>
         </div>
 
         <div class="sol-layers">
-          <div class="sol-layer">
+          <div class="sol-layer" data-reveal>
             <div class="sol-layer__head"><b>01</b><span>ACCESS</span></div>
             <h3 data-zh="多端接入层：各种设备都能入网" data-en="Access: bring every device in">多端接入层：各种设备都能入网</h3>
             <ul>
@@ -342,7 +345,7 @@
             </ul>
           </div>
 
-          <div class="sol-layer">
+          <div class="sol-layer" data-reveal>
             <div class="sol-layer__head"><b>02</b><span>PRIVATE MESH</span></div>
             <h3 data-zh="私有网层：直连优先，按需中继" data-en="Private mesh: direct first, relay on demand">私有网层：直连优先，按需中继</h3>
             <ul>
@@ -353,7 +356,7 @@
             </ul>
           </div>
 
-          <div class="sol-layer">
+          <div class="sol-layer" data-reveal>
             <div class="sol-layer__head"><b>03</b><span>EXTEND</span></div>
             <h3 data-zh="互联与扩展层：从设备到整段网络" data-en="Extend: from devices to whole networks">互联与扩展层：从设备到整段网络</h3>
             <ul>
@@ -366,7 +369,7 @@
         </div>
 
         <div class="grid grid--4">
-          <article class="card">
+          <article class="card" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M7.4 11 16.6 7M7.4 13l9.2 4"/></svg></span>
               <span class="card__idx">01</span>
@@ -380,7 +383,7 @@
             </ul>
           </article>
 
-          <article class="card">
+          <article class="card" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5v6a4 4 0 0 0 4 4h12"/><path d="m16 11 4 4-4 4"/><circle cx="4" cy="5" r="1.5" fill="currentColor" stroke="none"/><rect x="17" y="4" width="4" height="4" rx="1"/></svg></span>
               <span class="card__idx">02</span>
@@ -394,7 +397,7 @@
             </ul>
           </article>
 
-          <article class="card">
+          <article class="card" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>
               <span class="card__idx">03</span>
@@ -408,7 +411,7 @@
             </ul>
           </article>
 
-          <article class="card">
+          <article class="card" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01M12 7h5M12 17h5"/></svg></span>
               <span class="card__idx">04</span>
@@ -422,23 +425,67 @@
             </ul>
           </article>
         </div>
+
+        <div class="sol-route" data-reveal>
+          <div class="sol-route__head">
+            <div class="sol-route__title" data-zh="路径选择 · 直连优先，失败回退，网关覆盖整段局域网" data-en="Path selection · Direct first, relay fallback, gateway covers the whole LAN">路径选择 · 直连优先，失败回退，网关覆盖整段局域网</div>
+            <span class="sol-route__hint">DIRECT → RELAY → SUBNET ROUTE</span>
+          </div>
+          <p class="lead" style="margin-top: 8px" data-zh="设备优先尝试 LAN / IPv6 / NAT 打洞直连；不可用时回退 Relay v2；通过网关委派即可访问整段局域网。" data-en="Devices try LAN / IPv6 / NAT hole-punching first, fall back to Relay v2 when needed, and reach a whole LAN by delegating subnets through a gateway.">设备优先尝试 LAN / IPv6 / NAT 打洞直连；不可用时回退 Relay v2；通过网关委派即可访问整段局域网。</p>
+          <svg viewBox="0 0 980 188" aria-hidden="true" focusable="false">
+              <rect x="20" y="58" width="128" height="76" rx="8" fill="#0b101a" stroke="#30425f"/>
+              <path d="M42 76h84M42 88h58M42 100h70" stroke="#5b96ff" stroke-width="1.2"/>
+              <text x="84" y="122" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="8">REMOTE DEVICE</text>
+              <rect x="214" y="24" width="180" height="64" rx="8" fill="#10203a" stroke="#5b96ff"/>
+              <path d="M238 44h132M238 56h86" stroke="#5b96ff" stroke-width="1.2"/>
+              <text x="304" y="74" text-anchor="middle" fill="#a6c8ff" font-family="monospace" font-size="8">DIRECT · LAN / IPv6 / NAT</text>
+              <rect x="214" y="112" width="180" height="56" rx="8" fill="#0b101a" stroke="#30425f"/>
+              <path d="M238 132h132M238 144h72" stroke="#5b96ff" stroke-width="1.2"/>
+              <text x="304" y="154" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="8">RELAY V2 FALLBACK</text>
+              <rect x="468" y="50" width="144" height="94" rx="10" fill="#10203a" stroke="#5b96ff" class="sol-pulse"/>
+              <path d="M540 72l16 9v18c0 12-7 21-16 26-9-5-16-14-16-26V81z" fill="none" stroke="#a6c8ff" stroke-width="1.3"/>
+              <text x="540" y="130" text-anchor="middle" fill="#a6c8ff" font-family="monospace" font-size="8">LAN GATEWAY</text>
+              <rect x="686" y="58" width="142" height="76" rx="8" fill="#0b101a" stroke="#30425f"/>
+              <path d="M706 76h102M706 88h72M706 100h88" stroke="#5b96ff" stroke-width="1.2"/>
+              <text x="757" y="122" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="8">NAS · PRINTER · LAB</text>
+              <rect x="852" y="70" width="104" height="52" rx="8" fill="#0b1a2f" stroke="#5b96ff"/>
+              <text x="904" y="100" text-anchor="middle" fill="#a6c8ff" font-family="monospace" font-size="8">192.168.1.0/24</text>
+              <path d="M148 90h40M394 64h52M394 140c34 0 34-38 74-38M612 98h74" stroke="#1f2c44" stroke-width="2"/>
+              <path d="M148 90h40M394 64h52M612 98h74" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+              <path d="M394 140c34 0 34-38 74-38" stroke="#5b96ff" stroke-width="1.4" stroke-dasharray="5 5" class="sol-flow sol-flow--reverse"/>
+              <path d="M828 98h22" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+              <circle cx="304" cy="64" r="3" fill="#5b96ff" class="sol-blink"/><circle cx="304" cy="140" r="3" fill="#5b96ff" class="sol-blink sol-blink--delay"/>
+            </svg>
+        </div>
       </div>
     </section>
 
     <!-- ================= 03 · WORKFLOWS ================= -->
     <section class="section" id="capabilities">
       <div class="container">
-        <div class="section-head">
+        <div class="section-head" data-reveal>
           <div class="section-tag"><b>03</b><span data-zh="典型用法" data-en="Typical use">典型用法</span></div>
           <h2 class="section-title" data-zh="从单台设备互联，到整段局域网可达" data-en="From device-to-device links to whole-LAN access">从单台设备互联，到整段局域网可达</h2>
           <p class="lead" data-zh="跨城市设备、办公室局域网、多网络隔离与自建服务端，可以按团队的实际边界逐步启用。" data-en="Cross-city devices, office LANs, multi-network separation and self-hosting can be enabled step by step according to real team boundaries.">跨城市设备、办公室局域网、多网络隔离与自建服务端，可以按团队的实际边界逐步启用。</p>
         </div>
 
         <div class="sol-workflows">
-          <article class="sol-workflow">
+          <article class="sol-workflow" data-reveal>
             <div class="sol-workflow__top">
               <span class="sol-workflow__num">01</span>
               <span class="sol-workflow__tag">CROSS-CITY</span>
+            </div>
+            <div class="sol-workflow__art" aria-hidden="true">
+              <svg viewBox="0 0 300 120" aria-hidden="true" focusable="false">
+                <defs><pattern id="ms-g1" width="18" height="18" patternUnits="userSpaceOnUse"><path d="M18 0H0V18" fill="none" stroke="#1f2c44" stroke-width="0.5"/></pattern></defs>
+                <rect width="300" height="120" fill="url(#ms-g1)" opacity="0.55"/>
+                <circle cx="54" cy="50" r="12" fill="#0b101a" stroke="#5b96ff"/><circle cx="54" cy="50" r="3" fill="#a6c8ff" class="sol-pulse"/><text x="54" y="80" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">CITY A</text>
+                <circle cx="150" cy="40" r="12" fill="#0b101a" stroke="#5b96ff"/><circle cx="150" cy="40" r="3" fill="#a6c8ff" class="sol-pulse"/><text x="150" y="70" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">CITY B</text>
+                <circle cx="246" cy="52" r="12" fill="#0b101a" stroke="#5b96ff"/><circle cx="246" cy="52" r="3" fill="#a6c8ff" class="sol-pulse"/><text x="246" y="82" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">MOBILE</text>
+                <path d="M66 48 138 41M162 42l72 9M67 56c45 28 108 30 166-3M151 52v22" fill="none" stroke="#5b96ff" stroke-width="1.3" class="sol-flow"/>
+                <circle cx="150" cy="88" r="13" fill="#10203a" stroke="#5b96ff" class="sol-pulse"/><path d="M144 88h12M150 82v12" stroke="#a6c8ff" stroke-width="1.3"/>
+                <text x="150" y="112" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">PRIVATE MESH</text>
+              </svg>
             </div>
             <h3 data-zh="跨城市设备互联" data-en="Connect devices across cities">跨城市设备互联</h3>
             <p data-zh="笔记本、台式机、手机、云主机分布在不同城市与 NAT 后，加入同一网络后即可通过虚拟 IP 或 .snet 名称互访。" data-en="Laptops, desktops, phones and cloud hosts in different cities and NATs can reach each other by virtual IP or .snet name once they join the same network.">笔记本、台式机、手机、云主机分布在不同城市与 NAT 后，加入同一网络后即可通过虚拟 IP 或 .snet 名称互访。</p>
@@ -460,10 +507,26 @@
             </div>
           </article>
 
-          <article class="sol-workflow">
+          <article class="sol-workflow" data-reveal>
             <div class="sol-workflow__top">
               <span class="sol-workflow__num">02</span>
               <span class="sol-workflow__tag">LAN ACCESS</span>
+            </div>
+            <div class="sol-workflow__art" aria-hidden="true">
+              <svg viewBox="0 0 300 120" aria-hidden="true" focusable="false">
+                <defs><pattern id="ms-g2" width="18" height="18" patternUnits="userSpaceOnUse"><path d="M18 0H0V18" fill="none" stroke="#1f2c44" stroke-width="0.5"/></pattern></defs>
+                <rect width="300" height="120" fill="url(#ms-g2)" opacity="0.55"/>
+                <rect x="18" y="38" width="58" height="40" rx="5" fill="#0b101a" stroke="#30425f"/><path d="M28 50h38M28 58h24M28 66h30" stroke="#5b96ff" stroke-width="1.1"/>
+                <text x="47" y="94" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">REMOTE</text>
+                <path d="M76 58h40" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+                <rect x="116" y="36" width="66" height="44" rx="6" fill="#10203a" stroke="#5b96ff" class="sol-pulse"/><path d="M128 50h42M144 42v16M136 62h26" stroke="#a6c8ff" stroke-width="1.2"/>
+                <text x="149" y="98" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">GATEWAY</text>
+                <path d="M182 46h40M182 58h40M182 70h40" stroke="#5b96ff" stroke-width="1.2" class="sol-flow"/>
+                <rect x="224" y="24" width="56" height="24" rx="4" fill="#0b101a" stroke="#30425f"/><path d="M236 32h32M236 39h20" stroke="#5b96ff" stroke-width="1"/>
+                <rect x="224" y="52" width="56" height="24" rx="4" fill="#0b101a" stroke="#30425f"/><path d="M236 61h32M236 68h18" stroke="#5b96ff" stroke-width="1"/>
+                <rect x="224" y="80" width="56" height="22" rx="4" fill="#10203a" stroke="#5b96ff"/><text x="252" y="94" text-anchor="middle" fill="#a6c8ff" font-family="monospace" font-size="7">192.168.1.0/24</text>
+                <text x="252" y="114" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">LAN</text>
+              </svg>
             </div>
             <h3 data-zh="远程访问整段办公室或家庭局域网" data-en="Reach an entire office or home LAN remotely">远程访问整段办公室或家庭局域网</h3>
             <p data-zh="NAS、打印机、路由器管理页、测试机等设备没有安装 Snet，也能通过网内网关访问。" data-en="NAS, printers, router admin pages and test rigs without Snet can still be reached through a gateway on the network.">NAS、打印机、路由器管理页、测试机等设备没有安装 Snet，也能通过网内网关访问。</p>
@@ -485,10 +548,24 @@
             </div>
           </article>
 
-          <article class="sol-workflow">
+          <article class="sol-workflow" data-reveal>
             <div class="sol-workflow__top">
               <span class="sol-workflow__num">03</span>
               <span class="sol-workflow__tag">MULTI-NETWORK</span>
+            </div>
+            <div class="sol-workflow__art" aria-hidden="true">
+              <svg viewBox="0 0 300 120" aria-hidden="true" focusable="false">
+                <defs><pattern id="ms-g3" width="18" height="18" patternUnits="userSpaceOnUse"><path d="M18 0H0V18" fill="none" stroke="#1f2c44" stroke-width="0.5"/></pattern></defs>
+                <rect width="300" height="120" fill="url(#ms-g3)" opacity="0.55"/>
+                <rect x="26" y="30" width="94" height="54" rx="5" fill="#0b101a" stroke="#5b96ff"/><path d="M26 42h94M38 36h2M44 36h2M50 36h2" stroke="#5b96ff" stroke-width="1"/><path d="M42 52h62M42 60h44M42 68h52" stroke="#30425f" stroke-width="1.2"/>
+                <text x="73" y="98" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">DESKTOP · A + B</text>
+                <ellipse cx="176" cy="56" rx="40" ry="20" fill="none" stroke="#5b96ff" stroke-width="1.3" class="sol-flow sol-flow--slow" stroke-dasharray="4 5"/>
+                <rect x="206" y="34" width="30" height="52" rx="6" fill="#0b101a" stroke="#5b96ff"/><rect x="214" y="44" width="14" height="26" rx="2" fill="#12213b" stroke="#5b96ff"/><circle cx="221" cy="78" r="1.8" fill="#a6c8ff"/>
+                <text x="221" y="98" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">ANDROID · 1</text>
+                <rect x="252" y="34" width="32" height="40" rx="5" fill="#10203a" stroke="#5b96ff" class="sol-pulse"/><path d="M260 48h16M260 56h16M260 64h10" stroke="#a6c8ff" stroke-width="1.1"/>
+                <text x="268" y="88" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">WG</text>
+                <path d="M120 56h16M242 56h8" stroke="#5b96ff" stroke-width="1.3" class="sol-flow"/>
+              </svg>
             </div>
             <h3 data-zh="多设备、多平台与多网络并行" data-en="Multiple devices, platforms and networks">多设备、多平台与多网络并行</h3>
             <p data-zh="按项目或区域建立独立网络，桌面端可以同时连接多个网络；手机与标准 WireGuard 设备按平台能力接入。" data-en="Create separate networks per project or region; desktop can join multiple networks at once, while phones and standard WireGuard devices connect according to platform capabilities.">按项目或区域建立独立网络，桌面端可以同时连接多个网络；手机与标准 WireGuard 设备按平台能力接入。</p>
@@ -510,10 +587,24 @@
             </div>
           </article>
 
-          <article class="sol-workflow">
+          <article class="sol-workflow" data-reveal>
             <div class="sol-workflow__top">
               <span class="sol-workflow__num">04</span>
               <span class="sol-workflow__tag">OPTIONAL CELL</span>
+            </div>
+            <div class="sol-workflow__art" aria-hidden="true">
+              <svg viewBox="0 0 300 120" aria-hidden="true" focusable="false">
+                <defs><pattern id="ms-g4" width="18" height="18" patternUnits="userSpaceOnUse"><path d="M18 0H0V18" fill="none" stroke="#1f2c44" stroke-width="0.5"/></pattern></defs>
+                <rect width="300" height="120" fill="url(#ms-g4)" opacity="0.55"/>
+                <rect x="22" y="34" width="76" height="50" rx="5" fill="#0b101a" stroke="#5b96ff"/><path d="M22 50h76M22 66h76" stroke="#30425f"/><circle cx="34" cy="42" r="2" fill="#5b96ff" class="sol-blink"/><circle cx="34" cy="58" r="2" fill="#5b96ff" class="sol-blink"/><circle cx="34" cy="74" r="2" fill="#5b96ff" class="sol-blink"/>
+                <text x="60" y="98" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">CELL</text>
+                <path d="M102 58h42" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+                <path d="M176 28l22 12v22c0 16-10 28-22 34-12-6-22-18-22-34V40z" fill="#0b1a2f" stroke="#5b96ff" class="sol-pulse"/><path d="M166 58h20v12h-20zM170 70v6h12v-6" fill="none" stroke="#a6c8ff" stroke-width="1.3"/>
+                <text x="176" y="108" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">snet-edge</text>
+                <path d="M202 58h42" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+                <circle cx="260" cy="58" r="18" fill="#0b101a" stroke="#5b96ff"/><path d="M250 58h20M260 48c6 6 6 14 0 20-6-6-6-14 0-20M252 52h16M252 64h16" fill="none" stroke="#a6c8ff" stroke-width="1.1"/>
+                <text x="260" y="92" text-anchor="middle" fill="#8794ad" font-family="monospace" font-size="7">HTTPS</text>
+              </svg>
             </div>
             <h3 data-zh="可选自建 Cell 与按需公网入口" data-en="Optional self-hosted Cell and on-demand ingress">可选自建 Cell 与按需公网入口</h3>
             <p data-zh="需要把协调、中继、入口与密钥掌握在自己手里时，部署自建 Cell；只有确需对外访问的服务才开放公网映射。" data-en="Deploy a self-hosted Cell when coordination, relay, ingress and keys must stay in-house; expose public mappings only for services that truly need external access.">需要把协调、中继、入口与密钥掌握在自己手里时，部署自建 Cell；只有确需对外访问的服务才开放公网映射。</p>
@@ -526,7 +617,7 @@
             <div class="sol-workflow__grid">
               <div>
                 <b data-zh="做法" data-en="How">做法</b>
-                <p data-zh="在自有 Linux 主机部署 snetserv、relay、snet-edge 与 TURN；公网访问仅创建者可管理，启用中继 HUB 且目标设备允许后，由 snet-edge 按域名映射并自动启用 HTTPS。" data-en="Deploy snetserv, relay, snet-edge and TURN on your own Linux host; only the creator manages public access, and after Relay HUB is enabled and the target approves, snet-edge maps by domain with automatic HTTPS.">在自有 Linux 主机部署 snetserv、relay、snet-edge 与 TURN；公网访问仅创建者可管理，启用中继 HUB 且目标设备允许后，由 snet-edge 按域名映射并自动启用 HTTPS。</p>
+                <p data-zh="在自有 Linux 主机部署 snetserv、relay、snet-edge 与 TURN；公网访问仅 owner / admin 可管理，启用中继 HUB 且目标设备允许后，由 snet-edge 按域名映射并自动启用 HTTPS。" data-en="Deploy snetserv, relay, snet-edge and TURN on your own Linux host; only owner/admin manage public access, and after Relay HUB is enabled and the target approves, snet-edge maps by domain with automatic HTTPS.">在自有 Linux 主机部署 snetserv、relay、snet-edge 与 TURN；公网访问仅 owner / admin 可管理，启用中继 HUB 且目标设备允许后，由 snet-edge 按域名映射并自动启用 HTTPS。</p>
               </div>
               <div>
                 <b data-zh="效果" data-en="Outcome">效果</b>
@@ -537,21 +628,21 @@
         </div>
 
         <div class="sol-principles">
-          <div class="sol-principle">
+          <div class="sol-principle" data-reveal>
             <span class="sol-principle__mark">01</span>
             <div>
               <b data-zh="直连优先" data-en="Direct first">直连优先</b>
               <span data-zh="优先 LAN / IPv6 / NAT 打洞，失败再按需中继，路径与 NAT 类型可见。" data-en="Prefer LAN / IPv6 / NAT hole-punching, relay on demand only when needed, and keep path and NAT type visible.">优先 LAN / IPv6 / NAT 打洞，失败再按需中继，路径与 NAT 类型可见。</span>
             </div>
           </div>
-          <div class="sol-principle">
+          <div class="sol-principle" data-reveal>
             <span class="sol-principle__mark">02</span>
             <div>
               <b data-zh="整段可达" data-en="Whole-LAN reach">整段可达</b>
               <span data-zh="通过网关委派私网网段，不必为每台内网设备单独安装客户端。" data-en="Delegate private subnets through a gateway without installing a client on every LAN device.">通过网关委派私网网段，不必为每台内网设备单独安装客户端。</span>
             </div>
           </div>
-          <div class="sol-principle">
+          <div class="sol-principle" data-reveal>
             <span class="sol-principle__mark">03</span>
             <div>
               <b data-zh="边界清晰" data-en="Clear boundaries">边界清晰</b>
@@ -565,14 +656,14 @@
     <!-- ================= 04 · ROLLOUT ================= -->
     <section class="section section--alt" id="rollout">
       <div class="container">
-        <div class="section-head">
+        <div class="section-head" data-reveal>
           <div class="section-tag"><b>04</b><span data-zh="落地路径" data-en="Rollout path">落地路径</span></div>
           <h2 class="section-title" data-zh="四步落地：把各地设备接入同一张私有网" data-en="Four steps to one private network across sites">四步落地：把各地设备接入同一张私有网</h2>
           <p class="lead" data-zh="先在分散设备之间建立互联，再通过网关覆盖整段局域网；需要时可继续接入自建 Cell 与按需公网入口。" data-en="Link distributed devices first, then extend to whole LANs through gateways; add a self-hosted Cell and on-demand ingress when needed.">先在分散设备之间建立互联，再通过网关覆盖整段局域网；需要时可继续接入自建 Cell 与按需公网入口。</p>
         </div>
 
         <div class="sol-rollout">
-          <ol class="sol-steps">
+          <ol class="sol-steps" data-reveal>
             <li>
               <h3 data-zh="安装多端客户端" data-en="Install clients across devices">安装多端客户端</h3>
               <p data-zh="笔记本与台式机安装 macOS、Windows 或 Linux 客户端，NAS / Linux 主机可用 Docker；iPhone / iPad 与软路由导入标准 WireGuard 配置。Android 当前为单网络模式，桌面端支持多网络并行。" data-en="Install macOS, Windows or Linux clients on laptops and desktops, or use Docker on NAS / Linux hosts; import standard WireGuard configs on iPhone / iPad and routers. Android is single-network today while desktop supports multiple networks in parallel.">笔记本与台式机安装 macOS、Windows 或 Linux 客户端，NAS / Linux 主机可用 Docker；iPhone / iPad 与软路由导入标准 WireGuard 配置。Android 当前为单网络模式，桌面端支持多网络并行。</p>
@@ -591,7 +682,7 @@
             </li>
           </ol>
 
-          <aside class="sol-checklist">
+          <aside class="sol-checklist" data-reveal>
             <div class="sol-checklist__tag">DEPLOYMENT CHECKLIST</div>
             <h3 data-zh="多站点上线前确认" data-en="Check before going multi-site">多站点上线前确认</h3>
             <ul class="check-list">
@@ -611,14 +702,14 @@
     <!-- ================= 05 · FIT ================= -->
     <section class="section" id="fit">
       <div class="container">
-        <div class="section-head">
+        <div class="section-head" data-reveal>
           <div class="section-tag"><b>05</b><span data-zh="适用场景" data-en="Who it fits">适用场景</span></div>
           <h2 class="section-title" data-zh="这些异地互联场景，都可以用一张私有网覆盖" data-en="One private network for these multi-site scenarios">这些异地互联场景，都可以用一张私有网覆盖</h2>
           <p class="lead" data-zh="围绕设备位置、网络边界与协作方式设计，而不是绑定某一种固定部署形态。" data-en="Designed around device locations, network boundaries and ways of working, not tied to one fixed deployment shape.">围绕设备位置、网络边界与协作方式设计，而不是绑定某一种固定部署形态。</p>
         </div>
 
         <div class="grid grid--4">
-          <article class="card sol-team">
+          <article class="card sol-team" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M8 9h8M8 12h5"/></svg></span>
               <span class="card__idx">01</span>
@@ -633,7 +724,7 @@
             </div>
           </article>
 
-          <article class="card sol-team">
+          <article class="card sol-team" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/><path d="M8 7h.01M8 17h.01M13 7h4M13 17h4"/></svg></span>
               <span class="card__idx">02</span>
@@ -648,7 +739,7 @@
             </div>
           </article>
 
-          <article class="card sol-team">
+          <article class="card sol-team" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="10" cy="18" r="1.5" fill="currentColor" stroke="none"/></svg></span>
               <span class="card__idx">03</span>
@@ -663,7 +754,7 @@
             </div>
           </article>
 
-          <article class="card sol-team">
+          <article class="card sol-team" data-reveal>
             <div class="card__top">
               <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>
               <span class="card__idx">04</span>
@@ -684,13 +775,13 @@
     <!-- ================= 06 · COMPARE ================= -->
     <section class="section section--alt" id="compare">
       <div class="container">
-        <div class="section-head">
+        <div class="section-head" data-reveal>
           <div class="section-tag"><b>06</b><span data-zh="方案对比" data-en="Comparison">方案对比</span></div>
           <h2 class="section-title" data-zh="多种异地互联方式如何取舍" data-en="How multi-site connectivity options compare">多种异地互联方式如何取舍</h2>
           <p class="lead" data-zh="不同方式各有适用位置。下表按跨地域接入、跨 NAT 路径、局域网覆盖与多网络管理对比常见方案。" data-en="Each approach has its place. The table compares common options by cross-region access, cross-NAT paths, LAN coverage and multi-network management.">不同方式各有适用位置。下表按跨地域接入、跨 NAT 路径、局域网覆盖与多网络管理对比常见方案。</p>
         </div>
 
-        <div class="sol-table-wrap">
+        <div class="sol-table-wrap" data-reveal>
           <table class="sol-table">
             <thead>
               <tr>
@@ -729,7 +820,7 @@
           </table>
         </div>
 
-        <div class="sol-boundaries">
+        <div class="sol-boundaries" data-reveal>
           <h3 class="sol-boundaries__head" data-zh="能力边界，先讲清楚" data-en="Capability boundaries, stated upfront">能力边界，先讲清楚</h3>
           <div class="sol-boundary-grid">
             <div class="sol-boundary">
@@ -746,7 +837,7 @@
             </div>
             <div class="sol-boundary">
               <h3 data-zh="自建与公网入口边界" data-en="Self-hosting &amp; ingress boundary">自建与公网入口边界</h3>
-              <p data-zh="公网访问仅创建者可管理且需启用中继 HUB，目标设备必须允许；完整 Cell 的 snet-edge 需独占 80/443，0 条映射时不监听属正常。" data-en="Only the creator can manage public access, Relay HUB must be enabled and the target device must approve. A complete Cell's snet-edge needs exclusive 80/443; not listening with zero mappings is expected.">公网访问仅创建者可管理且需启用中继 HUB，目标设备必须允许；完整 Cell 的 snet-edge 需独占 80/443，0 条映射时不监听属正常。</p>
+              <p data-zh="公网访问仅 owner / admin 可管理且需启用中继 HUB，目标设备必须允许；完整 Cell 的 snet-edge 需独占 80/443，0 条映射时不监听属正常。" data-en="Only owner/admin can manage public access, Relay HUB must be enabled and the target device must approve. A complete Cell's snet-edge needs exclusive 80/443; not listening with zero mappings is expected.">公网访问仅 owner / admin 可管理且需启用中继 HUB，目标设备必须允许；完整 Cell 的 snet-edge 需独占 80/443，0 条映射时不监听属正常。</p>
             </div>
           </div>
         </div>
@@ -756,13 +847,13 @@
     <!-- ================= 07 · FAQ ================= -->
     <section class="section" id="faq">
       <div class="container">
-        <div class="section-head">
+        <div class="section-head" data-reveal>
           <div class="section-tag"><b>07</b><span data-zh="场景 FAQ" data-en="Scenario FAQ">场景 FAQ</span></div>
           <h2 class="section-title" data-zh="异地组网常见问题" data-en="Multi-site networking FAQ">异地组网常见问题</h2>
           <p class="lead" data-zh="关于跨 NAT 直连、局域网访问、多网络、链路验证与自建服务端的常见问题。" data-en="Common questions about cross-NAT connectivity, LAN access, multiple networks, path verification and self-hosting.">关于跨 NAT 直连、局域网访问、多网络、链路验证与自建服务端的常见问题。</p>
         </div>
 
-        <div class="sol-faq-list">
+        <div class="sol-faq-list" data-reveal>
           <details class="sol-faq" open>
             <summary data-zh="异地设备之间能直连吗？" data-en="Can devices in different locations connect directly?">异地设备之间能直连吗？</summary>
             <p data-zh="会优先尝试 LAN、IPv6 与 NAT 打洞建立 P2P 直连；如果双方网络环境导致直连失败，会自动按需回退到 Relay v2。客户端会显示当前连接路径、公网地址与 NAT 类型，并可用隧道内 UDP 探测查看 RTT 与丢包。" data-en="Snet tries LAN, IPv6 and NAT hole-punching first for a P2P direct path; if the network environment prevents a direct connection, it falls back to Relay v2 on demand. The client shows the current path, public address and NAT type, and in-tunnel UDP probes report RTT and loss.">会优先尝试 LAN、IPv6 与 NAT 打洞建立 P2P 直连；如果双方网络环境导致直连失败，会自动按需回退到 Relay v2。客户端会显示当前连接路径、公网地址与 NAT 类型，并可用隧道内 UDP 探测查看 RTT 与丢包。</p>
@@ -809,7 +900,7 @@
     <!-- ================= 08 · CTA ================= -->
     <section class="sol-cta" id="start">
       <div class="container">
-        <div class="sol-cta__inner">
+        <div class="sol-cta__inner" data-reveal>
           <div class="section-tag"><b>08</b><span data-zh="开始落地" data-en="Get started">开始落地</span></div>
           <h2 data-zh="把分散在各地的设备，接进同一张私有网" data-en="Bring devices from everywhere onto one private network">把分散在各地的设备，接进同一张私有网</h2>
           <p data-zh="先下载客户端完成跨设备互联；需要把协调、中继与入口放在自己服务器时，再部署自建 Cell。" data-en="Download the client to connect devices across sites first; when coordination, relay and ingress need to live on your own server, deploy a self-hosted Cell.">先下载客户端完成跨设备互联；需要把协调、中继与入口放在自己服务器时，再部署自建 Cell。</p>
@@ -839,6 +930,7 @@
         <a href="/index.html#scenarios" data-zh="场景" data-en="Use cases">场景</a>
         <a href="/solutions/ai-team.html" data-zh="AI 团队方案" data-en="For AI teams">AI 团队方案</a>
         <a href="/solutions/multi-site.html" aria-current="page" data-zh="多设备异地互联方案" data-en="Cross-city mesh">多设备异地互联方案</a>
+        <a href="/security.html" data-zh="安全治理" data-en="Security">安全治理</a>
         <a href="/index.html#download" data-zh="下载与部署" data-en="Download &amp; deploy">下载与部署</a>
         <a href="/help.html" data-zh="帮助与文档" data-en="Guide &amp; docs">帮助与文档</a>
       </nav>
@@ -863,5 +955,6 @@
       <a class="icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">浙ICP备2026115736号-1</a>
     </div>
   </footer>
+  <script src="/solutions.js" defer onerror="document.documentElement.classList.remove('reveal')"></script>
 </body>
 </html>

@@ -200,6 +200,38 @@
     },
     {
       "@type": "Question",
+      "name": "What is the difference between owner, admin and member roles?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "owner can transfer ownership, delete the network and manage roles; admin can approve joins, remove ordinary members and manage network settings, target routes, public access and audit, but cannot transfer/delete the network or change roles; member can only reach ACL-permitted targets."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What is group/tag L3 ACL?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Networks support open full-mesh and restricted modes; restricted mode evaluates group rules and member groups, deny takes precedence over allow, regular members can only reach permitted targets, and standard WireGuard clients narrow AllowedIPs by reachability."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What authentication and restrictions does public access support?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Public mappings support none / basic / pin / oidc ingress auth, OIDC username and group allowlists, IP/CIDR allowlists, HTTP method allowlists, denied paths, edge rate limiting and access-log redaction. Ingress auth does not replace upstream application auth."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What do audit logs record and how does backup restore work?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Audit covers login/join, approvals, removals, role changes, network settings and route changes, public access, admin actions and backup/restore without recording passwords, tokens or private keys; defaults are 90 days / 20,000 entries with filtering and CSV/JSONL export. Backups contain snet.db, hub.db and SHA-256 metadata, can be restored from the admin console or CLI, and are verified with a pre-restore copy kept."
+      }
+    },
+    {
+      "@type": "Question",
       "name": "Where do I download clients and updates?",
       "acceptedAnswer": {
         "@type": "Answer",
@@ -235,6 +267,7 @@
             <a href="solutions/multi-site.html">Cross-city mesh</a>
           </div>
         </div>
+        <a href="security.html">Security</a>
         <a href="index.html#download">Download &amp; deploy</a>
         <a href="help.html">Guide &amp; docs</a>
         <a href="faq.html" aria-current="page">FAQ</a>
@@ -375,6 +408,23 @@
             <h3>Can the coordination server see or store business payloads?</h3>
             <p>It does not inspect or store plaintext payloads. Relay v2 forwards encrypted WireGuard traffic; file transfer goes directly over the WireGuard tunnel; public ingress is proxied by snet-edge to the target device. The server database stores network metadata, device public keys and routing configuration.</p>
           </div>
+          <div class="faq-item">
+            <h3>What is the difference between owner, admin and member roles?</h3>
+            <p>owner can transfer ownership, delete the network and manage roles; admin can approve joins, remove ordinary members and manage network settings, target routes, public access and audit, but cannot transfer/delete the network or change roles; member can only reach ACL-permitted targets.</p>
+          </div>
+          <div class="faq-item">
+            <h3>What is group/tag L3 ACL?</h3>
+            <p>Networks support open full-mesh and restricted modes; restricted mode evaluates group rules and member groups, deny takes precedence over allow, regular members can only reach permitted targets, and standard WireGuard clients narrow AllowedIPs by reachability.</p>
+          </div>
+          <div class="faq-item">
+            <h3>What authentication and restrictions does public access support?</h3>
+            <p>Public mappings support none / basic / pin / oidc ingress auth, OIDC username and group allowlists, IP/CIDR allowlists, HTTP method allowlists, denied paths, edge rate limiting and access-log redaction. Ingress auth does not replace upstream application auth.</p>
+          </div>
+          <div class="faq-item">
+            <h3>What do audit logs record and how does backup restore work?</h3>
+            <p>Audit covers login/join, approvals, removals, role changes, network settings and route changes, public access, admin actions and backup/restore without recording passwords, tokens or private keys; defaults are 90 days / 20,000 entries with filtering and CSV/JSONL export. Backups contain snet.db, hub.db and SHA-256 metadata, can be restored from the admin console or CLI, and are verified with a pre-restore copy kept.</p>
+          </div>
+          <p><a href="security.html">Read the full governance &amp; access security guide →</a></p>
         </section>
         <section class="guide-section" id="download">
           <h2><span class="section-num">05</span>Download & docs</h2>
@@ -405,6 +455,7 @@
         <a href="index.html#scenarios">Use cases</a>
         <a href="solutions/ai-team.html">For AI teams</a>
         <a href="solutions/multi-site.html">Cross-city mesh</a>
+        <a href="security.html">Security</a>
         <a href="index.html#download">Download &amp; deploy</a>
         <a href="help.html">Guide &amp; docs</a>
         <a href="faq.html">FAQ</a>
