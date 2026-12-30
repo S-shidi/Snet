@@ -674,7 +674,7 @@
 .sol-faq-list {
   display: grid;
   gap: 10px;
-  max-width: 900px;
+  width: 100%;
 }
 .sol-faq {
   border: 1px solid var(--line);

@@ -397,7 +397,7 @@ button {
   display: inline-flex;
   align-items: center;
   min-height: 46px;
-  padding: 8px 14px;
+  padding: 8px 12px;
   border-radius: var(--r-pill);
   font-size: 0.92rem;
   font-weight: 600;
@@ -1486,15 +1486,27 @@ pre code {
   }
 }
 
-@media (max-width: 820px) {
-  .nav {
+@media (max-width: 1200px) {
+  .brand small {
     display: none;
   }
-  .brand small {
+  .nav a {
+    padding: 8px 10px;
+  }
+}
+
+@media (max-width: 1020px) {
+  .nav {
     display: none;
   }
   .head-actions {
     margin-left: auto;
+  }
+}
+
+@media (max-width: 820px) {
+  .brand small {
+    display: none;
   }
   .head-actions .btn--ghost {
     display: none;
@@ -1652,6 +1664,7 @@ pre code {
       <nav class="nav" aria-label="Main">
         <a href="#capabilities" data-zh="能力" data-en="Capabilities">能力</a>
         <a href="#scenarios" data-zh="场景" data-en="Use cases">场景</a>
+        <a href="solutions/ai-team.html" data-zh="AI 团队协作" data-en="AI teams">AI 团队协作</a>
         <a href="#download" data-zh="下载与部署" data-en="Download &amp; deploy">下载与部署</a>
         <a href="help.html" data-zh="帮助与文档" data-en="Guide &amp; docs">帮助与文档</a>
       </nav>
