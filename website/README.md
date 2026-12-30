@@ -32,7 +32,7 @@ Snet 官网：介绍 Snet 是什么、核心能力与场景，并提供全平台
 
 ## 应用场景导航
 
-顶部主导航不再包含「能力」入口，现为「应用场景」悬停下拉、「安全治理」「下载与部署」「帮助与文档」（FAQ 页保留 FAQ 入口）。「应用场景」悬停或键盘聚焦时显示下拉，当前包含独立页面「AI 团队协作」（`solutions/ai-team.html`）与「多设备异地互联」（`solutions/multi-site.html`），英文对应 `en/solutions/ai-team.html`、`en/solutions/multi-site.html`；「安全治理」对应 `security.html` / `en/security.html`。后续新增应用场景时，在 `website/solutions/` 与 `website/en/solutions/` 下创建独立介绍页，并同步更新全站页面顶部导航下拉、`sitemap.xml`、`llms*.txt` 与 `hreflang`。
+顶部主导航不再包含「能力」入口，现为「应用场景」悬停下拉、「网络安全」「下载与部署」「帮助与文档」（FAQ 页保留 FAQ 入口）。「应用场景」悬停或键盘聚焦时显示下拉，当前包含独立页面「AI 团队协作」（`solutions/ai-team.html`）与「多设备异地互联」（`solutions/multi-site.html`），英文对应 `en/solutions/ai-team.html`、`en/solutions/multi-site.html`；「网络安全」对应 `security.html` / `en/security.html`。后续新增应用场景时，在 `website/solutions/` 与 `website/en/solutions/` 下创建独立介绍页，并同步更新全站页面顶部导航下拉、`sitemap.xml`、`llms*.txt` 与 `hreflang`。
 
 ## 首页结构（三段式）
 
