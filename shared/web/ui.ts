@@ -2657,11 +2657,20 @@ async function openSubnetRouteModal(nid: string) {
       allowHub = info.plan?.allowHubRoute !== false;
     }
   }
+  let selfID = net?.networkId ? (peerDetails[nid]?.self?.id ?? "") : "";
+  if (!canManage) {
+    try {
+      const r = await backend.peers(nid, true);
+      routes = r.routes ?? [];
+      nodes = [...(r.peers ?? []), ...(r.self ? [r.self] : [])];
+      selfID = r.self?.id ?? selfID;
+    } catch { /* fall back to the cached peer snapshot */ }
+  }
   if (!nodes.length) {
     const r = peerDetails[nid];
     nodes = r ? [...(r.peers ?? []), ...(r.self ? [r.self] : [])] : [];
   }
-  const selfID = net?.networkId ? (peerDetails[nid]?.self?.id ?? "") : "";
+  if (!routes.length) routes = peerDetails[nid]?.routes ?? [];
   const targets = nodes.filter((n) => n.id && (allowHub || !n.isHub));
 
   const nodeDisplayName = (node: NetNode): string => {
@@ -2669,8 +2678,9 @@ async function openSubnetRouteModal(nid: string) {
     return (isSelf ? localDeviceName() : "") || node.deviceName?.trim() || displayDeviceID(node.deviceId) || node.id.slice(0, 8);
   };
   const renderRows = (list: RelayRoute[]) => {
+    const cols = canManage ? 4 : 3;
     if (!list.length) {
-      return `<tr><td colspan="3" class="route-empty">暂无目标路由</td></tr>`;
+      return `<tr><td colspan="${cols}" class="route-empty">暂无目标路由</td></tr>`;
     }
     return list
       .map((rt) => {
@@ -2678,13 +2688,20 @@ async function openSubnetRouteModal(nid: string) {
         const targetName = node ? nodeDisplayName(node) : rt.targetNodeId.slice(0, 8);
         const routeTarget = rt.domain || rt.cidr;
         const key = relayRouteKey(rt);
+        const canToggle = !rt.domain && !!rt.cidr && rt.targetNodeId === selfID && typeof backend.setRouteIngressAllowed === "function";
+        const consent = rt.domain
+          ? "—"
+          : canToggle
+            ? `<button type="button" class="btn ghost sm" data-route-ingress="${esc(rt.cidr)}" data-allow="${rt.allowIngress ? "0" : "1"}">${rt.allowIngress ? "已允许 · 关闭" : "未允许 · 开启"}</button>`
+            : (rt.allowIngress ? "网关已允许" : "网关未允许");
         return `<tr>
           <td class="route-target"><div class="route-target-name" title="${esc(targetName)}">${esc(targetName)}</div></td>
           <td class="route-target-value"><code class="route-cidr" title="${esc(routeTarget)}">${esc(routeTarget)}</code></td>
-          <td class="route-actions">
+          <td class="route-consent">${consent}</td>
+          ${canManage ? `<td class="route-actions">
             <button type="button" class="btn ghost sm icon-btn" data-edit-route="${esc(rt.targetNodeId)}|${esc(key)}" title="编辑该路由" aria-label="编辑该路由">${ICON_EDIT}</button>
             <button type="button" class="btn danger ghost sm icon-btn" data-del-route="${esc(rt.targetNodeId)}|${esc(key)}" title="删除该路由" aria-label="删除该路由">${ICON_DELETE}</button>
-          </td>
+          </td>` : ""}
         </tr>`;
       })
       .join("");
@@ -2748,14 +2765,22 @@ async function openSubnetRouteModal(nid: string) {
           <div class="route-config">
             <div class="route-table-wrap">
               <table class="route-table">
-                <thead><tr><th>目标节点</th><th>路由目标</th><th>操作</th></tr></thead>
+                <thead><tr><th>目标节点</th><th>路由目标</th><th>公网访问</th><th>操作</th></tr></thead>
                 <tbody id="sr-route-rows">${renderRows(routes)}</tbody>
               </table>
             </div>
           </div>
         </div>
       </div>`
-    : `<p class="hint">仅创建者可以配置目标路由。</p>`;
+    : `<div class="route-config">
+        <div class="route-table-wrap">
+          <table class="route-table">
+            <thead><tr><th>目标节点</th><th>路由目标</th><th>公网访问</th></tr></thead>
+            <tbody id="sr-route-rows">${renderRows(routes)}</tbody>
+          </table>
+        </div>
+        <p class="hint">只有承载该子网路由的网关设备可以开启“允许公网访问”，其他成员只读。</p>
+      </div>`;
 
   openModal({
     title: `目标路由 · ${nid}`,
@@ -2829,6 +2854,34 @@ async function openSubnetRouteModal(nid: string) {
         draft = routes.map((r) => ({ ...r }));
         rerender();
       };
+
+      const reloadRouteConsent = async () => {
+        if (canManage) {
+          await syncFromServer();
+          return;
+        }
+        const r = await backend.peers(nid, true);
+        routes = r.routes ?? [];
+        nodes = [...(r.peers ?? []), ...(r.self ? [r.self] : [])];
+        selfID = r.self?.id ?? selfID;
+        draft = routes.map((x) => ({ ...x }));
+        rerender();
+      };
+
+      body.addEventListener("click", async (e) => {
+        const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-route-ingress]");
+        if (!btn || typeof backend.setRouteIngressAllowed !== "function") return;
+        const allow = btn.dataset.allow === "1";
+        btn.disabled = true;
+        try {
+          await backend.setRouteIngressAllowed({ nid, cidr: btn.dataset.routeIngress || "", allow });
+          toast(allow ? "已允许该子网路由的公网访问" : "已关闭该子网路由的公网访问");
+          await reloadRouteConsent();
+        } catch (err) {
+          toast(String(err), "err");
+          btn.disabled = false;
+        }
+      });
 
       const persist = async (list: RelayRoute[], okText: string): Promise<boolean> => {
         if (!addBtn) return false;
@@ -3690,14 +3743,16 @@ async function openIngressModal(nid: string, initialTab: "form" | "list" = "form
   }
   let routes: IngressRoute[] = [];
   let peers: PeersResp | undefined;
+  let detail: NetInfoDetail | undefined;
   try {
-    const [loadedRoutes, loadedPeers, detail] = await Promise.all([
+    const [loadedRoutes, loadedPeers, loadedDetail] = await Promise.all([
       withTimeout(backend.ingressRoutes(nid), 3000, "公网访问加载超时"),
       withTimeout(backend.peers(nid), 3000, "成员信息加载超时").catch(() => undefined),
       backend.netinfo ? withTimeout(backend.netinfo(nid), 3000, "网络详情加载超时").catch(() => undefined) : Promise.resolve(undefined),
     ]);
     routes = loadedRoutes;
     peers = loadedPeers;
+    detail = loadedDetail;
     if (detail) ownerInfo[nid] = detail;
   } catch (err) {
     toast(String(err), "err");
@@ -3715,9 +3770,18 @@ async function openIngressModal(nid: string, initialTab: "form" | "list" = "form
   const targetOpts = targets
     .map((n) => `<option value="${esc(n.id)}">${esc(n.deviceName || displayDeviceID(n.deviceId) || n.id)} · ${esc(n.ip)}</option>`)
     .join("");
+  const netRoutes = ((detail ?? ownerInfo[nid])?.routes ?? []) as RelayRoute[];
+  const customRoutes = netRoutes.filter((rt) =>
+    !rt.domain && !!rt.cidr && !!rt.targetNodeId && !nodeByID.get(rt.targetNodeId)?.isHub);
+  const customOpt = customRoutes.length
+    ? '<option value="__custom__">子网路由 IP（自定义）</option>'
+    : "";
   const rows = routes.map((r) => {
     const target = nodeByID.get(r.targetNodeId);
-    const targetLabel = target ? (target.deviceName || displayDeviceID(target.deviceId) || target.ip) : r.targetNodeId;
+    const customTarget = r.targetIp
+      ? `${r.targetIp} · 网关 ${nodeByID.get(r.targetGatewayNodeId || "")?.deviceName || r.targetGatewayNodeId || "-"} · ${r.targetRouteCidr || "-"}`
+      : "";
+    const targetLabel = r.targetIp ? customTarget : (target ? (target.deviceName || displayDeviceID(target.deviceId) || target.ip) : r.targetNodeId);
     const routeName = r.name || ingressDefaultName(r.domain);
     return `<div class="settings-row">
       <div class="settings-row-main">
@@ -3757,14 +3821,21 @@ async function openIngressModal(nid: string, initialTab: "form" | "list" = "form
             <select id="ingress-scheme" class="form-control"><option value="http">HTTP</option><option value="https">HTTPS</option></select>
           </div>
           <div class="form-field ingress-field-target">
-            <label for="ingress-target">目标设备</label>
-            <select id="ingress-target" class="form-control" ${targetOpts ? "" : "disabled"}>
-              ${targetOpts || '<option value="">网络内暂无可配置设备</option>'}
+            <label for="ingress-target">目标设备 / 子网路由 IP</label>
+            <select id="ingress-target" class="form-control" ${targetOpts || customOpt ? "" : "disabled"}>
+              ${(targetOpts + customOpt) || '<option value="">网络内暂无可配置设备</option>'}
             </select>
           </div>
           <div class="form-field ingress-field-port">
             <label for="ingress-port">端口</label>
             <input id="ingress-port" class="form-control" type="number" min="1" max="65535" value="8080" />
+          </div>
+        </div>
+        <div class="ingress-form-row ingress-form-params" id="ingress-custom-row" hidden>
+          <div class="form-field" style="flex:1">
+            <label for="ingress-target-ip">子网路由 IP</label>
+            <input id="ingress-target-ip" class="form-control" type="text" placeholder="例如 192.168.50.10" autocomplete="off" spellcheck="false" />
+            <div class="hint" id="ingress-target-ip-hint">填写已委派子网路由内的单个 IPv4 地址，由承载该网段的网关设备授权公网访问。</div>
           </div>
         </div>
         <div class="ingress-form-row ingress-form-params">
@@ -3868,6 +3939,29 @@ async function openIngressModal(nid: string, initialTab: "form" | "list" = "form
       const add = root.querySelector<HTMLButtonElement>("#ingress-add");
       const scheme = root.querySelector<HTMLSelectElement>("#ingress-scheme")!;
       const target = root.querySelector<HTMLSelectElement>("#ingress-target")!;
+      const targetIP = root.querySelector<HTMLInputElement>("#ingress-target-ip")!;
+      const customRow = root.querySelector<HTMLElement>("#ingress-custom-row")!;
+      const targetIPHint = root.querySelector<HTMLElement>("#ingress-target-ip-hint")!;
+      const customTargetHint = () => {
+        const ip = targetIP.value.trim();
+        if (!ip) return "填写已委派子网路由内的单个 IPv4 地址，由承载该网段的网关设备授权公网访问。";
+        if (ipv4ToInt(ip) === null) return "请输入单个 IPv4 地址，不要填写 CIDR 或端口。";
+        const rt = customRoutes.find((candidate) => ipInCIDR(ip, candidate.cidr));
+        if (!rt) return "未找到覆盖该 IP 的子网路由，请先配置目标路由。";
+        const gw = nodeByID.get(rt.targetNodeId);
+        const gwName = gw ? (gw.deviceName || displayDeviceID(gw.deviceId) || gw.ip) : rt.targetNodeId;
+        const consent = rt.allowIngress ? "网关已允许公网访问此路由" : "等待网关允许公网访问此路由";
+        const state = rt.status === "active" ? "" : "；路由尚未生效";
+        return `匹配 ${rt.cidr} · 网关 ${gwName} · ${consent}${state}`;
+      };
+      const syncTargetKind = () => {
+        const custom = target.value === "__custom__";
+        customRow.hidden = !custom;
+        if (custom) targetIPHint.textContent = customTargetHint();
+      };
+      target.addEventListener("change", syncTargetKind);
+      targetIP.addEventListener("input", () => { targetIPHint.textContent = customTargetHint(); });
+      syncTargetKind();
       const domain = root.querySelector<HTMLInputElement>("#ingress-domain")!;
       const nameInput = root.querySelector<HTMLInputElement>("#ingress-name")!;
       const port = root.querySelector<HTMLInputElement>("#ingress-port")!;
@@ -3912,14 +4006,27 @@ async function openIngressModal(nid: string, initialTab: "form" | "list" = "form
           nameTouched = true;
           scheme.value = route.scheme === "https" ? "https" : "http";
           port.value = String(route.port);
-          if (!Array.from(target.options).some((o) => o.value === route.targetNodeId)) {
-            const nd = nodeByID.get(route.targetNodeId);
-            const opt = document.createElement("option");
-            opt.value = route.targetNodeId;
-            opt.textContent = nd ? (nd.deviceName || displayDeviceID(nd.deviceId) || nd.ip) : route.targetNodeId;
-            target.appendChild(opt);
+          if (route.targetIp) {
+            if (!Array.from(target.options).some((o) => o.value === "__custom__")) {
+              const opt = document.createElement("option");
+              opt.value = "__custom__";
+              opt.textContent = "子网路由 IP（自定义）";
+              target.appendChild(opt);
+            }
+            target.value = "__custom__";
+            targetIP.value = route.targetIp;
+          } else {
+            if (!Array.from(target.options).some((o) => o.value === route.targetNodeId)) {
+              const nd = nodeByID.get(route.targetNodeId);
+              const opt = document.createElement("option");
+              opt.value = route.targetNodeId;
+              opt.textContent = nd ? (nd.deviceName || displayDeviceID(nd.deviceId) || nd.ip) : route.targetNodeId;
+              target.appendChild(opt);
+            }
+            target.value = route.targetNodeId;
+            targetIP.value = "";
           }
-          target.value = route.targetNodeId;
+          syncTargetKind();
           const authMode = root.querySelector<HTMLSelectElement>("#ingress-auth-mode")!;
           const authUser = root.querySelector<HTMLInputElement>("#ingress-auth-user")!;
           const authPass = root.querySelector<HTMLInputElement>("#ingress-auth-pass")!;
@@ -3947,7 +4054,16 @@ async function openIngressModal(nid: string, initialTab: "form" | "list" = "form
         });
       });
       add?.addEventListener("click", async () => {
-        if (!target.value) { msg.className = "msg"; msg.textContent = "请选择目标设备"; return; }
+        let targetPayload: { targetKind: "device" | "ip"; targetNodeId?: string; targetIp?: string };
+        if (target.value === "__custom__") {
+          const ip = targetIP.value.trim();
+          if (ipv4ToInt(ip) === null) { msg.className = "msg"; msg.textContent = "请输入子网路由内的单个 IPv4 地址"; return; }
+          if (!customRoutes.some((rt) => ipInCIDR(ip, rt.cidr))) { msg.className = "msg"; msg.textContent = "该 IP 不在任何已配置的子网路由内"; return; }
+          targetPayload = { targetKind: "ip", targetIp: ip };
+        } else {
+          if (!target.value) { msg.className = "msg"; msg.textContent = "请选择目标设备"; return; }
+          targetPayload = { targetKind: "device", targetNodeId: target.value };
+        }
         if (!domain.value.trim()) { msg.className = "msg"; msg.textContent = "请输入域名"; return; }
         if (ingressDomainIsCoordination(domain.value, mine.snetServUrl || "")) {
           msg.className = "msg err";
@@ -3974,13 +4090,13 @@ async function openIngressModal(nid: string, initialTab: "form" | "list" = "form
           };
           if (editingId) {
             await backend.updateIngress!({
-              nid, routeId: editingId, targetNodeId: target.value, name: routeName,
+              nid, routeId: editingId, ...targetPayload, name: routeName,
               domain: domain.value.trim(), scheme: scheme.value, port: Number(port.value),
               ...authPayload,
             });
             toast("公网访问已更新");
           } else {
-            await backend.createIngress!({ nid, targetNodeId: target.value, name: routeName, domain: domain.value.trim(), scheme: scheme.value, port: Number(port.value), ...authPayload });
+            await backend.createIngress!({ nid, ...targetPayload, name: routeName, domain: domain.value.trim(), scheme: scheme.value, port: Number(port.value), ...authPayload });
             toast("已添加公网访问");
           }
           await refreshIngressInfo(true);

@@ -492,7 +492,7 @@ const backend: Backend = {
     return api("/ingress", jsonPost("/ingress", params));
   },
 
-  async updateIngress(params: { nid: string; routeId: string; name?: string; enabled?: boolean; domain?: string; scheme?: string; port?: number; authMode?: string; authUser?: string; authPassword?: string; authPin?: string; allowIps?: string[]; allowMethods?: string[]; denyPaths?: string[]; allowedUsers?: string[]; allowedGroups?: string[] }): Promise<IngressRoute> {
+  async updateIngress(params: { nid: string; routeId: string; targetKind?: "device" | "ip"; targetNodeId?: string; targetIp?: string; name?: string; enabled?: boolean; domain?: string; scheme?: string; port?: number; authMode?: string; authUser?: string; authPassword?: string; authPin?: string; allowIps?: string[]; allowMethods?: string[]; denyPaths?: string[]; allowedUsers?: string[]; allowedGroups?: string[] }): Promise<IngressRoute> {
     return api("/ingress", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -509,6 +509,14 @@ const backend: Backend = {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ nid: params.nid, allow: params.allow }),
+    });
+  },
+
+  async setRouteIngressAllowed(params: { nid: string; cidr: string; allow: boolean }): Promise<void> {
+    await api("/route-ingress", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nid: params.nid, cidr: params.cidr, allow: params.allow }),
     });
   },
 

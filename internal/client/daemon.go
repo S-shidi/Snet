@@ -4683,7 +4683,7 @@ func (d *Daemon) CreateIngress(nid string, req protocol.CreateIngressReq) (proto
 	return snap.api.CreateIngress(nid, snap.token, req)
 }
 
-func (d *Daemon) UpdateIngress(nid, routeID, targetNodeID string, req protocol.UpdateIngressReq) (protocol.IngressRoute, error) {
+func (d *Daemon) UpdateIngress(nid, routeID string, req protocol.UpdateIngressReq) (protocol.IngressRoute, error) {
 	snap, err := d.networkAPISnapshot(nid)
 	if err != nil {
 		return protocol.IngressRoute{}, err
@@ -4691,7 +4691,7 @@ func (d *Daemon) UpdateIngress(nid, routeID, targetNodeID string, req protocol.U
 	if req.Domain != "" && ingressDomainHitsCoordination(snap.server, req.Domain) {
 		return protocol.IngressRoute{}, fmt.Errorf("不能使用协调服务器域名或其子域名")
 	}
-	return snap.api.UpdateIngress(nid, snap.token, routeID, targetNodeID, req)
+	return snap.api.UpdateIngress(nid, snap.token, routeID, req)
 }
 
 func (d *Daemon) DeleteIngress(nid, routeID string) error {
@@ -4700,6 +4700,14 @@ func (d *Daemon) DeleteIngress(nid, routeID string) error {
 		return err
 	}
 	return snap.api.DeleteIngress(nid, snap.token, routeID)
+}
+
+func (d *Daemon) SetRouteIngressAllowed(nid, cidr string, allow bool) error {
+	snap, err := d.networkAPISnapshot(nid)
+	if err != nil {
+		return err
+	}
+	return snap.api.SetRouteIngressAllowed(nid, snap.token, cidr, allow)
 }
 
 func (d *Daemon) SetIngressAllowed(nid string, allow bool) error {

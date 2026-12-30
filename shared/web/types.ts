@@ -121,6 +121,8 @@ export type RelayRoute = {
   lastResolvedAt?: number;
   lastError?: string;
   status?: "pending" | "active" | "error";
+  /** Gateway-granted permission for public ingress to hosts in this CIDR. */
+  allowIngress?: boolean;
   /** Client-local preference; missing means enabled. */
   enabled?: boolean;
   /** Why an active route is not installed on this client. */
@@ -223,6 +225,9 @@ export type IngressRoute = {
   networkId: string;
   targetNodeId: string;
   targetDeviceId?: string;
+  targetIp?: string;
+  targetGatewayNodeId?: string;
+  targetRouteCidr?: string;
   name?: string;
   domain: string;
   scheme: string;
@@ -240,7 +245,7 @@ export type IngressRoute = {
   createdAt?: number;
   updatedAt?: number;
 };
-export type CreateIngressReq = { targetNodeId: string; name?: string; domain: string; scheme?: string; port: number; authMode?: string; authUser?: string; authPassword?: string; authPin?: string; allowIps?: string[]; allowMethods?: string[]; denyPaths?: string[]; allowedUsers?: string[]; allowedGroups?: string[] };
+export type CreateIngressReq = { targetKind?: "device" | "ip"; targetNodeId?: string; targetIp?: string; name?: string; domain: string; scheme?: string; port: number; authMode?: string; authUser?: string; authPassword?: string; authPin?: string; allowIps?: string[]; allowMethods?: string[]; denyPaths?: string[]; allowedUsers?: string[]; allowedGroups?: string[] };
 export type IngressAuthPatch = { authMode?: string; authUser?: string; authPassword?: string; authPin?: string; allowIps?: string[] };
 export type ACLGroup = { id: string; networkId: string; name: string; description?: string; createdAt?: number; updatedAt?: number };
 export type ACLPolicy = { id: string; networkId: string; name: string; enabled: boolean; action: string; sourceGroupIds: string[]; destinationGroupIds: string[]; createdAt?: number; updatedAt?: number };
@@ -451,10 +456,12 @@ export interface Backend {
   /** Create a public ingress route (owner only) */
   createIngress?(params: CreateIngressReq & { nid: string }): Promise<IngressRoute>;
   /** Update/delete a public ingress route (owner only) */
-  updateIngress?(params: { nid: string; routeId: string; targetNodeId?: string; name?: string; enabled?: boolean; domain?: string; scheme?: string; port?: number; authMode?: string; authUser?: string; authPassword?: string; authPin?: string; allowIps?: string[]; allowMethods?: string[]; denyPaths?: string[]; allowedUsers?: string[]; allowedGroups?: string[] }): Promise<IngressRoute>;
+  updateIngress?(params: { nid: string; routeId: string; targetKind?: "device" | "ip"; targetNodeId?: string; targetIp?: string; name?: string; enabled?: boolean; domain?: string; scheme?: string; port?: number; authMode?: string; authUser?: string; authPassword?: string; authPin?: string; allowIps?: string[]; allowMethods?: string[]; denyPaths?: string[]; allowedUsers?: string[]; allowedGroups?: string[] }): Promise<IngressRoute>;
   deleteIngress?(params: { nid: string; routeId: string }): Promise<void>;
   /** Permit/deny public ingress for this device (device only) */
   setIngressAllowed?(params: { nid: string; nodeId: string; allow: boolean }): Promise<void>;
+  /** Permit/deny public ingress for hosts inside a CIDR route (gateway only) */
+  setRouteIngressAllowed?(params: { nid: string; cidr: string; allow: boolean }): Promise<void>;
   /** Quick-access services for a network (all members) */
   services?(nid: string): Promise<NetworkService[]>;
   /** Replace quick-access services (owner only) */
