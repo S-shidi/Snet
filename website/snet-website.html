@@ -547,6 +547,19 @@ button {
     radial-gradient(ellipse 55% 55% at 78% 34%, rgba(59, 123, 255, 0.12), transparent 68%),
     linear-gradient(to bottom, transparent 60%, var(--bg) 100%);
 }
+.hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(7, 10, 18, 0.9) 0%,
+    rgba(7, 10, 18, 0.72) 38%,
+    rgba(7, 10, 18, 0) 64%
+  );
+}
 .hero-canvas {
   position: absolute;
   inset: 0;
@@ -1526,6 +1539,14 @@ pre code {
 }
 
 @media (max-width: 980px) {
+  .hero::after {
+    background: linear-gradient(
+      180deg,
+      rgba(7, 10, 18, 0.82) 0%,
+      rgba(7, 10, 18, 0.5) 42%,
+      rgba(7, 10, 18, 0) 68%
+    );
+  }
   .grid--8 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -2354,9 +2375,10 @@ sudo ./deploy-prod/server/install-cell.sh \
   </svg>
 
   <script>
-/* Snet hero — dependency-free Canvas2D version of the logo convergence
-   background: multiple light beams curve inward and assemble the white Snet
-   glyph plus the green dot. Used by the offline standalone homepage. */
+/* Snet hero — dependency-free Canvas2D implementation.
+   Three light beams draw the exact Snet glyph (one ring + two semicircle
+   strokes) by angular sweep; green particles converge into the dot.
+   Clicking bursts the logo apart and restarts the convergence at the pointer. */
 (function () {
   "use strict";
   var canvas = document.getElementById("hero-canvas");
@@ -2372,13 +2394,46 @@ sudo ./deploy-prod/server/install-cell.sh \
   var LOGO_TX = 33;
   var LOGO_TY = -115.5;
   var LOGO_DOT = { x: 24.008, y: 23.926, r: 1.9286 };
+  var TAU = Math.PI * 2;
 
-  var GATHER_SECONDS = 3.0;
-  var HOLD_SECONDS = 3.4;
-  var RELEASE_SECONDS = 1.15;
-  var GAP_SECONDS = 1.85;
-  var CLICK_RELEASE_SECONDS = 0.55;
-  var CLICK_GAP_SECONDS = 1.05;
+  var GATHER_SECONDS = 3.05;
+  var BURST_SECONDS = 0.82;
+
+  var LAYER_SPECS = [
+    {
+      start: -Math.PI / 2,
+      span: 2.2,
+      target: { x: 0.1, y: -0.3 },
+      source: [0.27, -0.08],
+      approach: 1.0,
+      sweepStart: 0.82,
+      sweepDur: 1.2,
+      seed: 0.17,
+      headRadius: 0.22,
+    },
+    {
+      start: Math.PI / 2,
+      span: 2.16,
+      target: { x: -0.07, y: 0.31 },
+      source: [0.76, 1.08],
+      approach: 1.05,
+      sweepStart: 0.86,
+      sweepDur: 1.26,
+      seed: 0.51,
+      headRadius: 0.22,
+    },
+    {
+      start: -Math.PI / 2,
+      span: TAU,
+      target: { x: 0, y: -0.26 },
+      source: [0.84, -0.06],
+      approach: 1.15,
+      sweepStart: 0.95,
+      sweepDur: 1.8,
+      seed: 0.83,
+      headRadius: 0.252,
+    },
+  ];
 
   var host = canvas.closest(".hero") || canvas.parentElement;
   var reduce = false;
@@ -2386,16 +2441,23 @@ sudo ./deploy-prod/server/install-cell.sh \
     reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   } catch (e) {}
 
-  var dpr = Math.min(window.devicePixelRatio || 1, 2);
+  var dpr = 1;
   var W = 1;
   var H = 1;
   var logoSize = 240;
   var isMobile = window.innerWidth < 768;
-  var raf = 0;
-  var running = false;
   var time = 0;
+  var phase = "gather";
+  var phaseTime = 0;
+  var running = false;
+  var raf = 0;
   var last = 0;
   var inView = true;
+  var staticDirty = true;
+
+  var pointer = { x: 0, y: 0, active: false, inside: false, touchDown: false };
+  var focus = { x: 0, y: 0, tx: 0, ty: 0 };
+  var focusInit = false;
 
   function clamp01(v) {
     return Math.max(0, Math.min(1, v));
@@ -2419,25 +2481,25 @@ sudo ./deploy-prod/server/install-cell.sh \
       var el = document.createElementNS(ns, "path");
       el.setAttribute("d", d);
       svg.appendChild(el);
-      var points = [];
-      var length = 0;
+      var pts = [];
+      var len = 0;
       try {
-        length = el.getTotalLength();
+        len = el.getTotalLength();
       } catch (e) {
-        length = 0;
+        len = 0;
       }
-      if (length > 0) {
-        for (var i = 0; i <= 48; i += 1) {
-          var p = el.getPointAtLength((length * i) / 48);
-          points.push({
+      if (len > 0) {
+        for (var i = 0; i <= 40; i += 1) {
+          var p = el.getPointAtLength((len * i) / 40);
+          pts.push({
             x: (p.x + LOGO_TX - 24) / 48,
             y: (p.y + LOGO_TY - 24) / 48,
           });
         }
       } else {
-        points.push({ x: 0, y: 0 });
+        pts.push({ x: 0, y: 0 });
       }
-      return points;
+      return pts;
     });
     document.body.removeChild(svg);
     return result;
@@ -2451,8 +2513,8 @@ sudo ./deploy-prod/server/install-cell.sh \
       c.width = c.height = SIZE;
       var g = c.getContext("2d");
       var base = new Path2D(d);
-      var transformed = false;
       var path = base;
+      var transformed = false;
       try {
         var matrix = new DOMMatrix([s, 0, 0, s, LOGO_TX * s, LOGO_TY * s]);
         path = new Path2D();
@@ -2463,10 +2525,10 @@ sudo ./deploy-prod/server/install-cell.sh \
       }
       if (transformed) {
         g.shadowColor = "rgba(91,150,255,0.95)";
-        g.shadowBlur = 22;
+        g.shadowBlur = 20;
         g.fillStyle = "#a9c8ff";
         g.fill(path);
-        g.shadowBlur = 10;
+        g.shadowBlur = 8;
         g.fillStyle = "#eef5ff";
         g.fill(path);
         g.shadowBlur = 0;
@@ -2479,163 +2541,31 @@ sudo ./deploy-prod/server/install-cell.sh \
       }
       return c;
     });
-
-    var dotCanvas = document.createElement("canvas");
-    dotCanvas.width = dotCanvas.height = SIZE;
-    var dg = dotCanvas.getContext("2d");
+    var dot = document.createElement("canvas");
+    dot.width = dot.height = SIZE;
+    var dg = dot.getContext("2d");
     var dx = LOGO_DOT.x * s;
     var dy = LOGO_DOT.y * s;
     var dr = LOGO_DOT.r * s;
     dg.shadowColor = "rgba(61,184,110,0.95)";
-    dg.shadowBlur = 26;
+    dg.shadowBlur = 24;
     dg.fillStyle = "#3db86e";
     dg.beginPath();
-    dg.arc(dx, dy, dr, 0, Math.PI * 2);
+    dg.arc(dx, dy, dr, 0, TAU);
     dg.fill();
     dg.shadowBlur = 0;
-    var grad = dg.createRadialGradient(
-      dx - dr * 0.25,
-      dy - dr * 0.25,
-      dr * 0.1,
-      dx,
-      dy,
-      dr * 1.15
-    );
+    var grad = dg.createRadialGradient(dx - dr * 0.25, dy - dr * 0.25, dr * 0.1, dx, dy, dr * 1.15);
     grad.addColorStop(0, "#c6ffe0");
     grad.addColorStop(0.45, "#4dd88a");
     grad.addColorStop(1, "#239c5b");
     dg.fillStyle = grad;
     dg.beginPath();
-    dg.arc(dx, dy, dr, 0, Math.PI * 2);
+    dg.arc(dx, dy, dr, 0, TAU);
     dg.fill();
-    return { paths: paths, dot: dotCanvas };
+    return { paths: paths, dot: dot };
   }
 
-  function buildBeamSpecs(sample) {
-    var pointFor = function (pathIndex, at) {
-      var arr = sample[pathIndex];
-      return arr[Math.round(at * (arr.length - 1))];
-    };
-    var dot = {
-      x: (LOGO_DOT.x - 24) / 48,
-      y: (LOGO_DOT.y - 24) / 48,
-    };
-    var mainSpecs = isMobile
-      ? [
-          { path: 0, at: 0.5 },
-          { path: 1, at: 0.45 },
-          { path: 2, at: 0.55 },
-          { dot: true },
-          { path: 0, at: 0.82 },
-        ]
-      : [
-          { path: 0, at: 0.5 },
-          { path: 1, at: 0.45 },
-          { path: 2, at: 0.55 },
-          { dot: true },
-          { path: 0, at: 0.82 },
-          { path: 1, at: 0.78 },
-          { path: 2, at: 0.18 },
-        ];
-    var mainSources = isMobile
-      ? [
-          [0.05, -0.08],
-          [0.86, -0.06],
-          [1.07, 0.34],
-          [0.74, 1.08],
-          [0.24, 1.08],
-        ]
-      : [
-          [0.34, -0.08],
-          [0.58, -0.1],
-          [0.84, -0.06],
-          [1.07, 0.26],
-          [1.07, 0.76],
-          [0.7, 1.08],
-          [0.4, 1.08],
-        ];
-    var auxSpecs = isMobile
-      ? [{ path: 1, at: 0.78 }]
-      : [
-          { path: 0, at: 0.16 },
-          { path: 1, at: 0.86 },
-          { path: 2, at: 0.84 },
-        ];
-    var auxSources = isMobile
-      ? [[-0.06, 0.56]]
-      : [
-          [-0.06, 0.18],
-          [1.08, 0.5],
-          [0.1, 1.08],
-        ];
-    var bends = [0.11, -0.14, 0.1, -0.08, 0.13, -0.1, 0.09];
-    var build = function (spec, source, index, alpha, aux) {
-      var target = spec.dot ? dot : pointFor(spec.path, spec.at);
-      return {
-        tx: target.x,
-        ty: target.y,
-        sx: source[0],
-        sy: source[1],
-        alpha: alpha,
-        bend: (aux ? 0.7 : 1) * bends[index % bends.length],
-        seed: Math.random() * 10,
-        delay: aux ? 0.12 + index * 0.03 : index * 0.035,
-        aux: aux,
-      };
-    };
-    return mainSpecs
-      .map(function (s, i) {
-        return build(s, mainSources[i], i, 1, false);
-      })
-      .concat(
-        auxSpecs.map(function (s, i) {
-          return build(s, auxSources[i], i + 2, 0.34, true);
-        })
-      );
-  }
-
-  var sample = sampleLogoPaths();
-  var layers = createLogoLayers();
-  layers.paths = layers.paths.concat([layers.dot]);
-  var beams = buildBeamSpecs(sample);
-  var logoStart = [0.24, 0.4, 0.56, 0.78];
-
-  var pointer = {
-    x: 0,
-    y: 0,
-    tx: 0,
-    ty: 0,
-    active: false,
-    strength: 0,
-    touchDown: false,
-  };
-  var cycle = { phase: "gather", elapsed: 0, gapSeconds: GAP_SECONDS };
-  function enterPhase(phase, gapSeconds) {
-    cycle.phase = phase;
-    cycle.elapsed = 0;
-    cycle.gapSeconds = gapSeconds == null ? GAP_SECONDS : gapSeconds;
-  }
-  function triggerReform() {
-    if (reduce) return;
-    if (cycle.phase === "gap") enterPhase("gather");
-    else enterPhase("click");
-  }
-  function updateCycle(dt) {
-    if (reduce) return;
-    cycle.elapsed += dt;
-    if (cycle.phase === "gather" && cycle.elapsed >= GATHER_SECONDS)
-      enterPhase("hold");
-    else if (cycle.phase === "hold" && cycle.elapsed >= HOLD_SECONDS)
-      enterPhase("release");
-    else if (cycle.phase === "release" && cycle.elapsed >= RELEASE_SECONDS)
-      enterPhase("gap", GAP_SECONDS);
-    else if (cycle.phase === "click" && cycle.elapsed >= CLICK_RELEASE_SECONDS)
-      enterPhase("gap", CLICK_GAP_SECONDS);
-    else if (cycle.phase === "gap" && cycle.elapsed >= cycle.gapSeconds)
-      enterPhase("gather");
-  }
-
-  var sprite = (function () {
+  function buildSprite() {
     var s = 64;
     var c = document.createElement("canvas");
     c.width = c.height = s;
@@ -2648,66 +2578,155 @@ sudo ./deploy-prod/server/install-cell.sh \
     g.fillStyle = grd;
     g.fillRect(0, 0, s, s);
     return c;
-  })();
+  }
+  function buildGreenSprite() {
+    var s = 48;
+    var c = document.createElement("canvas");
+    c.width = c.height = s;
+    var g = c.getContext("2d");
+    var grd = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+    grd.addColorStop(0, "rgba(214,255,231,1)");
+    grd.addColorStop(0.28, "rgba(77,216,138,0.85)");
+    grd.addColorStop(0.65, "rgba(35,156,91,0.22)");
+    grd.addColorStop(1, "rgba(20,110,60,0)");
+    g.fillStyle = grd;
+    g.fillRect(0, 0, s, s);
+    return c;
+  }
 
-  var particles = [];
-  function seedParticles() {
-    var target = reduce ? 42 : isMobile ? 58 : 120;
-    particles.length = 0;
+  var sample = sampleLogoPaths();
+  var layers = createLogoLayers();
+  var sprite = buildSprite();
+  var greenSprite = buildGreenSprite();
+
+  var ambient = [];
+  function seedAmbient() {
+    var target = reduce ? 42 : isMobile ? 56 : 120;
+    ambient.length = 0;
     for (var i = 0; i < target; i += 1) {
-      particles.push({
+      ambient.push({
         x: Math.random(),
         y: Math.random(),
         vx: (Math.random() - 0.5) * 0.012,
         vy: (Math.random() - 0.5) * 0.008,
         size: 3.2 + Math.random() * 5.2,
-        alpha: 0.18 + Math.random() * 0.34,
-        phase: Math.random() * Math.PI * 2,
+        alpha: 0.16 + Math.random() * 0.3,
+        phase: Math.random() * TAU,
         speed: 0.4 + Math.random() * 1.0,
       });
     }
   }
-  seedParticles();
+  seedAmbient();
 
-  function getCenter() {
-    var baseX = isMobile ? 0.5 : 0.6;
-    var baseY = isMobile ? 0.38 : 0.45;
+  var greenParticles = [];
+  for (var gi = 0; gi < (isMobile ? 36 : 56); gi += 1) {
+    greenParticles.push({
+      angle: Math.random() * TAU,
+      radius: 0.32 + Math.random() * 0.36,
+      delay: Math.random() * 0.65,
+      turns: 0.55 + Math.random() * 0.9,
+      size: 7 + Math.random() * 9,
+    });
+  }
+  var burstParticles = [];
+  for (var bi = 0; bi < (isMobile ? 110 : 220); bi += 1) {
+    burstParticles.push({
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      life: 0,
+      maxLife: 1,
+      size: 4,
+      green: false,
+    });
+  }
+
+  function getAnchor() {
     return {
-      x: W * baseX + (pointer.x - W * 0.5) * 0.022 * pointer.strength,
-      y: H * baseY + (pointer.y - H * 0.5) * 0.018 * pointer.strength,
+      x: W * (isMobile ? 0.5 : 0.6),
+      y: H * (isMobile ? 0.46 : 0.45),
     };
   }
-
-  function drawAura(center, alpha) {
-    var rad = logoSize * 1.25;
-    var g = ctx.createRadialGradient(
-      center.x,
-      center.y,
-      0,
-      center.x,
-      center.y,
-      rad
-    );
-    g.addColorStop(0, "rgba(59,123,255," + 0.14 * alpha + ")");
-    g.addColorStop(0.45, "rgba(40,95,220," + 0.05 * alpha + ")");
-    g.addColorStop(1, "rgba(20,50,140,0)");
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(center.x, center.y, rad, 0, Math.PI * 2);
-    ctx.fill();
+  function clampFocus(x, y) {
+    var mx = logoSize * 0.34;
+    var my = logoSize * 0.37;
+    return {
+      x: Math.max(mx, Math.min(W - mx, x)),
+      y: Math.max(my, Math.min(H - my, y)),
+    };
+  }
+  function setFocusTarget(x, y) {
+    var c = clampFocus(x, y);
+    focus.tx = c.x;
+    focus.ty = c.y;
+  }
+  function resetFocusTarget() {
+    var a = getAnchor();
+    setFocusTarget(a.x, a.y);
+  }
+  function startGather() {
+    phase = "gather";
+    phaseTime = 0;
+    for (var i = 0; i < burstParticles.length; i += 1) burstParticles[i].life = 0;
+  }
+  function spawnBurst(center) {
+    if (reduce) return;
+    for (var i = 0; i < burstParticles.length; i += 1) {
+      var p = burstParticles[i];
+      var isGreen = i % 6 === 0;
+      var x;
+      var y;
+      if (isGreen) {
+        var ang = Math.random() * TAU;
+        var r = logoSize * 0.03 + Math.random() * logoSize * 0.035;
+        x = center.x + Math.cos(ang) * r;
+        y = center.y + Math.sin(ang) * r;
+      } else {
+        var path = sample[i % sample.length];
+        var pt = path[Math.floor(Math.random() * path.length)];
+        x = center.x + pt.x * logoSize;
+        y = center.y + pt.y * logoSize;
+      }
+      var dx = x - center.x;
+      var dy = y - center.y;
+      var len = Math.hypot(dx, dy) || 1;
+      var speed = logoSize * (0.45 + Math.random() * 1.15);
+      var swirl = (Math.random() - 0.5) * 0.35;
+      p.x = x;
+      p.y = y;
+      p.vx = (dx / len) * speed + (-dy / len) * speed * swirl;
+      p.vy = (dy / len) * speed + (dx / len) * speed * swirl;
+      p.maxLife = 0.58 + Math.random() * 0.45;
+      p.life = p.maxLife;
+      p.size = 6 + Math.random() * 9;
+      p.green = isGreen;
+    }
+  }
+  function triggerBurst(clientX, clientY) {
+    if (reduce) return;
+    if (typeof clientX === "number") {
+      var r = canvas.getBoundingClientRect();
+      var x = clientX - r.left;
+      var y = clientY - r.top;
+      if (x >= 0 && x <= r.width && y >= 0 && y <= r.height) setFocusTarget(x, y);
+    }
+    phase = "burst";
+    phaseTime = 0;
+    spawnBurst(focus);
   }
 
-  function drawBeam(beam, center, progress, alpha, t) {
+  function drawBeam(spec, center, progress, alpha, t) {
     if (alpha <= 0.003 || progress <= 0.002) return;
-    var sx = beam.sx * W;
-    var sy = beam.sy * H;
-    var tx = center.x + beam.tx * logoSize;
-    var ty = center.y + beam.ty * logoSize;
+    var sx = spec.source[0] * W;
+    var sy = spec.source[1] * H;
+    var tx = center.x + spec.target.x * logoSize;
+    var ty = center.y + spec.target.y * logoSize;
     var dx = tx - sx;
     var dy = ty - sy;
     var len = Math.hypot(dx, dy) || 1;
-    var wobble = Math.sin(t * 0.55 + beam.seed) * 0.018;
-    var bow = (beam.bend + wobble) * len;
+    var wobble = Math.sin(t * 0.55 + spec.seed) * 0.018;
+    var bow = (0.08 + wobble) * len;
     var nx = -dy / len;
     var ny = dx / len;
     var p0x = sx;
@@ -2718,7 +2737,7 @@ sudo ./deploy-prod/server/install-cell.sh \
     var p2y = sy + dy * 0.68 + ny * bow * 0.62;
     var p3x = tx;
     var p3y = ty;
-    var steps = 30;
+    var steps = 32;
     var maxT = clamp01(progress);
     var pts = [];
     var lastT = 0;
@@ -2727,33 +2746,17 @@ sudo ./deploy-prod/server/install-cell.sh \
       if (ts > maxT) break;
       var mt = 1 - ts;
       pts.push({
-        x:
-          mt * mt * mt * p0x +
-          3 * mt * mt * ts * p1x +
-          3 * mt * ts * ts * p2x +
-          ts * ts * ts * p3x,
-        y:
-          mt * mt * mt * p0y +
-          3 * mt * mt * ts * p1y +
-          3 * mt * ts * ts * p2y +
-          ts * ts * ts * p3y,
+        x: mt * mt * mt * p0x + 3 * mt * mt * ts * p1x + 3 * mt * ts * ts * p2x + ts * ts * ts * p3x,
+        y: mt * mt * mt * p0y + 3 * mt * mt * ts * p1y + 3 * mt * ts * ts * p2y + ts * ts * ts * p3y,
       });
       lastT = ts;
     }
     if (lastT < maxT) {
-      var ts2 = maxT;
-      var mt2 = 1 - ts2;
+      var tt = maxT;
+      var m = 1 - tt;
       pts.push({
-        x:
-          mt2 * mt2 * mt2 * p0x +
-          3 * mt2 * mt2 * ts2 * p1x +
-          3 * mt2 * ts2 * ts2 * p2x +
-          ts2 * ts2 * ts2 * p3x,
-        y:
-          mt2 * mt2 * mt2 * p0y +
-          3 * mt2 * mt2 * ts2 * p1y +
-          3 * mt2 * ts2 * ts2 * p2y +
-          ts2 * ts2 * ts2 * p3y,
+        x: m * m * m * p0x + 3 * m * m * tt * p1x + 3 * m * tt * tt * p2x + tt * tt * tt * p3x,
+        y: m * m * m * p0y + 3 * m * m * tt * p1y + 3 * m * tt * tt * p2y + tt * tt * tt * p3y,
       });
     }
     if (pts.length < 2) return;
@@ -2765,7 +2768,7 @@ sudo ./deploy-prod/server/install-cell.sh \
     grad.addColorStop(0.45, "rgba(91,150,255," + 0.09 * alpha + ")");
     grad.addColorStop(1, "rgba(165,205,255," + 0.18 * alpha + ")");
     ctx.strokeStyle = grad;
-    ctx.lineWidth = beam.aux ? 10 : 18;
+    ctx.lineWidth = 18;
     ctx.lineCap = "round";
     ctx.stroke();
     var grad2 = ctx.createLinearGradient(sx, sy, tx, ty);
@@ -2773,7 +2776,7 @@ sudo ./deploy-prod/server/install-cell.sh \
     grad2.addColorStop(0.45, "rgba(110,165,255," + 0.14 * alpha + ")");
     grad2.addColorStop(1, "rgba(185,220,255," + 0.28 * alpha + ")");
     ctx.strokeStyle = grad2;
-    ctx.lineWidth = beam.aux ? 4 : 7;
+    ctx.lineWidth = 7;
     ctx.stroke();
     var grad3 = ctx.createLinearGradient(sx, sy, tx, ty);
     grad3.addColorStop(0, "rgba(120,170,255," + 0.08 * alpha + ")");
@@ -2783,30 +2786,49 @@ sudo ./deploy-prod/server/install-cell.sh \
     ctx.lineWidth = 1.15;
     ctx.stroke();
 
-    var pulsePos = fract(t * 0.22 + beam.seed);
-    var pulse2 = fract(pulsePos + 0.17);
-    var draws = [pulsePos, pulse2];
-    for (var k = 0; k < draws.length; k += 1) {
-      var upt = draws[k];
-      if (upt > maxT) continue;
-      var m = 1 - upt;
-      var px =
-        m * m * m * p0x +
-        3 * m * m * upt * p1x +
-        3 * m * upt * upt * p2x +
-        upt * upt * upt * p3x;
-      var py =
-        m * m * m * p0y +
-        3 * m * m * upt * p1y +
-        3 * m * upt * upt * p2y +
-        upt * upt * upt * p3y;
+    var pulse = fract(t * 0.24 + spec.seed);
+    var pulseT = pulse <= maxT ? pulse : null;
+    if (pulseT != null) {
+      var mtp = 1 - pulseT;
+      var px = mtp * mtp * mtp * p0x + 3 * mtp * mtp * pulseT * p1x + 3 * mtp * pulseT * pulseT * p2x + pulseT * pulseT * pulseT * p3x;
+      var py = mtp * mtp * mtp * p0y + 3 * mtp * mtp * pulseT * p1y + 3 * mtp * pulseT * pulseT * p2y + pulseT * pulseT * pulseT * p3y;
       var pg = ctx.createRadialGradient(px, py, 0, px, py, 10);
       pg.addColorStop(0, "rgba(225,240,255," + 0.75 * alpha + ")");
       pg.addColorStop(0.3, "rgba(120,175,255," + 0.3 * alpha + ")");
       pg.addColorStop(1, "rgba(40,95,220,0)");
       ctx.fillStyle = pg;
       ctx.beginPath();
-      ctx.arc(px, py, 10, 0, Math.PI * 2);
+      ctx.arc(px, py, 10, 0, TAU);
+      ctx.fill();
+    }
+  }
+
+  function drawLayerClipped(layerCanvas, center, size, spec, sweep, alpha) {
+    if (alpha <= 0.003 || sweep <= 0.001) return;
+    ctx.save();
+    var full = sweep >= spec.span - 0.012;
+    if (!full) {
+      ctx.beginPath();
+      ctx.moveTo(center.x, center.y);
+      ctx.arc(center.x, center.y, size * 0.78, spec.start, spec.start + sweep, false);
+      ctx.closePath();
+      ctx.clip();
+    }
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(layerCanvas, center.x - size / 2, center.y - size / 2, size, size);
+    ctx.restore();
+    if (!full) {
+      var a = spec.start + sweep;
+      var hx = center.x + Math.cos(a) * size * spec.headRadius;
+      var hy = center.y + Math.sin(a) * size * spec.headRadius;
+      var hr = size * 0.13;
+      var hg = ctx.createRadialGradient(hx, hy, 0, hx, hy, hr);
+      hg.addColorStop(0, "rgba(225,240,255," + 0.72 * alpha + ")");
+      hg.addColorStop(0.3, "rgba(120,175,255," + 0.3 * alpha + ")");
+      hg.addColorStop(1, "rgba(40,95,220,0)");
+      ctx.fillStyle = hg;
+      ctx.beginPath();
+      ctx.arc(hx, hy, hr, 0, TAU);
       ctx.fill();
     }
   }
@@ -2820,16 +2842,20 @@ sudo ./deploy-prod/server/install-cell.sh \
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    logoSize = Math.max(
-      146,
-      Math.min(isMobile ? W * 0.62 : W * 0.255, H * 0.42, 360)
-    );
-    seedParticles();
-    if (!pointer.active) {
-      pointer.x = pointer.tx = W * 0.5;
-      pointer.y = pointer.ty = H * 0.5;
+    logoSize = Math.max(140, Math.min(isMobile ? W * 0.58 : W * 0.255, H * 0.42, 360));
+    seedAmbient();
+    if (!focusInit) {
+      var a = getAnchor();
+      focus.x = focus.tx = a.x;
+      focus.y = focus.ty = a.y;
+      focusInit = true;
     }
-    if (reduce) drawStatic();
+    if (pointer.active) setFocusTarget(pointer.x, pointer.y);
+    else resetFocusTarget();
+    if (reduce) {
+      staticDirty = true;
+      drawStatic();
+    }
   }
 
   function draw(dt) {
@@ -2837,143 +2863,168 @@ sudo ./deploy-prod/server/install-cell.sh \
     var activeReduced = reduce;
     if (!activeReduced) {
       time += dt;
-      updateCycle(dt);
-      pointer.x += (pointer.tx - pointer.x) * Math.min(1, dt * 10);
-      pointer.y += (pointer.ty - pointer.y) * Math.min(1, dt * 10);
-      if (pointer.active) pointer.strength = Math.min(1, pointer.strength + dt * 3);
-      else pointer.strength = Math.max(0, pointer.strength - dt / 1.2);
-    } else {
-      pointer.strength = 0;
-    }
-
-    var center = getCenter();
-    var phase = activeReduced ? "hold" : cycle.phase;
-    var elapsed = cycle.elapsed;
-    var gatherP = 1;
-    var releaseP = 0;
-    if (!activeReduced) {
-      if (phase === "gather") gatherP = clamp01(elapsed / GATHER_SECONDS);
-      else if (phase === "hold") gatherP = 1;
-      else if (phase === "release" || phase === "click") {
-        releaseP = clamp01(
-          elapsed /
-            (phase === "click" ? CLICK_RELEASE_SECONDS : RELEASE_SECONDS)
-        );
-      } else if (phase === "gap") {
-        gatherP = 0;
-        releaseP = 1;
+      phaseTime += dt;
+      if (phase === "gather" && phaseTime >= GATHER_SECONDS) {
+        phase = "hold";
+        phaseTime = 0;
+      } else if (phase === "burst" && phaseTime >= BURST_SECONDS) {
+        startGather();
       }
+      var ease = 1 - Math.exp(-dt * 9);
+      focus.x += (focus.tx - focus.x) * ease;
+      focus.y += (focus.ty - focus.y) * ease;
+    } else {
+      if (!staticDirty) return;
+      staticDirty = false;
+      var a0 = getAnchor();
+      focus.x = focus.tx = a0.x;
+      focus.y = focus.ty = a0.y;
     }
+    var center = { x: focus.x, y: focus.y };
+    var isBurst = !activeReduced && phase === "burst";
+    var burstP = isBurst ? clamp01(phaseTime / BURST_SECONDS) : 0;
+    var logoOpacity = activeReduced ? 1 : isBurst ? 1 - smoothstep(0, 0.16, phaseTime) : 1;
+    var breath = activeReduced ? 1 : phase === "hold" ? 1 + 0.07 * Math.sin(time * 1.7) : 1;
 
     ctx.globalCompositeOperation = "lighter";
 
+    // Aura
     var auraAlpha = activeReduced
       ? 0.75
       : phase === "hold"
       ? 1
       : phase === "gather"
-      ? smoothstep(0.1, 0.9, gatherP)
-      : 1 - releaseP;
-    if (auraAlpha > 0.01) drawAura(center, auraAlpha);
-
-    for (var i = 0; i < beams.length; i += 1) {
-      var beam = beams[i];
-      var progress = 0;
-      var alpha = 0;
-      if (activeReduced) {
-        progress = 1;
-        alpha = beam.aux ? 0.1 : 0.24;
-      } else if (phase === "gather") {
-        var p = clamp01((gatherP - beam.delay) / Math.max(0.1, 1 - beam.delay));
-        progress = p * p * (3 - 2 * p);
-        alpha = beam.alpha;
-      } else if (phase === "hold") {
-        progress = 1;
-        alpha =
-          beam.alpha * (0.46 + 0.06 * Math.sin(time * 1.6 + beam.seed * 0.2));
-      } else if (phase === "release" || phase === "click") {
-        progress = 1 - smoothstep(0, 0.9, releaseP);
-        alpha = beam.alpha * (1 - smoothstep(0.1, 1, releaseP));
-      }
-      drawBeam(beam, center, progress, alpha, time);
+      ? smoothstep(0.1, 2.0, phaseTime)
+      : 1 - burstP;
+    if (auraAlpha > 0.01) {
+      var rad = logoSize * 1.25;
+      var ag = ctx.createRadialGradient(center.x, center.y, 0, center.x, center.y, rad);
+      ag.addColorStop(0, "rgba(59,123,255," + 0.14 * auraAlpha + ")");
+      ag.addColorStop(0.45, "rgba(40,95,220," + 0.05 * auraAlpha + ")");
+      ag.addColorStop(1, "rgba(20,50,140,0)");
+      ctx.fillStyle = ag;
+      ctx.beginPath();
+      ctx.arc(center.x, center.y, rad, 0, TAU);
+      ctx.fill();
     }
 
-    for (var l = 0; l < layers.paths.length; l += 1) {
-      var layerCanvas = layers.paths[l];
-      var isDot = l === 3;
-      var la = 0;
-      if (activeReduced) la = 1;
+    // Approach beams
+    if (!activeReduced && phase === "gather") {
+      for (var i = 0; i < LAYER_SPECS.length; i += 1) {
+        var spec = LAYER_SPECS[i];
+        var ap = clamp01(phaseTime / spec.approach);
+        var progress = smoothstep(0, 1, ap);
+        var fadeOut = smoothstep(spec.sweepStart + 0.28, spec.sweepStart + 0.95, phaseTime);
+        var alpha = smoothstep(0, 0.12, ap) * (1 - fadeOut) * 0.9;
+        drawBeam(spec, center, progress, alpha, time);
+      }
+    }
+
+    // Logo path strokes via angular sweep
+    for (var l = 0; l < LAYER_SPECS.length; l += 1) {
+      var s = LAYER_SPECS[l];
+      var sweep = 0;
+      if (activeReduced) sweep = s.span;
       else if (phase === "gather") {
-        la = smoothstep(logoStart[l], logoStart[l] + 0.2, gatherP);
-        la *= smoothstep(0, 0.22, gatherP);
-      } else if (phase === "hold") {
-        la = 0.9 + 0.1 * Math.sin(time * 1.9 + (isDot ? 1 : 0));
-      } else if (phase === "release" || phase === "click") {
-        la = 1 - smoothstep(0, 0.95, releaseP);
+        var t = clamp01((phaseTime - s.sweepStart) / s.sweepDur);
+        sweep = smoothstep(0, 1, t) * s.span;
+      } else sweep = s.span;
+      var size = logoSize * (activeReduced ? 1 : phase === "hold" ? 1 + 0.008 * Math.sin(time * 1.7) : 1);
+      drawLayerClipped(layers.paths[l], center, size, s, sweep, logoOpacity * breath);
+    }
+
+    // Green dot layer
+    var dotOpacity = 0;
+    if (activeReduced) dotOpacity = 1;
+    else if (phase === "gather") dotOpacity = smoothstep(2.05, 2.55, phaseTime);
+    else if (phase === "hold") dotOpacity = 1;
+    else if (phase === "burst") dotOpacity = 1 - smoothstep(0, 0.12, phaseTime);
+    if (dotOpacity > 0.003) {
+      var dotScale = logoSize * (1 + (phase === "hold" && !activeReduced ? 0.09 * Math.sin(time * 2.8) : 0));
+      ctx.globalAlpha = clamp01(dotOpacity * (activeReduced ? 0.95 : 0.9 + 0.1 * Math.sin(time * 2.8)));
+      ctx.drawImage(layers.dot, center.x - dotScale / 2, center.y - dotScale / 2, dotScale, dotScale);
+      ctx.globalAlpha = 1;
+    }
+
+    // Green converging particles
+    if (!activeReduced && (phase === "gather" || phase === "burst")) {
+      for (var g = 0; g < greenParticles.length; g += 1) {
+        var gp = greenParticles[g];
+        var local;
+        if (phase === "gather") {
+          var span = 1.85;
+          local = clamp01((phaseTime - 0.35 - gp.delay) / span);
+        } else {
+          local = clamp01(burstP + (g / greenParticles.length) * 0.25);
+        }
+        var e = 1 - Math.pow(1 - local, 2.2);
+        var ang = gp.angle + e * gp.turns * TAU;
+        var radius = logoSize * gp.radius * (1 - e);
+        var px = center.x + Math.cos(ang) * radius;
+        var py = center.y + Math.sin(ang) * radius;
+        var ga =
+          phase === "gather"
+            ? smoothstep(0, 0.16, local) * (1 - smoothstep(0.82, 1, local)) * 0.9
+            : (1 - e) * 0.6;
+        if (ga > 0.008) {
+          var gs = gp.size * (0.7 + 0.3 * (1 - e));
+          ctx.globalAlpha = Math.min(1, ga);
+          ctx.drawImage(greenSprite, px - gs / 2, py - gs / 2, gs, gs);
+        }
       }
-      if (isDot && (phase === "hold" || activeReduced)) {
-        la *= 0.86 + 0.14 * (activeReduced ? 0.8 : Math.sin(time * 3.2) * 0.5 + 0.5);
-      }
-      if (la <= 0.004) continue;
-      var scale =
-        activeReduced
-          ? 1
-          : phase === "hold"
-          ? 1 + 0.012 * Math.sin(time * 1.9)
-          : phase === "gather"
-          ? 0.96 + 0.04 * smoothstep(0.15, 0.95, gatherP)
-          : 1 + 0.04 * releaseP;
-      if (isDot && !activeReduced && phase === "hold") {
-        scale *= 1 + 0.12 * Math.sin(time * 3.2);
-      }
-      var size = logoSize * scale;
-      ctx.globalAlpha = clamp01(la);
-      ctx.drawImage(
-        layerCanvas,
-        center.x - size / 2,
-        center.y - size / 2,
-        size,
-        size
-      );
+      ctx.globalAlpha = 1;
+    }
+
+    // Burst particles
+    for (var b = 0; b < burstParticles.length; b += 1) {
+      var bp = burstParticles[b];
+      if (bp.life <= 0) continue;
+      bp.life -= dt;
+      var f = Math.max(0, bp.life / bp.maxLife);
+      if (f <= 0) continue;
+      bp.x += bp.vx * dt;
+      bp.y += bp.vy * dt;
+      bp.vx *= 0.985;
+      bp.vy *= 0.985;
+      var bs = bp.size * (0.7 + 0.5 * f);
+      ctx.globalAlpha = Math.min(1, Math.pow(f, 1.35));
+      ctx.drawImage(bp.green ? greenSprite : sprite, bp.x - bs / 2, bp.y - bs / 2, bs, bs);
     }
     ctx.globalAlpha = 1;
 
-    for (var j = 0; j < particles.length; j += 1) {
-      var pt = particles[j];
+    // Ambient particles
+    for (var a = 0; a < ambient.length; a += 1) {
+      var p = ambient[a];
       if (!activeReduced) {
-        pt.x += pt.vx * dt;
-        pt.y += pt.vy * dt;
-        if (pt.x < -0.02) pt.x = 1.02;
-        else if (pt.x > 1.02) pt.x = -0.02;
-        if (pt.y < -0.02) pt.y = 1.02;
-        else if (pt.y > 1.02) pt.y = -0.02;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        if (p.x < -0.02) p.x = 1.02;
+        else if (p.x > 1.02) p.x = -0.02;
+        if (p.y < -0.02) p.y = 1.02;
+        else if (p.y > 1.02) p.y = -0.02;
       }
-      var tw = activeReduced
-        ? 0.7
-        : 0.55 + 0.45 * Math.sin(time * pt.speed + pt.phase);
-      var pa = pt.alpha * tw * (activeReduced ? 0.65 : 1);
+      var tw = activeReduced ? 0.7 : 0.55 + 0.45 * Math.sin(time * p.speed + p.phase);
+      var pa = p.alpha * tw * (activeReduced ? 0.65 : 1);
       if (pa <= 0.012) continue;
       ctx.globalAlpha = Math.min(1, pa);
-      ctx.drawImage(
-        sprite,
-        pt.x * W - pt.size / 2,
-        pt.y * H - pt.size / 2,
-        pt.size,
-        pt.size
-      );
+      ctx.drawImage(sprite, p.x * W - p.size / 2, p.y * H - p.size / 2, p.size, p.size);
     }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = "source-over";
   }
 
   function drawStatic() {
-    ctx.clearRect(0, 0, W, H);
+    staticDirty = true;
     draw(0);
   }
 
   function step(now) {
     if (!running) return;
     raf = requestAnimationFrame(step);
+    if (!inView || document.hidden) {
+      last = now;
+      return;
+    }
     var dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
     last = now;
     draw(dt);
@@ -2990,69 +3041,64 @@ sudo ./deploy-prod/server/install-cell.sh \
     raf = 0;
   }
 
-  function setPointer(clientX, clientY) {
+  function onPointerMove(e) {
+    if (e.pointerType === "touch" && !pointer.touchDown) return;
     var r = canvas.getBoundingClientRect();
-    var x = clientX - r.left;
-    var y = clientY - r.top;
-    if (x < 0 || x > r.width || y < 0 || y > r.height) {
+    var x = e.clientX - r.left;
+    var y = e.clientY - r.top;
+    if (x >= 0 && x <= r.width && y >= 0 && y <= r.height) {
+      pointer.x = x;
+      pointer.y = y;
+      pointer.active = true;
+      pointer.inside = true;
+      setFocusTarget(x, y);
+    } else {
       pointer.active = false;
-      return false;
+      if (pointer.inside) {
+        pointer.inside = false;
+        if (phase !== "burst") resetFocusTarget();
+      }
     }
-    pointer.tx = x;
-    pointer.ty = y;
-    pointer.active = true;
-    return true;
   }
-  window.addEventListener(
-    "pointermove",
-    function (e) {
-      if (e.pointerType === "touch" && !pointer.touchDown) return;
-      setPointer(e.clientX, e.clientY);
-    },
-    { passive: true }
-  );
-  window.addEventListener(
-    "pointerdown",
-    function (e) {
-      if (e.pointerType === "mouse" && e.button !== 0) return;
-      if (
-        e.target &&
-        e.target.closest &&
-        e.target.closest("a, button, input, textarea, select, [role='button']")
-      )
-        return;
-      if (!setPointer(e.clientX, e.clientY)) return;
-      if (e.pointerType === "touch") pointer.touchDown = true;
-      triggerReform();
-    },
-    { passive: true }
-  );
-  window.addEventListener(
-    "pointerup",
-    function (e) {
-      if (e.pointerType === "touch") {
-        pointer.touchDown = false;
-        pointer.active = false;
-      }
-    },
-    { passive: true }
-  );
-  window.addEventListener(
-    "pointercancel",
-    function (e) {
-      if (e.pointerType === "touch") {
-        pointer.touchDown = false;
-        pointer.active = false;
-      }
-    },
-    { passive: true }
-  );
-  window.addEventListener("blur", function () {
+  function onPointerDown(e) {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (
+      e.target &&
+      e.target.closest &&
+      e.target.closest("a, button, input, textarea, select, [role='button']")
+    )
+      return;
+    var r = canvas.getBoundingClientRect();
+    var x = e.clientX - r.left;
+    var y = e.clientY - r.top;
+    if (x < 0 || x > r.width || y < 0 || y > r.height) return;
+    if (e.pointerType === "touch") pointer.touchDown = true;
+    pointer.x = x;
+    pointer.y = y;
+    pointer.active = true;
+    pointer.inside = true;
+    setFocusTarget(x, y);
+    triggerBurst(e.clientX, e.clientY);
+  }
+  function onPointerUp(e) {
+    if (e.pointerType === "touch") {
+      pointer.touchDown = false;
+      pointer.active = false;
+      pointer.inside = false;
+      resetFocusTarget();
+    }
+  }
+  function onLeave() {
     pointer.active = false;
-  });
-  document.documentElement.addEventListener("mouseleave", function () {
-    pointer.active = false;
-  });
+    pointer.inside = false;
+    if (phase !== "burst") resetFocusTarget();
+  }
+  window.addEventListener("pointermove", onPointerMove, { passive: true });
+  window.addEventListener("pointerdown", onPointerDown, { passive: true });
+  window.addEventListener("pointerup", onPointerUp, { passive: true });
+  window.addEventListener("pointercancel", onPointerUp, { passive: true });
+  window.addEventListener("blur", onLeave);
+  document.documentElement.addEventListener("mouseleave", onLeave);
 
   var rt = 0;
   window.addEventListener(
@@ -3068,11 +3114,16 @@ sudo ./deploy-prod/server/install-cell.sh \
     var mq = window.matchMedia("(prefers-reduced-motion: reduce)");
     var onMotion = function (e) {
       reduce = e.matches;
+      staticDirty = true;
       if (reduce) {
         stop();
+        resize();
         drawStatic();
       } else {
-        enterPhase("gather");
+        var a = getAnchor();
+        focus.x = focus.tx = a.x;
+        focus.y = focus.ty = a.y;
+        startGather();
         start();
       }
     };
@@ -3085,7 +3136,7 @@ sudo ./deploy-prod/server/install-cell.sh \
       function (entries) {
         entries.forEach(function (en) {
           inView = en.isIntersecting;
-          if (inView) start();
+          if (inView && !reduce) start();
           else stop();
         });
       },
@@ -3095,14 +3146,8 @@ sudo ./deploy-prod/server/install-cell.sh \
   }
   document.addEventListener("visibilitychange", function () {
     if (document.hidden) stop();
-    else start();
+    else if (!reduce) start();
   });
-  if (
-    host &&
-    !reduce
-  ) {
-    /* keep pointer updates active across the hero background */
-  }
 
   resize();
   if (reduce) drawStatic();
