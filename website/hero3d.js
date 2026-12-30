@@ -1665,15 +1665,12 @@ function bootHeroBackground() {
               const f = 1 - dist / mRadius;
               const ux = dxm / dist;
               const uy = dym / dist;
-              const pull = f * f * 1750 * magnet.strength;
-              const swirl = f * (520 + 300 * p.swirl) * magnet.strength;
-              const ax = -ux * pull - uy * swirl * p.swirlDir;
-              const ay = -uy * pull + ux * swirl * p.swirlDir;
-              p.vx += (ax / width) * dt;
-              p.vy += (ay / height) * dt;
-              const damp = Math.max(0, 1 - f * magnet.strength * dt * 2.0);
-              p.vx *= damp;
-              p.vy *= damp;
+              const drift = f * f * 88 * magnet.strength;
+              const tvx = (-ux * drift) / width;
+              const tvy = (-uy * drift) / height;
+              const easeM = Math.min(1, dt * 1.35 * f * magnet.strength);
+              p.vx += (tvx - p.vx) * easeM;
+              p.vy += (tvy - p.vy) * easeM;
               if (dist < absorbR) {
                 p.dead = true;
                 p.respawn = 0.35 + Math.random() * 0.55;
@@ -1712,26 +1709,26 @@ function bootHeroBackground() {
         const mdx = pointer.x - lastEmitX;
         const mdy = pointer.y - lastEmitY;
         const md = Math.hypot(mdx, mdy);
-        const stepLen = isMobile ? 10 : 13;
+        const stepLen = isMobile ? 12 : 16;
         if (md > stepLen) {
           const moveAng = Math.atan2(mdy, mdx);
-          const nEmit = Math.min(4, 1 + Math.floor(md / (stepLen * 1.6)));
+          const nEmit = Math.min(2, 1 + Math.floor(md / (stepLen * 2.4)));
           for (let k = 0; k < nEmit; k += 1) {
             const tr = trailParticles[trailCursor];
             trailCursor = (trailCursor + 1) % trailCount;
             const ang = moveAng + Math.PI + (Math.random() - 0.5) * 2.6;
-            const rad = (isMobile ? 22 : 30) + Math.random() * mRadius * 0.55;
+            const rad = (isMobile ? 20 : 26) + Math.random() * mRadius * 0.48;
             tr.active = true;
             tr.x = Math.min(0.98, Math.max(0.02, (pointer.x + Math.cos(ang) * rad) / width));
             tr.y = Math.min(0.98, Math.max(0.02, (pointer.y + Math.sin(ang) * rad) / height));
-            const tang = 0.4 + Math.random() * 0.8;
-            tr.vx = (Math.cos(ang) * 40 - Math.sin(ang) * tang * 60) / width;
-            tr.vy = (Math.sin(ang) * 40 + Math.cos(ang) * tang * 60) / height;
-            tr.maxLife = 1.1 + Math.random() * 0.9;
+            const emitSpeed = 10 + Math.random() * 18;
+            tr.vx = (Math.cos(ang) * emitSpeed) / width;
+            tr.vy = (Math.sin(ang) * emitSpeed) / height;
+            tr.maxLife = 1.2 + Math.random() * 0.85;
             tr.life = tr.maxLife;
             tr.age = 0;
-            tr.size = isMobile ? 2.4 + Math.random() * 2.6 : 2.6 + Math.random() * 3.0;
-            tr.alpha = 0.62 + Math.random() * 0.3;
+            tr.size = isMobile ? 2.1 + Math.random() * 2.2 : 2.2 + Math.random() * 2.4;
+            tr.alpha = 0.45 + Math.random() * 0.28;
             tr.green = Math.random() < 0.08;
             tr.swirlDir = Math.random() < 0.5 ? 1 : -1;
           }
@@ -1762,19 +1759,16 @@ function bootHeroBackground() {
           const dym = tpy - magnet.y * height;
           const dist = Math.hypot(dxm, dym) || 1;
           const mstr = Math.max(magnet.strength, 0.25);
-          if (dist < mRadius * 1.45 && magnet.init) {
-            const f = Math.max(0, 1 - dist / (mRadius * 1.45));
+          if (dist < mRadius * 1.35 && magnet.init) {
+            const f = Math.max(0, 1 - dist / (mRadius * 1.35));
             const ux = dxm / dist;
             const uy = dym / dist;
-            const pull = (800 + f * f * 2400) * mstr;
-            const swirl = (380 + f * 850) * mstr;
-            const ax = -ux * pull - uy * swirl * tr.swirlDir;
-            const ay = -uy * pull + ux * swirl * tr.swirlDir;
-            tr.vx += (ax / width) * dt;
-            tr.vy += (ay / height) * dt;
-            const damp = Math.max(0, 1 - dt * 1.1);
-            tr.vx *= damp;
-            tr.vy *= damp;
+            const drift = (14 + f * f * 105) * mstr;
+            const tvx = (-ux * drift) / width;
+            const tvy = (-uy * drift) / height;
+            const easeT = Math.min(1, dt * 1.6);
+            tr.vx += (tvx - tr.vx) * easeT;
+            tr.vy += (tvy - tr.vy) * easeT;
           }
           tr.x += tr.vx * dt;
           tr.y += tr.vy * dt;

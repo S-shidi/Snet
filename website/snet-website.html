@@ -3772,15 +3772,12 @@ sudo ./deploy-prod/server/install-cell.sh \
               var f = 1 - dist / mRadius;
               var ux = dxm / dist;
               var uy = dym / dist;
-              var pull = f * f * 1750 * magnet.strength;
-              var swirl = f * (520 + 300 * p.swirl) * magnet.strength;
-              var ax = -ux * pull - uy * swirl * p.swirlDir;
-              var ay = -uy * pull + ux * swirl * p.swirlDir;
-              p.vx += (ax / W) * dt;
-              p.vy += (ay / H) * dt;
-              var damp = Math.max(0, 1 - f * magnet.strength * dt * 2.0);
-              p.vx *= damp;
-              p.vy *= damp;
+              var drift = f * f * 88 * magnet.strength;
+              var tvx = (-ux * drift) / W;
+              var tvy = (-uy * drift) / H;
+              var easeM = Math.min(1, dt * 1.35 * f * magnet.strength);
+              p.vx += (tvx - p.vx) * easeM;
+              p.vy += (tvy - p.vy) * easeM;
               if (dist < absorbR) {
                 p.dead = true;
                 p.respawn = 0.35 + Math.random() * 0.55;
@@ -3849,26 +3846,26 @@ sudo ./deploy-prod/server/install-cell.sh \
       var mdx = pointer.x - lastEmitX;
       var mdy = pointer.y - lastEmitY;
       var md = Math.hypot(mdx, mdy);
-      var stepLen = isMobile ? 10 : 13;
+      var stepLen = isMobile ? 12 : 16;
       if (md > stepLen) {
         var moveAng = Math.atan2(mdy, mdx);
-        var nEmit = Math.min(4, 1 + Math.floor(md / (stepLen * 1.6)));
+        var nEmit = Math.min(2, 1 + Math.floor(md / (stepLen * 2.4)));
         for (var k = 0; k < nEmit; k += 1) {
           var tr = trailParticles[trailCursor];
           trailCursor = (trailCursor + 1) % trailParticles.length;
           var ang = moveAng + Math.PI + (Math.random() - 0.5) * 2.6;
-          var rad = (isMobile ? 22 : 30) + Math.random() * mRadius * 0.55;
+          var rad = (isMobile ? 20 : 26) + Math.random() * mRadius * 0.48;
           tr.active = true;
           tr.x = Math.min(0.98, Math.max(0.02, (pointer.x + Math.cos(ang) * rad) / W));
           tr.y = Math.min(0.98, Math.max(0.02, (pointer.y + Math.sin(ang) * rad) / H));
-          var tang = 0.4 + Math.random() * 0.8;
-          tr.vx = (Math.cos(ang) * 40 - Math.sin(ang) * tang * 60) / W;
-          tr.vy = (Math.sin(ang) * 40 + Math.cos(ang) * tang * 60) / H;
-          tr.maxLife = 1.1 + Math.random() * 0.9;
+          var emitSpeed = 10 + Math.random() * 18;
+          tr.vx = (Math.cos(ang) * emitSpeed) / W;
+          tr.vy = (Math.sin(ang) * emitSpeed) / H;
+          tr.maxLife = 1.2 + Math.random() * 0.85;
           tr.life = tr.maxLife;
           tr.age = 0;
-          tr.size = isMobile ? 4.8 + Math.random() * 4.0 : 5.2 + Math.random() * 4.4;
-          tr.alpha = 0.62 + Math.random() * 0.3;
+          tr.size = isMobile ? 4.0 + Math.random() * 3.4 : 4.2 + Math.random() * 3.6;
+          tr.alpha = 0.45 + Math.random() * 0.28;
           tr.color = Math.random() < 0.08 ? 2 : 1;
           tr.swirlDir = Math.random() < 0.5 ? 1 : -1;
         }
@@ -3890,19 +3887,16 @@ sudo ./deploy-prod/server/install-cell.sh \
         var tdy = tpy - magnet.y * H;
         var tdist = Math.hypot(tdx, tdy) || 1;
         var mstr = Math.max(magnet.strength, 0.25);
-        if (tdist < mRadius * 1.45 && magnet.init) {
-          var tf = Math.max(0, 1 - tdist / (mRadius * 1.45));
+        if (tdist < mRadius * 1.35 && magnet.init) {
+          var tf = Math.max(0, 1 - tdist / (mRadius * 1.35));
           var tux = tdx / tdist;
           var tuy = tdy / tdist;
-          var tpull = (800 + tf * tf * 2400) * mstr;
-          var tswirl = (380 + tf * 850) * mstr;
-          var tax = -tux * tpull - tuy * tswirl * tp.swirlDir;
-          var tay = -tuy * tpull + tux * tswirl * tp.swirlDir;
-          tp.vx += (tax / W) * dt;
-          tp.vy += (tay / H) * dt;
-          var tdamp = Math.max(0, 1 - dt * 1.1);
-          tp.vx *= tdamp;
-          tp.vy *= tdamp;
+          var tdrift = (14 + tf * tf * 105) * mstr;
+          var ttvx = (-tux * tdrift) / W;
+          var ttvy = (-tuy * tdrift) / H;
+          var te = Math.min(1, dt * 1.6);
+          tp.vx += (ttvx - tp.vx) * te;
+          tp.vy += (ttvy - tp.vy) * te;
         }
         tp.x += tp.vx * dt;
         tp.y += tp.vy * dt;
