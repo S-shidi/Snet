@@ -27,6 +27,10 @@ Snet 官网：介绍 Snet 是什么、核心能力与场景，并提供全平台
 | `assets/` | Logo、favicon、控制台截图、二维码、3D 静态预览等 |
 | `build-standalone.py` | 生成单文件 `snet-website.html` |
 
+## 应用场景导航
+
+顶部主导航的「应用场景」为下拉菜单，当前包含「场景总览」（首页 `#scenarios`）与独立页面「AI 团队协作」（`solutions/ai-team.html`，英文 `en/solutions/ai-team.html`）。后续新增应用场景时，在 `website/solutions/` 与 `website/en/solutions/` 下创建独立介绍页，并同步更新全站页面顶部导航下拉、`sitemap.xml`、`llms*.txt` 与 `hreflang`。
+
 ## 首页结构（三段式）
 
 1. **首屏 Hero**：一句话说清 Snet 是什么（基于 WireGuard 的私有组网，把设备与内网服务连成随时在线的私有局域网）+ 主/次 CTA + 平台条 + 3D 客户端爆炸视图 + 能力概览条。
