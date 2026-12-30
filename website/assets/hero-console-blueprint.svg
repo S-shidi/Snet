@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 500" width="600" height="500" role="img" aria-label="Snet private mesh console blueprint illustration">
+  <defs>
+    <linearGradient id="panelFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0e1626" stop-opacity=".9"/>
+      <stop offset="1" stop-color="#0a0f1a" stop-opacity=".72"/>
+    </linearGradient>
+    <radialGradient id="nodeGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#5b96ff" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#5b96ff" stop-opacity="0"/>
+    </radialGradient>
+    <style>
+      .t { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; fill: #8794ad; }
+      .t-bright { fill: #dce6f7; }
+      .t-accent { fill: #5b96ff; }
+      .t-dim { fill: #5d6a82; }
+      .line { fill: none; stroke: #1f2c44; stroke-width: 1.1; }
+      .line-strong { fill: none; stroke: #30425f; stroke-width: 1.1; }
+      .accent { fill: none; stroke: #5b96ff; stroke-width: 1.2; }
+      .panel { fill: url(#panelFill); stroke: #1f2c44; stroke-width: 1.1; }
+      .flow { fill: none; stroke: #5b96ff; stroke-width: 1.2; stroke-dasharray: 4 5; animation: bpFlow 3.6s linear infinite; }
+      .dot { fill: #5b96ff; }
+      .dot-green { fill: #3db86e; }
+      .pulse { transform-box: fill-box; transform-origin: center; animation: bpPulse 2.8s ease-in-out infinite; }
+      .blink { animation: bpBlink 2.4s ease-in-out infinite; }
+      .delay-1 { animation-delay: .7s; }
+      .delay-2 { animation-delay: 1.4s; }
+      @keyframes bpFlow { to { stroke-dashoffset: -36; } }
+      @keyframes bpPulse { 0%, 100% { opacity: .35; transform: scale(.88); } 50% { opacity: .95; transform: scale(1.1); } }
+      @keyframes bpBlink { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) { .flow, .pulse, .blink { animation: none !important; } }
+    </style>
+  </defs>
+
+  <!-- blueprint corner marks -->
+  <path d="M8 30V8h22M570 8h22v22M592 470v22h-22M30 492H8v-22" class="accent" opacity=".5"/>
+  <text x="12" y="500" class="t t-dim" font-size="7">SNET / PRIVATE MESH / BLUEPRINT</text>
+  <text x="588" y="500" text-anchor="end" class="t t-dim" font-size="7">REV 1.6.5</text>
+
+  <!-- header -->
+  <rect x="16" y="12" width="568" height="36" rx="6" class="panel"/>
+  <circle cx="31" cy="30" r="3" class="dot blink"/>
+  <text x="42" y="34" class="t t-bright" font-size="10" font-weight="700" letter-spacing=".8">SNET CONSOLE · PRIVATE MESH</text>
+  <rect x="426" y="21" width="78" height="18" rx="9" class="accent" opacity=".75"/>
+  <text x="465" y="34" text-anchor="middle" class="t t-accent" font-size="8" letter-spacing=".5">P2P DIRECT</text>
+  <rect x="512" y="21" width="58" height="18" rx="9" class="line-strong"/>
+  <text x="541" y="34" text-anchor="middle" class="t t-dim" font-size="8">v1.6.5</text>
+
+  <!-- left: topology panel -->
+  <rect x="16" y="60" width="328" height="352" rx="8" class="panel"/>
+  <text x="30" y="82" class="t t-dim" font-size="8" letter-spacing="1">NETWORK TOPOLOGY</text>
+  <text x="330" y="82" text-anchor="end" class="t t-accent" font-size="8">100.64.0.0/10</text>
+
+  <!-- connector paths -->
+  <path d="M142 131C156 131 160 190 174 208" class="flow"/>
+  <path d="M242 146C230 166 214 190 204 206" class="flow delay-1"/>
+  <path d="M118 310C136 292 148 276 160 266" class="flow delay-2"/>
+  <path d="M240 304C226 286 210 272 196 262" class="flow delay-1"/>
+  <path d="M34 236H72" class="line" opacity=".65"/>
+  <path d="M288 236H326" class="line" opacity=".65"/>
+  <circle cx="35" cy="236" r="2.5" class="dot"/>
+  <circle cx="325" cy="236" r="2.5" class="dot"/>
+
+  <!-- center mesh -->
+  <circle cx="180" cy="236" r="52" fill="url(#nodeGlow)"/>
+  <circle cx="180" cy="236" r="48" class="accent" stroke-dasharray="3 5" opacity=".58"/>
+  <circle cx="180" cy="236" r="34" fill="#10203a" class="accent pulse"/>
+  <circle cx="180" cy="236" r="24" class="accent" opacity=".42"/>
+  <path d="M171 236a9 9 0 0 1 18 0M180 218v36M164 228c8 5 24 5 32 0M164 244c8-5 24-5 32 0" class="accent" opacity=".9"/>
+  <circle cx="180" cy="236" r="4" class="dot-green pulse"/>
+  <text x="180" y="302" text-anchor="middle" class="t t-bright" font-size="9" letter-spacing=".5">SNET MESH</text>
+  <text x="180" y="315" text-anchor="middle" class="t t-dim" font-size="7.5">WIREGUARD · SUBNET ROUTES</text>
+
+  <!-- office node -->
+  <rect x="30" y="104" width="112" height="54" rx="6" class="panel"/>
+  <circle cx="128" cy="116" r="3" class="dot-green blink"/>
+  <text x="40" y="122" class="t t-accent" font-size="8" letter-spacing=".5">OFFICE LAN</text>
+  <text x="40" y="137" class="t t-bright" font-size="9">NAS · PRINTER</text>
+  <text x="40" y="150" class="t t-dim" font-size="7.5">192.168.1.0/24</text>
+
+  <!-- remote node -->
+  <rect x="212" y="96" width="112" height="52" rx="6" class="panel"/>
+  <circle cx="310" cy="108" r="3" class="dot blink"/>
+  <text x="222" y="114" class="t t-accent" font-size="8" letter-spacing=".5">REMOTE</text>
+  <text x="222" y="129" class="t t-bright" font-size="9">LAPTOP · MOBILE</text>
+  <text x="222" y="142" class="t t-dim" font-size="7.5">NAT HOLE-PUNCH</text>
+
+  <!-- local AI node -->
+  <rect x="30" y="310" width="112" height="54" rx="6" class="panel"/>
+  <circle cx="128" cy="322" r="3" class="dot-green blink delay-1"/>
+  <text x="40" y="328" class="t t-accent" font-size="8" letter-spacing=".5">LOCAL AI</text>
+  <text x="40" y="343" class="t t-bright" font-size="9">OLLAMA · GPU</text>
+  <text x="40" y="356" class="t t-dim" font-size="7.5">PRIVATE BY DEFAULT</text>
+
+  <!-- cloud node -->
+  <rect x="214" y="304" width="110" height="54" rx="6" class="panel"/>
+  <circle cx="310" cy="316" r="3" class="dot blink delay-2"/>
+  <text x="224" y="322" class="t t-accent" font-size="8" letter-spacing=".5">CLOUD / CELL</text>
+  <text x="224" y="337" class="t t-bright" font-size="9">GPU · TEST RIG</text>
+  <text x="224" y="350" class="t t-dim" font-size="7.5">RELAY V2 FALLBACK</text>
+
+  <path d="M30 374H330" class="line"/>
+  <text x="30" y="396" class="t t-accent" font-size="8" letter-spacing=".5">P2P DIRECT FIRST</text>
+  <text x="330" y="396" text-anchor="end" class="t t-dim" font-size="8">RELAY ON DEMAND</text>
+
+  <!-- right: public access -->
+  <rect x="360" y="60" width="224" height="112" rx="8" class="panel"/>
+  <text x="374" y="82" class="t t-dim" font-size="8" letter-spacing="1">PUBLIC ACCESS</text>
+  <circle cx="568" cy="78" r="3" class="dot-green blink"/>
+  <rect x="374" y="92" width="196" height="26" rx="4" class="line-strong"/>
+  <text x="384" y="109" class="t t-bright" font-size="9">nas.team.example</text>
+  <path d="M552 101v8m0 0h4m-4 0h-4m2-4a4 4 0 0 1 4-2" class="accent" opacity=".85"/>
+  <text x="374" y="134" class="t t-accent" font-size="8" letter-spacing=".4">HTTPS · AUTO CERT</text>
+  <text x="374" y="149" class="t t-dim" font-size="7.5">OIDC / PIN · TARGET ALLOWED</text>
+  <path d="M374 158H570" class="line" opacity=".7"/>
+  <text x="374" y="168" class="t t-dim" font-size="7">ON-DEMAND INGRESS · 80/443</text>
+
+  <!-- right: subnet routes -->
+  <rect x="360" y="180" width="224" height="94" rx="8" class="panel"/>
+  <text x="374" y="202" class="t t-dim" font-size="8" letter-spacing="1">SUBNET ROUTES</text>
+  <text x="374" y="224" class="t t-bright" font-size="9">192.168.1.0/24</text>
+  <rect x="532" y="213" width="36" height="15" rx="7.5" class="accent"/>
+  <circle cx="560" cy="220.5" r="5" class="dot"/>
+  <path d="M374 236H570" class="line" opacity=".7"/>
+  <text x="374" y="256" class="t t-bright" font-size="9">10.42.0.0/16</text>
+  <rect x="532" y="245" width="36" height="15" rx="7.5" class="line-strong"/>
+  <circle cx="540" cy="252.5" r="5" class="line-strong"/>
+
+  <!-- right: members -->
+  <rect x="360" y="282" width="224" height="130" rx="8" class="panel"/>
+  <text x="374" y="304" class="t t-dim" font-size="8" letter-spacing="1">MEMBERS</text>
+  <circle cx="566" cy="301" r="3" class="dot-green blink delay-1"/>
+  <circle cx="380" cy="324" r="3" class="dot-green blink"/>
+  <text x="392" y="327" class="t t-bright" font-size="9">office-nas</text>
+  <text x="570" y="327" text-anchor="end" class="t t-accent" font-size="7.5">OWNER</text>
+  <path d="M374 336H570" class="line" opacity=".65"/>
+  <circle cx="380" cy="350" r="3" class="dot-green blink delay-1"/>
+  <text x="392" y="353" class="t t-bright" font-size="9">alex-mac</text>
+  <text x="570" y="353" text-anchor="end" class="t t-dim" font-size="7.5">ADMIN</text>
+  <path d="M374 362H570" class="line" opacity=".65"/>
+  <circle cx="380" cy="376" r="3" class="dot blink delay-2"/>
+  <text x="392" y="379" class="t t-bright" font-size="9">gpu-01</text>
+  <text x="570" y="379" text-anchor="end" class="t t-dim" font-size="7.5">MEMBER</text>
+  <path d="M374 388H570" class="line" opacity=".65"/>
+  <circle cx="380" cy="400" r="3" class="dot blink"/>
+  <text x="392" y="403" class="t t-bright" font-size="9">ci-runner</text>
+  <text x="570" y="403" text-anchor="end" class="t t-dim" font-size="7.5">MEMBER</text>
+
+  <!-- bottom strip -->
+  <rect x="16" y="424" width="568" height="56" rx="8" class="panel"/>
+  <text x="32" y="447" class="t t-accent" font-size="8.5" letter-spacing=".6">WIREGUARD</text>
+  <text x="32" y="463" class="t t-dim" font-size="7.5">LAN · IPv6 · NAT HOLE-PUNCH</text>
+  <path d="M206 436V468" class="line"/>
+  <text x="220" y="447" class="t t-accent" font-size="8.5" letter-spacing=".6">RELAY V2</text>
+  <text x="220" y="463" class="t t-dim" font-size="7.5">ON-DEMAND FALLBACK</text>
+  <path d="M392 436V468" class="line"/>
+  <text x="406" y="447" class="t t-accent" font-size="8.5" letter-spacing=".6">SELF-HOSTED CELL</text>
+  <text x="406" y="463" class="t t-dim" font-size="7.5">AUDIT · BACKUP · EDGE</text>
+</svg>

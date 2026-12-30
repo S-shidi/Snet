@@ -29,12 +29,7 @@ html = html.replace(
     "<style>\n" + read("kit.css") + "\n</style>",
 )
 
-# WebGL modules -> static / Canvas2D for the single file
-html = html.replace('  <script type="module" src="console3d.js"></script>\n', '')
-html = html.replace(
-    '<canvas class="console3d" id="console3d" aria-hidden="true"></canvas>',
-    '<img class="console3d" src="' + data_uri("assets/console3d-preview.png") + '" alt="" />',
-)
+# WebGL hero module -> Canvas2D for the single file
 html = html.replace(
     '<script type="module" src="hero3d.js"></script>',
     "<script>\n" + read("hero.js") + "\n</script>",
@@ -48,6 +43,7 @@ html = re.sub(
 for rel in [
     "assets/favicon.svg",
     "assets/snet-logo.svg",
+    "assets/hero-console-blueprint.svg",
     "assets/web-console.png",
     "assets/qr-android-download.png",
 ]:

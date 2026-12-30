@@ -14,7 +14,7 @@ const LOGO_TY = -115.5;
 const LOGO_DOT = { x: 24.008, y: 23.926, r: 1.9286 };
 const TAU = Math.PI * 2;
 
-const GATHER_SECONDS = 3.05;
+const GATHER_SECONDS = 3.25;
 const BURST_SECONDS = 0.82;
 
 const BG_VERT = `
@@ -64,13 +64,13 @@ const LOGO_FRAG = `
     vec2 local = vec2(vUv.x - 0.5, 0.5 - vUv.y);
     float ang = atan(local.y, local.x);
     float delta = mod(ang - uStart + TAU, TAU);
-    float reveal = 1.0 - smoothstep(uSweep - 0.015, uSweep + 0.002, delta);
-    if (uSweep >= uSpan - 0.016) reveal = 1.0;
-    float head = exp(-pow((delta - uSweep) / 0.18, 2.0));
-    if (uSweep >= uSpan - 0.016) head = 0.0;
-    float intensity = reveal + head * 1.35;
+    float reveal = 0.0;
+    if (uSweep > 0.0005) {
+      reveal = 1.0 - smoothstep(uSweep - 0.012, uSweep + 0.004, delta);
+      if (uSweep >= uSpan - 0.016) reveal = 1.0;
+    }
     vec3 col = tex.rgb * tex.a;
-    gl_FragColor = vec4(col * intensity * uOpacity * uBreath, 1.0);
+    gl_FragColor = vec4(col * reveal * uOpacity * uBreath, 1.0);
   }
 `;
 const BEAM_VERT = `
@@ -140,37 +140,33 @@ const LAYER_SPECS = [
     // upper-right semicircle stroke
     start: -Math.PI / 2,
     span: 2.2,
-    target: { x: 0.1, y: -0.3 },
     source: [0.27, -0.08],
-    approach: 1.0,
-    sweepStart: 0.82,
-    sweepDur: 1.2,
+    approach: 0.95,
+    sweepDur: 1.35,
     seed: 0.17,
   },
   {
     // lower-left semicircle stroke
     start: Math.PI / 2,
     span: 2.16,
-    target: { x: -0.07, y: 0.31 },
     source: [0.76, 1.08],
     approach: 1.05,
-    sweepStart: 0.86,
-    sweepDur: 1.26,
+    sweepDur: 1.35,
     seed: 0.51,
   },
   {
     // full circular ring
     start: -Math.PI / 2,
     span: TAU,
-    target: { x: 0.0, y: -0.26 },
     source: [0.84, -0.06],
-    approach: 1.15,
-    sweepStart: 0.95,
-    sweepDur: 1.8,
+    approach: 1.1,
+    sweepDur: 1.7,
     seed: 0.83,
   },
 ];
-const BEAM_SEGMENTS = 32;
+const BEAM_APPROACH_SEGS = 24;
+const BEAM_ARC_SEGS = 32;
+const BEAM_MAX_POINTS = BEAM_APPROACH_SEGS + BEAM_ARC_SEGS + 1;
 
 function clamp01(v) {
   return Math.max(0, Math.min(1, v));
@@ -219,6 +215,58 @@ function sampleLogoPaths() {
   });
   document.body.removeChild(svg);
   return result;
+}
+
+function buildRadiusLookup(points, startAngle, span) {
+  const bins = 64;
+  const sum = new Float32Array(bins);
+  const count = new Float32Array(bins);
+  for (let i = 0; i < points.length; i += 1) {
+    const p = points[i];
+    let delta = Math.atan2(p.y, p.x) - startAngle;
+    delta = ((delta % TAU) + TAU) % TAU;
+    if (span < TAU - 0.05 && delta > span + 0.08) continue;
+    const idx = Math.max(0, Math.min(bins - 1, Math.floor((delta / span) * (bins - 1))));
+    sum[idx] += Math.hypot(p.x, p.y);
+    count[idx] += 1;
+  }
+  const values = new Float32Array(bins);
+  let last = -1;
+  for (let i = 0; i < bins; i += 1) {
+    if (count[i] > 0) {
+      values[i] = sum[i] / count[i];
+      last = i;
+    } else {
+      values[i] = last >= 0 ? values[last] : 0;
+    }
+  }
+  let next = -1;
+  for (let i = bins - 1; i >= 0; i -= 1) {
+    if (count[i] > 0) next = values[i];
+    else if (next >= 0) values[i] = values[i] > 0 ? (values[i] + next) * 0.5 : next;
+  }
+  return values;
+}
+function radiusAt(lookup, delta, span) {
+  const bins = lookup.length;
+  const pos = Math.max(0, Math.min(bins - 1, (delta / span) * (bins - 1)));
+  const i0 = Math.floor(pos);
+  const i1 = Math.min(bins - 1, i0 + 1);
+  const f = pos - i0;
+  return lookup[i0] * (1 - f) + lookup[i1] * f;
+}
+function createHeadGlowTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const g = c.getContext("2d");
+  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grd.addColorStop(0, "rgba(235,244,255,1)");
+  grd.addColorStop(0.2, "rgba(170,210,255,0.9)");
+  grd.addColorStop(0.5, "rgba(80,140,255,0.35)");
+  grd.addColorStop(1, "rgba(30,75,200,0)");
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 64, 64);
+  return c;
 }
 
 function createLogoLayers() {
@@ -337,6 +385,10 @@ function bootHeroBackground() {
   scene.add(bgMesh);
 
   const sample = sampleLogoPaths();
+  const layerLookups = LAYER_SPECS.map((spec, index) =>
+    buildRadiusLookup(sample[index], spec.start, spec.span)
+  );
+  const headGlowTexture = new THREE.CanvasTexture(createHeadGlowTexture());
   const layerCanvases = createLogoLayers();
   const layerTextures = layerCanvases.paths.map((c) => new THREE.CanvasTexture(c));
   const dotTexture = new THREE.CanvasTexture(layerCanvases.dot);
@@ -380,18 +432,16 @@ function bootHeroBackground() {
   dotMesh.frustumCulled = false;
   scene.add(dotMesh);
 
-  const beams = LAYER_SPECS.map((spec) => {
-    const positions = new Float32Array((BEAM_SEGMENTS + 1) * 2 * 3);
-    const across = new Float32Array((BEAM_SEGMENTS + 1) * 2);
-    const along = new Float32Array((BEAM_SEGMENTS + 1) * 2);
+  const beams = LAYER_SPECS.map((spec, layerIndex) => {
+    const pointCount = BEAM_MAX_POINTS;
+    const positions = new Float32Array(pointCount * 2 * 3);
+    const across = new Float32Array(pointCount * 2);
+    const along = new Float32Array(pointCount * 2);
     const indices = [];
-    for (let i = 0; i <= BEAM_SEGMENTS; i += 1) {
+    for (let i = 0; i < pointCount; i += 1) {
       across[i * 2] = 0;
       across[i * 2 + 1] = 1;
-      const t = i / BEAM_SEGMENTS;
-      along[i * 2] = t;
-      along[i * 2 + 1] = t;
-      if (i < BEAM_SEGMENTS) {
+      if (i < pointCount - 1) {
         const a = i * 2;
         indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
       }
@@ -399,11 +449,12 @@ function bootHeroBackground() {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute("aAcross", new THREE.BufferAttribute(across, 1));
-    geo.setAttribute("aAlong", new THREE.BufferAttribute(along, 1));
+    geo.setAttribute("aAlong", new THREE.BufferAttribute(along, 1).setUsage(THREE.DynamicDrawUsage));
     geo.setIndex(indices);
+    geo.setDrawRange(0, 0);
     const mat = new THREE.ShaderMaterial({
       uniforms: {
-        uProgress: { value: 0 },
+        uProgress: { value: 1 },
         uAlpha: { value: 0 },
         uTime: { value: 0 },
         uSeed: { value: spec.seed },
@@ -421,7 +472,21 @@ function bootHeroBackground() {
     mesh.renderOrder = 2;
     mesh.visible = false;
     scene.add(mesh);
-    return { spec, mesh, geo, mat };
+    const headMat = new THREE.SpriteMaterial({
+      map: headGlowTexture,
+      color: 0xdbeaff,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const head = new THREE.Sprite(headMat);
+    head.position.z = 0.3;
+    head.renderOrder = 4;
+    head.visible = false;
+    scene.add(head);
+    return { spec, layerIndex, lookup: layerLookups[layerIndex], mesh, geo, mat, head };
   });
 
   /* Ambient particles */
@@ -679,16 +744,33 @@ function bootHeroBackground() {
   window.addEventListener("blur", onLeave);
   document.documentElement.addEventListener("mouseleave", onLeave);
 
-  const updateBeamGeometry = (beam, center) => {
+  const updateBeam = (beam, center, nowTime, elapsed) => {
     const spec = beam.spec;
+    let alpha = 0;
+    if (!reduced && phase === "gather") {
+      if (elapsed < spec.approach) {
+        const apRaw = clamp01(elapsed / spec.approach);
+        alpha = smoothstep(0, 0.12, apRaw);
+      } else {
+        const end = spec.approach + spec.sweepDur;
+        alpha = elapsed <= end ? 1 : 1 - smoothstep(0, 0.45, elapsed - end);
+      }
+    }
+    if (alpha <= 0.004 || elapsed <= 0.001) {
+      beam.mesh.visible = false;
+      beam.head.visible = false;
+      return;
+    }
+
     const sx = spec.source[0] * width;
     const sy = spec.source[1] * height;
-    const tx = center.x + spec.target.x * logoSize;
-    const ty = center.y + spec.target.y * logoSize;
+    const r0 = radiusAt(beam.lookup, 0, spec.span);
+    const tx = center.x + Math.cos(spec.start) * r0 * logoSize;
+    const ty = center.y + Math.sin(spec.start) * r0 * logoSize;
     const dx = tx - sx;
     const dy = ty - sy;
     const len = Math.hypot(dx, dy) || 1;
-    const wobble = Math.sin(time * 0.55 + spec.seed) * 0.018;
+    const wobble = Math.sin(nowTime * 0.55 + spec.seed) * 0.018;
     const bow = (0.08 + wobble) * len;
     const nx = -dy / len;
     const ny = dx / len;
@@ -700,18 +782,58 @@ function bootHeroBackground() {
     const p2y = sy + dy * 0.68 + ny * bow * 0.62;
     const p3x = tx;
     const p3y = ty;
-    const pos = beam.geo.attributes.position.array;
-    const half = isMobile ? 9 : 13;
-    for (let i = 0; i <= BEAM_SEGMENTS; i += 1) {
-      const t = i / BEAM_SEGMENTS;
+
+    const ap = clamp01(elapsed / spec.approach);
+    const apEase = smoothstep(0, 1, ap);
+    const pts = [];
+    const approachCount = Math.max(1, Math.ceil(BEAM_APPROACH_SEGS * Math.max(0.02, apEase)));
+    for (let i = 0; i <= approachCount; i += 1) {
+      const t = (apEase * i) / approachCount;
       const mt = 1 - t;
-      const x = mt * mt * mt * p0x + 3 * mt * mt * t * p1x + 3 * mt * t * t * p2x + t * t * t * p3x;
-      const y = mt * mt * mt * p0y + 3 * mt * mt * t * p1y + 3 * mt * t * t * p2y + t * t * t * p3y;
-      const txD = 3 * mt * mt * (p1x - p0x) + 6 * mt * t * (p2x - p1x) + 3 * t * t * (p3x - p2x);
-      const tyD = 3 * mt * mt * (p1y - p0y) + 6 * mt * t * (p2y - p1y) + 3 * t * t * (p3y - p2y);
-      const dLen = Math.hypot(txD, tyD) || 1;
-      const perpX = -tyD / dLen;
-      const perpY = txD / dLen;
+      pts.push({
+        x: mt * mt * mt * p0x + 3 * mt * mt * t * p1x + 3 * mt * t * t * p2x + t * t * t * p3x,
+        y: mt * mt * mt * p0y + 3 * mt * mt * t * p1y + 3 * mt * t * t * p2y + t * t * t * p3y,
+      });
+    }
+    if (elapsed >= spec.approach) {
+      const sweepE = smoothstep(0, 1, clamp01((elapsed - spec.approach) / spec.sweepDur));
+      if (sweepE > 0.0005) {
+        const totalDelta = spec.span * sweepE;
+        const arcCount = Math.min(
+          BEAM_ARC_SEGS,
+          Math.max(1, Math.ceil(BEAM_ARC_SEGS * sweepE))
+        );
+        for (let i = 1; i <= arcCount; i += 1) {
+          const delta = (totalDelta * i) / arcCount;
+          const rr = radiusAt(beam.lookup, delta, spec.span);
+          const ang = spec.start + delta;
+          pts.push({
+            x: center.x + Math.cos(ang) * rr * logoSize,
+            y: center.y + Math.sin(ang) * rr * logoSize,
+          });
+        }
+      }
+    }
+    const n = Math.min(pts.length, BEAM_MAX_POINTS);
+    if (n < 2) {
+      beam.mesh.visible = false;
+      beam.head.visible = false;
+      return;
+    }
+
+    const pos = beam.geo.attributes.position.array;
+    const along = beam.geo.attributes.aAlong.array;
+    const half = isMobile ? 8 : 12;
+    for (let i = 0; i < n; i += 1) {
+      const prev = pts[Math.max(0, i - 1)];
+      const next = pts[Math.min(n - 1, i + 1)];
+      const dxT = next.x - prev.x;
+      const dyT = next.y - prev.y;
+      const dLen = Math.hypot(dxT, dyT) || 1;
+      const perpX = -dyT / dLen;
+      const perpY = dxT / dLen;
+      const x = pts[i].x;
+      const y = pts[i].y;
       const idx = i * 2 * 3;
       pos[idx] = x + perpX * half;
       pos[idx + 1] = height - (y + perpY * half);
@@ -719,8 +841,24 @@ function bootHeroBackground() {
       pos[idx + 3] = x - perpX * half;
       pos[idx + 4] = height - (y - perpY * half);
       pos[idx + 5] = 0.12;
+      const t = i / (n - 1);
+      along[i * 2] = t;
+      along[i * 2 + 1] = t;
     }
     beam.geo.attributes.position.needsUpdate = true;
+    beam.geo.attributes.aAlong.needsUpdate = true;
+    beam.geo.setDrawRange(0, (n - 1) * 6);
+    beam.mesh.visible = true;
+    beam.mat.uniforms.uProgress.value = 1;
+    beam.mat.uniforms.uAlpha.value = alpha * 0.95;
+    beam.mat.uniforms.uTime.value = nowTime;
+
+    const headPt = pts[n - 1];
+    const hs = isMobile ? 30 : 48;
+    beam.head.position.set(headPt.x, height - headPt.y, 0.3);
+    beam.head.scale.set(hs, hs, 1);
+    beam.head.material.opacity = alpha * 0.95;
+    beam.head.visible = true;
   };
 
   const resize = () => {
@@ -819,7 +957,7 @@ function bootHeroBackground() {
       if (activeReduced) {
         sweep = spec.span;
       } else if (phase === "gather") {
-        const t = clamp01((phaseTime - spec.sweepStart) / spec.sweepDur);
+        const t = clamp01((phaseTime - spec.approach) / spec.sweepDur);
         sweep = smoothstep(0, 1, t) * spec.span;
       } else if (phase === "hold") {
         sweep = spec.span;
@@ -839,7 +977,7 @@ function bootHeroBackground() {
     if (activeReduced) {
       dotOpacity = 1;
     } else if (phase === "gather") {
-      dotOpacity = smoothstep(2.05, 2.55, phaseTime);
+      dotOpacity = smoothstep(2.45, 2.85, phaseTime);
     } else if (phase === "hold") {
       dotOpacity = 1;
     } else if (phase === "burst") {
@@ -851,23 +989,9 @@ function bootHeroBackground() {
     dotMaterial.opacity = clamp01(dotOpacity * (activeReduced ? 0.95 : 0.9 + 0.1 * Math.sin(time * 2.8)));
     dotMesh.visible = dotOpacity > 0.003;
 
-    // Approach beams: only during gather
+    // Beams: approach then continue along the glyph contour as the carving head
     for (let i = 0; i < beams.length; i += 1) {
-      const beam = beams[i];
-      const spec = beam.spec;
-      let progress = 0;
-      let alpha = 0;
-      if (!activeReduced && phase === "gather") {
-        const ap = clamp01(phaseTime / spec.approach);
-        progress = smoothstep(0, 1, ap);
-        const fadeOut = smoothstep(spec.sweepStart + 0.28, spec.sweepStart + 0.95, phaseTime);
-        alpha = smoothstep(0, 0.12, ap) * (1 - fadeOut) * 0.9;
-      }
-      beam.mat.uniforms.uProgress.value = progress;
-      beam.mat.uniforms.uAlpha.value = alpha;
-      beam.mat.uniforms.uTime.value = time;
-      beam.mesh.visible = alpha > 0.004 && progress > 0.002;
-      if (beam.mesh.visible) updateBeamGeometry(beam, center);
+      updateBeam(beams[i], center, time, phaseTime);
     }
 
     // Green dot particles
@@ -879,8 +1003,8 @@ function bootHeroBackground() {
         const p = greenParticles[i];
         let local = 1;
         if (phase === "gather") {
-          const span = 1.85;
-          local = clamp01((phaseTime - 0.35 - p.delay) / span);
+          const span = 1.7;
+          local = clamp01((phaseTime - 0.9 - p.delay * 0.4) / span);
         } else {
           local = clamp01(burstP + (i / greenParticles.length) * 0.25);
         }

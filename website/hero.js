@@ -19,42 +19,33 @@
   var LOGO_DOT = { x: 24.008, y: 23.926, r: 1.9286 };
   var TAU = Math.PI * 2;
 
-  var GATHER_SECONDS = 3.05;
+  var GATHER_SECONDS = 3.25;
   var BURST_SECONDS = 0.82;
 
   var LAYER_SPECS = [
     {
       start: -Math.PI / 2,
       span: 2.2,
-      target: { x: 0.1, y: -0.3 },
       source: [0.27, -0.08],
-      approach: 1.0,
-      sweepStart: 0.82,
-      sweepDur: 1.2,
+      approach: 0.95,
+      sweepDur: 1.35,
       seed: 0.17,
-      headRadius: 0.22,
     },
     {
       start: Math.PI / 2,
       span: 2.16,
-      target: { x: -0.07, y: 0.31 },
       source: [0.76, 1.08],
       approach: 1.05,
-      sweepStart: 0.86,
-      sweepDur: 1.26,
+      sweepDur: 1.35,
       seed: 0.51,
-      headRadius: 0.22,
     },
     {
       start: -Math.PI / 2,
       span: TAU,
-      target: { x: 0, y: -0.26 },
       source: [0.84, -0.06],
-      approach: 1.15,
-      sweepStart: 0.95,
-      sweepDur: 1.8,
+      approach: 1.1,
+      sweepDur: 1.7,
       seed: 0.83,
-      headRadius: 0.252,
     },
   ];
 
@@ -91,6 +82,45 @@
   }
   function fract(v) {
     return v - Math.floor(v);
+  }
+
+  function buildRadiusLookup(points, startAngle, span) {
+    var bins = 64;
+    var sum = new Float32Array(bins);
+    var count = new Float32Array(bins);
+    for (var i = 0; i < points.length; i += 1) {
+      var p = points[i];
+      var delta = Math.atan2(p.y, p.x) - startAngle;
+      delta = ((delta % TAU) + TAU) % TAU;
+      if (span < TAU - 0.05 && delta > span + 0.08) continue;
+      var idx = Math.max(0, Math.min(bins - 1, Math.floor((delta / span) * (bins - 1))));
+      sum[idx] += Math.hypot(p.x, p.y);
+      count[idx] += 1;
+    }
+    var values = new Float32Array(bins);
+    var last = -1;
+    for (var j = 0; j < bins; j += 1) {
+      if (count[j] > 0) {
+        values[j] = sum[j] / count[j];
+        last = j;
+      } else {
+        values[j] = last >= 0 ? values[last] : 0;
+      }
+    }
+    var next = -1;
+    for (var k = bins - 1; k >= 0; k -= 1) {
+      if (count[k] > 0) next = values[k];
+      else if (next >= 0) values[k] = values[k] > 0 ? (values[k] + next) * 0.5 : next;
+    }
+    return values;
+  }
+  function radiusAt(lookup, delta, span) {
+    var bins = lookup.length;
+    var pos = Math.max(0, Math.min(bins - 1, (delta / span) * (bins - 1)));
+    var i0 = Math.floor(pos);
+    var i1 = Math.min(bins - 1, i0 + 1);
+    var f = pos - i0;
+    return lookup[i0] * (1 - f) + lookup[i1] * f;
   }
 
   function sampleLogoPaths() {
@@ -218,6 +248,9 @@
   }
 
   var sample = sampleLogoPaths();
+  var layerLookups = LAYER_SPECS.map(function (spec, index) {
+    return buildRadiusLookup(sample[index], spec.start, spec.span);
+  });
   var layers = createLogoLayers();
   var sprite = buildSprite();
   var greenSprite = buildGreenSprite();
@@ -339,12 +372,22 @@
     spawnBurst(focus);
   }
 
-  function drawBeam(spec, center, progress, alpha, t) {
-    if (alpha <= 0.003 || progress <= 0.002) return;
+  function drawBeam(spec, lookup, center, elapsed, t) {
+    if (reduce || phase !== "gather" || elapsed <= 0.001) return;
+    var alpha = 0;
+    if (elapsed < spec.approach) {
+      alpha = smoothstep(0, 0.12, clamp01(elapsed / spec.approach));
+    } else {
+      var end = spec.approach + spec.sweepDur;
+      alpha = elapsed <= end ? 1 : 1 - smoothstep(0, 0.45, elapsed - end);
+    }
+    if (alpha <= 0.003) return;
+
     var sx = spec.source[0] * W;
     var sy = spec.source[1] * H;
-    var tx = center.x + spec.target.x * logoSize;
-    var ty = center.y + spec.target.y * logoSize;
+    var r0 = radiusAt(lookup, 0, spec.span);
+    var tx = center.x + Math.cos(spec.start) * r0 * logoSize;
+    var ty = center.y + Math.sin(spec.start) * r0 * logoSize;
     var dx = tx - sx;
     var dy = ty - sy;
     var len = Math.hypot(dx, dy) || 1;
@@ -360,48 +403,57 @@
     var p2y = sy + dy * 0.68 + ny * bow * 0.62;
     var p3x = tx;
     var p3y = ty;
-    var steps = 32;
-    var maxT = clamp01(progress);
+
+    var ap = smoothstep(0, 1, clamp01(elapsed / spec.approach));
     var pts = [];
-    var lastT = 0;
-    for (var i = 0; i <= steps; i += 1) {
-      var ts = i / steps;
-      if (ts > maxT) break;
+    var approachCount = Math.max(1, Math.ceil(24 * Math.max(0.02, ap)));
+    for (var i = 0; i <= approachCount; i += 1) {
+      var ts = (ap * i) / approachCount;
       var mt = 1 - ts;
       pts.push({
         x: mt * mt * mt * p0x + 3 * mt * mt * ts * p1x + 3 * mt * ts * ts * p2x + ts * ts * ts * p3x,
         y: mt * mt * mt * p0y + 3 * mt * mt * ts * p1y + 3 * mt * ts * ts * p2y + ts * ts * ts * p3y,
       });
-      lastT = ts;
     }
-    if (lastT < maxT) {
-      var tt = maxT;
-      var m = 1 - tt;
-      pts.push({
-        x: m * m * m * p0x + 3 * m * m * tt * p1x + 3 * m * tt * tt * p2x + tt * tt * tt * p3x,
-        y: m * m * m * p0y + 3 * m * m * tt * p1y + 3 * m * tt * tt * p2y + tt * tt * tt * p3y,
-      });
+    if (elapsed >= spec.approach) {
+      var sweepE = smoothstep(0, 1, clamp01((elapsed - spec.approach) / spec.sweepDur));
+      if (sweepE > 0.0005) {
+        var totalDelta = spec.span * sweepE;
+        var arcCount = Math.max(1, Math.ceil(32 * sweepE));
+        for (var k = 1; k <= arcCount; k += 1) {
+          var delta = (totalDelta * k) / arcCount;
+          var rr = radiusAt(lookup, delta, spec.span);
+          var ang = spec.start + delta;
+          pts.push({
+            x: center.x + Math.cos(ang) * rr * logoSize,
+            y: center.y + Math.sin(ang) * rr * logoSize,
+          });
+        }
+      }
     }
     if (pts.length < 2) return;
+    var first = pts[0];
+    var head = pts[pts.length - 1];
     ctx.beginPath();
     ctx.moveTo(pts[0].x, pts[0].y);
     for (var j = 1; j < pts.length; j += 1) ctx.lineTo(pts[j].x, pts[j].y);
-    var grad = ctx.createLinearGradient(sx, sy, tx, ty);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    var grad = ctx.createLinearGradient(first.x, first.y, head.x, head.y);
     grad.addColorStop(0, "rgba(70,125,255," + 0.02 * alpha + ")");
     grad.addColorStop(0.45, "rgba(91,150,255," + 0.09 * alpha + ")");
     grad.addColorStop(1, "rgba(165,205,255," + 0.18 * alpha + ")");
     ctx.strokeStyle = grad;
     ctx.lineWidth = 18;
-    ctx.lineCap = "round";
     ctx.stroke();
-    var grad2 = ctx.createLinearGradient(sx, sy, tx, ty);
+    var grad2 = ctx.createLinearGradient(first.x, first.y, head.x, head.y);
     grad2.addColorStop(0, "rgba(80,135,255," + 0.03 * alpha + ")");
     grad2.addColorStop(0.45, "rgba(110,165,255," + 0.14 * alpha + ")");
     grad2.addColorStop(1, "rgba(185,220,255," + 0.28 * alpha + ")");
     ctx.strokeStyle = grad2;
     ctx.lineWidth = 7;
     ctx.stroke();
-    var grad3 = ctx.createLinearGradient(sx, sy, tx, ty);
+    var grad3 = ctx.createLinearGradient(first.x, first.y, head.x, head.y);
     grad3.addColorStop(0, "rgba(120,170,255," + 0.08 * alpha + ")");
     grad3.addColorStop(0.45, "rgba(190,220,255," + 0.34 * alpha + ")");
     grad3.addColorStop(1, "rgba(230,242,255," + 0.62 * alpha + ")");
@@ -410,20 +462,26 @@
     ctx.stroke();
 
     var pulse = fract(t * 0.24 + spec.seed);
-    var pulseT = pulse <= maxT ? pulse : null;
-    if (pulseT != null) {
-      var mtp = 1 - pulseT;
-      var px = mtp * mtp * mtp * p0x + 3 * mtp * mtp * pulseT * p1x + 3 * mtp * pulseT * pulseT * p2x + pulseT * pulseT * pulseT * p3x;
-      var py = mtp * mtp * mtp * p0y + 3 * mtp * mtp * pulseT * p1y + 3 * mtp * pulseT * pulseT * p2y + pulseT * pulseT * pulseT * p3y;
-      var pg = ctx.createRadialGradient(px, py, 0, px, py, 10);
-      pg.addColorStop(0, "rgba(225,240,255," + 0.75 * alpha + ")");
-      pg.addColorStop(0.3, "rgba(120,175,255," + 0.3 * alpha + ")");
-      pg.addColorStop(1, "rgba(40,95,220,0)");
-      ctx.fillStyle = pg;
-      ctx.beginPath();
-      ctx.arc(px, py, 10, 0, TAU);
-      ctx.fill();
-    }
+    var pi = Math.min(pts.length - 1, Math.round(pulse * (pts.length - 1)));
+    var pp = pts[pi];
+    var pg = ctx.createRadialGradient(pp.x, pp.y, 0, pp.x, pp.y, 9);
+    pg.addColorStop(0, "rgba(225,240,255," + 0.7 * alpha + ")");
+    pg.addColorStop(0.3, "rgba(120,175,255," + 0.28 * alpha + ")");
+    pg.addColorStop(1, "rgba(40,95,220,0)");
+    ctx.fillStyle = pg;
+    ctx.beginPath();
+    ctx.arc(pp.x, pp.y, 9, 0, TAU);
+    ctx.fill();
+
+    var hg = ctx.createRadialGradient(head.x, head.y, 0, head.x, head.y, 16);
+    hg.addColorStop(0, "rgba(240,247,255," + 0.88 * alpha + ")");
+    hg.addColorStop(0.25, "rgba(160,205,255," + 0.5 * alpha + ")");
+    hg.addColorStop(0.6, "rgba(70,130,255," + 0.16 * alpha + ")");
+    hg.addColorStop(1, "rgba(40,95,220,0)");
+    ctx.fillStyle = hg;
+    ctx.beginPath();
+    ctx.arc(head.x, head.y, 16, 0, TAU);
+    ctx.fill();
   }
 
   function drawLayerClipped(layerCanvas, center, size, spec, sweep, alpha) {
@@ -440,20 +498,6 @@
     ctx.globalAlpha = alpha;
     ctx.drawImage(layerCanvas, center.x - size / 2, center.y - size / 2, size, size);
     ctx.restore();
-    if (!full) {
-      var a = spec.start + sweep;
-      var hx = center.x + Math.cos(a) * size * spec.headRadius;
-      var hy = center.y + Math.sin(a) * size * spec.headRadius;
-      var hr = size * 0.13;
-      var hg = ctx.createRadialGradient(hx, hy, 0, hx, hy, hr);
-      hg.addColorStop(0, "rgba(225,240,255," + 0.72 * alpha + ")");
-      hg.addColorStop(0.3, "rgba(120,175,255," + 0.3 * alpha + ")");
-      hg.addColorStop(1, "rgba(40,95,220,0)");
-      ctx.fillStyle = hg;
-      ctx.beginPath();
-      ctx.arc(hx, hy, hr, 0, TAU);
-      ctx.fill();
-    }
   }
 
   function resize() {
@@ -531,15 +575,10 @@
       ctx.fill();
     }
 
-    // Approach beams
+    // Beams: approach then continue along the glyph contour as the carving head
     if (!activeReduced && phase === "gather") {
       for (var i = 0; i < LAYER_SPECS.length; i += 1) {
-        var spec = LAYER_SPECS[i];
-        var ap = clamp01(phaseTime / spec.approach);
-        var progress = smoothstep(0, 1, ap);
-        var fadeOut = smoothstep(spec.sweepStart + 0.28, spec.sweepStart + 0.95, phaseTime);
-        var alpha = smoothstep(0, 0.12, ap) * (1 - fadeOut) * 0.9;
-        drawBeam(spec, center, progress, alpha, time);
+        drawBeam(LAYER_SPECS[i], layerLookups[i], center, phaseTime, time);
       }
     }
 
@@ -549,7 +588,7 @@
       var sweep = 0;
       if (activeReduced) sweep = s.span;
       else if (phase === "gather") {
-        var t = clamp01((phaseTime - s.sweepStart) / s.sweepDur);
+        var t = clamp01((phaseTime - s.approach) / s.sweepDur);
         sweep = smoothstep(0, 1, t) * s.span;
       } else sweep = s.span;
       var size = logoSize * (activeReduced ? 1 : phase === "hold" ? 1 + 0.008 * Math.sin(time * 1.7) : 1);
@@ -559,7 +598,7 @@
     // Green dot layer
     var dotOpacity = 0;
     if (activeReduced) dotOpacity = 1;
-    else if (phase === "gather") dotOpacity = smoothstep(2.05, 2.55, phaseTime);
+    else if (phase === "gather") dotOpacity = smoothstep(2.45, 2.85, phaseTime);
     else if (phase === "hold") dotOpacity = 1;
     else if (phase === "burst") dotOpacity = 1 - smoothstep(0, 0.12, phaseTime);
     if (dotOpacity > 0.003) {
@@ -575,8 +614,8 @@
         var gp = greenParticles[g];
         var local;
         if (phase === "gather") {
-          var span = 1.85;
-          local = clamp01((phaseTime - 0.35 - gp.delay) / span);
+          var span = 1.7;
+          local = clamp01((phaseTime - 0.9 - gp.delay * 0.4) / span);
         } else {
           local = clamp01(burstP + (g / greenParticles.length) * 0.25);
         }

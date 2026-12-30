@@ -601,14 +601,10 @@ button {
 .console-stage__dots i:first-child {
   background: var(--accent);
 }
-.console3d {
+.hero-blueprint {
   display: block;
   width: 100%;
   height: auto;
-  min-height: 420px;
-}
-img.console3d {
-  min-height: 0;
   border-radius: var(--r-sm);
 }
 
@@ -1527,9 +1523,6 @@ pre code {
   }
   .scenario__art {
     height: 112px;
-  }
-  .console3d {
-    min-height: 320px;
   }
 }
 
