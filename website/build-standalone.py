@@ -30,9 +30,11 @@ html = html.replace(
 )
 
 # WebGL hero module -> Canvas2D for the single file
-html = html.replace(
-    '<script type="module" src="hero3d.js"></script>',
+html = re.sub(
+    r'<script type="module" src="hero3d\.js(?:\?[^"]*)?"></script>',
     "<script>\n" + read("hero.js") + "\n</script>",
+    html,
+    count=1,
 )
 html = re.sub(
     r'<script src="app\.js"[^>]*></script>',

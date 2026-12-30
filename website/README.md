@@ -270,4 +270,5 @@ gh secret set ALIYUN_OSS_AK_SECRET
 - 新增文案：同时提供 `data-zh` 与 `data-en`；不要把 `data-zh` 放在含子元素的容器上。
 - 帮助页章节变动：同步更新 `help.html` 左侧目录与 `app.js` 高亮的 `id`。
 - 首屏/帮助页涉及新的本地图片时：检查 `build-standalone.py` 是否需要内联新资源。
+- CDN 缓存：修改首页脚本/样式后，同步更新 `index.html` 与 `en/index.html` 中的 `?v=` 查询参数（如 `hero3d.js?v=...`），避免 CDN 继续返回旧资源。
 - 文案与样式改动后：运行 `python3 website/build-standalone.py`，在 320 / 375 / 768 / 1440 各看一遍，确认无横向溢出、双语齐全、ICP 显示、扫码可跳转。
