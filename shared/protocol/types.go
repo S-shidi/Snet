@@ -173,6 +173,11 @@ type Route struct {
 	LocalState string `json:"localState,omitempty"`
 	// LocalReason is the user-facing explanation for LocalState.
 	LocalReason string `json:"localReason,omitempty"`
+	// AllowIngress is set by the gateway device itself when it permits the
+	// network owner to expose services on hosts inside this routed prefix
+	// through public ingress. It is independent of the node-level AllowIngress
+	// switch and can never be set by the network owner via SetRoutes.
+	AllowIngress bool `json:"allowIngress,omitempty"`
 }
 
 // 中继路由状态常量。
@@ -603,6 +608,14 @@ type NetworkSettingsReq struct {
 // "active" once the target node reports allow_relay.
 type SetRoutesReq struct {
 	Routes []Route `json:"routes"`
+}
+
+// SetRouteIngressAllowedReq lets the gateway node of a CIDR route allow or
+// deny public ingress to hosts inside that prefix. The route is identified by
+// its CIDR and the gateway is the token's own node.
+type SetRouteIngressAllowedReq struct {
+	CIDR  string `json:"cidr"`
+	Allow bool   `json:"allow"`
 }
 
 // RouteEgressReport is one target gateway's report for a domain route.

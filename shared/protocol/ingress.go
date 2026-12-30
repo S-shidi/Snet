@@ -7,13 +7,20 @@ type IngressRoute struct {
 	NetworkID      string `json:"networkId"`
 	TargetNodeID   string `json:"targetNodeId"`
 	TargetDeviceID string `json:"targetDeviceId,omitempty"`
-	Name           string `json:"name,omitempty"`
-	Domain         string `json:"domain"`
-	Scheme         string `json:"scheme"` // upstream scheme: http|https
-	Port           int    `json:"port"`
-	Enabled        bool   `json:"enabled"`
-	Status         string `json:"status,omitempty"` // pending|active|error
-	LastError      string `json:"lastError,omitempty"`
+	// TargetIP is set for a subnet-route target. Such a route has no single
+	// target node: TargetGatewayNodeID is the member gateway whose CIDR route
+	// covers the address, and TargetRouteCIDR pins the route the mapping was
+	// configured against. All three fields are empty for legacy device routes.
+	TargetIP            string `json:"targetIp,omitempty"`
+	TargetGatewayNodeID string `json:"targetGatewayNodeId,omitempty"`
+	TargetRouteCIDR     string `json:"targetRouteCidr,omitempty"`
+	Name                string `json:"name,omitempty"`
+	Domain              string `json:"domain"`
+	Scheme              string `json:"scheme"` // upstream scheme: http|https
+	Port                int    `json:"port"`
+	Enabled             bool   `json:"enabled"`
+	Status              string `json:"status,omitempty"` // pending|active|error
+	LastError           string `json:"lastError,omitempty"`
 	// AuthMode is the public-entry authentication mode: ""/none/basic.
 	AuthMode      string   `json:"authMode,omitempty"`
 	AuthUser      string   `json:"authUser,omitempty"`
@@ -29,7 +36,12 @@ type IngressRoute struct {
 }
 
 type CreateIngressReq struct {
-	TargetNodeID  string   `json:"targetNodeId"`
+	// TargetKind is "device" (default when omitted) or "ip". For "ip",
+	// TargetIP must fall inside an explicit CIDR route on a non-Hub gateway;
+	// TargetNodeID must be empty.
+	TargetKind    string   `json:"targetKind,omitempty"`
+	TargetNodeID  string   `json:"targetNodeId,omitempty"`
+	TargetIP      string   `json:"targetIp,omitempty"`
 	Name          string   `json:"name,omitempty"`
 	Domain        string   `json:"domain"`
 	Scheme        string   `json:"scheme,omitempty"`
@@ -51,7 +63,9 @@ type UpdateIngressReq struct {
 	Scheme        string   `json:"scheme,omitempty"`
 	Port          int      `json:"port,omitempty"`
 	Enabled       *bool    `json:"enabled,omitempty"`
+	TargetKind    string   `json:"targetKind,omitempty"`
 	TargetNodeID  string   `json:"targetNodeId,omitempty"`
+	TargetIP      string   `json:"targetIp,omitempty"`
 	AuthMode      string   `json:"authMode,omitempty"`
 	AuthUser      string   `json:"authUser,omitempty"`
 	AuthPassword  string   `json:"authPassword,omitempty"`
