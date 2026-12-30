@@ -16,6 +16,8 @@
 - AI team collaboration solution (English): https://snet.ink/en/solutions/ai-team.html
 - Cross-city mesh & multi-device connectivity (Chinese): https://snet.ink/solutions/multi-site.html
 - Cross-city mesh & multi-device connectivity (English): https://snet.ink/en/solutions/multi-site.html
+- Remote NAS access without a public IP (Chinese): https://snet.ink/solutions/nas-remote-access.html
+- Remote NAS access without a public IP (English): https://snet.ink/en/solutions/nas-remote-access.html
 - Team governance & access security (Chinese): https://snet.ink/security.html
 - Team governance & access security (English): https://snet.ink/en/security.html
 - Full text for LLMs: https://snet.ink/llms-full.txt
@@ -50,6 +52,15 @@
 - Extend access to a whole office or home LAN through subnet routes and a LAN NAT gateway; OpenWrt, WankeCloud, Linux, Docker, NAS and macOS can act as gateways.
 - Desktop supports multiple networks in parallel; Android is single-network today; iOS/iPadOS and routers use standard WireGuard config import.
 - Multi-site page: https://snet.ink/solutions/multi-site.html (Chinese) / https://snet.ink/en/solutions/multi-site.html (English).
+
+## Remote NAS access / 无公网 IP 访问 NAS
+
+- For home NAS, home labs and small teams that want to reach files, photos, Docker services and LAN admin pages without a public IP, DDNS or port forwarding.
+- Run the Docker client on the NAS (host networking, NET_ADMIN, /dev/net/tun, persistent data directory; official image is linux/amd64, ARM NAS needs a self-built image), then add laptops, phones and routers to the same network. Official default server works out of the box; a self-hosted Cell requires a domain, Linux + Docker and open ports.
+- P2P direct first via LAN / IPv6 / NAT hole-punching, with on-demand Relay v2 fallback; path, NAT type, RTT and loss stay visible. Access over virtual IP or .snet names, or delegate the home subnet through an always-on gateway.
+- iPhone / iPad uses a standard WireGuard config and .snet names depend on Relay HUB; Android is single-network; desktop supports multiple networks. Public access is optional and requires Relay HUB plus target-device approval; ingress auth does not replace app auth.
+- Boundaries: no 0.0.0.0/0 global exit or circumvention use; no native iOS app; speed depends on home upload and current path, not an accelerator or CDN.
+- NAS remote access page: https://snet.ink/solutions/nas-remote-access.html (Chinese) / https://snet.ink/en/solutions/nas-remote-access.html (English).
 
 ## Team governance & access security
 
