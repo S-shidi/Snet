@@ -21,17 +21,17 @@ const ARRIVAL_SIZE = 256;
 const ARRIVAL_RANGE = 4.2;
 const ARRIVAL_SENTINEL = 4.1;
 
-const GATHER_SECONDS = 3.7;
+const GATHER_SECONDS = 6.15;
 const BURST_SECONDS = 0.95;
-const STREAM_SEGMENTS = 36;
+const STREAM_SEGMENTS = 44;
 
-/* Each stream feeds one connected stroke of the glyph. Anchors are box
-   coordinates (0..48) just outside the stroke entry point. */
+/* Three main currents: the top one forks into two rivulets near the glyph
+   so all four disconnected strokes receive water. */
 const STREAMS = [
-  { source: [0.64, -0.07], anchor: [16.2, 9.6], arrive: 0.9, finish: 2.86, width: 1.02, seed: 0.17, bend: 0.1 },
-  { source: [0.64, -0.07], anchor: [27.6, 7.4], arrive: 0.96, finish: 2.9, width: 0.96, seed: 0.43, bend: -0.08 },
-  { source: [1.04, 0.22], anchor: [38.8, 24.5], arrive: 1.0, finish: 2.84, width: 1.12, seed: 0.71, bend: 0.12 },
-  { source: [0.78, 1.08], anchor: [19.4, 41.2], arrive: 1.06, finish: 2.92, width: 1.18, seed: 0.89, bend: 0.12 },
+  { group: "top", forkS: 0.58, source: [0.64, -0.07], anchor: [16.2, 9.6], arrive: 1.7, finish: 5.35, width: 0.86, seed: 0.17, bend: 0.1, branchBend: 0.1 },
+  { group: "top", forkS: 0.58, source: [0.64, -0.07], anchor: [27.6, 7.4], arrive: 1.7, finish: 5.35, width: 0.86, seed: 0.43, bend: 0.1, branchBend: -0.08 },
+  { group: "right", forkS: 0, source: [1.04, 0.22], anchor: [38.8, 24.5], arrive: 1.82, finish: 5.42, width: 1.15, seed: 0.71, bend: 0.12, branchBend: 0 },
+  { group: "bottom", forkS: 0, source: [0.78, 1.08], anchor: [19.4, 41.2], arrive: 1.92, finish: 5.62, width: 1.2, seed: 0.89, bend: 0.12, branchBend: 0 },
 ];
 
 const BG_VERT = `
@@ -93,7 +93,7 @@ const STREAM_FRAG = `
     float d = abs(vAcross * 2.0 - 1.0);
     float prof = exp(-d * d * 3.2) * (1.0 - smoothstep(0.82, 1.0, d));
     float tail = smoothstep(0.0, 0.1, vAlong);
-    float flow = 0.84 + 0.16 * sin(vAlong * 7.5 - uTime * 1.28 + uSeed * 6.28318);
+    float flow = 0.84 + 0.16 * sin(vAlong * 7.0 - uTime * 0.82 + uSeed * 6.28318);
     float c = prof * tail * flow * uAlpha;
     // Tiny dither keeps the 8-bit liquid field from contouring.
     float dth = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
@@ -157,6 +157,8 @@ const POST_FRAG = `
   uniform float uDotReveal;
   uniform float uDotScale;
   uniform float uRipple;
+  uniform vec2 uEndpoints[4];
+  uniform float uEndTimes[4];
 
   float hash(vec2 p) {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -188,78 +190,68 @@ const POST_FRAG = `
     return texture2D(uArrival, clamp(uv, 0.0, 1.0)).r * uArrivalRange;
   }
 
-  // Shared transparent-water shader used by both the streams and the glyph.
-  // depth: 0 at the thin edge, 1 at the thickest interior.
-  // inward: unit vector (screen y-down coords) pointing into the liquid.
-  // streamMix: 0 for the glyph, 1 for the flowing streams (fewer inner ridges).
+  // Shared soft, dim water shading for the streams and the glyph.
+  // No silhouette rim line: the body is defined by gentle transparency,
+  // broad low-intensity highlights and soft internal caustics.
   vec3 liquidColor(vec2 uv, vec2 p, float depth, vec2 inward, float flowSeed, float streamMix) {
     float d = clamp(depth, 0.0, 1.0);
-    // Broadly curved surface profile widens the Fresnel meniscus.
-    float zc = 1.0 - pow(1.0 - d, 2.2);
+    float zc = 1.0 - pow(1.0 - d, 2.0);
     float hc = sqrt(max(0.0, 1.0 - zc * zc));
-    // Gently churn the local normal so reflections shimmer like a liquid.
-    float wa = (fbm(p * 5.5 + vec2(uTime * 0.11, -uTime * 0.08)) - 0.5) * 0.9;
+    float wa = (fbm(p * 5.0 + vec2(uTime * 0.07, -uTime * 0.05)) - 0.5) * 0.75;
     float cw = cos(wa);
     float sw = sin(wa);
     inward = vec2(inward.x * cw - inward.y * sw, inward.x * sw + inward.y * cw);
-    vec3 N = normalize(vec3(-inward * hc, zc + 0.05));
-    vec3 L = normalize(vec3(-0.42 + 0.08 * sin(uTime * 0.28), -0.58, 0.70));
+    vec3 N = normalize(vec3(-inward * hc, zc + 0.06));
+    vec3 L = normalize(vec3(-0.42 + 0.06 * sin(uTime * 0.2), -0.58, 0.70));
     vec3 Hv = normalize(L + vec3(0.0, 0.0, 1.0));
     float ndl = max(dot(N, L), 0.0);
     float ndh = max(dot(N, Hv), 0.0);
-    float facing = 0.5 + 0.5 * ndl;
     float invZ = 1.0 - clamp(N.z, 0.0, 1.0);
-    float fres = pow(invZ, 2.0);
-    float softRim = pow(invZ, 1.1);
+    float soft = pow(invZ, 1.6);
 
-    float nFlow = fbm(p * 5.2 + vec2(uTime * 0.07, -uTime * 0.10));
-    float glintPatch = smoothstep(0.24, 0.72, nFlow);
-    float local = mix(0.55 + 0.85 * nFlow, 0.72 + 0.5 * nFlow, streamMix);
+    float nFlow = fbm(p * 4.8 + vec2(uTime * 0.04, -uTime * 0.06));
+    float glintPatch = smoothstep(0.22, 0.72, nFlow);
+    float local = mix(0.5 + 0.7 * nFlow, 0.65 + 0.4 * nFlow, streamMix);
 
-    // Refraction of the scene behind the water, with slight dispersion.
     vec2 outN = -inward;
-    float offAmt = 0.018 + 0.105 * (1.0 - d);
+    float offAmt = 0.016 + 0.08 * (1.0 - d);
     vec2 off = vec2(outN.x * offAmt * uLogoSize / uResolution.x,
                     -outN.y * offAmt * uLogoSize / uResolution.y);
     vec3 refr;
-    refr.r = texture2D(uScene, clamp(uv + off * 0.78, 0.001, 0.999)).r;
+    refr.r = texture2D(uScene, clamp(uv + off * 0.8, 0.001, 0.999)).r;
     refr.g = texture2D(uScene, clamp(uv + off, 0.001, 0.999)).g;
-    refr.b = texture2D(uScene, clamp(uv + off * 1.28, 0.001, 0.999)).b;
+    refr.b = texture2D(uScene, clamp(uv + off * 1.22, 0.001, 0.999)).b;
 
-    // Nearly colorless clear water: mostly refracted scene.
-    vec3 col = refr * vec3(0.97, 1.0, 1.04);
-    col += vec3(0.004, 0.007, 0.012) * (0.1 + 0.3 * d) * (1.0 - streamMix * 0.2);
+    vec3 col = refr * vec3(0.96, 0.99, 1.03);
+    col += vec3(0.003, 0.006, 0.012) * (0.08 + 0.24 * d) * (1.0 - streamMix * 0.2);
 
-    // Crisp white-blue meniscus rim + faint inner glow.
-    col += vec3(0.94, 0.98, 1.0) * fres * (0.82 + 0.18 * facing) * mix(1.25, 1.0, streamMix);
-    col += vec3(0.40, 0.60, 0.95) * softRim * 0.05 * mix(1.0, 0.7, streamMix);
+    // Very soft inner volume gradient instead of a crisp edge line.
+    col += vec3(0.42, 0.58, 0.85) * soft * 0.06 * mix(1.0, 0.7, streamMix);
 
-    // Slow moving caustic filaments inside the liquid volume.
-    float cweb = smoothstep(0.7, 0.88, vnoise(p * 8.5 + vec2(uTime * 0.16, -uTime * 0.11)));
-    float cband = smoothstep(0.12, 0.55, d) * (1.0 - smoothstep(0.75, 1.0, d));
-    col += vec3(0.34, 0.54, 0.88) * cweb * cband * 0.16 * mix(1.0, 0.35, streamMix);
+    // Broad, low-intensity localized highlights.
+    float specSoft = pow(ndh, 7.0) * 0.05 + pow(ndh, 16.0) * 0.10 * glintPatch;
+    float specSpark = pow(ndh, 44.0) * 0.26 * (0.3 + 0.7 * glintPatch);
+    col += vec3(0.92, 0.96, 1.0) * (specSoft + specSpark) * mix(1.0, 0.65, streamMix);
 
-    // Localized, broken white highlights.
-    float specSoft = pow(ndh, 8.0) * 0.08 + pow(ndh, 18.0) * 0.20 * glintPatch;
-    float specSpark = pow(ndh, 48.0) * 0.85 * (0.35 + 0.65 * glintPatch);
-    col += vec3(0.97, 0.99, 1.0) * (specSoft + specSpark) * mix(1.0, 0.55, streamMix);
-
-    // Pale caustic crescent: light focused through the opposite inner wall.
+    // Soft caustic lobe inside the water.
     vec2 Lxy = normalize(vec2(-0.42, -0.58));
     float side = max(dot(inward, Lxy), 0.0);
-    float band = exp(-pow((d - 0.54) * 2.6, 2.0));
-    float shim = 0.65 + 0.35 * sin(flowSeed * 8.0 + uTime * 1.2 + d * 5.0);
-    col += vec3(0.62, 0.82, 1.0) * (side * side) * band * 0.95 * shim
-      * mix(1.0, 0.22, streamMix) * (0.5 + 0.5 * local);
+    float band = exp(-pow((d - 0.5) * 2.2, 2.0));
+    float shim = 0.7 + 0.3 * sin(flowSeed * 6.0 + uTime * 0.75 + d * 4.0);
+    col += vec3(0.42, 0.58, 0.85) * (side * side) * band * 0.30 * shim
+      * mix(1.0, 0.35, streamMix) * (0.5 + 0.5 * local);
 
-    // Faint internal bounce on the lower side.
+    // Slow, faint caustic filaments in the interior.
+    float cweb = smoothstep(0.72, 0.9, vnoise(p * 8.0 + vec2(uTime * 0.1, -uTime * 0.07)));
+    float cband = smoothstep(0.15, 0.55, d) * (1.0 - smoothstep(0.75, 1.0, d));
+    col += vec3(0.26, 0.42, 0.72) * cweb * cband * 0.06 * mix(1.0, 0.4, streamMix);
+
     float bounceD = max(dot(N, normalize(vec3(0.40, 0.66, 0.50))), 0.0);
-    col += vec3(0.32, 0.50, 0.86) * pow(bounceD, 9.0) * 0.05 * mix(1.0, 0.5, streamMix);
+    col += vec3(0.32, 0.5, 0.86) * pow(bounceD, 9.0) * 0.025 * mix(1.0, 0.5, streamMix);
 
-    // Very slow glint sliding across the water surface.
-    float sweep = sin(uTime * 0.30 - (p.x * 1.5 + p.y) * 3.4);
-    float glint = smoothstep(0.88, 1.0, sweep) * (0.3 + 0.7 * fres);
-    col += vec3(0.90, 0.96, 1.0) * glint * 0.2;
+    float sweep = sin(uTime * 0.22 - (p.x * 1.5 + p.y) * 3.4);
+    float glint = smoothstep(0.88, 1.0, sweep) * (0.3 + 0.7 * soft);
+    col += vec3(0.85, 0.93, 1.0) * glint * 0.10;
 
     return col;
   }
@@ -267,7 +259,7 @@ const POST_FRAG = `
   void main() {
     vec3 col = texture2D(uScene, vUv).rgb;
     vec2 px = vec2(vUv.x * uResolution.x, (1.0 - vUv.y) * uResolution.y);
-    float breathe = 1.0 + 0.0035 * sin(uTime * 1.05);
+    float breathe = 1.0 + 0.003 * sin(uTime * 0.8);
     float displaySize = uLogoSize * breathe;
     vec2 p = (px - uCenter) / displaySize;
     vec2 luv = p + 0.5;
@@ -281,21 +273,20 @@ const POST_FRAG = `
       float mUp = clamp(texture2D(uLiquid, vUv + vec2(0.0, lt.y)).r, 0.0, 1.0);
       float mDn = clamp(texture2D(uLiquid, vUv - vec2(0.0, lt.y)).r, 0.0, 1.0);
       float mSoft = (streamM * 2.0 + mR + mL + mUp + mDn) / 6.0;
-      // uLiquid uv y is up; liquidColor expects inward in screen y-down coords.
       vec2 sgu = vec2(mR - mL, mUp - mDn);
       float sgl = length(sgu);
       vec2 sgn = sgl > 0.00002 ? vec2(sgu.x, -sgu.y) / sgl : vec2(0.0);
-      float sBody = smoothstep(0.02, 0.15, mSoft);
-      float sDepth = clamp((mSoft - 0.04) / 0.72, 0.0, 1.0);
+      float sBody = smoothstep(0.03, 0.28, mSoft);
+      float sDepth = clamp((mSoft - 0.05) / 0.68, 0.0, 1.0);
       vec3 sWater = liquidColor(vUv, p, sDepth, sgn, mSoft * 4.0 + p.x, 1.0);
-      col = mix(col, sWater, sBody * 0.86);
+      col = mix(col, sWater, sBody * 0.66);
     }
 
     // ---------- Glyph formed by geodesic flooding ----------
     vec2 wob = vec2(
-      sin(p.y * 15.0 + uTime * 1.25) + 0.55 * sin(p.x * 11.0 - uTime * 1.0),
-      cos(p.x * 14.0 - uTime * 1.15) + 0.55 * cos(p.y * 10.0 + uTime * 0.9)
-    ) * 0.0044;
+      sin(p.y * 12.0 + uTime * 0.9) + 0.55 * sin(p.x * 8.5 - uTime * 0.75),
+      cos(p.x * 11.0 - uTime * 0.85) + 0.55 * cos(p.y * 8.0 + uTime * 0.65)
+    ) * 0.0042;
     vec2 lw = luv + wob;
     float inBox = step(0.0, lw.x) * step(lw.x, 1.0) * step(0.0, lw.y) * step(lw.y, 1.0);
     float dist = sdfAt(lw);
@@ -310,31 +301,38 @@ const POST_FRAG = `
 
     float arr = arrivalAt(lw);
     float xTime = uGatherTime - arr;
-    float fn = fbm(p * 6.2 + vec2(0.07 * uTime, -0.05 * uTime));
-    float wetRaw = smoothstep(-0.20, 0.22, xTime + (fn - 0.5) * 0.42);
-    float edgeMask = smoothstep(-0.16, 0.26, dist) * inBox;
+    float fn = fbm(p * 6.2 + vec2(0.05 * uTime, -0.035 * uTime));
+    float wetRaw = smoothstep(-0.24, 0.24, xTime + (fn - 0.5) * 0.42);
+    float edgeMask = smoothstep(-0.24, 0.38, dist) * inBox;
     float fade = clamp(uGlyphFade, 0.0, 1.0);
     float wet = wetRaw * edgeMask * fade;
 
     if (wet > 0.003) {
       float depth = clamp(dist / 1.55, 0.0, 1.0);
       vec3 gWater = liquidColor(vUv, p, depth, gn, p.x * 3.0 + p.y * 2.0, 0.0);
-      col = mix(col, gWater, wet * 0.90);
-      // Meniscus front band while the water spreads.
+      col = mix(col, gWater, wet * 0.72);
       float front = wetRaw * (1.0 - wetRaw) * 4.0 * edgeMask * fade;
-      col += vec3(0.55, 0.80, 1.0) * front * 0.30 * (0.35 + 0.65 * depth);
-    }
-    // Thin specular meniscus line hugging the silhouette.
-    if (fade > 0.01) {
-      float rimLine = exp(-pow((dist + 0.015) * 6.0, 2.0)) * wetRaw * fade * inBox;
-      col += vec3(0.86, 0.94, 1.0) * rimLine * 0.34;
+      col += vec3(0.46, 0.66, 0.95) * front * 0.13 * (0.35 + 0.65 * depth);
     }
 
-    // Soft halo hugging the wetted region.
+    // A very faint halo around the wetted region.
     if (fade > 0.01) {
       float haloGate = smoothstep(0.4, 0.9, wetRaw * fade);
       float haloDist = exp(-max(-dist, 0.0) * 1.25) * (1.0 - smoothstep(0.0, 1.9, dist));
-      col += vec3(0.10, 0.25, 0.58) * haloGate * haloDist * 0.16 * inBox;
+      col += vec3(0.10, 0.22, 0.5) * haloGate * haloDist * 0.05 * inBox;
+    }
+
+    // Tiny endpoint ripple where each stroke's final drop is absorbed.
+    for (int i = 0; i < 4; i++) {
+      float et = uGatherTime - uEndTimes[i];
+      if (et > 0.0 && et < 0.85) {
+        vec2 dd = p - uEndpoints[i];
+        float rr = length(dd);
+        float rad = 0.015 + et * 0.12;
+        float ring = smoothstep(0.02, 0.0, abs(rr - rad));
+        float rfade = 1.0 - smoothstep(0.2, 0.85, et);
+        col += vec3(0.46, 0.64, 0.95) * ring * rfade * 0.09;
+      }
     }
 
     // ---------- Green water bead ----------
@@ -345,38 +343,37 @@ const POST_FRAG = `
       vec2 q = (p - dotCenter) / dotR;
       float ql = length(q);
       float dPixel = (1.0 - ql) * dotR * uLogoSize;
-      float bead = smoothstep(0.0, 1.4, dPixel) * dotM * inBox;
+      float bead = smoothstep(0.0, 1.6, dPixel) * dotM * inBox;
       if (bead > 0.003) {
         vec2 qn = ql > 0.0001 ? q / ql : vec2(0.0);
-        vec3 L = normalize(vec3(-0.42 + 0.08 * sin(uTime * 0.28), -0.58, 0.70));
+        vec3 L = normalize(vec3(-0.42 + 0.06 * sin(uTime * 0.2), -0.58, 0.70));
         vec3 Hv = normalize(L + vec3(0.0, 0.0, 1.0));
         vec3 Nd = normalize(vec3(q.x, q.y, sqrt(max(0.0, 1.0 - ql * ql)) + 0.08));
         float dndl = max(dot(Nd, L), 0.0);
         float dndh = max(dot(Nd, Hv), 0.0);
-        float fres = pow(1.0 - clamp(Nd.z, 0.0, 1.0), 1.9);
-        float dSpec = pow(dndh, 6.0) * 0.10 + pow(dndh, 14.0) * 0.24 + pow(dndh, 56.0) * 0.55;
+        float fres = pow(1.0 - clamp(Nd.z, 0.0, 1.0), 1.6);
+        float dSpec = pow(dndh, 6.0) * 0.06 + pow(dndh, 14.0) * 0.12 + pow(dndh, 52.0) * 0.28;
 
-        float offAmt = (0.02 + 0.075 * clamp(ql, 0.0, 1.0)) * 0.38;
+        float offAmt = (0.02 + 0.06 * clamp(ql, 0.0, 1.0)) * 0.34;
         vec2 offDot = vec2(qn.x * offAmt * uLogoSize / uResolution.x,
                            -qn.y * offAmt * uLogoSize / uResolution.y);
         vec3 refrG = texture2D(uScene, clamp(vUv + offDot, 0.001, 0.999)).rgb;
-        vec3 green = refrG * vec3(0.62, 1.0, 0.78);
+        vec3 green = refrG * vec3(0.58, 0.94, 0.72);
         float qlc = clamp(ql, 0.0, 1.0);
-        // Thin emerald bead: clear center, green absorption toward the edge.
-        green += vec3(0.015, 0.085, 0.045) * (0.25 + 0.85 * qlc);
-        green += vec3(0.03, 0.13, 0.07) * (0.3 + 0.7 * (1.0 - qlc));
-        green += vec3(0.60, 1.0, 0.78) * fres * (0.62 + 0.28 * clamp(dndl, 0.0, 1.0));
+        green += vec3(0.01, 0.05, 0.028) * (0.2 + 0.7 * qlc);
+        green += vec3(0.02, 0.08, 0.045) * (0.3 + 0.7 * (1.0 - qlc));
+        green += vec3(0.45, 0.85, 0.6) * fres * (0.4 + 0.25 * clamp(dndl, 0.0, 1.0));
 
         vec2 Lxy = normalize(vec2(-0.42, -0.58));
         float side = max(dot(-qn, Lxy), 0.0);
-        float band = exp(-pow((qlc - 0.68) * 3.0, 2.0));
-        green += vec3(0.55, 1.0, 0.74) * (side * side) * band * 0.55
-          * (0.72 + 0.28 * sin(uTime * 1.2 + qlc * 5.0));
-        green += vec3(0.97, 1.0, 0.98) * dSpec;
+        float band = exp(-pow((qlc - 0.66) * 2.6, 2.0));
+        green += vec3(0.40, 0.80, 0.55) * (side * side) * band * 0.30
+          * (0.72 + 0.28 * sin(uTime * 0.8 + qlc * 4.0));
+        green += vec3(0.94, 0.98, 0.95) * dSpec;
 
-        col = mix(col, green, bead * 0.90);
-        float beadHalo = exp(-max(ql - 1.0, 0.0) * 4.5) * dotM * 0.11 * inBox;
-        col += vec3(0.06, 0.30, 0.15) * beadHalo;
+        col = mix(col, green, bead * 0.74);
+        float beadHalo = exp(-max(ql - 1.0, 0.0) * 4.5) * dotM * 0.055 * inBox;
+        col += vec3(0.05, 0.22, 0.12) * beadHalo;
       }
     }
 
@@ -388,7 +385,7 @@ const POST_FRAG = `
         float fi = float(i);
         float rad = 0.2 + rp * 1.05 + fi * 0.16;
         float ring = smoothstep(0.022, 0.0, abs(rr - rad));
-        col += vec3(0.28, 0.52, 1.0) * ring * (1.0 - rp) * 0.34 / (1.0 + fi * 0.7);
+        col += vec3(0.28, 0.48, 0.92) * ring * (1.0 - rp) * 0.24 / (1.0 + fi * 0.7);
       }
     }
 
@@ -681,6 +678,7 @@ function buildArrivalTexture(sdf) {
   const arrival = new Float32Array(n).fill(ARRIVAL_SENTINEL);
   const inlets = [];
   const finishes = [];
+  const endpoints = [];
 
   for (let s = 0; s < inletPx.length; s += 1) {
     const spec = STREAMS[s];
@@ -762,10 +760,15 @@ function buildArrivalTexture(sdf) {
     }
 
     let maxD = 1e-6;
+    let farPx = start;
     const pixels = comps[compId];
     for (let k = 0; k < pixels.length; k += 1) {
-      if (dist[pixels[k]] > maxD) maxD = dist[pixels[k]];
+      if (dist[pixels[k]] > maxD) {
+        maxD = dist[pixels[k]];
+        farPx = pixels[k];
+      }
     }
+    endpoints.push([((farPx % size) + 0.5) * unit, (Math.floor(farPx / size) + 0.5) * unit]);
     const fillDur = Math.max(0.5, spec.finish - spec.arrive);
     let maxArr = spec.arrive;
     for (let k = 0; k < pixels.length; k += 1) {
@@ -822,7 +825,19 @@ function buildArrivalTexture(sdf) {
   tex.generateMipmaps = false;
   tex.flipY = false;
   tex.needsUpdate = true;
-  return { texture: tex, size, inlets, finishes };
+  return { texture: tex, size, inlets, finishes, endpoints };
+}
+
+function cubicPoint(seg, t) {
+  const mt = 1 - t;
+  const a = mt * mt * mt;
+  const b = 3 * mt * mt * t;
+  const c = 3 * mt * t * t;
+  const e = t * t * t;
+  return {
+    x: a * seg[0] + b * seg[2] + c * seg[4] + e * seg[6],
+    y: a * seg[1] + b * seg[3] + c * seg[5] + e * seg[7],
+  };
 }
 
 function bootHeroBackground() {
@@ -999,9 +1014,9 @@ function bootHeroBackground() {
       turns: 0.55 + Math.random() * 0.9,
     });
     gSizes[i] = 3.2 + Math.random() * 3.2;
-    gColors[i * 3] = 0.32;
-    gColors[i * 3 + 1] = 0.92;
-    gColors[i * 3 + 2] = 0.56;
+    gColors[i * 3] = 0.28;
+    gColors[i * 3 + 1] = 0.80;
+    gColors[i * 3 + 2] = 0.5;
   }
   const greenGeo = new THREE.BufferGeometry();
   greenGeo.setAttribute("position", new THREE.BufferAttribute(gPositions, 3).setUsage(THREE.DynamicDrawUsage));
@@ -1046,6 +1061,13 @@ function bootHeroBackground() {
   scene.add(burstPoints);
 
   /* Final water compositing pass */
+  const endpoints = [];
+  const endTimes = [];
+  for (let ei = 0; ei < 4; ei += 1) {
+    const ep = arrival.endpoints[ei] || [24, 24];
+    endpoints.push(new THREE.Vector2((ep[0] - 24) / 48, (ep[1] - 24) / 48));
+    endTimes.push(arrival.finishes[ei] ?? 5.4);
+  }
   const postMaterial = new THREE.ShaderMaterial({
     uniforms: {
       uScene: { value: renderTarget.texture },
@@ -1066,6 +1088,8 @@ function bootHeroBackground() {
       uDotReveal: { value: 0 },
       uDotScale: { value: 1 },
       uRipple: { value: -1 },
+      uEndpoints: { value: endpoints },
+      uEndTimes: { value: endTimes },
     },
     vertexShader: POST_VERT,
     fragmentShader: POST_FRAG,
@@ -1218,66 +1242,86 @@ function bootHeroBackground() {
   const updateStream = (stream, center, nowTime, elapsed) => {
     const spec = stream.spec;
     let progress = 0;
-    let alpha = 0;
-    let widthFactor = 1;
+    let tailS = 0;
     if (!reduced && phase === "gather") {
-      const travelEnd = Math.max(0.25, spec.arrive - 0.04);
-      progress = smoothstep(0, 1, clamp01((elapsed - 0.04) / (travelEnd - 0.04)));
-      const landed = smoothstep(spec.arrive - 0.06, spec.arrive + 0.26, elapsed);
-      widthFactor = mix(1.0, 0.64, landed);
-      const absorb = smoothstep(spec.finish - 0.18, spec.finish + 0.46, elapsed);
-      widthFactor *= 1 - absorb;
-      alpha =
-        smoothstep(0, 0.35, elapsed) *
-        (1 - smoothstep(spec.finish - 0.06, spec.finish + 0.5, elapsed));
+      progress = smoothstep(0, 1, clamp01((elapsed - 0.08) / Math.max(0.25, spec.arrive - 0.08)));
+      tailS = smoothstep(spec.finish - 1.35, spec.finish, elapsed);
     }
-    stream.mat.uniforms.uAlpha.value = alpha;
+    const visible = !reduced && phase === "gather" && progress > tailS + 0.004;
+    stream.mesh.visible = visible;
+    stream.mat.uniforms.uAlpha.value = visible ? 1 : 0;
     stream.mat.uniforms.uTime.value = nowTime;
-    stream.mesh.visible = alpha > 0.004 && progress > 0.002 && widthFactor > 0.02;
-    if (!stream.mesh.visible) return;
+    if (!visible) return;
 
     const sx = spec.source[0] * width;
     const sy = spec.source[1] * height;
-    const tx = center.x + spec.target.x * logoSize;
-    const ty = center.y + spec.target.y * logoSize;
-    const dx = tx - sx;
-    const dy = ty - sy;
-    const len = Math.hypot(dx, dy) || 1;
-    const wobble = Math.sin(nowTime * 0.5 + spec.seed * 4.0) * 0.028;
-    const bow = (spec.bend + wobble) * len;
-    const nx = -dy / len;
-    const ny = dx / len;
-    const p0x = sx;
-    const p0y = sy;
-    const p1x = sx + dx * 0.34 + nx * bow;
-    const p1y = sy + dy * 0.34 + ny * bow;
-    const p2x = sx + dx * 0.68 + nx * bow * 0.6;
-    const p2y = sy + dy * 0.68 + ny * bow * 0.6;
-    const p3x = tx;
-    const p3y = ty;
+    const tx = stream._tx;
+    const ty = stream._ty;
+    const wobble = Math.sin(nowTime * 0.35 + spec.seed * 4.0) * 0.022;
+    const makeSeg = (ax, ay, bx, by, bend) => {
+      const dx = bx - ax;
+      const dy = by - ay;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      const bow = (bend + wobble) * len;
+      return [
+        ax, ay,
+        ax + dx * 0.34 + nx * bow, ay + dy * 0.34 + ny * bow,
+        ax + dx * 0.68 + nx * bow * 0.6, ay + dy * 0.68 + ny * bow * 0.6,
+        bx, by,
+      ];
+    };
+
+    let segTrunk = null;
+    let segBranch;
+    if (spec.forkS > 0) {
+      const sib = streams.find((other) => other !== stream && other.spec.group === spec.group);
+      const otx = sib ? sib._tx : tx;
+      const oty = sib ? sib._ty : ty;
+      const mx = (tx + otx) * 0.5;
+      const my = (ty + oty) * 0.5;
+      const fx = sx + (mx - sx) * spec.forkS;
+      const fy = sy + (my - sy) * spec.forkS;
+      segTrunk = makeSeg(sx, sy, fx, fy, spec.bend * 0.55);
+      segBranch = makeSeg(fx, fy, tx, ty, spec.branchBend);
+    } else {
+      segBranch = makeSeg(sx, sy, tx, ty, spec.bend);
+    }
+    const pointAt = (sv) => {
+      const cs = clamp01(sv);
+      if (segTrunk) {
+        if (cs <= spec.forkS) return cubicPoint(segTrunk, cs / Math.max(0.001, spec.forkS));
+        return cubicPoint(segBranch, (cs - spec.forkS) / Math.max(0.001, 1 - spec.forkS));
+      }
+      return cubicPoint(segBranch, cs);
+    };
+
     const pos = stream.geo.attributes.position.array;
     const baseHalf = isMobile ? 22 : 34;
-    const waveAmp = logoSize * (isMobile ? 0.07 : 0.1);
+    const waveAmp = logoSize * (isMobile ? 0.06 : 0.085);
+    const span = progress - tailS;
     for (let i = 0; i <= STREAM_SEGMENTS; i += 1) {
-      const t = i / STREAM_SEGMENTS;
-      const mt = 1 - t;
-      let x = mt * mt * mt * p0x + 3 * mt * mt * t * p1x + 3 * mt * t * t * p2x + t * t * t * p3x;
-      let y = mt * mt * mt * p0y + 3 * mt * mt * t * p1y + 3 * mt * t * t * p2y + t * t * t * p3y;
-      const txD = 3 * mt * mt * (p1x - p0x) + 6 * mt * t * (p2x - p1x) + 3 * t * t * (p3x - p2x);
-      const tyD = 3 * mt * mt * (p1y - p0y) + 6 * mt * t * (p2y - p1y) + 3 * t * t * (p3y - p2y);
+      const sv = tailS + (span * i) / STREAM_SEGMENTS;
+      const pt = pointAt(sv);
+      const pa = pointAt(Math.max(0, sv - 0.004));
+      const pb = pointAt(Math.min(1, sv + 0.004));
+      const txD = pb.x - pa.x;
+      const tyD = pb.y - pa.y;
       const dLen = Math.hypot(txD, tyD) || 1;
       const perpX = -tyD / dLen;
       const perpY = txD / dLen;
       const wave =
-        Math.sin(t * Math.PI * 2.0 + nowTime * 0.65 + spec.seed * 6.0) *
-        Math.sin(t * Math.PI) *
+        Math.sin(sv * Math.PI * 2.1 + nowTime * 0.42 + spec.seed * 6.0) *
+        Math.sin(sv * Math.PI) *
         waveAmp;
-      x += perpX * wave;
-      y += perpY * wave;
-      const widthMod = 0.76 + 0.24 * Math.sin(t * 7.0 + nowTime * 0.55 + spec.seed * 5.0);
-      const taper = 0.62 + 0.38 * Math.sin(t * Math.PI);
-      const headFade = smoothstep(0.0, 0.28, progress - t);
-      const hw = baseHalf * spec.width * widthMod * taper * headFade * widthFactor;
+      const x = pt.x + perpX * wave;
+      const y = pt.y + perpY * wave;
+      const widthMod = 0.76 + 0.24 * Math.sin(sv * 7.5 + nowTime * 0.38 + spec.seed * 5.0);
+      const inletTaper = 1.0 - 0.64 * smoothstep(0.68, 1.0, sv);
+      const tailFade = Math.sqrt(smoothstep(0.0, 0.03, sv - tailS));
+      const headFade = Math.sqrt(smoothstep(0.0, 0.05, progress - sv));
+      const hw = baseHalf * spec.width * widthMod * inletTaper * tailFade * headFade;
       const idx = i * 2 * 3;
       pos[idx] = x + perpX * hw;
       pos[idx + 1] = height - (y + perpY * hw);
@@ -1379,6 +1423,11 @@ function bootHeroBackground() {
     bgMaterial.uniforms.uTime.value = time;
 
     for (let i = 0; i < streams.length; i += 1) {
+      const st = streams[i];
+      st._tx = center.x + st.spec.target.x * logoSize;
+      st._ty = center.y + st.spec.target.y * logoSize;
+    }
+    for (let i = 0; i < streams.length; i += 1) {
       updateStream(streams[i], center, time, phaseTime);
     }
 
@@ -1390,7 +1439,7 @@ function bootHeroBackground() {
       if (phase === "gather") {
         gatherTime = phaseTime;
         glyphFade = 1;
-        dotReveal = smoothstep(2.35, 2.95, phaseTime);
+        dotReveal = smoothstep(5.15, 5.8, phaseTime);
       } else if (phase === "hold") {
         gatherTime = 99;
         glyphFade = 1;
@@ -1421,7 +1470,7 @@ function bootHeroBackground() {
         const p = greenParticles[i];
         let local = 1;
         if (phase === "gather") {
-          local = clamp01((phaseTime - 0.9 - p.delay * 0.4) / 1.7);
+          local = clamp01((phaseTime - 1.8 - p.delay * 0.5) / 3.2);
         } else {
           local = clamp01(burstP + (i / greenParticles.length) * 0.25);
         }
@@ -1432,9 +1481,9 @@ function bootHeroBackground() {
         gp[i * 3 + 1] = height - (center.y + Math.sin(ang) * radius);
         gp[i * 3 + 2] = 0.2;
         if (phase === "gather") {
-          ga[i] = smoothstep(0, 0.16, local) * (1 - smoothstep(0.82, 1, local)) * 0.9;
+          ga[i] = smoothstep(0, 0.16, local) * (1 - smoothstep(0.82, 1, local)) * 0.72;
         } else {
-          ga[i] = (1 - e) * 0.55;
+          ga[i] = (1 - e) * 0.48;
         }
         if (ga[i] > 0.01) greenVisible = true;
       }

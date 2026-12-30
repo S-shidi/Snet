@@ -2393,15 +2393,16 @@ sudo ./deploy-prod/server/install-cell.sh \
   var TAU = Math.PI * 2;
   var ARRIVAL_SENTINEL = 4.1;
 
-  var GATHER_SECONDS = 3.7;
+  var GATHER_SECONDS = 6.15;
   var BURST_SECONDS = 0.95;
-  var STREAM_SEGMENTS = 36;
+  var STREAM_SEGMENTS = 44;
 
+  /* Three main currents: the top one forks into two rivulets near the glyph. */
   var STREAMS = [
-    { source: [0.64, -0.07], anchor: [16.2, 9.6], arrive: 0.9, finish: 2.86, width: 1.02, seed: 0.17, bend: 0.1 },
-    { source: [0.64, -0.07], anchor: [27.6, 7.4], arrive: 0.96, finish: 2.9, width: 0.96, seed: 0.43, bend: -0.08 },
-    { source: [1.04, 0.22], anchor: [38.8, 24.5], arrive: 1.0, finish: 2.84, width: 1.12, seed: 0.71, bend: 0.12 },
-    { source: [0.78, 1.08], anchor: [19.4, 41.2], arrive: 1.06, finish: 2.92, width: 1.18, seed: 0.89, bend: 0.12 },
+    { group: "top", forkS: 0.58, source: [0.64, -0.07], anchor: [16.2, 9.6], arrive: 1.7, finish: 5.35, width: 0.86, seed: 0.17, bend: 0.1, branchBend: 0.1 },
+    { group: "top", forkS: 0.58, source: [0.64, -0.07], anchor: [27.6, 7.4], arrive: 1.7, finish: 5.35, width: 0.86, seed: 0.43, bend: 0.1, branchBend: -0.08 },
+    { group: "right", forkS: 0, source: [1.04, 0.22], anchor: [38.8, 24.5], arrive: 1.82, finish: 5.42, width: 1.15, seed: 0.71, bend: 0.12, branchBend: 0 },
+    { group: "bottom", forkS: 0, source: [0.78, 1.08], anchor: [19.4, 41.2], arrive: 1.92, finish: 5.62, width: 1.2, seed: 0.89, bend: 0.12, branchBend: 0 },
   ];
 
   var reduce = false;
@@ -2436,6 +2437,17 @@ sudo ./deploy-prod/server/install-cell.sh \
   }
   function mix(a, b, t) {
     return a + (b - a) * t;
+  }
+  function cubicPoint(seg, t) {
+    var mt = 1 - t;
+    var a = mt * mt * mt;
+    var b = 3 * mt * mt * t;
+    var c = 3 * mt * t * t;
+    var e = t * t * t;
+    return {
+      x: a * seg[0] + b * seg[2] + c * seg[4] + e * seg[6],
+      y: a * seg[1] + b * seg[3] + c * seg[5] + e * seg[7],
+    };
   }
 
   /* ---------- precomputed smooth noise table ---------- */
@@ -2679,6 +2691,7 @@ sudo ./deploy-prod/server/install-cell.sh \
     for (var q0 = 0; q0 < n; q0 += 1) arrival[q0] = ARRIVAL_SENTINEL;
     var inlets = [];
     var finishes = [];
+    var endpoints = [];
 
     for (var si = 0; si < inletPx.length; si += 1) {
       var spec = STREAMS[si];
@@ -2762,9 +2775,14 @@ sudo ./deploy-prod/server/install-cell.sh \
       }
       var cps2 = comps[compId];
       var maxD = 1e-6;
+      var farPx = start;
       for (var m1 = 0; m1 < cps2.length; m1 += 1) {
-        if (dist[cps2[m1]] > maxD) maxD = dist[cps2[m1]];
+        if (dist[cps2[m1]] > maxD) {
+          maxD = dist[cps2[m1]];
+          farPx = cps2[m1];
+        }
       }
+      endpoints.push([((farPx % size) + 0.5) * unit, (Math.floor(farPx / size) + 0.5) * unit]);
       var fillDur = Math.max(0.5, spec.finish - spec.arrive);
       var maxArr = spec.arrive;
       for (var m2 = 0; m2 < cps2.length; m2 += 1) {
@@ -2805,7 +2823,7 @@ sudo ./deploy-prod/server/install-cell.sh \
         }
       }
     }
-    return { size: size, arrival: arrival, inlets: inlets, finishes: finishes };
+    return { size: size, arrival: arrival, inlets: inlets, finishes: finishes, endpoints: endpoints };
   }
 
   /* ---------- glyph data ---------- */
@@ -2827,7 +2845,7 @@ sudo ./deploy-prod/server/install-cell.sh \
         var i = y * size + x;
         var dd = sdfSample(sdf, u, v);
         distArr[i] = dd;
-        edgeArr[i] = smoothstep(-0.16, 0.26, dd);
+        edgeArr[i] = smoothstep(-0.24, 0.38, dd);
       }
     }
     var masks = [];
@@ -2843,11 +2861,11 @@ sudo ./deploy-prod/server/install-cell.sh \
           var idx = yy * size + xx;
           var px = (xx + 0.5) / size - 0.5;
           var py = (yy + 0.5) / size - 0.5;
-          var nx = px * 6.2 + t * 0.07 + 6;
-          var ny = py * 6.2 - t * 0.05 + 6;
+          var nx = px * 6.2 + t * 0.05 + 6;
+          var ny = py * 6.2 - t * 0.035 + 6;
           var fn = tableNoise(nx, ny);
           var dt = t - arrivalInfo.arrival[idx];
-          var wetRaw = smoothstep(-0.2, 0.22, dt + (fn - 0.5) * 0.42);
+          var wetRaw = smoothstep(-0.24, 0.24, dt + (fn - 0.5) * 0.42);
           var a = wetRaw * edgeArr[idx];
           d[idx * 4] = 255;
           d[idx * 4 + 1] = 255;
@@ -2862,7 +2880,7 @@ sudo ./deploy-prod/server/install-cell.sh \
   }
 
   /* ---------- water shading (mirrors the WebGL liquid colour) ---------- */
-  var WATER_ALPHA = 0.9;
+  var WATER_ALPHA = 0.72;
   var REFR_BASE = [0.024, 0.034, 0.058];
   var LDIR = (function () {
     var l = Math.hypot(-0.42, -0.58, 0.7);
@@ -2885,68 +2903,64 @@ sudo ./deploy-prod/server/install-cell.sh \
   })();
 
   function shadeLiquid(ix, iy, d, nFlow) {
-    // ix, iy: inward normal in screen y-down coords; d: depth 0..1
-    var zc = 1 - Math.pow(1 - d, 2.2);
+    var zc = 1 - Math.pow(1 - d, 2.0);
     var hc = Math.sqrt(Math.max(0, 1 - zc * zc));
-    var wa = (tableNoise(4.2 + ix * 1.7, 6.3 + iy * 1.7) - 0.5) * 0.9;
+    var wa = (tableNoise(4.0 + ix * 1.6, 6.0 + iy * 1.6) - 0.5) * 0.75;
     var cw = Math.cos(wa);
     var sw = Math.sin(wa);
     var rx = ix * cw - iy * sw;
     var ry = ix * sw + iy * cw;
     var nx = -rx * hc;
     var ny = -ry * hc;
-    var nz = zc + 0.05;
+    var nz = zc + 0.06;
     var nl = Math.hypot(nx, ny, nz) || 1;
     nx /= nl;
     ny /= nl;
     nz /= nl;
     var ndl = Math.max(0, nx * LDIR[0] + ny * LDIR[1] + nz * LDIR[2]);
     var ndh = Math.max(0, nx * HDIR[0] + ny * HDIR[1] + nz * HDIR[2]);
-    var facing = 0.5 + 0.5 * ndl;
     var invZ = 1 - Math.max(0, Math.min(1, nz));
-    var fres = Math.pow(invZ, 2.0);
-    var softRim = Math.pow(invZ, 1.1);
-    var glintPatch = smoothstep(0.24, 0.72, nFlow);
-    var local = 0.55 + 0.85 * nFlow;
+    var soft = Math.pow(invZ, 1.6);
+    var glintPatch = smoothstep(0.22, 0.72, nFlow);
+    var local = 0.5 + 0.7 * nFlow;
 
-    var r = REFR_BASE[0] * 0.97 + 0.004 * (0.1 + 0.3 * d);
-    var g = REFR_BASE[1] * 1.0 + 0.007 * (0.1 + 0.3 * d);
-    var b = REFR_BASE[2] * 1.04 + 0.012 * (0.1 + 0.3 * d);
-    var rim = fres * (0.82 + 0.18 * facing) * 1.25;
-    r += 0.94 * rim;
-    g += 0.98 * rim;
-    b += 1.0 * rim;
-    var sr = softRim * 0.05;
-    r += 0.4 * sr;
-    g += 0.6 * sr;
-    b += 0.95 * sr;
+    var r = REFR_BASE[0] * 0.96 + 0.003 * (0.08 + 0.24 * d);
+    var g = REFR_BASE[1] * 0.99 + 0.006 * (0.08 + 0.24 * d);
+    var b = REFR_BASE[2] * 1.03 + 0.012 * (0.08 + 0.24 * d);
+    // soft inner volume gradient (no silhouette line)
+    var vol = soft * 0.06;
+    r += 0.42 * vol;
+    g += 0.58 * vol;
+    b += 0.85 * vol;
 
-    // slow caustic filaments
-    var cweb = smoothstep(0.7, 0.88, tableNoise(5.2 + (ix + 1) * 2.6, 4.2 + (iy + 1) * 2.6));
-    var cband = smoothstep(0.12, 0.55, d) * (1 - smoothstep(0.75, 1.0, d));
-    var cw2 = cweb * cband * 0.16;
-    r += 0.34 * cw2;
-    g += 0.54 * cw2;
-    b += 0.88 * cw2;
-
-    var specSoft = Math.pow(ndh, 8) * 0.08 + Math.pow(ndh, 18) * 0.2 * glintPatch;
-    var specSpark = Math.pow(ndh, 48) * 0.85 * (0.35 + 0.65 * glintPatch);
+    // broad, low-intensity highlights
+    var specSoft = Math.pow(ndh, 7) * 0.05 + Math.pow(ndh, 16) * 0.1 * glintPatch;
+    var specSpark = Math.pow(ndh, 44) * 0.26 * (0.3 + 0.7 * glintPatch);
     var spec = specSoft + specSpark;
-    r += 0.97 * spec;
-    g += 0.99 * spec;
+    r += 0.92 * spec;
+    g += 0.96 * spec;
     b += 1.0 * spec;
 
+    // soft caustic lobe
     var side = Math.max(0, ix * LXY[0] + iy * LXY[1]);
-    var band = Math.exp(-Math.pow((d - 0.54) * 2.6, 2));
+    var band = Math.exp(-Math.pow((d - 0.5) * 2.2, 2));
     var flowSeed = ix * 3 + iy * 2;
-    var shim = 0.65 + 0.35 * Math.sin(flowSeed * 8 + d * 5);
-    var caus = side * side * band * 0.95 * shim * (0.5 + 0.5 * local);
-    r += 0.62 * caus;
-    g += 0.82 * caus;
-    b += 1.0 * caus;
+    var shim = 0.7 + 0.3 * Math.sin(flowSeed * 6 + d * 4);
+    var caus = side * side * band * 0.3 * shim * (0.5 + 0.5 * local);
+    r += 0.42 * caus;
+    g += 0.58 * caus;
+    b += 0.85 * caus;
+
+    // faint internal caustic filaments
+    var cweb = smoothstep(0.72, 0.9, tableNoise(5.0 + (ix + 1) * 2.0, 4.0 + (iy + 1) * 2.0));
+    var cband = smoothstep(0.15, 0.55, d) * (1 - smoothstep(0.75, 1.0, d));
+    var cw2 = cweb * cband * 0.06;
+    r += 0.26 * cw2;
+    g += 0.42 * cw2;
+    b += 0.72 * cw2;
 
     var bounceD = Math.max(0, nx * BOUNCE[0] + ny * BOUNCE[1] + nz * BOUNCE[2]);
-    var bounce = Math.pow(bounceD, 9) * 0.05;
+    var bounce = Math.pow(bounceD, 9) * 0.025;
     r += 0.32 * bounce;
     g += 0.5 * bounce;
     b += 0.86 * bounce;
@@ -2997,7 +3011,7 @@ sudo ./deploy-prod/server/install-cell.sh \
         hd[idx] = r;
         hd[idx + 1] = g;
         hd[idx + 2] = b;
-        hd[idx + 3] = smoothstep(-0.16, 0.26, dist) * 255;
+        hd[idx + 3] = smoothstep(-0.24, 0.38, dist) * 255;
       }
     }
     sctx.putImageData(sImg, 0, 0);
@@ -3033,7 +3047,7 @@ sudo ./deploy-prod/server/install-cell.sh \
         var qx = ((x + 0.5) / S - 0.5) * 2;
         var qy = ((y + 0.5) / S - 0.5) * 2;
         var ql = Math.hypot(qx, qy);
-        var a = 1 - smoothstep(0.94, 1.02, ql);
+        var a = 1 - smoothstep(0.9, 1.02, ql);
         var qlc = Math.min(1, ql);
         var nx = qx;
         var ny = qy;
@@ -3044,17 +3058,17 @@ sudo ./deploy-prod/server/install-cell.sh \
         nz /= nl;
         var ndl = Math.max(0, nx * LDIR[0] + ny * LDIR[1] + nz * LDIR[2]);
         var ndh = Math.max(0, nx * HDIR[0] + ny * HDIR[1] + nz * HDIR[2]);
-        var fres = Math.pow(1 - Math.max(0, Math.min(1, nz)), 1.9);
-        var spec = Math.pow(ndh, 6) * 0.1 + Math.pow(ndh, 14) * 0.24 + Math.pow(ndh, 56) * 0.55;
-        var r = REFR_BASE[0] * 0.62 + 0.015 * (0.25 + 0.85 * qlc) + 0.03 * (0.3 + 0.7 * (1 - qlc)) + 0.6 * fres * (0.62 + 0.28 * ndl) + 0.97 * spec;
-        var g2 = REFR_BASE[1] * 1.0 + 0.085 * (0.25 + 0.85 * qlc) + 0.13 * (0.3 + 0.7 * (1 - qlc)) + 1.0 * fres * (0.62 + 0.28 * ndl) + 1.0 * spec;
-        var b = REFR_BASE[2] * 0.78 + 0.045 * (0.25 + 0.85 * qlc) + 0.07 * (0.3 + 0.7 * (1 - qlc)) + 0.78 * fres * (0.62 + 0.28 * ndl) + 0.98 * spec;
+        var fres = Math.pow(1 - Math.max(0, Math.min(1, nz)), 1.6);
+        var spec = Math.pow(ndh, 6) * 0.06 + Math.pow(ndh, 14) * 0.12 + Math.pow(ndh, 52) * 0.28;
+        var r = REFR_BASE[0] * 0.58 + 0.01 * (0.2 + 0.7 * qlc) + 0.02 * (0.3 + 0.7 * (1 - qlc)) + 0.45 * fres * (0.4 + 0.25 * ndl) + 0.94 * spec;
+        var g2 = REFR_BASE[1] * 0.94 + 0.05 * (0.2 + 0.7 * qlc) + 0.08 * (0.3 + 0.7 * (1 - qlc)) + 0.85 * fres * (0.4 + 0.25 * ndl) + 0.98 * spec;
+        var b = REFR_BASE[2] * 0.72 + 0.028 * (0.2 + 0.7 * qlc) + 0.045 * (0.3 + 0.7 * (1 - qlc)) + 0.6 * fres * (0.4 + 0.25 * ndl) + 0.95 * spec;
         var side = Math.max(0, -qx * LXY[0] - qy * LXY[1]);
-        var band = Math.exp(-Math.pow((qlc - 0.68) * 3.0, 2));
-        var caus = side * side * band * 0.55 * (0.72 + 0.28 * Math.sin(qlc * 5));
-        r += 0.55 * caus;
-        g2 += 1.0 * caus;
-        b += 0.74 * caus;
+        var band = Math.exp(-Math.pow((qlc - 0.66) * 2.6, 2));
+        var caus = side * side * band * 0.3 * (0.72 + 0.28 * Math.sin(qlc * 4));
+        r += 0.4 * caus;
+        g2 += 0.8 * caus;
+        b += 0.55 * caus;
         var idx = (y * S + x) * 4;
         d[idx] = Math.max(0, Math.min(1, r)) * 255;
         d[idx + 1] = Math.max(0, Math.min(1, g2)) * 255;
@@ -3084,8 +3098,8 @@ sudo ./deploy-prod/server/install-cell.sh \
     gc.fillRect(0, 0, s, s);
     return c;
   }
-  var blueSprite = buildParticleSprite(120, 170, 255, 48);
-  var greenSprite = buildParticleSprite(120, 240, 165, 48);
+  var blueSprite = buildParticleSprite(110, 155, 235, 48);
+  var greenSprite = buildParticleSprite(100, 210, 140, 48);
 
   function sampleLogoPaths() {
     var ns = "http://www.w3.org/2000/svg";
@@ -3126,6 +3140,8 @@ sudo ./deploy-prod/server/install-cell.sh \
   var streams = STREAMS.map(function (baseSpec, idx) {
     var inlet = arrivalInfo.inlets[idx] || [24, 24];
     return {
+      group: baseSpec.group,
+      forkS: baseSpec.forkS,
       source: baseSpec.source,
       target: { x: (inlet[0] - 24) / 48, y: (inlet[1] - 24) / 48 },
       arrive: baseSpec.arrive,
@@ -3133,8 +3149,14 @@ sudo ./deploy-prod/server/install-cell.sh \
       width: baseSpec.width,
       seed: baseSpec.seed,
       bend: baseSpec.bend,
+      branchBend: baseSpec.branchBend,
     };
   });
+  var endpointOffsets = [];
+  for (var eo = 0; eo < 4; eo += 1) {
+    var epBox = arrivalInfo.endpoints[eo] || [24, 24];
+    endpointOffsets.push({ x: (epBox[0] - 24) / 48, y: (epBox[1] - 24) / 48 });
+  }
 
   /* ---------- ambient / green / burst particles ---------- */
   var ambient = [];
@@ -3163,7 +3185,7 @@ sudo ./deploy-prod/server/install-cell.sh \
       radius: 0.32 + Math.random() * 0.36,
       delay: Math.random() * 0.65,
       turns: 0.55 + Math.random() * 0.9,
-      size: 5 + Math.random() * 5,
+      size: 4.5 + Math.random() * 4.5,
     });
   }
   var burstParticles = [];
@@ -3326,8 +3348,8 @@ sudo ./deploy-prod/server/install-cell.sh \
     ctx.globalCompositeOperation = "source-over";
     ctx.globalAlpha = Math.min(1, alpha);
     if (glow > 0) {
-      ctx.shadowColor = "rgba(52,102,200," + 0.4 * glow + ")";
-      ctx.shadowBlur = Math.max(6, logoSize * 0.048 * dpr);
+      ctx.shadowColor = "rgba(52,102,200," + 0.24 * glow + ")";
+      ctx.shadowBlur = Math.max(5, logoSize * 0.04 * dpr);
     }
     ctx.drawImage(img, dx, dy, size, size);
     ctx.restore();
@@ -3353,8 +3375,8 @@ sudo ./deploy-prod/server/install-cell.sh \
     var cx = travel * S;
     var cy = S * 0.5 + (cx - S * 0.5) * 0.62;
     var rg = g.createRadialGradient(cx, cy, 0, cx, cy, S * 0.26);
-    rg.addColorStop(0, "rgba(210,232,255,0.22)");
-    rg.addColorStop(0.45, "rgba(180,212,255,0.09)");
+    rg.addColorStop(0, "rgba(210,232,255,0.12)");
+    rg.addColorStop(0.45, "rgba(180,212,255,0.05)");
     rg.addColorStop(1, "rgba(150,195,255,0)");
     g.fillStyle = rg;
     g.fillRect(0, 0, S, S);
@@ -3399,9 +3421,9 @@ sudo ./deploy-prod/server/install-cell.sh \
     var cy = center.y + ((LOGO_DOT.y - 24) / 48) * logoScale;
     ctx.save();
     ctx.globalCompositeOperation = "source-over";
-    ctx.globalAlpha = Math.min(1, dotM * WATER_ALPHA);
-    ctx.shadowColor = "rgba(38,186,92," + 0.45 * dotM + ")";
-    ctx.shadowBlur = Math.max(4, logoSize * 0.028 * dpr);
+    ctx.globalAlpha = Math.min(1, dotM * 0.74);
+    ctx.shadowColor = "rgba(38,186,92," + 0.28 * dotM + ")";
+    ctx.shadowBlur = Math.max(4, logoSize * 0.024 * dpr);
     ctx.drawImage(greenBead, cx - size / 2, cy - size / 2, size, size);
     ctx.restore();
   }
@@ -3410,8 +3432,8 @@ sudo ./deploy-prod/server/install-cell.sh \
     if (strength <= 0.01) return;
     var rad = H * 0.46;
     var ag = ctx.createRadialGradient(center.x, center.y, 0, center.x, center.y, rad);
-    ag.addColorStop(0, "rgba(32,62,140," + 0.1 * strength + ")");
-    ag.addColorStop(0.45, "rgba(24,48,112," + 0.04 * strength + ")");
+    ag.addColorStop(0, "rgba(32,62,140," + 0.08 * strength + ")");
+    ag.addColorStop(0.45, "rgba(24,48,112," + 0.03 * strength + ")");
     ag.addColorStop(1, "rgba(12,26,70,0)");
     ctx.fillStyle = ag;
     ctx.beginPath();
@@ -3421,139 +3443,150 @@ sudo ./deploy-prod/server/install-cell.sh \
 
   function drawStreams(center, elapsed) {
     if (reduce || phase !== "gather") return;
+    for (var ti = 0; ti < streams.length; ti += 1) {
+      var st = streams[ti];
+      st._tx = center.x + st.target.x * logoSize;
+      st._ty = center.y + st.target.y * logoSize;
+    }
     var baseHalf = isMobile ? 22 : 34;
-    var waveAmp = logoSize * (isMobile ? 0.07 : 0.1);
+    var waveAmp = logoSize * (isMobile ? 0.06 : 0.085);
     ctx.globalCompositeOperation = "lighter";
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     for (var si = 0; si < streams.length; si += 1) {
       var spec = streams[si];
-      var travelEnd = Math.max(0.25, spec.arrive - 0.04);
-      var progress = smoothstep(0, 1, clamp01((elapsed - 0.04) / (travelEnd - 0.04)));
-      var landed = smoothstep(spec.arrive - 0.06, spec.arrive + 0.26, elapsed);
-      var widthFactor = mix(1, 0.64, landed);
-      var absorb = smoothstep(spec.finish - 0.18, spec.finish + 0.46, elapsed);
-      widthFactor *= 1 - absorb;
-      var alpha = smoothstep(0, 0.35, elapsed) * (1 - smoothstep(spec.finish - 0.06, spec.finish + 0.5, elapsed));
-      if (alpha <= 0.003 || progress <= 0.002 || widthFactor <= 0.02) continue;
-
+      var progress = smoothstep(0, 1, clamp01((elapsed - 0.08) / Math.max(0.25, spec.arrive - 0.08)));
+      var tailS = smoothstep(spec.finish - 1.35, spec.finish, elapsed);
+      if (progress <= tailS + 0.004) continue;
       var sx = spec.source[0] * W;
       var sy = spec.source[1] * H;
-      var tx = center.x + spec.target.x * logoSize;
-      var ty = center.y + spec.target.y * logoSize;
-      var dx = tx - sx;
-      var dy = ty - sy;
-      var len = Math.hypot(dx, dy) || 1;
-      var wobble = Math.sin(time * 0.5 + spec.seed * 4.0) * 0.028;
-      var bow = (spec.bend + wobble) * len;
-      var nx = -dy / len;
-      var ny = dx / len;
-      var p0x = sx;
-      var p0y = sy;
-      var p1x = sx + dx * 0.34 + nx * bow;
-      var p1y = sy + dy * 0.34 + ny * bow;
-      var p2x = sx + dx * 0.68 + nx * bow * 0.6;
-      var p2y = sy + dy * 0.68 + ny * bow * 0.6;
-      var p3x = tx;
-      var p3y = ty;
-      var n = Math.max(2, Math.ceil(STREAM_SEGMENTS * progress));
+      var tx = spec._tx;
+      var ty = spec._ty;
+      var wobble = Math.sin(time * 0.35 + spec.seed * 4.0) * 0.022;
+      var makeSeg = function (ax, ay, bx, by, bend) {
+        var dx = bx - ax;
+        var dy = by - ay;
+        var len = Math.hypot(dx, dy) || 1;
+        var nx = -dy / len;
+        var ny = dx / len;
+        var bow = (bend + wobble) * len;
+        return [
+          ax, ay,
+          ax + dx * 0.34 + nx * bow, ay + dy * 0.34 + ny * bow,
+          ax + dx * 0.68 + nx * bow * 0.6, ay + dy * 0.68 + ny * bow * 0.6,
+          bx, by,
+        ];
+      };
+      var segTrunk = null;
+      var segBranch;
+      if (spec.forkS > 0) {
+        var sib = null;
+        for (var k = 0; k < streams.length; k += 1) {
+          if (streams[k] !== spec && streams[k].group === spec.group) sib = streams[k];
+        }
+        var otx = sib ? sib._tx : tx;
+        var oty = sib ? sib._ty : ty;
+        var mx = (tx + otx) * 0.5;
+        var my = (ty + oty) * 0.5;
+        var fx = sx + (mx - sx) * spec.forkS;
+        var fy = sy + (my - sy) * spec.forkS;
+        segTrunk = makeSeg(sx, sy, fx, fy, spec.bend * 0.55);
+        segBranch = makeSeg(fx, fy, tx, ty, spec.branchBend);
+      } else {
+        segBranch = makeSeg(sx, sy, tx, ty, spec.bend);
+      }
+      var pointAt = function (sv) {
+        var cs = clamp01(sv);
+        if (segTrunk) {
+          if (cs <= spec.forkS) return cubicPoint(segTrunk, cs / Math.max(0.001, spec.forkS));
+          return cubicPoint(segBranch, (cs - spec.forkS) / Math.max(0.001, 1 - spec.forkS));
+        }
+        return cubicPoint(segBranch, cs);
+      };
       var pts = [];
-      for (var j = 0; j <= n; j += 1) {
-        var t = (progress * j) / n;
-        var mt = 1 - t;
-        var x = mt * mt * mt * p0x + 3 * mt * mt * t * p1x + 3 * mt * t * t * p2x + t * t * t * p3x;
-        var y = mt * mt * mt * p0y + 3 * mt * mt * t * p1y + 3 * mt * t * t * p2y + t * t * t * p3y;
-        var txD = 3 * mt * mt * (p1x - p0x) + 6 * mt * t * (p2x - p1x) + 3 * t * t * (p3x - p2x);
-        var tyD = 3 * mt * mt * (p1y - p0y) + 6 * mt * t * (p2y - p1y) + 3 * t * t * (p3y - p2y);
+      var span = progress - tailS;
+      for (var j = 0; j <= STREAM_SEGMENTS; j += 1) {
+        var sv = tailS + (span * j) / STREAM_SEGMENTS;
+        var pt = pointAt(sv);
+        var pa = pointAt(Math.max(0, sv - 0.004));
+        var pb = pointAt(Math.min(1, sv + 0.004));
+        var txD = pb.x - pa.x;
+        var tyD = pb.y - pa.y;
         var dLen = Math.hypot(txD, tyD) || 1;
         var perpX = -tyD / dLen;
         var perpY = txD / dLen;
         var wave =
-          Math.sin(t * Math.PI * 2.0 + time * 0.65 + spec.seed * 6.0) *
-          Math.sin(t * Math.PI) *
+          Math.sin(sv * Math.PI * 2.1 + time * 0.42 + spec.seed * 6.0) *
+          Math.sin(sv * Math.PI) *
           waveAmp;
-        x += perpX * wave;
-        y += perpY * wave;
-        var widthMod = 0.76 + 0.24 * Math.sin(t * 7.0 + time * 0.55 + spec.seed * 5.0);
-        var taper = 0.62 + 0.38 * Math.sin(t * Math.PI);
-        var headFade = smoothstep(0, 0.28, progress - t);
-        var hw = baseHalf * spec.width * widthMod * taper * headFade * widthFactor;
+        var x = pt.x + perpX * wave;
+        var y = pt.y + perpY * wave;
+        var widthMod = 0.76 + 0.24 * Math.sin(sv * 7.5 + time * 0.38 + spec.seed * 5.0);
+        var inletTaper = 1 - 0.64 * smoothstep(0.68, 1.0, sv);
+        var tailFade = Math.sqrt(smoothstep(0, 0.03, sv - tailS));
+        var headFade = Math.sqrt(smoothstep(0, 0.05, progress - sv));
+        var hw = baseHalf * spec.width * widthMod * inletTaper * tailFade * headFade;
         pts.push({ x: x, y: y, px: perpX, py: perpY, half: hw });
       }
-      if (pts.length < 2) continue;
-
-      // Faint translucent body (mostly shows the page background through it).
+      // Soft overlapping bands: a dim translucent ribbon with no outline strokes.
       var layers = [
-        [1.0, 58, 102, 198, 0.03],
-        [0.72, 86, 130, 224, 0.034],
-        [0.42, 136, 176, 250, 0.04],
+        [1.0, 64, 104, 190, 0.024],
+        [0.82, 86, 126, 210, 0.026],
+        [0.58, 112, 150, 228, 0.028],
+        [0.32, 146, 182, 242, 0.026],
       ];
       for (var li = 0; li < layers.length; li += 1) {
         var L = layers[li];
-        var la = L[4] * alpha * (0.85 + 0.15 * Math.sin(time * 1.05 + spec.seed * 6.28 + li * 0.6));
+        var la = L[4] * (0.85 + 0.15 * Math.sin(time * 0.7 + spec.seed * 6.28 + li * 0.6));
         ctx.fillStyle = "rgba(" + L[1] + "," + L[2] + "," + L[3] + "," + la + ")";
         ctx.beginPath();
         for (var a1 = 0; a1 < pts.length; a1 += 1) {
-          var pa = pts[a1];
-          var w = pa.half * L[0];
-          if (a1 === 0) ctx.moveTo(pa.x + pa.px * w, pa.y + pa.py * w);
-          else ctx.lineTo(pa.x + pa.px * w, pa.y + pa.py * w);
+          var pa1 = pts[a1];
+          var w = pa1.half * L[0];
+          if (a1 === 0) ctx.moveTo(pa1.x + pa1.px * w, pa1.y + pa1.py * w);
+          else ctx.lineTo(pa1.x + pa1.px * w, pa1.y + pa1.py * w);
         }
         for (var a2 = pts.length - 1; a2 >= 0; a2 -= 1) {
-          var pb = pts[a2];
-          var w2 = pb.half * L[0];
-          ctx.lineTo(pb.x - pb.px * w2, pb.y - pb.py * w2);
+          var pb1 = pts[a2];
+          var w2 = pb1.half * L[0];
+          ctx.lineTo(pb1.x - pb1.px * w2, pb1.y - pb1.py * w2);
         }
         ctx.closePath();
         ctx.fill();
       }
-
-      // Bright meniscus edges along both sides of the ribbon.
-      for (var side = 0; side < 2; side += 1) {
-        var sign = side === 0 ? 1 : -1;
-        var edgePath = function () {
-          ctx.beginPath();
-          for (var e = 0; e < pts.length; e += 1) {
-            var pe = pts[e];
-            var ex = pe.x + pe.px * pe.half * sign;
-            var ey = pe.y + pe.py * pe.half * sign;
-            if (e === 0) ctx.moveTo(ex, ey);
-            else ctx.lineTo(ex, ey);
-          }
-        };
-        ctx.strokeStyle = "rgba(110,160,255," + 0.16 * alpha + ")";
-        ctx.lineWidth = isMobile ? 3.2 : 4.2;
-        edgePath();
-        ctx.stroke();
-        ctx.strokeStyle = "rgba(214,234,255," + 0.68 * alpha + ")";
-        ctx.lineWidth = isMobile ? 1.1 : 1.4;
-        edgePath();
-        ctx.stroke();
+      // One faint flowing glint inside the stream.
+      ctx.strokeStyle = "rgba(226,240,255,0.11)";
+      ctx.lineWidth = isMobile ? 1.0 : 1.2;
+      ctx.setLineDash([logoSize * 0.05, logoSize * 0.12]);
+      ctx.lineDashOffset = -(time * logoSize * 0.08 + spec.seed * 90);
+      ctx.beginPath();
+      for (var gi2 = 0; gi2 < pts.length; gi2 += 1) {
+        var pg = pts[gi2];
+        if (gi2 === 0) ctx.moveTo(pg.x, pg.y);
+        else ctx.lineTo(pg.x, pg.y);
       }
-
-      // Flowing glints along the ribbon.
-      for (var gl = 0; gl < 2; gl += 1) {
-        var gs = gl === 0 ? 0.42 : -0.3;
-        var gPath = function () {
-          ctx.beginPath();
-          for (var q = 0; q < pts.length; q += 1) {
-            var pq = pts[q];
-            var gx2 = pq.x + pq.px * pq.half * gs;
-            var gy2 = pq.y + pq.py * pq.half * gs;
-            if (q === 0) ctx.moveTo(gx2, gy2);
-            else ctx.lineTo(gx2, gy2);
-          }
-        };
-        ctx.strokeStyle = "rgba(244,250,255," + (gl === 0 ? 0.3 : 0.16) * alpha + ")";
-        ctx.lineWidth = isMobile ? 1.1 : 1.35;
-        ctx.setLineDash([logoSize * 0.045, logoSize * 0.085]);
-        ctx.lineDashOffset = -(time * logoSize * 0.16 + spec.seed * 100 + gl * 37);
-        gPath();
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
+      ctx.stroke();
+      ctx.setLineDash([]);
     }
     ctx.lineCap = "butt";
+  }
+
+  function drawEndpointRipples(center, elapsed) {
+    ctx.globalCompositeOperation = "lighter";
+    for (var i = 0; i < streams.length; i += 1) {
+      var et = elapsed - streams[i].finish;
+      if (et <= 0 || et >= 0.75) continue;
+      var off = endpointOffsets[i];
+      var ex = center.x + off.x * logoSize;
+      var ey = center.y + off.y * logoSize;
+      var rad = (0.015 + et * 0.11) * logoSize;
+      var a = (1 - smoothstep(0.15, 0.75, et)) * 0.07;
+      ctx.strokeStyle = "rgba(120,158,230," + a + ")";
+      ctx.lineWidth = Math.max(1, logoSize * 0.0045);
+      ctx.beginPath();
+      ctx.arc(ex, ey, rad, 0, TAU);
+      ctx.stroke();
+    }
   }
 
   function drawRipples(center, burstP) {
@@ -3561,7 +3594,7 @@ sudo ./deploy-prod/server/install-cell.sh \
     ctx.globalCompositeOperation = "lighter";
     for (var i = 0; i < 3; i += 1) {
       var rad = logoSize * (0.2 + burstP * 1.05 + i * 0.16);
-      var a = ((1 - burstP) * 0.34) / (1 + i * 0.7);
+      var a = ((1 - burstP) * 0.26) / (1 + i * 0.7);
       ctx.strokeStyle = "rgba(88,145,255," + a + ")";
       ctx.lineWidth = Math.max(1.2, logoSize * 0.007);
       ctx.beginPath();
@@ -3659,7 +3692,7 @@ sudo ./deploy-prod/server/install-cell.sh \
         var gp = greenParticles[gpi];
         var local;
         if (isGather) {
-          local = clamp01((phaseTime - 0.9 - gp.delay * 0.4) / 1.7);
+          local = clamp01((phaseTime - 1.8 - gp.delay * 0.5) / 3.2);
         } else {
           local = clamp01(burstP + (gpi / greenParticles.length) * 0.25);
         }
@@ -3669,8 +3702,8 @@ sudo ./deploy-prod/server/install-cell.sh \
         var px = center.x + Math.cos(ang) * radius;
         var py = center.y + Math.sin(ang) * radius;
         var ga = isGather
-          ? smoothstep(0, 0.16, local) * (1 - smoothstep(0.82, 1, local)) * 0.9
-          : (1 - e) * 0.55;
+          ? smoothstep(0, 0.16, local) * (1 - smoothstep(0.82, 1, local)) * 0.7
+          : (1 - e) * 0.45;
         if (ga > 0.008) {
           var gs = gp.size * (0.7 + 0.3 * (1 - e));
           ctx.globalAlpha = Math.min(1, ga);
@@ -3708,10 +3741,12 @@ sudo ./deploy-prod/server/install-cell.sh \
       drawLogoHold(center, logoAlpha, !activeReduced);
     }
 
+    if (isGather) drawEndpointRipples(center, phaseTime);
+
     // Green bead
     var dotM = 0;
     if (activeReduced) dotM = 1;
-    else if (isGather) dotM = smoothstep(0, 1, smoothstep(2.35, 2.95, phaseTime));
+    else if (isGather) dotM = smoothstep(0, 1, smoothstep(5.15, 5.8, phaseTime));
     else if (isHold) dotM = 1;
     else if (isBurst) dotM = smoothstep(0, 1, 1 - smoothstep(0, 0.26, phaseTime));
     var beadScale = logoSize * (1 + 0.0035 * Math.sin(time * 1.05) * (isHold ? 1 : 0));
