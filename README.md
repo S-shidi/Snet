@@ -2,11 +2,15 @@
 
 # Snet
 
-`wireguard` · `p2p` · `nat-traversal` · `self-hosted` · `openwrt` · `android` · `macos` · `windows`
+[中文](README.md) | [English](README.en.md)
+
+`wireguard` · `p2p` · `nat-traversal` · `self-hosted` · `openwrt` · `android` · `macos` · `windows` · `nas` · `remote-access`
 
 **建立一个独属于你的私人或办公网络，无论你在何处，你的网络始终都在线**
 
 P2P 直连 + 按需中继 · macOS / Windows / Android / NAS / iOS
+
+[官网](https://snet.ink) · [NAS / 远程访问文档](https://snet.ink/help.html) · [使用指南](https://snet.ink/help.html) · [GitHub Releases](https://github.com/S-shidi/Snet/releases)
 
 [![License](https://img.shields.io/badge/License-BSD--3--Clause-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/S-shidi/Snet?display_name=tag)](https://github.com/S-shidi/Snet/releases/latest)
@@ -24,9 +28,22 @@ P2P 直连 + 按需中继 · macOS / Windows / Android / NAS / iOS
   <p><sub>Snet 控制台：网络状态、设备在线情况、直连 / 中继路径、公网地址与子网路由</sub></p>
 </div>
 
+## 目录
+
+- [为什么是 Snet](#why-snet)
+- [安装客户端](#install)
+- [Docker / NAS](#docker-nas)
+- [快速开始：部署协调服务端（Cell）](#self-host)
+- [硬件固件](#hardware)
+- [常见问题（FAQ）](#faq)
+- [文档](#docs)
+
+<a id="why-snet"></a>
 ## 为什么是 Snet
 
-Snet 是一个开箱即用的私有网络。离开公司或家之后，你仍然可以访问公司与家里的网络和服务。Snet 把你的多台设备加入同一个虚拟网络，使用体验接近本地局域网。
+Snet 是一个基于 WireGuard 的自托管私有组网 / VPN 工具：把电脑、NAS、手机、路由器和云主机接入同一张私有局域网，在没有公网 IP 的情况下远程访问家里的 NAS、路由器、Docker 服务、公司内网和家庭实验室。P2P 直连优先，直连失败时按需 Relay v2 中继；客户端内置官方默认协调服务器，也可以一键自建协调服务端（Cell）。
+
+离开公司或家之后，你仍然可以访问公司与家里的网络和服务。Snet 把你的多台设备加入同一个虚拟网络，使用体验接近本地局域网。
 
 - **全平台**：macOS、Windows、Android、Linux / Docker / 群晖 NAS；桌面端支持多网络并行。
 - **P2P 优先，按需中继**：LAN、IPv6、NAT 打洞优先；同 LAN 直连失败时自动尝试公网 hairpin，最后回退 Relay v2。
@@ -85,6 +102,7 @@ WireGuard App ──51821/udp─► snetserv（内嵌 Hub, snet-hub0）
 | `relay` | `ghcr.io/s-shidi/snet-relay:vX.Y.Z` | Relay v2 中继数据面，直连 / 打洞失败时回退 | `8092/udp`；指标与健康检查 `8094/tcp`（仅本机） |
 | `snet-edge` | `ghcr.io/s-shidi/snet-edge:vX.Y.Z` | 可选组件，负责 80/443 入口与 TLS 证书自动签发；已有外部 Caddy/Nginx 时可跳过。Go 内嵌 Caddy，与 `snetserv` 共享网络命名空间 | `80/tcp`、`443/tcp` |
 
+<a id="install"></a>
 ## 安装客户端
 
 > 如果你使用自建协调服务器，请先完成下方「快速部署协调服务端」，再回来安装客户端。
@@ -100,6 +118,7 @@ WireGuard App ──51821/udp─► snetserv（内嵌 Hub, snet-hub0）
 
 `snetctl` 随二进制发行包和固件提供，可在没有 Web 控制台时管理本机 daemon。高级用户可通过 `snetctl hub register` 为设备获取 Hub 连接信息，详见 [`docs/SNETCTL.md`](docs/SNETCTL.md)。
 
+<a id="docker-nas"></a>
 ## Docker / NAS
 
 ```bash
@@ -124,10 +143,10 @@ ACR_REGISTRY/snet-client:latest
 在 `compose.yaml` 中改 `image:`，或设置 `SNET_IMAGE` 即可切换，例如：
 
 ```bash
-export SNET_IMAGE=ACR_REGISTRY/snet-client:v1.6.5
+export SNET_IMAGE=ACR_REGISTRY/snet-client:v1.6.6
 ```
 
-镜像 tag 统一为 `vX.Y.Z`（与 Git tag 相同，带 `v` 前缀），`latest` 跟随最新稳定版。生产环境建议固定版本，例如 `ghcr.io/s-shidi/snet-client:v1.6.5` 或阿里云同 tag 地址。自 `v1.2.4` 起不再提供无 `v` 前缀的镜像 tag，旧 compose 里的 `snet-client:1.2.3` 需改为 `snet-client:v1.6.5`。
+镜像 tag 统一为 `vX.Y.Z`（与 Git tag 相同，带 `v` 前缀），`latest` 跟随最新稳定版。生产环境建议固定版本，例如 `ghcr.io/s-shidi/snet-client:v1.6.6` 或阿里云同 tag 地址。自 `v1.2.4` 起不再提供无 `v` 前缀的镜像 tag，旧 compose 里的 `snet-client:1.2.3` 需改为 `snet-client:v1.6.6`。
 
 Web 控制台：
 
@@ -137,6 +156,7 @@ http://<主机IP>:8081
 
 完整说明见 [`deploy-prod/docker-client/README.md`](deploy-prod/docker-client/README.md)。
 
+<a id="self-host"></a>
 ## 快速开始：部署协调服务端（Cell）
 
 Snet 的协调服务端以 Docker 运行，核心为 `snetserv` + `relay`，另有可选的 `snet-edge`（见上方架构与端口表）；管理台 `admin-server` 为私有组件，不在本说明内。
@@ -178,6 +198,7 @@ docker exec snet-server sh -c 'wg show snet-hub0'      # 内嵌 Hub
 
 手动部署（Compose + `.env`）、TLS 与续期、同机多 Cell、备份升级回滚与故障排查见 [协调服务端部署](docs/server-deployment.md)。
 
+<a id="hardware"></a>
 ## 硬件固件
 
 OpenWrt 固件构建在 [`scripts/hardware/`](scripts/hardware/README.md)：
@@ -213,6 +234,38 @@ Android：
 
 macOS / Windows 的完整打包流程见 [`docs/MAC-DEV-NOTES.md`](docs/MAC-DEV-NOTES.md) 和 `.github/workflows/`。
 
+<a id="faq"></a>
+## 常见问题（FAQ）
+
+### Snet 和 Tailscale / ZeroTier 有什么区别？
+
+Snet 基于 WireGuard，强调自托管、P2P 直连优先和按需中继。协调服务器、Relay、公网入口可以部署在自己的服务器上；也内置官方默认协调服务器，安装后能直接创建网络。支持标准 WireGuard 配置导入、OpenWrt / 玩客云固件和子网路由，详见 [多设备异地互联方案](https://snet.ink/solutions/multi-site.html)。
+
+### 没有公网 IP，怎么访问家里的 NAS？
+
+在 NAS 或家用常开设备（Linux / NAS / OpenWrt / 玩客云）上运行 Snet 客户端并加入网络，远程的电脑或手机也加入同一网络，然后通过虚拟 IP 或**子网路由**访问 NAS 和家里局域网。使用官方默认协调服务器时不需要公网 IP；完整步骤见 [使用指南](https://snet.ink/help.html)、[Docker 客户端 / NAS](deploy-prod/docker-client/README.md) 和 [网络排障](docs/NETWORK-TROUBLESHOOTING.md)。
+
+### 玩客云怎么刷 Snet？
+
+下载对应版本的玩客云 S805 固件，用 Amlogic USB Burning Tool 线刷入 eMMC；首次启动后浏览器打开 `http://snet.lan`，用邀请链接加入网络。刷机前校验 SHA256，并确认镜像匹配硬件批次，详见 [硬件固件与刷机](docs/HARDWARE.md)。
+
+### Snet 开源吗？服务端可以自建吗？
+
+客户端、共享 Web UI、桌面/移动应用、Docker/NAS 客户端与固件使用 BSD-3-Clause。服务端（`snetserv`、`relay`、`snet-edge`）与管理台是独立组件，自建部署与商业授权条款见 Snet-Server 仓库的 `LICENSE` / `COMMERCIAL.md`，以仓库说明为准。
+
+### 公网访问怎么配置？
+
+需要 owner/admin 权限，并先启用中继 HUB；在网络的「公网访问」里为目标设备添加域名、协议、端口映射，目标设备允许后由 `snet-edge` 自动申请证书并启用 HTTPS。使用官方默认服务器时按界面提示把域名 CNAME 到协调服务器公网域名；自建 Cell 时把 A/AAAA 记录指向服务器公网 IP。详见 [使用指南](https://snet.ink/help.html#public)。
+
+### 支持 iPhone / iPad 吗？
+
+支持通过标准 WireGuard 客户端接入：启用中继 HUB 后生成 `.conf` 或二维码导入即可；目前没有原生 iOS / iPadOS App。Android 使用官方 App（当前单网络模式），macOS / Windows / Linux 桌面端支持多网络并行。
+
+### 哪些场景不适合 Snet？
+
+不提供 `0.0.0.0/0` 全局出口，不适合翻墙、流媒体加速或 CDN；当前是单 Cell 私有化部署，不面向多租户 SaaS；大型企业所需的 SSO、SIEM、EDR 等治理能力不在当前定位内。
+
+<a id="docs"></a>
 ## 文档
 
 - [客户端部署入口](deploy-prod/README-client.md)
