@@ -477,6 +477,10 @@ type Daemon struct {
 	routeEgressReports map[string]*routeEgressReportState
 	routeEgressDynamic map[string]map[string]map[string]int64 // nid -> rule domain -> prefix -> expiry
 	routeEgressApplyMu sync.Mutex
+	// hubDNSProbeMu protects the per-network Hub DNS reachability cache.
+	hubDNSProbeMu      sync.Mutex
+	hubDNSProbes       map[string]*hubDNSProbeResult
+	hubDNSProbeRunning map[string]bool
 	// suffixRoutes caches active domain-suffix targets per network.
 	suffixRoutes    map[string][]suffixRouteTarget
 	suffixRoutesSig map[string]string
@@ -6510,6 +6514,35 @@ func (d *Daemon) Status() (map[string]any, error) {
 			"lanNat":        nc.LANNAT,
 			"lanNatError":   d.lanNATErrs[nid],
 			"lanNatRoutes":  append([]string(nil), d.lanNATRoutes[nid]...),
+		}
+		if nc.DNSDomain != "" {
+			serverErr := ""
+			if snap, ok := d.peerSnapshots[nid]; ok {
+				serverErr = strings.TrimSpace(snap.resp.DNSError)
+			}
+			if strings.TrimSpace(nc.DNSIP) == "" {
+				entry["dnsReachable"] = false
+				entry["dnsError"] = serverErr
+				if serverErr == "" {
+					entry["dnsError"] = "中继 HUB DNS 未就绪"
+				}
+			} else {
+				ready, probeErr, checkedAt, known, probing := d.hubDNSStatusLocked(nid, nc.DNSIP, nc.DNSDomain)
+				if known {
+					entry["dnsReachable"] = ready
+					entry["dnsCheckedAt"] = checkedAt
+					if !ready {
+						if serverErr != "" {
+							entry["dnsError"] = serverErr
+						} else {
+							entry["dnsError"] = probeErr
+						}
+					}
+				}
+				if probing {
+					entry["dnsProbePending"] = true
+				}
+			}
 		}
 		if rt := d.nets[nid]; rt != nil {
 			if rt.tun != nil {

@@ -115,7 +115,11 @@ func (d *Daemon) UploadDiagnostics(ctx context.Context, nid, reason, platform, o
 	if snap.token != token {
 		return DiagnosticUploadResult{}, errors.New("网络凭据已变化，请重试")
 	}
-	text := sanitizeDiagnosticText(d.logText(2000))
+	text := d.logText(2000)
+	if summary := d.dnsDiagnosticSummary(chosen); summary != "" {
+		text = summary + "\n" + text
+	}
+	text = sanitizeDiagnosticText(text)
 	if text == "" {
 		return DiagnosticUploadResult{}, errors.New("未读取到诊断日志")
 	}

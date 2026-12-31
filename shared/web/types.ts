@@ -79,6 +79,11 @@ export type NetInfo = {
   planExpiresAt?: number;
   dnsDomain?: string;
   dnsIp?: string;
+  /** Runtime Hub DNS probe result for configured .snet zones. */
+  dnsReachable?: boolean;
+  dnsError?: string;
+  dnsCheckedAt?: number;
+  dnsProbePending?: boolean;
   /** Local LAN NAT is enabled for this network. */
   lanNat?: boolean;
   lanNatError?: string;
@@ -268,6 +273,7 @@ export type PeersResp = {
   routes?: RelayRoute[];
   dnsDomain?: string;
   dnsIp?: string;
+  dnsError?: string;
   screenShare?: ScreenShareInfo;
 };
 

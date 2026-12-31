@@ -4531,6 +4531,7 @@ function openServicesModal(nid: string) {
   const net = (status?.networks ?? []).find((n) => n.networkId === nid);
   if (!net) return;
   const dnsReady = isDnsReadyForServices(net, peerDetails[nid]);
+  const dnsUnreachable = !!net.dnsDomain && net.dnsReachable === false;
   const peerSelfId = String(peerDetails[nid]?.self?.id || "");
   const targetNodes = serviceTargetNodes(nid);
   const targetOpts = targetNodes.map((nd) => {
@@ -4539,7 +4540,11 @@ function openServicesModal(nid: string) {
   }).join("");
   let domain = networkDnsDomain(net, peerDetails[nid]) || (ownerInfo[nid]?.dnsLabel ? `${ownerInfo[nid]!.dnsLabel}.snet` : "");
   let suffix = domain || "snet";
-  const warning = dnsReady ? "" : `<div class="service-warning" role="note">
+  const warning = dnsUnreachable
+    ? `<div class="service-warning" role="note">
+      <div><b>域名解析暂不可用</b><br />中继 HUB DNS 不可达${net.dnsError ? `：${esc(net.dnsError)}` : ""}。*.${esc(net.dnsDomain || "snet")} 暂时无法解析，已保存的快捷服务可以先用目标 IP 访问；DNS 恢复后会自动生效。</div>
+    </div>`
+    : dnsReady ? "" : `<div class="service-warning" role="note">
       <div><b>快捷服务暂不可用</b><br />当前中继 HUB 或 .snet 域名未开启。你可以先保存配置，开启后会自动生效。</div>
       <button type="button" class="btn ghost sm" id="svc-enable-snet">开启</button>
     </div>`;
@@ -9367,6 +9372,14 @@ function serviceRoutesForNetwork(n: NetInfo): RelayRoute[] {
 }
 
 function serviceStatus(n: NetInfo, r: PeersResp | undefined, routes: RelayRoute[] | undefined, svc: NetworkService): ServiceStatus {
+  if (n.dnsDomain && n.dnsReachable === false) {
+    return {
+      ok: false,
+      state: "error",
+      label: "DNS 不可达",
+      reason: n.dnsError ? `中继 HUB DNS 不可达：${n.dnsError}；可改用目标 IP 访问` : "中继 HUB DNS 不可达；可改用目标 IP 访问",
+    };
+  }
   const topo = serviceTopologyStatus(n, r, routes, svc);
   if (!topo.reachable) return { ok: false, state: topo.state, label: topo.label, reason: topo.reason };
   if (!backend.probeServices) {
@@ -9581,11 +9594,12 @@ function scheduleStartupServiceProbe(nid: string): void {
 function serviceSummaryHTML(n: NetInfo, services: NetworkService[] | undefined, canManage: boolean, r: PeersResp | undefined, routes: RelayRoute[] | undefined): string {
   const list = services ?? [];
   const dnsReady = isDnsReadyForServices(n, r);
+  const dnsUnreachable = !!n.dnsDomain && n.dnsReachable === false;
   if (!canManage && !list.length) return "";
   const copyIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="13" height="13" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
   const arrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg>';
   const cross = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
-  const unavailable = list.length > 0 && !dnsReady;
+  const unavailable = list.length > 0 && !dnsReady && !dnsUnreachable;
   const rowStates = list.map((svc) => ({ svc, st: serviceStatus(n, r, routes, svc) }));
   const rows = rowStates.map(({ svc, st }) => {
     const url = serviceUrl(n, svc, r);
@@ -9612,9 +9626,11 @@ function serviceSummaryHTML(n: NetInfo, services: NetworkService[] | undefined, 
   if (services === undefined) empty = "加载中…";
   else if (canManage) empty = dnsReady ? "暂未配置快捷服务，点击右上角配置" : "暂未配置快捷服务，点击右上角配置（开启中继 HUB 与 .snet 域名后生效）";
 
-  const notice = unavailable
-    ? `<div class="service-unavailable-note" role="note"><span class="ingress-exposure-mark">!</span><span>快捷服务暂不可用：所依赖的中继 HUB 或 .snet 域名未开启。开启后将自动恢复。</span></div>`
-    : "";
+  const notice = dnsUnreachable
+    ? `<div class="service-unavailable-note" role="note"><span class="ingress-exposure-mark">!</span><span>中继 HUB DNS 不可达，*.${esc(n.dnsDomain || "snet")} 暂时无法解析；虚拟 IP、目标 IP 直连和已建立的隧道不受影响。${n.dnsError ? `原因：${esc(n.dnsError)}。` : ""}DNS 恢复后会自动重新解析。</span></div>`
+    : unavailable
+      ? `<div class="service-unavailable-note" role="note"><span class="ingress-exposure-mark">!</span><span>快捷服务暂不可用：所依赖的中继 HUB 或 .snet 域名未开启。开启后将自动恢复。</span></div>`
+      : "";
   const bodyRows = rows;
   const actions = config ? `<div class="detail-head-actions">${config}</div>` : "";
   return detailCardHTML({
@@ -10711,8 +10727,9 @@ function networkDetailHTML(n: NetInfo): string {
   const selfShareActive = nativeShareHere || !!(self && r?.screenShare && r.screenShare.sharerNodeId === self.id);
   const hubOn = !!(ownerDetail?.useHubNode ?? n.useHubNode);
   const dnsOn = !!(n.dnsDomain || ownerDetail?.dnsEnabled || ownerDetail?.dnsDomain);
+  const dnsUnreachable = !!n.dnsDomain && n.dnsReachable === false;
   const dnsBadge = n.dnsDomain
-    ? `<span class="pill custom-snet-serv custom-dns" title="成员域名后缀：${esc(n.dnsDomain)}">${esc(n.dnsDomain)}</span>`
+    ? `<span class="pill custom-snet-serv custom-dns${dnsUnreachable ? " err" : ""}" title="${dnsUnreachable ? `中继 HUB DNS 不可达${n.dnsError ? `：${esc(n.dnsError)}` : ""}` : `成员域名后缀：${esc(n.dnsDomain)}`}">${esc(n.dnsDomain)}${dnsUnreachable ? " · DNS 不可达" : ""}</span>`
     : "";
   const serverBadge = snetServUrl
     ? `<span class="pill custom-snet-serv" title="协调服务：${esc(snetServUrl)}">${esc(snetServLabel)}</span>`
