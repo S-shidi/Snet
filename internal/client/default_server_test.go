@@ -3,15 +3,14 @@ package client
 import (
 	"strings"
 	"testing"
-
-	"github.com/S-shidi/snet/shared/constants"
 )
 
 func TestSetDefaultServerURLNormalizesAndPersists(t *testing.T) {
 	d, cfgPath := newTestDaemon(t)
 
-	if got := d.DefaultServerURL(); got != constants.DefaultServer {
-		t.Fatalf("initial DefaultServerURL = %q, want %q", got, constants.DefaultServer)
+	const wantDefault = "https://server.snet.ink:8090"
+	if got := d.DefaultServerURL(); got != wantDefault {
+		t.Fatalf("initial DefaultServerURL = %q, want %q", got, wantDefault)
 	}
 	if err := d.SetDefaultServerURL("cell.example.com:8090/"); err != nil {
 		t.Fatalf("SetDefaultServerURL: %v", err)

@@ -107,7 +107,7 @@ else
 fi
 
 # Health check
-HEALTH=$(curl -s -o /dev/null -w "%{http_code}" https://snet.uizhi.eu.org:8090/healthz --connect-timeout 5 2>/dev/null || echo "000")
+HEALTH=$(curl -s -o /dev/null -w "%{http_code}" https://server.snet.ink:8090/healthz --connect-timeout 5 2>/dev/null || echo "000")
 if [ "$HEALTH" = "200" ]; then
     echo "✅ 新服务器连通性检查: OK"
 else

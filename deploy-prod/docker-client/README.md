@@ -126,7 +126,7 @@ sudo chmod 600 /opt/snet/data/config.json
 
 | 字段 | 说明 |
 |---|---|
-| `serverAddr` | 协调服务地址；官方服务为 `https://snet.uizhi.eu.org:8090` |
+| `serverAddr` | 协调服务地址；官方服务为 `https://server.snet.ink:8090` |
 | `wireguardPort` | 本机 WireGuard UDP 端口，默认 `51820` |
 | `natMapping` | 自动尝试 UPnP / NAT-PMP / PCP 端口映射，建议 `true` |
 | `allowRelay` | 是否允许本机作为中继网关，普通成员保持 `false` |

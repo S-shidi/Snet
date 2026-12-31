@@ -35,7 +35,7 @@ func TestInviteLinkEmbedsCustomServer(t *testing.T) {
 		t.Fatalf("official link = %q", link)
 	}
 	_, _, officialServer, _, err := protocol.ParseInviteLink(link)
-	if err != nil || officialServer != "https://snet.uizhi.eu.org:8090" {
+	if err != nil || officialServer != "https://server.snet.ink:8090" {
 		t.Fatalf("official link server = %q, err=%v", officialServer, err)
 	}
 }

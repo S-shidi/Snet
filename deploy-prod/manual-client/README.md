@@ -1,7 +1,7 @@
 # SNET 客户端手动部署（A/B 通用）
 
 > 客户端 A、B 均手动部署；不再使用 Docker MCP 自动部署。
-> 协调服务器固定为 `https://snet.uizhi.eu.org:8090`；`snetd` 与 `snetctl` 的 daemon 管理命令没有 `--server` 参数（仅 `snetctl hub register` 显式传入 SnetServ 地址）。
+> 协调服务器固定为 `https://server.snet.ink:8090`；`snetd` 与 `snetctl` 的 daemon 管理命令没有 `--server` 参数（仅 `snetctl hub register` 显式传入 SnetServ 地址）。
 > 本目录只提供产物与步骤；实际部署由用户执行。
 
 ## 0. 产物
@@ -75,7 +75,7 @@ chmod 0600 /etc/snet/config.json
 
 `config.json.example` 是合法 JSON；`_comment` 字段会被 snetd 忽略。实际字段：
 
-- `serverAddr`：固定 `https://snet.uizhi.eu.org:8090`
+- `serverAddr`：固定 `https://server.snet.ink:8090`
 - `wireguardPort`：本机 WireGuard 端口，默认示例 `52100`
 - `networks`：首次为空，由 create/join 写入
 - `keyRotationDays`：可选，0 关闭
@@ -155,7 +155,7 @@ curl -sS -H "X-Ctl-Token: $TOKEN" 'http://127.0.0.1:19432/ctl/peers?nid=<nid>'
 | `create tun ... /dev/net/tun does not exist` | 宿主没有 TUN；需要 `--device /dev/net/tun` 或内核 TUN |
 | `operation not permitted` / TUN 失败 | 缺少 `CAP_NET_ADMIN`；检查 systemd `AmbientCapabilities` |
 | 端口冲突 | `ss -lntup \| grep -E ':(19432\|52100)'` |
-| server 不可达 | `curl https://snet.uizhi.eu.org:8090/healthz`；检查 DNS/防火墙 |
+| server 不可达 | `curl https://server.snet.ink:8090/healthz`；检查 DNS/防火墙 |
 | ctl 401 | `SNET_CTL_TOKEN_FILE` 是否指向 `/etc/snet/ctl-token`；token 是否被删除/重建 |
 | 网络一直 retry | `journalctl -u snetd`；检查 TUN/权限/server/授权码 |
 | 设备未授权 | 管理员生成授权码后执行 `snetctl bind --code ...` |

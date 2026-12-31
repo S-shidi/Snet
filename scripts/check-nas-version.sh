@@ -29,7 +29,7 @@ CTL_TOKEN=$(cat "$CTL_TOKEN_FILE")
 
 # 获取服务端版本
 echo "📊 服务端版本..."
-SERVER_VERSION=$(curl -s https://snet.uizhi.eu.org:8090/healthz 2>/dev/null | grep -o '"serverVersion":"[^"]*"' | grep -o '"[^"]*"' | tr -d '"')
+SERVER_VERSION=$(curl -s https://server.snet.ink:8090/healthz 2>/dev/null | grep -o '"serverVersion":"[^"]*"' | grep -o '"[^"]*"' | tr -d '"')
 if [ -n "$SERVER_VERSION" ]; then
     echo "✓ 服务端版本: $SERVER_VERSION"
 else
