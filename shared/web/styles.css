@@ -4006,10 +4006,6 @@ header::after {
 }
 
 /* ── public ingress modal refresh ───────────────────────────── */
-.modal.ingress-modal {
-  width: 680px;
-  max-width: min(96vw, 680px);
-}
 .ingress-modal .modal-body { padding: 0; }
 .ingress-modal-intro {
   display: flex; align-items: flex-start; justify-content: space-between; gap: 14px;
@@ -4024,7 +4020,7 @@ header::after {
   background: rgba(110,146,255,.06);
 }
 .ingress-help-panel[hidden] { display: none !important; }
-.ingress-help-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ingress-help-steps { display: grid; grid-template-columns: 1fr; gap: 9px; }
 .ingress-help-steps > div { display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 8px; align-items: center; }
 .ingress-help-steps span {
   grid-row: 1 / span 2; width: 22px; height: 22px; border-radius: 50%;
@@ -4037,7 +4033,7 @@ header::after {
 .ingress-help-note b { color: var(--text); font-weight: 600; }
 .ingress-modal .service-warning { margin: 0 20px 14px; }
 .ingress-config { gap: 12px; }
-.ingress-modal .config-tabs { padding: 0 20px; }
+.ingress-modal .config-tabs { margin: 0 20px; }
 .ingress-modal .config-tab-panel { padding: 0 20px 20px; }
 .ingress-form { display: flex; flex-direction: column; gap: 12px; }
 .ingress-edit-banner {
@@ -4122,7 +4118,7 @@ header::after {
   overflow-wrap: anywhere;
 }
 .ingress-route-match > p { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); color: var(--dim); }
-.ingress-auth-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.ingress-auth-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .ingress-auth-option { position: relative; min-width: 0; cursor: pointer; }
 .ingress-auth-option input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .ingress-auth-option-body {
@@ -4221,15 +4217,13 @@ header::after {
 .ingress-foot-msg.err { color: var(--err); }
 .ingress-foot-msg.ok { color: var(--ok); }
 @media (max-width: 600px) {
-  .modal.ingress-modal { width: 100%; max-width: 100vw; }
   .ingress-modal-intro { padding: 14px 14px 10px; }
   .ingress-help-panel { margin: 0 14px 12px; }
   .ingress-help-steps { grid-template-columns: 1fr; }
   .ingress-modal .service-warning { margin: 0 14px 12px; }
-  .ingress-modal .config-tabs { padding: 0 14px; }
+  .ingress-modal .config-tabs { margin: 0 14px; }
   .ingress-modal .config-tab-panel { padding: 0 14px 16px; }
   .ingress-grid-entry, .ingress-grid-service, .ingress-grid-advanced, .ingress-grid-auth { grid-template-columns: 1fr; }
-  .ingress-auth-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ingress-route-match-grid { grid-template-columns: 1fr; }
   .ingress-section { padding: 13px; }
 }
