@@ -2678,9 +2678,8 @@ async function openSubnetRouteModal(nid: string) {
     return (isSelf ? localDeviceName() : "") || node.deviceName?.trim() || displayDeviceID(node.deviceId) || node.id.slice(0, 8);
   };
   const renderRows = (list: RelayRoute[]) => {
-    const cols = canManage ? 4 : 3;
     if (!list.length) {
-      return `<tr><td colspan="${cols}" class="route-empty">暂无目标路由</td></tr>`;
+      return `<div class="route-empty">暂无目标路由</div>`;
     }
     return list
       .map((rt) => {
@@ -2692,17 +2691,30 @@ async function openSubnetRouteModal(nid: string) {
         const consent = rt.domain
           ? "—"
           : canToggle
-            ? `<button type="button" class="btn ghost sm" data-route-ingress="${esc(rt.cidr)}" data-allow="${rt.allowIngress ? "0" : "1"}">${rt.allowIngress ? "已允许 · 关闭" : "未允许 · 开启"}</button>`
+            ? `<button type="button" class="btn ghost sm route-consent-btn" data-route-ingress="${esc(rt.cidr)}" data-allow="${rt.allowIngress ? "0" : "1"}">${rt.allowIngress ? "已允许 · 关闭" : "未允许 · 开启"}</button>`
             : (rt.allowIngress ? "网关已允许" : "网关未允许");
-        return `<tr>
-          <td class="route-target"><div class="route-target-name" title="${esc(targetName)}">${esc(targetName)}</div></td>
-          <td class="route-target-value"><code class="route-cidr" title="${esc(routeTarget)}">${esc(routeTarget)}</code></td>
-          <td class="route-consent">${consent}</td>
-          ${canManage ? `<td class="route-actions">
-            <button type="button" class="btn ghost sm icon-btn" data-edit-route="${esc(rt.targetNodeId)}|${esc(key)}" title="编辑该路由" aria-label="编辑该路由">${ICON_EDIT}</button>
-            <button type="button" class="btn danger ghost sm icon-btn" data-del-route="${esc(rt.targetNodeId)}|${esc(key)}" title="删除该路由" aria-label="删除该路由">${ICON_DELETE}</button>
-          </td>` : ""}
-        </tr>`;
+        return `<div class="route-card">
+          <div class="route-card-main">
+            <div class="route-card-field route-card-node">
+              <span class="route-card-label">目标节点</span>
+              <strong class="route-target-name" title="${esc(targetName)}">${esc(targetName)}</strong>
+            </div>
+            <div class="route-card-field route-card-route">
+              <span class="route-card-label">路由目标</span>
+              <code class="route-cidr" title="${esc(routeTarget)}">${esc(routeTarget)}</code>
+            </div>
+          </div>
+          <div class="route-card-foot">
+            <div class="route-card-consent">
+              <span class="route-card-label">公网访问</span>
+              ${consent}
+            </div>
+            ${canManage ? `<div class="route-actions">
+              <button type="button" class="btn ghost sm icon-btn" data-edit-route="${esc(rt.targetNodeId)}|${esc(key)}" title="编辑该路由" aria-label="编辑该路由">${ICON_EDIT}</button>
+              <button type="button" class="btn danger ghost sm icon-btn" data-del-route="${esc(rt.targetNodeId)}|${esc(key)}" title="删除该路由" aria-label="删除该路由">${ICON_DELETE}</button>
+            </div>` : ""}
+          </div>
+        </div>`;
       })
       .join("");
   };
@@ -2763,22 +2775,12 @@ async function openSubnetRouteModal(nid: string) {
         </div>
         <div class="config-tab-panel" data-config-panel="list" role="tabpanel" hidden>
           <div class="route-config">
-            <div class="route-table-wrap">
-              <table class="route-table">
-                <thead><tr><th>目标节点</th><th>路由目标</th><th>公网访问</th><th>操作</th></tr></thead>
-                <tbody id="sr-route-rows">${renderRows(routes)}</tbody>
-              </table>
-            </div>
+            <div class="route-list" id="sr-route-rows">${renderRows(routes)}</div>
           </div>
         </div>
       </div>`
     : `<div class="route-config">
-        <div class="route-table-wrap">
-          <table class="route-table">
-            <thead><tr><th>目标节点</th><th>路由目标</th><th>公网访问</th></tr></thead>
-            <tbody id="sr-route-rows">${renderRows(routes)}</tbody>
-          </table>
-        </div>
+        <div class="route-list" id="sr-route-rows">${renderRows(routes)}</div>
         <p class="hint">只有承载该子网路由的网关设备可以开启“允许公网访问”，其他成员只读。</p>
       </div>`;
 

@@ -4227,3 +4227,33 @@ header::after {
   .ingress-route-match-grid { grid-template-columns: 1fr; }
   .ingress-section { padding: 13px; }
 }
+
+/* ── target route list cards ─────────────────────────────── */
+.route-list { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.route-card {
+  min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--bg2); overflow: hidden;
+}
+.route-card-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 10px; }
+.route-card-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.route-card-label { color: var(--faint); font-size: 10px; line-height: 1.35; }
+.route-card-node .route-target-name {
+  min-width: 0; font-size: 12.5px; font-weight: 600; overflow-wrap: anywhere; word-break: break-word;
+}
+.route-card-route .route-cidr {
+  display: inline-block; max-width: 100%; padding: 1px 5px; border-radius: 4px;
+  background: var(--bg); color: var(--text); white-space: normal;
+  overflow-wrap: anywhere; word-break: break-word;
+}
+.route-card-foot {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: 6px 10px; margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--border);
+}
+.route-card-consent { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; min-width: 0; }
+.route-consent-btn { height: 24px; padding: 0 8px; font-size: 11px; }
+.route-card .route-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.route-card .route-actions .icon-btn + .icon-btn { margin-left: 0; }
+.route-list > .route-empty { border: 1px dashed var(--border); border-radius: 10px; background: rgba(5,9,16,.22); }
+@media (max-width: 430px) {
+  .route-card-main { grid-template-columns: 1fr; }
+}
