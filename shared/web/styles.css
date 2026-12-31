@@ -4288,3 +4288,15 @@ header::after {
 .ingress-consent-switch .slider { transform: scale(.7); transform-origin: center; }
 .ingress-consent-switch input:focus-visible + .slider { box-shadow: var(--ring); }
 .ingress-consent-switch input:disabled + .slider { opacity: .55; cursor: wait; }
+
+/* ── public ingress form actions (tab-scoped) ─────────────── */
+.ingress-form-actions {
+  display: flex; align-items: center; justify-content: flex-end; gap: 10px;
+  padding-top: 2px; flex-wrap: wrap;
+}
+.ingress-form-actions .ingress-foot-msg { text-align: right; }
+@media (max-width: 560px) {
+  .ingress-form-actions { align-items: stretch; }
+  .ingress-form-actions .ingress-foot-msg { flex-basis: 100%; text-align: left; }
+  .ingress-form-actions #ingress-save { width: 100%; }
+}

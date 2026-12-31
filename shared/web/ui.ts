@@ -3990,6 +3990,10 @@ async function openIngressModal(nid: string, initialTab: "form" | "list" = "form
             </details>
             <p class="ingress-security-note">入口认证只保护公网入口，不能替代上游应用自身的登录和安全策略。</p>
           </section>
+          <div class="ingress-form-actions">
+            <span class="ingress-foot-msg" id="ingress-msg" role="alert"></span>
+            <button type="button" class="btn" id="ingress-save">添加映射</button>
+          </div>
         </form>
       </div>
       <div class="config-tab-panel" data-config-panel="list" role="tabpanel"${initialTab === "form" ? " hidden" : ""}>
@@ -4003,7 +4007,7 @@ async function openIngressModal(nid: string, initialTab: "form" | "list" = "form
     wide: true,
     className: "ingress-modal",
     body,
-    footer: `<span class="ingress-foot-msg" id="ingress-msg" role="alert"></span><button type="button" data-close class="btn ghost">关闭</button><button type="button" class="btn" id="ingress-save">添加映射</button>`,
+    footer: `<button type="button" data-close class="btn ghost">关闭</button>`,
     onBody: (root) => {
       const setConfigTab = initConfigTabs(root, initialTab);
       const bodyEl = root.querySelector<HTMLElement>(".modal-body");
