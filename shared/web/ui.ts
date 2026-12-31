@@ -6469,7 +6469,7 @@ function pathMonitorHTML(n: NetInfo, r?: PeersResp, includeHead = true): { html:
 
 function cgnatCompactHTML(): string {
   if (!hasCGNAT()) return "";
-  return `<details class="cgnat-compact">
+  return `<details class="cgnat-compact" data-detail-keep-open="cgnat">
     <summary><span class="cgnat-mark">!</span><span class="cgnat-text">检测到运营商多层 NAT（CGNAT），已启用中继保障连通</span><svg class="warn-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></summary>
     <p>P2P 直连受限，客户端已自动选择中继路径；如需直连，请检查路由器 NAT 类型或 IPv6 连通性。</p>
   </details>`;
@@ -9629,7 +9629,7 @@ function serviceSummaryHTML(n: NetInfo, services: NetworkService[] | undefined, 
   else if (canManage) empty = dnsReady ? "暂未配置快捷服务，点击右上角配置" : "暂未配置快捷服务，点击右上角配置（开启中继 HUB 与 .snet 域名后生效）";
 
   const notice = dnsUnreachable
-    ? `<details class="cgnat-compact service-dns-banner" role="note">
+    ? `<details class="cgnat-compact service-dns-banner" role="note" data-detail-keep-open="service-dns">
         <summary><span class="cgnat-mark">!</span><span class="cgnat-text">中继 HUB DNS 不可达，*.${esc(n.dnsDomain || "snet")} 暂时无法解析</span><svg class="warn-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></summary>
         <p>虚拟 IP、目标 IP 直连和已建立的隧道不受影响，使用 IP 仍可访问。${n.dnsError ? `原因：${esc(n.dnsError)}。` : ""}DNS 恢复后会自动重新解析。</p>
       </details>`
@@ -10881,13 +10881,27 @@ function renderNetworkDetail() {
   const html = networkDetailHTML(n);
   box.hidden = false;
   if (html !== lastDetailHTML) {
-    // Preserve the horizontal tab scroll position across periodic refreshes;
-    // otherwise rebuilding the detail DOM resets scrollLeft to 0 and hides a
-    // selected tab on the right.
+    // Preserve the horizontal tab scroll position and any expanded help
+    // banners across periodic refreshes; rebuilding the detail DOM otherwise
+    // resets scrollLeft and collapses <details> elements every few seconds.
     const oldNav = box.querySelector<HTMLElement>(".detail-main-tabs");
     const savedScrollLeft = oldNav ? oldNav.scrollLeft : null;
+    const sameDetail = box.dataset.detailNid === detailNid;
+    const keepOpen = new Set<string>();
+    if (sameDetail) {
+      box.querySelectorAll<HTMLDetailsElement>("details[data-detail-keep-open][open]").forEach((d) => {
+        const key = d.dataset.detailKeepOpen || "";
+        if (key) keepOpen.add(key);
+      });
+    }
     box.innerHTML = html;
+    box.dataset.detailNid = detailNid;
     lastDetailHTML = html;
+    if (sameDetail && keepOpen.size) {
+      box.querySelectorAll<HTMLDetailsElement>("details[data-detail-keep-open]").forEach((d) => {
+        if (keepOpen.has(d.dataset.detailKeepOpen || "")) d.open = true;
+      });
+    }
     const newNav = box.querySelector<HTMLElement>(".detail-main-tabs");
     if (newNav && savedScrollLeft !== null) {
       newNav.scrollLeft = savedScrollLeft;
