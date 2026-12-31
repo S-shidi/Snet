@@ -444,8 +444,12 @@ type PeersResp struct {
 	TargetRoutes []Route `json:"targetRoutes"`
 	// DNSDomain/DNSIP describe the network's .snet domain and the Hub DNS
 	// resolver address. Empty when DNS is disabled or the Hub is unavailable.
+	// When the Hub DNS listener is known to be down, DNSIP is withheld while
+	// DNSDomain is kept for display and DNSError explains why resolution is
+	// unavailable.
 	DNSDomain string `json:"dnsDomain,omitempty"`
 	DNSIP     string `json:"dnsIp,omitempty"`
+	DNSError  string `json:"dnsError,omitempty"`
 	// ScreenShare is the currently active ephemeral screen-share session, if any.
 	ScreenShare *ScreenShareInfo `json:"screenShare,omitempty"`
 }
