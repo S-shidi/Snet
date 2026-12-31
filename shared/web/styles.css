@@ -4267,3 +4267,11 @@ header::after {
 .route-consent-state { color: var(--dim); font-size: 11.5px; line-height: 1.35; }
 .route-consent-state.is-on { color: var(--ok); font-weight: 600; }
 .route-consent-na { color: var(--faint); font-size: 11px; }
+
+/* ── public ingress route gateway consent ─────────────────── */
+.ingress-head-actions { flex-wrap: wrap; justify-content: flex-end; row-gap: 6px; }
+.ingress-allow-control + .ingress-allow-control { margin-left: 2px; }
+@media (max-width: 560px) {
+  .ingress-head-actions { align-items: flex-end; }
+  .ingress-allow-control { flex-wrap: wrap; }
+}

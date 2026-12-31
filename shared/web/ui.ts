@@ -3496,6 +3496,7 @@ async function openTransferModal(nid: string) {
 
 /* ── Public ingress ──────────────────────────────────────────── */
 const INGRESS_WAITING_DEVICE = "等待设备允许公网访问";
+const INGRESS_WAITING_ROUTE = "等待网关允许公网访问此路由";
 
 function ingressStatusLabel(status?: string): string {
   switch (status) {
@@ -9146,10 +9147,10 @@ function memberSummaryHTML(n: NetInfo, r: PeersResp | undefined, selfRole: strin
 
 function ingressSummaryHTML(n: NetInfo, routes: IngressRoute[] | undefined, canManage: boolean, self?: NetNode): string {
   const list = routes ?? [];
-  const selfTarget = !!self && list.some((r) => r.targetNodeId === self.id);
+  const selfTarget = !!self && list.some((r) => !r.targetIp && r.targetNodeId === self.id);
   // Configured mappings are visible to every network member; only owners and
-  // admins get the configuration button. Target devices keep their consent
-  // switch and exposure highlight.
+  // admins get the configuration button. Target devices and gateways of a
+  // subnet-route mapping keep their consent switch and exposure highlight.
   if (!canManage && !list.length) return "";
   const nodes = new Map<string, NetNode>();
   if (peerDetails[n.networkId]?.self) nodes.set(peerDetails[n.networkId]!.self!.id, peerDetails[n.networkId]!.self!);
@@ -9157,17 +9158,35 @@ function ingressSummaryHTML(n: NetInfo, routes: IngressRoute[] | undefined, canM
   for (const nd of ownerInfo[n.networkId]?.nodes ?? []) {
     if (!nodes.has(nd.id)) nodes.set(nd.id, nd as NetNode);
   }
+  const routeByKey = new Map<string, RelayRoute>();
+  const selfRouteByCIDR = new Map<string, RelayRoute>();
+  const allRoutes = [...(peerDetails[n.networkId]?.routes ?? []), ...(ownerInfo[n.networkId]?.routes ?? [])];
+  for (const rt of allRoutes) {
+    if (rt.domain || !rt.cidr || !rt.targetNodeId) continue;
+    routeByKey.set(`${rt.targetNodeId}|${rt.cidr}`, rt);
+    if (self && rt.targetNodeId === self.id) selfRouteByCIDR.set(rt.cidr, rt);
+  }
+  const gatewayCIDRs = new Set<string>();
+  for (const r of list) {
+    if (!self || !r.targetIp || r.targetGatewayNodeId !== self.id || !r.targetRouteCidr) continue;
+    if (selfRouteByCIDR.has(r.targetRouteCidr)) gatewayCIDRs.add(r.targetRouteCidr);
+  }
   const arrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg>';
   const cross = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
   const rows = list.map((r) => {
     const nd = nodes.get(r.targetNodeId);
     const displayName = r.name || ingressDefaultName(r.domain);
-    const waiting = nd ? nd.allowIngress !== true : r.lastError === INGRESS_WAITING_DEVICE;
+    const route = r.targetIp
+      ? routeByKey.get(`${r.targetGatewayNodeId || ""}|${r.targetRouteCidr || ""}`)
+      : undefined;
+    const waiting = r.targetIp
+      ? (route ? route.allowIngress !== true : r.lastError === INGRESS_WAITING_ROUTE)
+      : (nd ? nd.allowIngress !== true : r.lastError === INGRESS_WAITING_DEVICE);
     const active = !waiting && r.status === "active";
     const failed = !waiting && r.status === "error";
     const pending = !waiting && !active && !failed;
     const state = waiting || pending ? "checking" : active ? "direct" : "offline";
-    const label = waiting ? INGRESS_WAITING_DEVICE : active ? "已生效" : failed ? (r.lastError || "配置失败") : "等待生效";
+    const label = waiting ? (r.targetIp ? INGRESS_WAITING_ROUTE : INGRESS_WAITING_DEVICE) : active ? "已生效" : failed ? (r.lastError || "配置失败") : "等待生效";
     // Orange arrows are reserved for relay connectivity; a public mapping that
     // is waiting for device consent or edge activation uses a gray ellipsis.
     const icon = waiting || pending ? "…" : failed ? cross : arrow;
@@ -9184,8 +9203,20 @@ function ingressSummaryHTML(n: NetInfo, routes: IngressRoute[] | undefined, canM
   const allowControl = selfTarget && self
     ? `<div class="ingress-allow-control"><span class="ingress-allow-text">允许公网访问</span><label class="switch ingress-allow-switch" title="允许公网访问"><input type="checkbox" data-ingress-allow-toggle="1" data-ingress-allow-nid="${esc(n.networkId)}" data-ingress-allow-node="${esc(self.id)}" ${self.allowIngress ? "checked" : ""} ${ingressAllowBusy.has(`${n.networkId}/${self.id}`) ? "disabled" : ""} /><span class="slider"></span></label></div>`
     : "";
+  const routeControls = self && gatewayCIDRs.size
+    ? Array.from(gatewayCIDRs).sort().map((cidr) => {
+        const rt = selfRouteByCIDR.get(cidr);
+        const allowed = rt?.allowIngress === true;
+        const busy = ingressAllowBusy.has(`${n.networkId}/route/${cidr}`);
+        const label = gatewayCIDRs.size > 1 || selfTarget ? `允许公网访问 ${cidr}` : "允许公网访问";
+        return `<div class="ingress-allow-control" title="允许子网路由 ${esc(cidr)} 内的主机通过公网访问">
+          <span class="ingress-allow-text">${esc(label)}</span>
+          <label class="switch ingress-allow-switch" title="${esc(label)}"><input type="checkbox" data-ingress-route-allow-toggle="1" data-ingress-route-allow-nid="${esc(n.networkId)}" data-ingress-route-allow-cidr="${esc(cidr)}" ${allowed ? "checked" : ""} ${busy ? "disabled" : ""} aria-label="${esc(label)}" /><span class="slider"></span></label>
+        </div>`;
+      }).join("")
+    : "";
   const empty = routes === undefined ? "加载中…" : "暂未配置公网访问，点击右上角配置";
-  const actions = allowControl || config ? `<div class="ingress-head-actions detail-head-actions">${allowControl}${config}</div>` : "";
+  const actions = allowControl || routeControls || config ? `<div class="ingress-head-actions detail-head-actions">${allowControl}${routeControls}${config}</div>` : "";
   return detailCardHTML({
     card: "ingress",
     title: "公网访问",
@@ -11445,6 +11476,62 @@ function bindNetworkDetailEvents() {
         renderNetworkDetail();
         void refreshIngressInfo(true).then(() => renderNetworkDetail()).catch(() => {});
         void refreshPeerSubnets(true).then(() => renderNetworkDetail()).catch(() => {});
+      } catch (err) {
+        ingressAllowBusy.delete(key);
+        restoreLocal();
+        renderNetworkDetail();
+        toast(String(err), "err");
+      }
+      return;
+    }
+    if (input.dataset.ingressRouteAllowToggle === "1") {
+      const nid = input.dataset.ingressRouteAllowNid || detailNid || "";
+      const cidr = input.dataset.ingressRouteAllowCidr || "";
+      if (!nid || !cidr || !backend.setRouteIngressAllowed) {
+        input.checked = !input.checked;
+        return;
+      }
+      const selfId = peerDetails[nid]?.self?.id || "";
+      const key = `${nid}/route/${cidr}`;
+      if (ingressAllowBusy.has(key)) {
+        input.checked = !input.checked;
+        return;
+      }
+      const allow = input.checked;
+      const routeRefs: RelayRoute[] = [];
+      for (const rt of [...(peerDetails[nid]?.routes ?? []), ...(ownerInfo[nid]?.routes ?? [])]) {
+        if (!rt.domain && rt.cidr === cidr && (!selfId || rt.targetNodeId === selfId)) routeRefs.push(rt);
+      }
+      const prevAllows = routeRefs.map((rt) => rt.allowIngress);
+      const prevIngress = (ingressInfo[nid] ?? []).map((r) => ({ id: r.id, status: r.status, lastError: r.lastError }));
+      const applyLocal = (value: boolean) => {
+        for (const rt of routeRefs) rt.allowIngress = value;
+        for (const r of ingressInfo[nid] ?? []) {
+          if (!r.targetIp || r.targetRouteCidr !== cidr || (selfId && r.targetGatewayNodeId !== selfId)) continue;
+          r.status = "pending";
+          r.lastError = value ? "" : INGRESS_WAITING_ROUTE;
+        }
+      };
+      const restoreLocal = () => {
+        routeRefs.forEach((rt, i) => { rt.allowIngress = prevAllows[i]; });
+        for (const r of ingressInfo[nid] ?? []) {
+          const prev = prevIngress.find((x) => x.id === r.id);
+          if (prev) { r.status = prev.status; r.lastError = prev.lastError; }
+        }
+      };
+      ingressAllowBusy.add(key);
+      applyLocal(allow);
+      renderNetworkDetail();
+      toast(allow ? "已允许该子网路由的公网访问" : "已关闭该子网路由的公网访问");
+      try {
+        await backend.setRouteIngressAllowed({ nid, cidr, allow });
+        ingressAllowBusy.delete(key);
+        renderNetworkDetail();
+        void Promise.all([
+          refreshIngressInfo(true),
+          refreshPeerSubnets(true),
+          refreshOwnerInfo(true),
+        ]).then(() => renderNetworkDetail()).catch(() => renderNetworkDetail());
       } catch (err) {
         ingressAllowBusy.delete(key);
         restoreLocal();
