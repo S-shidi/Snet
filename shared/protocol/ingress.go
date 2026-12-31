@@ -14,13 +14,19 @@ type IngressRoute struct {
 	TargetIP            string `json:"targetIp,omitempty"`
 	TargetGatewayNodeID string `json:"targetGatewayNodeId,omitempty"`
 	TargetRouteCIDR     string `json:"targetRouteCidr,omitempty"`
-	Name                string `json:"name,omitempty"`
-	Domain              string `json:"domain"`
-	Scheme              string `json:"scheme"` // upstream scheme: http|https
-	Port                int    `json:"port"`
-	Enabled             bool   `json:"enabled"`
-	Status              string `json:"status,omitempty"` // pending|active|error
-	LastError           string `json:"lastError,omitempty"`
+	// AllowIngress is the effective per-mapping consent returned by the API.
+	AllowIngress bool `json:"allowIngress"`
+	// TargetConsent persists an explicit per-mapping decision. Nil keeps the
+	// legacy fallback to the target device/route consent so existing mappings
+	// survive upgrades without changing state. It is stripped from API views.
+	TargetConsent *bool  `json:"targetConsent,omitempty"`
+	Name          string `json:"name,omitempty"`
+	Domain        string `json:"domain"`
+	Scheme        string `json:"scheme"` // upstream scheme: http|https
+	Port          int    `json:"port"`
+	Enabled       bool   `json:"enabled"`
+	Status        string `json:"status,omitempty"` // pending|active|error
+	LastError     string `json:"lastError,omitempty"`
 	// AuthMode is the public-entry authentication mode: ""/none/basic.
 	AuthMode      string   `json:"authMode,omitempty"`
 	AuthUser      string   `json:"authUser,omitempty"`
