@@ -3740,7 +3740,7 @@ async function openIngressModal(nid: string, initialTab: "form" | "list" = "form
   let detail: NetInfoDetail | undefined;
   try {
     const [loadedRoutes, loadedPeers, loadedDetail] = await Promise.all([
-      withTimeout(backend.ingressRoutes(nid), 3000, "公网访问加载超时"),
+      withTimeout(backend.ingressRoutes(nid, true), 3000, "公网访问加载超时"),
       withTimeout(backend.peers(nid), 3000, "成员信息加载超时").catch(() => undefined),
       backend.netinfo ? withTimeout(backend.netinfo(nid), 3000, "网络详情加载超时").catch(() => undefined) : Promise.resolve(undefined),
     ]);
@@ -4365,7 +4365,7 @@ async function openIngressModal(nid: string, initialTab: "form" | "list" = "form
           await refreshPeerSubnets(true);
           await refreshOwnerInfo(true);
           renderNetworkDetail();
-          routes = await backend.ingressRoutes!(nid);
+          routes = await backend.ingressRoutes!(nid, true);
           ingressInfo[nid] = routes;
           listEl.innerHTML = renderIngressList();
           tabCount.textContent = String(routes.length);
@@ -4411,7 +4411,7 @@ async function openIngressModal(nid: string, initialTab: "form" | "list" = "form
           await refreshPeerSubnets(true);
           await refreshOwnerInfo(true);
           renderNetworkDetail();
-          routes = await backend.ingressRoutes!(nid);
+          routes = await backend.ingressRoutes!(nid, true);
           ingressInfo[nid] = routes;
           listEl.innerHTML = renderIngressList();
           tabCount.textContent = String(routes.length);
@@ -4435,7 +4435,7 @@ async function openIngressModal(nid: string, initialTab: "form" | "list" = "form
           toast(want ? "映射已启用" : "映射已停用");
           await refreshIngressInfo(true);
           renderNetworkDetail();
-          routes = await backend.ingressRoutes!(nid);
+          routes = await backend.ingressRoutes!(nid, true);
           ingressInfo[nid] = routes;
           listEl.innerHTML = renderIngressList();
           tabCount.textContent = String(routes.length);
@@ -9136,7 +9136,10 @@ function memberSummaryHTML(n: NetInfo, r: PeersResp | undefined, selfRole: strin
 }
 
 function ingressSummaryHTML(n: NetInfo, routes: IngressRoute[] | undefined, canManage: boolean, self?: NetNode): string {
-  const list = routes ?? [];
+  const allRoutes = routes ?? [];
+  // Disabled mappings remain in the management dialog but are withdrawn from
+  // every member-facing public access card until re-enabled.
+  const list = allRoutes.filter((r) => r.enabled !== false);
   // Configured mappings are visible to every network member; only owners and
   // admins get the configuration button. Target devices and route gateways
   // get a per-mapping consent switch in place of the state icon.
@@ -9179,7 +9182,7 @@ function ingressSummaryHTML(n: NetInfo, routes: IngressRoute[] | undefined, canM
   const config = canManage
     ? `<button type="button" class="btn ghost sm detail-action-label" data-ingress-config title="管理公网访问" aria-label="管理公网访问">${ICON_CONFIG}<span>配置</span></button>`
     : "";
-  const empty = routes === undefined ? "加载中…" : "暂未配置公网访问，点击右上角配置";
+  const empty = routes === undefined ? "加载中…" : (allRoutes.length ? "暂无已启用的公网访问映射" : "暂未配置公网访问，点击右上角配置");
   const actions = config ? `<div class="ingress-head-actions detail-head-actions">${config}</div>` : "";
   return detailCardHTML({
     card: "ingress",

@@ -460,7 +460,7 @@ export interface Backend {
   /** Record acceptance of the user/privacy agreement in the local daemon. */
   acceptLegal?(version: string, platform: string): Promise<void>;
   /** Public ingress routes for a network (owner only) */
-  ingressRoutes?(nid: string): Promise<IngressRoute[]>;
+  ingressRoutes?(nid: string, includeDisabled?: boolean): Promise<IngressRoute[]>;
   /** Create a public ingress route (owner only) */
   createIngress?(params: CreateIngressReq & { nid: string }): Promise<IngressRoute>;
   /** Update/delete a public ingress route (owner only) */

@@ -4663,17 +4663,19 @@ func ingressDomainHitsCoordination(serverURL, domain string) bool {
 	return s != "" && (d == s || strings.HasSuffix(d, "."+s))
 }
 
-// IngressRoutes returns the owner's public ingress mappings.
-func (d *Daemon) IngressRoutes(nid string) ([]protocol.IngressRoute, error) {
-	return d.IngressRoutesContext(nil, nid)
+// IngressRoutes returns public ingress mappings. includeDisabled is only
+// valid for owner/admin callers and is used by the configuration dialog.
+func (d *Daemon) IngressRoutes(nid string, includeDisabled ...bool) ([]protocol.IngressRoute, error) {
+	return d.IngressRoutesContext(nil, nid, includeDisabled...)
 }
 
-func (d *Daemon) IngressRoutesContext(ctx context.Context, nid string) ([]protocol.IngressRoute, error) {
+func (d *Daemon) IngressRoutesContext(ctx context.Context, nid string, includeDisabled ...bool) ([]protocol.IngressRoute, error) {
 	snap, err := d.networkAPISnapshotContext(ctx, nid)
 	if err != nil {
 		return nil, err
 	}
-	return snap.api.IngressRoutes(nid, snap.token)
+	all := len(includeDisabled) > 0 && includeDisabled[0]
+	return snap.api.IngressRoutes(nid, snap.token, all)
 }
 
 func (d *Daemon) CreateIngress(nid string, req protocol.CreateIngressReq) (protocol.IngressRoute, error) {

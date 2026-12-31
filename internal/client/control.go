@@ -468,9 +468,13 @@ func (c *apiClient) EnableOfficialHub(nid, token string) error {
 	return c.do(http.MethodPost, "/api/v1/networks/"+nid+"/hub", token, nil, nil)
 }
 
-func (c *apiClient) IngressRoutes(nid, token string) ([]protocol.IngressRoute, error) {
+func (c *apiClient) IngressRoutes(nid, token string, includeDisabled bool) ([]protocol.IngressRoute, error) {
 	var out []protocol.IngressRoute
-	err := c.do(http.MethodGet, "/api/v1/networks/"+nid+"/ingress", token, nil, &out)
+	path := "/api/v1/networks/" + nid + "/ingress"
+	if includeDisabled {
+		path += "?all=1"
+	}
+	err := c.do(http.MethodGet, path, token, nil, &out)
 	return out, err
 }
 

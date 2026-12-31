@@ -772,7 +772,8 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 	})
 
 	mux.HandleFunc("GET /ctl/ingress", func(w http.ResponseWriter, r *http.Request) {
-		routes, err := d.IngressRoutesContext(r.Context(), r.URL.Query().Get("nid"))
+		includeDisabled := r.URL.Query().Get("all") == "1" || r.URL.Query().Get("includeDisabled") == "1"
+		routes, err := d.IngressRoutesContext(r.Context(), r.URL.Query().Get("nid"), includeDisabled)
 		if err != nil {
 			writeCtlErr(w, 500, err)
 			return

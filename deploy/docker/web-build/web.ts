@@ -484,8 +484,8 @@ const backend: Backend = {
     await api("/role", jsonPost("/role", { nid: params.nid, nodeId: params.nodeId, role: params.role }));
   },
 
-  async ingressRoutes(nid: string): Promise<IngressRoute[]> {
-    return api("/ingress?nid=" + encodeURIComponent(nid));
+  async ingressRoutes(nid: string, includeDisabled = false): Promise<IngressRoute[]> {
+    return api("/ingress?nid=" + encodeURIComponent(nid) + (includeDisabled ? "&all=1" : ""));
   },
 
   async createIngress(params: CreateIngressReq & { nid: string }): Promise<IngressRoute> {
