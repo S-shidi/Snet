@@ -4257,3 +4257,13 @@ header::after {
 @media (max-width: 430px) {
   .route-card-main { grid-template-columns: 1fr; }
 }
+
+/* ── target route ingress consent switch ─────────────────── */
+.route-consent-control { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+.route-consent-control .switch { width: 38px; height: 21px; }
+.route-consent-control .slider::before { width: 15px; height: 15px; left: 3px; top: 3px; }
+.route-consent-control .switch input:checked + .slider::before { transform: translateX(17px); }
+.route-consent-control input:focus-visible + .slider { box-shadow: var(--ring); }
+.route-consent-state { color: var(--dim); font-size: 11.5px; line-height: 1.35; }
+.route-consent-state.is-on { color: var(--ok); font-weight: 600; }
+.route-consent-na { color: var(--faint); font-size: 11px; }

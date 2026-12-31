@@ -2688,11 +2688,15 @@ async function openSubnetRouteModal(nid: string) {
         const routeTarget = rt.domain || rt.cidr;
         const key = relayRouteKey(rt);
         const canToggle = !rt.domain && !!rt.cidr && rt.targetNodeId === selfID && typeof backend.setRouteIngressAllowed === "function";
+        const consentLabel = rt.domain ? "公网访问" : "允许公网访问";
         const consent = rt.domain
-          ? "—"
+          ? `<span class="route-consent-na">不适用</span>`
           : canToggle
-            ? `<button type="button" class="btn ghost sm route-consent-btn" data-route-ingress="${esc(rt.cidr)}" data-allow="${rt.allowIngress ? "0" : "1"}">${rt.allowIngress ? "已允许 · 关闭" : "未允许 · 开启"}</button>`
-            : (rt.allowIngress ? "网关已允许" : "网关未允许");
+            ? `<label class="route-consent-control" title="允许该子网路由内的主机通过公网访问">
+                <span class="route-consent-state${rt.allowIngress ? " is-on" : ""}">${rt.allowIngress ? "已允许" : "未允许"}</span>
+                <span class="switch route-consent-switch"><input type="checkbox" data-route-ingress="${esc(rt.cidr)}" ${rt.allowIngress ? "checked" : ""} aria-label="允许公网访问 ${esc(rt.cidr)}" /><span class="slider"></span></span>
+              </label>`
+            : `<span class="route-consent-state${rt.allowIngress ? " is-on" : ""}">${rt.allowIngress ? "网关已允许" : "网关未允许"}</span>`;
         return `<div class="route-card">
           <div class="route-card-main">
             <div class="route-card-field route-card-node">
@@ -2706,7 +2710,7 @@ async function openSubnetRouteModal(nid: string) {
           </div>
           <div class="route-card-foot">
             <div class="route-card-consent">
-              <span class="route-card-label">公网访问</span>
+              <span class="route-card-label">${consentLabel}</span>
               ${consent}
             </div>
             ${canManage ? `<div class="route-actions">
@@ -2870,18 +2874,19 @@ async function openSubnetRouteModal(nid: string) {
         rerender();
       };
 
-      body.addEventListener("click", async (e) => {
-        const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-route-ingress]");
-        if (!btn || typeof backend.setRouteIngressAllowed !== "function") return;
-        const allow = btn.dataset.allow === "1";
-        btn.disabled = true;
+      body.addEventListener("change", async (e) => {
+        const input = e.target as HTMLInputElement;
+        if (!input.matches("[data-route-ingress]") || typeof backend.setRouteIngressAllowed !== "function") return;
+        const allow = input.checked;
+        input.disabled = true;
         try {
-          await backend.setRouteIngressAllowed({ nid, cidr: btn.dataset.routeIngress || "", allow });
+          await backend.setRouteIngressAllowed({ nid, cidr: input.dataset.routeIngress || "", allow });
           toast(allow ? "已允许该子网路由的公网访问" : "已关闭该子网路由的公网访问");
           await reloadRouteConsent();
         } catch (err) {
+          input.checked = !allow;
+          input.disabled = false;
           toast(String(err), "err");
-          btn.disabled = false;
         }
       });
 
