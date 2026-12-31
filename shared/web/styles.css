@@ -4275,3 +4275,13 @@ header::after {
   .ingress-head-actions { align-items: flex-end; }
   .ingress-allow-control { flex-wrap: wrap; }
 }
+
+/* ── per-mapping ingress consent switch ────────────────────── */
+.ingress-switch-cell { width: 44px; }
+.ingress-consent-switch {
+  width: 40px; height: 24px; margin: 0;
+}
+.ingress-consent-switch .slider::before { width: 18px; height: 18px; left: 3px; top: 3px; }
+.ingress-consent-switch input:checked + .slider::before { transform: translateX(16px); }
+.ingress-consent-switch input:focus-visible + .slider { box-shadow: var(--ring); }
+.ingress-consent-switch input:disabled + .slider { opacity: .55; cursor: wait; }

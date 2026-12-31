@@ -4714,6 +4714,14 @@ func (d *Daemon) SetRouteIngressAllowed(nid, cidr string, allow bool) error {
 	return snap.api.SetRouteIngressAllowed(nid, snap.token, cidr, allow)
 }
 
+func (d *Daemon) SetIngressMappingConsent(nid, routeID string, allow bool) error {
+	snap, err := d.networkAPISnapshot(nid)
+	if err != nil {
+		return err
+	}
+	return snap.api.SetIngressMappingConsent(nid, snap.token, routeID, allow)
+}
+
 func (d *Daemon) SetIngressAllowed(nid string, allow bool) error {
 	snap, err := d.networkAPISnapshot(nid)
 	if err != nil {

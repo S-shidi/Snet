@@ -2687,16 +2687,6 @@ async function openSubnetRouteModal(nid: string) {
         const targetName = node ? nodeDisplayName(node) : rt.targetNodeId.slice(0, 8);
         const routeTarget = rt.domain || rt.cidr;
         const key = relayRouteKey(rt);
-        const canToggle = !rt.domain && !!rt.cidr && rt.targetNodeId === selfID && typeof backend.setRouteIngressAllowed === "function";
-        const consentLabel = rt.domain ? "公网访问" : "允许公网访问";
-        const consent = rt.domain
-          ? `<span class="route-consent-na">不适用</span>`
-          : canToggle
-            ? `<label class="route-consent-control" title="允许该子网路由内的主机通过公网访问">
-                <span class="route-consent-state${rt.allowIngress ? " is-on" : ""}">${rt.allowIngress ? "已允许" : "未允许"}</span>
-                <span class="switch route-consent-switch"><input type="checkbox" data-route-ingress="${esc(rt.cidr)}" ${rt.allowIngress ? "checked" : ""} aria-label="允许公网访问 ${esc(rt.cidr)}" /><span class="slider"></span></span>
-              </label>`
-            : `<span class="route-consent-state${rt.allowIngress ? " is-on" : ""}">${rt.allowIngress ? "网关已允许" : "网关未允许"}</span>`;
         return `<div class="route-card">
           <div class="route-card-main">
             <div class="route-card-field route-card-node">
@@ -2708,16 +2698,12 @@ async function openSubnetRouteModal(nid: string) {
               <code class="route-cidr" title="${esc(routeTarget)}">${esc(routeTarget)}</code>
             </div>
           </div>
-          <div class="route-card-foot">
-            <div class="route-card-consent">
-              <span class="route-card-label">${consentLabel}</span>
-              ${consent}
-            </div>
-            ${canManage ? `<div class="route-actions">
+          ${canManage ? `<div class="route-card-foot">
+            <div class="route-actions">
               <button type="button" class="btn ghost sm icon-btn" data-edit-route="${esc(rt.targetNodeId)}|${esc(key)}" title="编辑该路由" aria-label="编辑该路由">${ICON_EDIT}</button>
               <button type="button" class="btn danger ghost sm icon-btn" data-del-route="${esc(rt.targetNodeId)}|${esc(key)}" title="删除该路由" aria-label="删除该路由">${ICON_DELETE}</button>
-            </div>` : ""}
-          </div>
+            </div>
+          </div>` : ""}
         </div>`;
       })
       .join("");
@@ -9147,10 +9133,9 @@ function memberSummaryHTML(n: NetInfo, r: PeersResp | undefined, selfRole: strin
 
 function ingressSummaryHTML(n: NetInfo, routes: IngressRoute[] | undefined, canManage: boolean, self?: NetNode): string {
   const list = routes ?? [];
-  const selfTarget = !!self && list.some((r) => !r.targetIp && r.targetNodeId === self.id);
   // Configured mappings are visible to every network member; only owners and
-  // admins get the configuration button. Target devices and gateways of a
-  // subnet-route mapping keep their consent switch and exposure highlight.
+  // admins get the configuration button. Target devices and route gateways
+  // get a per-mapping consent switch in place of the state icon.
   if (!canManage && !list.length) return "";
   const nodes = new Map<string, NetNode>();
   if (peerDetails[n.networkId]?.self) nodes.set(peerDetails[n.networkId]!.self!.id, peerDetails[n.networkId]!.self!);
@@ -9158,41 +9143,31 @@ function ingressSummaryHTML(n: NetInfo, routes: IngressRoute[] | undefined, canM
   for (const nd of ownerInfo[n.networkId]?.nodes ?? []) {
     if (!nodes.has(nd.id)) nodes.set(nd.id, nd as NetNode);
   }
-  const routeByKey = new Map<string, RelayRoute>();
-  const selfRouteByCIDR = new Map<string, RelayRoute>();
-  const allRoutes = [...(peerDetails[n.networkId]?.routes ?? []), ...(ownerInfo[n.networkId]?.routes ?? [])];
-  for (const rt of allRoutes) {
-    if (rt.domain || !rt.cidr || !rt.targetNodeId) continue;
-    routeByKey.set(`${rt.targetNodeId}|${rt.cidr}`, rt);
-    if (self && rt.targetNodeId === self.id) selfRouteByCIDR.set(rt.cidr, rt);
-  }
-  const gatewayCIDRs = new Set<string>();
-  for (const r of list) {
-    if (!self || !r.targetIp || r.targetGatewayNodeId !== self.id || !r.targetRouteCidr) continue;
-    if (selfRouteByCIDR.has(r.targetRouteCidr)) gatewayCIDRs.add(r.targetRouteCidr);
-  }
   const arrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg>';
   const cross = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
   const rows = list.map((r) => {
-    const nd = nodes.get(r.targetNodeId);
     const displayName = r.name || ingressDefaultName(r.domain);
-    const route = r.targetIp
-      ? routeByKey.get(`${r.targetGatewayNodeId || ""}|${r.targetRouteCidr || ""}`)
-      : undefined;
-    const waiting = r.targetIp
-      ? (route ? route.allowIngress !== true : r.lastError === INGRESS_WAITING_ROUTE)
-      : (nd ? nd.allowIngress !== true : r.lastError === INGRESS_WAITING_DEVICE);
+    const allowed = r.allowIngress === true;
+    const waiting = !allowed;
     const active = !waiting && r.status === "active";
     const failed = !waiting && r.status === "error";
     const pending = !waiting && !active && !failed;
     const state = waiting || pending ? "checking" : active ? "direct" : "offline";
-    const label = waiting ? (r.targetIp ? INGRESS_WAITING_ROUTE : INGRESS_WAITING_DEVICE) : active ? "已生效" : failed ? (r.lastError || "配置失败") : "等待生效";
-    // Orange arrows are reserved for relay connectivity; a public mapping that
-    // is waiting for device consent or edge activation uses a gray ellipsis.
-    const icon = waiting || pending ? "…" : failed ? cross : arrow;
+    const label = waiting
+      ? (r.targetIp ? INGRESS_WAITING_ROUTE : INGRESS_WAITING_DEVICE)
+      : active ? "已生效" : failed ? (r.lastError || "配置失败") : "等待生效";
+    const deviceOwner = !!self && !r.targetIp && r.targetNodeId === self.id;
+    const routeOwner = !!self && !!r.targetIp && r.targetGatewayNodeId === self.id;
+    const canConsent = (deviceOwner || routeOwner) && typeof backend.setIngressMappingConsent === "function";
+    const busyKey = `${n.networkId}/mapping/${r.id}`;
+    const busy = ingressAllowBusy.has(busyKey);
+    const switchTitle = `允许公网访问 ${displayName}（${r.domain}）：${allowed ? "已开启" : "已关闭"} · ${label}`;
+    const control = canConsent
+      ? `<span class="subnet-route-state ingress-switch-cell"><label class="switch ingress-consent-switch" title="${esc(switchTitle)}"><input type="checkbox" data-ingress-mapping-allow-toggle="1" data-ingress-mapping-allow-nid="${esc(n.networkId)}" data-ingress-mapping-allow-id="${esc(r.id)}" ${allowed ? "checked" : ""} ${busy ? "disabled" : ""} aria-label="允许公网访问 ${esc(displayName)}，当前${allowed ? "已开启" : "已关闭"}" /><span class="slider"></span></label></span>`
+      : `<span class="subnet-route-state ${state}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${waiting || pending ? "…" : failed ? cross : arrow}</span>`;
     return `<div class="subnet-route-row ingress-route-row${active ? "" : " inactive"}">
       <span class="subnet-route-node" title="${esc(displayName)}">${esc(displayName)}</span>
-      <span class="subnet-route-state ${state}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${icon}</span>
+      ${control}
       <button type="button" class="subnet-route-cidr ingress-route-url service-url" data-open-service="https://${esc(r.domain)}" title="打开 https://${esc(r.domain)}">https://${esc(r.domain)}</button>
       <button type="button" class="service-copy" data-copy-ingress-url="https://${esc(r.domain)}" title="复制公网地址" aria-label="复制公网地址"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="13" height="13" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
     </div>`;
@@ -9200,23 +9175,8 @@ function ingressSummaryHTML(n: NetInfo, routes: IngressRoute[] | undefined, canM
   const config = canManage
     ? `<button type="button" class="btn ghost sm detail-action-label" data-ingress-config title="管理公网访问" aria-label="管理公网访问">${ICON_CONFIG}<span>配置</span></button>`
     : "";
-  const allowControl = selfTarget && self
-    ? `<div class="ingress-allow-control"><span class="ingress-allow-text">允许公网访问</span><label class="switch ingress-allow-switch" title="允许公网访问"><input type="checkbox" data-ingress-allow-toggle="1" data-ingress-allow-nid="${esc(n.networkId)}" data-ingress-allow-node="${esc(self.id)}" ${self.allowIngress ? "checked" : ""} ${ingressAllowBusy.has(`${n.networkId}/${self.id}`) ? "disabled" : ""} /><span class="slider"></span></label></div>`
-    : "";
-  const routeControls = self && gatewayCIDRs.size
-    ? Array.from(gatewayCIDRs).sort().map((cidr) => {
-        const rt = selfRouteByCIDR.get(cidr);
-        const allowed = rt?.allowIngress === true;
-        const busy = ingressAllowBusy.has(`${n.networkId}/route/${cidr}`);
-        const label = gatewayCIDRs.size > 1 || selfTarget ? `允许公网访问 ${cidr}` : "允许公网访问";
-        return `<div class="ingress-allow-control" title="允许子网路由 ${esc(cidr)} 内的主机通过公网访问">
-          <span class="ingress-allow-text">${esc(label)}</span>
-          <label class="switch ingress-allow-switch" title="${esc(label)}"><input type="checkbox" data-ingress-route-allow-toggle="1" data-ingress-route-allow-nid="${esc(n.networkId)}" data-ingress-route-allow-cidr="${esc(cidr)}" ${allowed ? "checked" : ""} ${busy ? "disabled" : ""} aria-label="${esc(label)}" /><span class="slider"></span></label>
-        </div>`;
-      }).join("")
-    : "";
   const empty = routes === undefined ? "加载中…" : "暂未配置公网访问，点击右上角配置";
-  const actions = allowControl || routeControls || config ? `<div class="ingress-head-actions detail-head-actions">${allowControl}${routeControls}${config}</div>` : "";
+  const actions = config ? `<div class="ingress-head-actions detail-head-actions">${config}</div>` : "";
   return detailCardHTML({
     card: "ingress",
     title: "公网访问",
@@ -11427,6 +11387,46 @@ function bindNetworkDetailEvents() {
   });
   detail.addEventListener("change", async (e) => {
     const input = e.target as HTMLInputElement;
+    if (input.dataset.ingressMappingAllowToggle === "1") {
+      const nid = input.dataset.ingressMappingAllowNid || detailNid || "";
+      const routeId = input.dataset.ingressMappingAllowId || "";
+      const row = (ingressInfo[nid] ?? []).find((r) => r.id === routeId);
+      if (!nid || !routeId || !row || !backend.setIngressMappingConsent) {
+        input.checked = !input.checked;
+        return;
+      }
+      const key = `${nid}/mapping/${routeId}`;
+      if (ingressAllowBusy.has(key)) {
+        input.checked = !input.checked;
+        return;
+      }
+      const allow = input.checked;
+      const prev = { allowIngress: row.allowIngress, status: row.status, lastError: row.lastError };
+      ingressAllowBusy.add(key);
+      row.allowIngress = allow;
+      row.status = "pending";
+      row.lastError = allow ? "" : (row.targetIp ? INGRESS_WAITING_ROUTE : INGRESS_WAITING_DEVICE);
+      renderNetworkDetail();
+      toast(allow ? "已允许该映射的公网访问" : "已关闭该映射的公网访问");
+      try {
+        await backend.setIngressMappingConsent({ nid, routeId, allow });
+        ingressAllowBusy.delete(key);
+        renderNetworkDetail();
+        void Promise.all([
+          refreshIngressInfo(true),
+          refreshPeerSubnets(true),
+          refreshOwnerInfo(true),
+        ]).then(() => renderNetworkDetail()).catch(() => renderNetworkDetail());
+      } catch (err) {
+        ingressAllowBusy.delete(key);
+        row.allowIngress = prev.allowIngress;
+        row.status = prev.status;
+        row.lastError = prev.lastError;
+        renderNetworkDetail();
+        toast(String(err), "err");
+      }
+      return;
+    }
     if (input.dataset.ingressAllowToggle === "1") {
       const nid = input.dataset.ingressAllowNid || detailNid || "";
       const nodeId = input.dataset.ingressAllowNode || "";

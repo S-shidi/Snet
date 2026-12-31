@@ -520,6 +520,14 @@ const backend: Backend = {
     });
   },
 
+  async setIngressMappingConsent(params: { nid: string; routeId: string; allow: boolean }): Promise<void> {
+    await api("/ingress-consent", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nid: params.nid, routeId: params.routeId, allow: params.allow }),
+    });
+  },
+
   async services(nid: string): Promise<NetworkService[]> {
     return api("/services?nid=" + encodeURIComponent(nid));
   },

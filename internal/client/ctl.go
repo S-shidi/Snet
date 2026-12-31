@@ -1014,6 +1014,23 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 		w.WriteHeader(http.StatusNoContent)
 	})
 
+	mux.HandleFunc("PUT /ctl/ingress-consent", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Nid     string `json:"nid"`
+			RouteID string `json:"routeId"`
+			Allow   bool   `json:"allow"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.SetIngressMappingConsent(req.Nid, req.RouteID, req.Allow); err != nil {
+			writeCtlErr(w, 500, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
 	mux.HandleFunc("PUT /ctl/ingress-allow", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Nid   string `json:"nid"`

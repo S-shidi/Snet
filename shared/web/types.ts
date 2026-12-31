@@ -233,6 +233,8 @@ export type IngressRoute = {
   targetIp?: string;
   targetGatewayNodeId?: string;
   targetRouteCidr?: string;
+  /** Effective per-mapping public ingress consent. */
+  allowIngress?: boolean;
   name?: string;
   domain: string;
   scheme: string;
@@ -468,6 +470,8 @@ export interface Backend {
   setIngressAllowed?(params: { nid: string; nodeId: string; allow: boolean }): Promise<void>;
   /** Permit/deny public ingress for hosts inside a CIDR route (gateway only) */
   setRouteIngressAllowed?(params: { nid: string; cidr: string; allow: boolean }): Promise<void>;
+  /** Permit/deny one specific public ingress mapping (target device or gateway only) */
+  setIngressMappingConsent?(params: { nid: string; routeId: string; allow: boolean }): Promise<void>;
   /** Quick-access services for a network (all members) */
   services?(nid: string): Promise<NetworkService[]>;
   /** Replace quick-access services (owner only) */

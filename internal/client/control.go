@@ -533,6 +533,11 @@ func (c *apiClient) SetIngressAllowed(nid, token, nodeID string, allow bool) err
 		protocol.SetIngressAllowedReq{Allow: allow}, nil)
 }
 
+func (c *apiClient) SetIngressMappingConsent(nid, token, routeID string, allow bool) error {
+	return c.do(http.MethodPut, "/api/v1/networks/"+nid+"/ingress/"+routeID+"/consent", token,
+		protocol.SetIngressAllowedReq{Allow: allow}, nil)
+}
+
 func (c *apiClient) SetRouteIngressAllowed(nid, token, cidr string, allow bool) error {
 	return c.do(http.MethodPut, "/api/v1/networks/"+nid+"/routes/ingress", token,
 		protocol.SetRouteIngressAllowedReq{CIDR: cidr, Allow: allow}, nil)
