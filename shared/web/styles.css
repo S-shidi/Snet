@@ -4300,3 +4300,12 @@ header::after {
   .ingress-form-actions .ingress-foot-msg { flex-basis: 100%; text-align: left; }
   .ingress-form-actions #ingress-save { width: 100%; }
 }
+
+/* ── service DNS warning reuses compact CGNAT banner ──────── */
+.service-dns-banner { margin: 0 0 8px; }
+.service-dns-banner summary {
+  align-items: flex-start; padding-top: 7px; padding-bottom: 7px;
+  white-space: normal; overflow: visible;
+}
+.service-dns-banner .cgnat-text { overflow: visible; white-space: normal; line-height: 1.5; }
+.service-dns-banner .warn-chevron { margin-top: 2px; }

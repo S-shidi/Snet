@@ -9629,7 +9629,10 @@ function serviceSummaryHTML(n: NetInfo, services: NetworkService[] | undefined, 
   else if (canManage) empty = dnsReady ? "暂未配置快捷服务，点击右上角配置" : "暂未配置快捷服务，点击右上角配置（开启中继 HUB 与 .snet 域名后生效）";
 
   const notice = dnsUnreachable
-    ? `<div class="service-unavailable-note" role="note"><span class="ingress-exposure-mark">!</span><span>中继 HUB DNS 不可达，*.${esc(n.dnsDomain || "snet")} 暂时无法解析；虚拟 IP、目标 IP 直连和已建立的隧道不受影响。${n.dnsError ? `原因：${esc(n.dnsError)}。` : ""}DNS 恢复后会自动重新解析。</span></div>`
+    ? `<details class="cgnat-compact service-dns-banner" role="note">
+        <summary><span class="cgnat-mark">!</span><span class="cgnat-text">中继 HUB DNS 不可达，*.${esc(n.dnsDomain || "snet")} 暂时无法解析</span><svg class="warn-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></summary>
+        <p>虚拟 IP、目标 IP 直连和已建立的隧道不受影响，使用 IP 仍可访问。${n.dnsError ? `原因：${esc(n.dnsError)}。` : ""}DNS 恢复后会自动重新解析。</p>
+      </details>`
     : unavailable
       ? `<div class="service-unavailable-note" role="note"><span class="ingress-exposure-mark">!</span><span>快捷服务暂不可用：所依赖的中继 HUB 或 .snet 域名未开启。开启后将自动恢复。</span></div>`
       : "";
