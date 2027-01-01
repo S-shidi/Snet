@@ -5260,7 +5260,7 @@ function openChangePasswordModal() {
   });
 }
 
-function initSettingsNavigation(modal: HTMLElement): void {
+function initSettingsNavigation(modal: HTMLElement, initial?: { tab?: string; sectionId?: string }): void {
   const scroller = modal.querySelector<HTMLElement>(".modal-body");
   const nav = modal.querySelector<HTMLElement>("#settings-tabs");
   const shell = modal.querySelector<HTMLElement>(".settings-shell");
@@ -5361,6 +5361,27 @@ function initSettingsNavigation(modal: HTMLElement): void {
       if (Date.now() >= lockUntil) updateActiveFromScroll();
     });
   }, { passive: true });
+  const initialSection = initial?.sectionId ? sections.find((section) => section.id === initial.sectionId) : undefined;
+  const initialGroup = (initial?.tab ? groups.find((group) => group.id === initial.tab) : undefined)
+    || (initialSection ? groups.find((group) => group.sections.includes(initialSection)) : undefined);
+  if (initialGroup) {
+    setActive(initialGroup.id, { scrollTab: true });
+    lockUntil = Date.now() + (reduceMotion ? 80 : 900);
+    const targetSection = initialSection || initialGroup.sections[0];
+    if (targetSection) {
+      const top = Math.max(0, sectionTop(targetSection) - 16);
+      if (reduceMotion) scroller.scrollTop = top;
+      else scroller.scrollTo({ top, behavior: "smooth" });
+      lockUntil = Date.now() + (reduceMotion ? 80 : 900);
+      if (initial?.sectionId) {
+        targetSection.classList.remove("settings-target-flash");
+        void targetSection.offsetWidth;
+        targetSection.classList.add("settings-target-flash");
+        window.setTimeout(() => targetSection.classList.remove("settings-target-flash"), 1900);
+      }
+    }
+    return;
+  }
   setActive(activeId);
 }
 
@@ -5815,7 +5836,7 @@ function bindSSHConfigSettingsEvents(body: HTMLElement): void {
   });
 }
 
-function openSettingsModal() {
+function openSettingsModal(opts?: { tab?: string; sectionId?: string }) {
   const nat = status?.natMapping;
   const natEnabled = nat?.enabled !== false;
   const natLines = (nat?.mappings ?? []).map(m =>
@@ -6139,7 +6160,7 @@ function openSettingsModal() {
       <p class="msg" id="s-msg"></p>
     </div></div>`,
     onBody: (body) => {
-      initSettingsNavigation(body);
+      initSettingsNavigation(body, opts);
       if (body.querySelector("#settings-notifications")) {
         bindNotificationSettingsEvents(body);
         void loadNotificationSettingsInto(body);
@@ -12364,10 +12385,20 @@ function bindEvents() {
     const dt = e.dataTransfer;
     if (dt && (Array.from(dt.types ?? []).includes("Files") || (dt.files?.length ?? 0) > 0)) e.preventDefault();
   });
-  $("#btn-info")?.addEventListener("click", openSettingsModal);
-  $("#update-banner-link")?.addEventListener("click", (e) => {
+  $("#btn-info")?.addEventListener("click", () => openSettingsModal());
+  $("#update-banner-link")?.addEventListener("click", async (e) => {
     e.preventDefault();
-    openSettingsModal();
+    if (!latestRelease) {
+      try { await checkForUpdatesOnce(true); } catch { /* ignore */ }
+    }
+    openSettingsModal({ tab: "about-update", sectionId: "settings-update" });
+    if (!latestRelease || !hasNewClientVersion()) return;
+    // Desktop and Android can self-upgrade: start immediately while the
+    // settings modal shows the progress panel. Docker/Web/firmware land on
+    // the update section so the user sees the command or manual action.
+    if ((isAndroidClient() || !!backend.hasDaemonControl) && canSelfUpgradeClient()) {
+      await triggerClientUpgrade();
+    }
   });
   $("#empty-create")?.addEventListener("click", openCreateModal);
   $("#empty-join")?.addEventListener("click", () => openJoinModal());

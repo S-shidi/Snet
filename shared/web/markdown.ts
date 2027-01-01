@@ -13,13 +13,17 @@ function safeHref(raw: string): string {
   return "";
 }
 
-const INLINE_RE = /(`[^`\n]+`)|(\[[^\]]+\]\([^)\s]+\))|(\*\*[^*]+\*\*)|(__[^_]+__)|(~~[^~]+~~)|(\*[^*\n]+\*)/g;
+const INLINE_PATTERN = "(`[^`\\n]+`)|(\\[[^\\]]+\\]\\([^)\\s]+\\))|(\\*\\*[^*]+\\*\\*)|(__[^_]+__)|(~~[^~]+~~)|(\\*[^*\\n]+\\*)";
 
-function appendInline(parent: HTMLElement, text: string): void {
+function appendInline(parent: HTMLElement, text: string, depth = 0): void {
+  if (depth > 16) {
+    parent.appendChild(document.createTextNode(text));
+    return;
+  }
   let last = 0;
   let m: RegExpExecArray | null;
-  INLINE_RE.lastIndex = 0;
-  while ((m = INLINE_RE.exec(text)) !== null) {
+  const re = new RegExp(INLINE_PATTERN, "g");
+  while ((m = re.exec(text)) !== null) {
     if (m.index > last) {
       parent.appendChild(document.createTextNode(text.slice(last, m.index)));
     }
@@ -39,7 +43,7 @@ function appendInline(parent: HTMLElement, text: string): void {
           a.href = href;
           a.target = "_blank";
           a.rel = "noopener noreferrer";
-          appendInline(a, link[1]);
+          appendInline(a, link[1], depth + 1);
           parent.appendChild(a);
         } else {
           parent.appendChild(document.createTextNode(token));
@@ -49,15 +53,15 @@ function appendInline(parent: HTMLElement, text: string): void {
       }
     } else if (token.startsWith("**") || token.startsWith("__")) {
       const strong = document.createElement("strong");
-      appendInline(strong, token.slice(2, -2));
+      appendInline(strong, token.slice(2, -2), depth + 1);
       parent.appendChild(strong);
     } else if (token.startsWith("~~")) {
       const del = document.createElement("del");
-      appendInline(del, token.slice(2, -2));
+      appendInline(del, token.slice(2, -2), depth + 1);
       parent.appendChild(del);
     } else if (token.startsWith("*")) {
       const em = document.createElement("em");
-      appendInline(em, token.slice(1, -1));
+      appendInline(em, token.slice(1, -1), depth + 1);
       parent.appendChild(em);
     } else {
       parent.appendChild(document.createTextNode(token));
