@@ -139,8 +139,10 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
           <div class="ssh-ai-empty" id="ssh-ai-empty">用自然语言告诉 AI 你想做什么。只读检查会自动执行；修改、删除、提交或需要决策时会向你确认，每条命令都会显示用途说明。</div>
         </div>
         <div class="ssh-ai-composer">
-          <textarea id="ssh-ai-input" rows="2" placeholder="例如：帮我看看磁盘占用，并清理超过 30 天的日志（先问我）" disabled></textarea>
-          <button type="button" id="ssh-ai-send" class="btn primary sm" disabled>发送</button>
+          <div class="ssh-ai-input-wrap">
+            <textarea id="ssh-ai-input" rows="1" placeholder="例如：帮我看看磁盘占用，并清理超过 30 天的日志（先问我）" disabled></textarea>
+            <button type="button" id="ssh-ai-send" class="ssh-ai-send-btn" title="发送（Enter）" aria-label="发送" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg></button>
+          </div>
         </div>
       </aside>
     </div>`;
@@ -1120,6 +1122,12 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
       aiSaveBtn.disabled = false;
     }
   });
+  const autoSizeAIInput = () => {
+    aiInput.style.height = "auto";
+    const next = Math.min(Math.max(aiInput.scrollHeight, 36), 120);
+    aiInput.style.height = `${next}px`;
+  };
+  aiInput.addEventListener("input", autoSizeAIInput);
   const sendAIMessage = async () => {
     const text = aiInput.value.trim();
     if (!text || !sessionId || aiBusy) return;
@@ -1130,6 +1138,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     }
     if (!backend.sendSSHAIMessage) return;
     aiInput.value = "";
+    autoSizeAIInput();
     addAIMessage("user", text);
     aiSend.disabled = true;
     try {
