@@ -432,7 +432,8 @@ func randomShortID() string {
 var (
 	aiInteractiveProgramRE = regexp.MustCompile(`(?i)(^|[;&|]\s*)(htop|btop|watch|less|more|vi|vim|nano|emacs|tmux|screen|yes|iftop|nload|iotop)\b`)
 	aiTopRE                = regexp.MustCompile(`(?i)(^|[;&|]\s*)top(\s|$)`)
-	aiFollowRE             = regexp.MustCompile(`(?i)(^|[;&|]\s*)(tail|journalctl|docker\s+logs)\b[^\n]*(\s-f\b|\s--follow\b)`)
+	aiFollowRE             = regexp.MustCompile(`(?i)(^|[;&|]\s*)(tail|journalctl|docker\s+(compose\s+)?logs|kubectl\s+logs)\b[^\n]*(\s-f\b|\s--follow\b)`)
+	aiDockerStatsRE        = regexp.MustCompile(`(?i)(^|[;&|]\s*)(docker|podman)\s+stats\b`)
 	aiPingRE               = regexp.MustCompile(`(?i)(^|[;&|]\s*)ping\b`)
 )
 
@@ -452,6 +453,9 @@ func aiInteractiveCommandHint(command string) string {
 	}
 	if aiPingRE.MatchString(cmd) && !strings.Contains(strings.ToLower(cmd), " -c") {
 		return "ping 需要限制次数，例如 ping -c 4 <host>。"
+	}
+	if aiDockerStatsRE.MatchString(cmd) && !strings.Contains(strings.ToLower(cmd), "--no-stream") {
+		return "docker/podman stats 需要使用 --no-stream 一次性输出，避免持续占用终端。"
 	}
 	return ""
 }
@@ -1128,8 +1132,11 @@ var (
 		{regexp.MustCompile(`(?i)\b(docker|podman)\s+compose\s+(down|rm|stop|restart|kill)\b`), "将停止或删除 Compose 容器"},
 		{regexp.MustCompile(`(?i)(^|[;&|]\s*)(systemctl|service)\s+(\S+\s+)?(restart|stop|disable|mask|enable|start|kill)\b`), "将变更或重启系统服务"},
 		{regexp.MustCompile(`(?i)(^|[;&|]\s*)(shutdown|reboot|poweroff|halt|kill|pkill|killall)\b`), "将关闭系统或终止进程"},
-		{regexp.MustCompile(`(?i)(^|[;&|]\s*)(apt(-get)?|yum|dnf|opkg|apk|pacman|zypper)\s+(install|remove|purge|upgrade|dist-upgrade|add|del)\b`), "将安装、卸载或升级系统软件"},
-		{regexp.MustCompile(`(?i)(^|[;&|]\s*)(iptables|ip6tables|nft|ufw|firewall-cmd)\b`), "将修改防火墙规则"},
+		{regexp.MustCompile(`(?i)(^|[;&|]\s*)(apt(-get)?|yum|dnf|opkg|apk|pacman|zypper)\s+(install|remove|purge|upgrade|dist-upgrade|add|del|update)\b`), "将安装、卸载或升级系统软件"},
+		{regexp.MustCompile(`(?i)(^|[;&|]\s*)(iptables|ip6tables)\s+[^\n]*(\s-[AIDFPXZNRE]\b|\s--(append|insert|delete|flush|policy|delete-chain|zero|replace|new-chain)\b)`), "将修改防火墙规则"},
+		{regexp.MustCompile(`(?i)(^|[;&|]\s*)nft\s+(add|delete|flush|insert|replace|create|destroy|rename)\b`), "将修改 nft 防火墙规则"},
+		{regexp.MustCompile(`(?i)(^|[;&|]\s*)ufw\s+(allow|deny|reject|limit|delete|insert|enable|disable|reload|reset|default|route)\b`), "将修改 ufw 防火墙规则"},
+		{regexp.MustCompile(`(?i)(^|[;&|]\s*)firewall-cmd\b[^\n]*(--add|--remove|--reload|--complete-reload|--panic|--set-|--change-|--new-|--delete)`), "将修改 firewalld 防火墙规则"},
 		{regexp.MustCompile(`(?i)\bip\s+(addr|address|link|route)\s+(add|del|delete|flush|set|change|replace|append)\b`), "将修改网络配置"},
 		{regexp.MustCompile(`(?i)(^|[;&|]\s*)(passwd|useradd|userdel|usermod|groupadd|groupdel|visudo|sudo|su\s|chmod|chown|chgrp)\b`), "涉及提权、用户或权限变更"},
 		{regexp.MustCompile(`(?i)(curl|wget)[^\n]*\|\s*(sh|bash|zsh|dash|ash)\b`), "从网络下载并直接执行脚本"},
@@ -1145,7 +1152,8 @@ var (
 		{regexp.MustCompile(`(?i)(^|[;&|]\s*)(systemctl|service)\s+(\S+\s+)?(start|enable|daemon-reload|reload)\b`), "将启动或变更系统服务"},
 		{regexp.MustCompile(`(?i)\b(docker|podman)\s+(run|exec|start|create|build|pull|push|tag|load|save|import|export|cp|rename|update)\b`), "将创建或变更容器/镜像"},
 		{regexp.MustCompile(`(?i)\b(docker|podman)\s+compose\s+(up|build|pull|create|start|run|scale)\b`), "将启动或变更 Compose 容器"},
-		{regexp.MustCompile(`(?i)(^|[;&|]\s*)git\s+(add|apply|stash|switch|branch\s+-(d|D|m|M)|tag\s+-(d|a|s|f))\b`), "将修改代码仓库状态"},
+		{regexp.MustCompile(`(?i)(^|[;&|]\s*)git\s+(add|apply|stash\s+(push|pop|drop|apply|clear)|switch|branch\s+-(d|D|m|M)|tag\s+-(d|a|s|f))\b`), "将修改代码仓库状态"},
+		{regexp.MustCompile(`(?i)(^|[;&|]\s*)(apt(-get)?|yum|dnf|opkg|apk|pacman|zypper)\s+(update|refresh)\b`), "将更新软件源缓存"},
 	}
 )
 
@@ -1155,15 +1163,15 @@ func sshCommandNeedsApproval(command, mode string) (bool, string) {
 	if cmd == "" {
 		return false, ""
 	}
+	if mode == "always" {
+		return true, "当前策略要求每条命令都确认"
+	}
 	highRisk := ""
 	for _, p := range sshHighRiskPatterns {
 		if p.re.MatchString(cmd) {
 			highRisk = p.risk
 			break
 		}
-	}
-	if mode == "always" {
-		return true, "当前策略要求每条命令都确认"
 	}
 	if highRisk != "" {
 		return true, highRisk
@@ -1247,6 +1255,49 @@ func isReadOnlySSHCommand(command string) bool {
 	return true
 }
 
+func containsAnyLower(s string, vals ...string) bool {
+	for _, v := range vals {
+		if strings.Contains(s, v) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasFlagToken(fields []string, names ...string) bool {
+	for _, f := range fields[1:] {
+		low := strings.ToLower(f)
+		for _, n := range names {
+			if low == n || strings.HasPrefix(low, n+"=") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func hasExactFlagToken(fields []string, names ...string) bool {
+	for _, f := range fields[1:] {
+		for _, n := range names {
+			if f == n || strings.HasPrefix(f, n+"=") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func firstActionField(fields []string) string {
+	for i := 1; i < len(fields); i++ {
+		f := strings.TrimSpace(fields[i])
+		if f == "" || strings.HasPrefix(f, "-") {
+			continue
+		}
+		return strings.ToLower(f)
+	}
+	return ""
+}
+
 func isReadOnlySSHSegment(segment string) bool {
 	seg := strings.TrimSpace(segment)
 	if seg == "" || strings.ContainsAny(seg, "<>`") {
@@ -1269,21 +1320,24 @@ func isReadOnlySSHSegment(segment string) bool {
 		return len(fields) == 1
 	case "printenv":
 		return readOnlyCommandRE.MatchString(seg)
-	case "ls", "pwd", "whoami", "id", "uname", "date", "df", "du", "free", "uptime", "ps", "cat", "head", "tail", "stat", "wc", "grep", "find", "echo", "hostname", "ip", "ss", "netstat", "which", "lsblk", "lscpu", "lsof", "vmstat", "iostat", "sort", "uniq", "cut", "tr", "nl", "column", "basename", "dirname", "realpath", "readlink", "file", "diff", "cmp", "md5sum", "sha1sum", "sha256sum", "jq":
+	case "ls", "pwd", "whoami", "id", "uname", "date", "df", "du", "free", "uptime", "ps", "cat", "head", "tail", "stat", "wc", "grep", "find", "echo", "hostname", "ip", "ss", "netstat", "which", "lsblk", "lscpu", "lsof", "lsmem", "lsmod", "lspci", "lsusb", "dmidecode", "sensors", "smartctl", "nvidia-smi", "vmstat", "iostat", "mpstat", "pidstat", "sar", "sort", "uniq", "cut", "tr", "nl", "column", "basename", "dirname", "realpath", "readlink", "file", "diff", "cmp", "md5sum", "sha1sum", "sha256sum", "sha512sum", "jq", "tree", "exa", "eza", "fd", "w", "who", "users", "last", "tty", "groups", "getent", "pstree", "pgrep", "fuser", "route", "arp", "mount", "findmnt", "blkid", "vgs", "lvs", "pvs", "dmesg", "locale":
 		if base == "find" {
-			if strings.Contains(lower, "-delete") || strings.Contains(lower, "-exec") || strings.Contains(lower, "-execdir") || strings.Contains(lower, "-ok") || strings.Contains(lower, "-fprint") || strings.Contains(lower, "-fprintf") || strings.Contains(lower, "-fls") {
+			if containsAnyLower(lower, " -delete", " -exec", " -execdir", " -ok", " -fprint", " -fprintf", " -fls") {
+				return false
+			}
+		}
+		if base == "fd" {
+			if containsAnyLower(lower, " -x", " --exec", " -x ", "-x=", " -X", " --exec-batch") {
 				return false
 			}
 		}
 		if base == "ip" || base == "ss" || base == "netstat" {
-			if strings.Contains(lower, " flush") || strings.Contains(lower, " del") || strings.Contains(lower, " delete") || strings.Contains(lower, " add") || strings.Contains(lower, " set") || strings.Contains(lower, " change") || strings.Contains(lower, " replace") || strings.Contains(lower, " -k") || strings.Contains(lower, "--kill") {
+			if containsAnyLower(lower, " flush", " del", " delete", " add", " set", " change", " replace", " -k", "--kill") {
 				return false
 			}
 		}
-		if base == "date" {
-			if strings.Contains(lower, " -s") || strings.Contains(lower, "--set") {
-				return false
-			}
+		if base == "date" && (containsAnyLower(lower, " -s", "--set")) {
+			return false
 		}
 		if base == "hostname" {
 			for _, f := range fields[1:] {
@@ -1292,10 +1346,8 @@ func isReadOnlySSHSegment(segment string) bool {
 				}
 			}
 		}
-		if base == "sort" {
-			if strings.Contains(lower, " -o") || strings.Contains(lower, "--output") {
-				return false
-			}
+		if base == "sort" && containsAnyLower(lower, " -o", "--output") {
+			return false
 		}
 		if base == "uniq" {
 			positional := 0
@@ -1308,35 +1360,258 @@ func isReadOnlySSHSegment(segment string) bool {
 				return false
 			}
 		}
-		if base == "jq" {
-			// jq has no shell execution, but keep arguments conservative.
-			return readOnlyCommandRE.MatchString(seg)
-		}
-		return readOnlyCommandRE.MatchString(seg)
-	case "systemctl":
-		if len(fields) < 2 {
+		if base == "tree" && containsAnyLower(lower, " -o ", " -o=") {
 			return false
 		}
-		switch fields[1] {
-		case "status", "is-active", "is-enabled", "is-failed", "list-units", "list-unit-files", "show", "cat", "list-dependencies":
+		if base == "smartctl" && containsAnyLower(lower, " -t", " --test", " -s", " --smart", " --set", " -o", " -X") {
+			return false
+		}
+		if base == "fuser" && containsAnyLower(lower, " -k", " -K", "--kill") {
+			return false
+		}
+		if base == "route" && containsAnyLower(lower, " add", " del", " delete", " flush", " change") {
+			return false
+		}
+		if base == "arp" && containsAnyLower(lower, " -s", " -d", " -f") {
+			return false
+		}
+		if base == "mount" {
+			if len(fields) == 1 {
+				return true
+			}
+			for _, f := range fields[1:] {
+				if f != "-l" && f != "--show-labels" {
+					return false
+				}
+			}
+		}
+		if base == "dmesg" && containsAnyLower(lower, " -c", " -C", "--clear", " -n", "--console-level", " --read-clear") {
+			return false
+		}
+		return readOnlyCommandRE.MatchString(seg)
+	case "ifconfig":
+		low := strings.ToLower(seg)
+		if containsAnyLower(low, " up", " down", " add", " del", " delete", " mtu ", " netmask ", " broadcast ", " promisc", " -promisc", " txqueuelen ", " multicast", " -arp", " arp ", " hw ", " ether ") {
+			return false
+		}
+		return readOnlyCommandRE.MatchString(seg)
+	case "ethtool":
+		if hasExactFlagToken(fields, "-s", "--change", "-K", "--offload", "-G", "--set-ring", "-A", "--pause", "-C", "--coalesce", "-L", "--set-channels", "-E", "--change-eeprom", "-p", "--identify", "-r", "--negotiate", "-f", "--flash") {
+			return false
+		}
+		return readOnlyCommandRE.MatchString(seg)
+	case "ping", "ping6":
+		return (hasFlagToken(fields, "-c", "--count") || strings.Contains(lower, "-c")) && readOnlyCommandRE.MatchString(seg)
+	case "dig", "nslookup", "host":
+		return readOnlyCommandRE.MatchString(seg)
+	case "sysctl":
+		if containsAnyLower(lower, " -w", " --write", " -p", " --load", " --system") {
+			return false
+		}
+		return readOnlyCommandRE.MatchString(seg)
+	case "top":
+		low := strings.ToLower(seg)
+		batch := strings.Contains(low, " -b") || strings.Contains(low, "--batch")
+		count := strings.Contains(low, " -n") || strings.Contains(low, "--iterations") || strings.Contains(low, " -bn")
+		return batch && count && readOnlyCommandRE.MatchString(seg)
+	case "systemd-resolve":
+		return hasFlagToken(fields, "--status") || len(fields) == 1
+	case "snap":
+		action := firstActionField(fields)
+		return (action == "list" || action == "info" || action == "version" || action == "changes") && readOnlyCommandRE.MatchString(seg)
+	case "systemctl":
+		return isReadOnlySystemctl(fields, seg)
+	case "service":
+		if len(fields) >= 2 && fields[1] == "--status-all" {
 			return readOnlyCommandRE.MatchString(seg)
+		}
+		return len(fields) >= 3 && strings.EqualFold(fields[len(fields)-1], "status") && readOnlyCommandRE.MatchString(seg)
+	case "hostnamectl", "timedatectl", "localectl":
+		action := firstActionField(fields)
+		if action == "" {
+			return readOnlyCommandRE.MatchString(seg)
+		}
+		if strings.HasPrefix(action, "set-") || strings.HasPrefix(action, "set") || strings.HasPrefix(action, "toggle") {
+			return false
+		}
+		switch base {
+		case "hostnamectl":
+			return action == "status" || action == "show" || readOnlyCommandRE.MatchString(seg)
+		case "timedatectl":
+			return action == "status" || action == "show" || action == "list-timezones" || action == "timesync-status" || action == "show-timesync"
+		case "localectl":
+			return action == "status" || action == "list-locales" || action == "list-keymaps" || action == "list-x11-keymap-models" || action == "list-x11-keymap-layouts" || action == "list-x11-keymap-variants" || action == "list-x11-keymap-options"
 		}
 		return false
+	case "resolvectl":
+		action := firstActionField(fields)
+		return action == "status" || action == "statistics" || action == "query" || action == "show-cache" || action == "show-server-state" || (action == "" && len(fields) == 1)
+	case "networkctl":
+		action := firstActionField(fields)
+		return action == "" || action == "status" || action == "list" || action == "lldp"
+	case "loginctl":
+		action := firstActionField(fields)
+		return action == "list-sessions" || action == "show-session" || action == "session-status" || action == "list-users" || action == "show-user" || action == "user-status" || action == "list-seats" || action == "show-seat" || action == "seat-status"
+	case "systemd-analyze":
+		action := firstActionField(fields)
+		return action == "" || action == "time" || action == "blame" || action == "critical-chain" || action == "verify" || action == "security" || action == "condition" || action == "cat-config" || action == "unit-paths" || action == "syscall-filter" || action == "calendar" || action == "timestamp" || action == "timespan" || action == "dump" || action == "plot" || action == "dot"
+	case "crontab":
+		return hasFlagToken(fields, "-l") && !hasFlagToken(fields, "-e", "-r", "-i") && readOnlyCommandRE.MatchString(seg)
+	case "atq":
+		return readOnlyCommandRE.MatchString(seg)
 	case "journalctl":
-		if strings.Contains(lower, "--vacuum") || strings.Contains(lower, "--rotate") || strings.Contains(lower, "--flush") || strings.Contains(lower, "--sync") {
+		if containsAnyLower(lower, "--vacuum", "--rotate", "--flush", "--sync") {
 			return false
 		}
 		return readOnlyCommandRE.MatchString(seg)
+	case "iptables", "ip6tables":
+		return isReadOnlyFirewall(fields, seg)
+	case "nft":
+		return len(fields) >= 2 && strings.EqualFold(fields[1], "list") && readOnlyCommandRE.MatchString(seg)
+	case "ufw":
+		return len(fields) >= 2 && (strings.EqualFold(fields[1], "status") || strings.EqualFold(fields[1], "show")) && readOnlyCommandRE.MatchString(seg)
+	case "firewall-cmd":
+		low := strings.ToLower(seg)
+		if containsAnyLower(low, "--add", "--remove", "--reload", "--complete-reload", "--panic", "--set-", "--change-", "--new-", "--delete") {
+			return false
+		}
+		return containsAnyLower(low, "--list", "--state", "--get", "--version", "--info") && readOnlyCommandRE.MatchString(seg)
 	case "docker", "podman":
 		return isReadOnlyContainerCommand(fields)
 	case "git":
 		return isReadOnlyGitCommand(fields)
 	case "dpkg":
-		return len(fields) >= 2 && (fields[1] == "-l" || fields[1] == "-s" || fields[1] == "--status" || fields[1] == "--list")
+		return len(fields) >= 2 && (fields[1] == "-l" || fields[1] == "-s" || fields[1] == "--status" || fields[1] == "--list") && readOnlyCommandRE.MatchString(seg)
+	case "dpkg-query":
+		return len(fields) >= 2 && isOneOf(fields[1], "-l", "-W", "-s", "-L", "--list", "--show", "--status", "--listfiles") && readOnlyCommandRE.MatchString(seg)
 	case "rpm":
-		return len(fields) >= 2 && (fields[1] == "-qa" || fields[1] == "-q" || fields[1] == "-qi" || fields[1] == "--query")
+		return len(fields) >= 2 && isOneOf(fields[1], "-qa", "-q", "-qi", "-ql", "-qc", "-qd", "--query") && readOnlyCommandRE.MatchString(seg)
+	case "apt", "apt-cache", "aptitude":
+		return isReadOnlyPackageCommand(fields, base, seg)
+	case "yum", "dnf":
+		return isReadOnlyPackageCommand(fields, base, seg)
+	case "apk", "opkg":
+		return isReadOnlyPackageCommand(fields, base, seg)
+	case "pip", "pip3":
+		return isReadOnlyPackageCommand(fields, base, seg)
+	case "npm":
+		return isReadOnlyNPMCommand(fields)
+	case "curl":
+		return isReadOnlyCurl(fields)
+	case "wget":
+		return hasFlagToken(fields, "--spider") && !hasFlagToken(fields, "-O", "-P", "--output-document", "--directory-prefix")
+	case "btrfs":
+		if len(fields) >= 3 && strings.EqualFold(fields[1], "filesystem") && isOneOf(strings.ToLower(fields[2]), "df", "usage", "show", "du") {
+			return readOnlyCommandRE.MatchString(seg)
+		}
+		return false
+	case "zfs":
+		return len(fields) >= 2 && isOneOf(strings.ToLower(fields[1]), "list", "status", "get", "version") && readOnlyCommandRE.MatchString(seg)
+	case "mdadm":
+		return hasFlagToken(fields, "--detail", "--examine", "-D", "-E", "--query") && readOnlyCommandRE.MatchString(seg)
 	}
 	return false
+}
+
+func isReadOnlySystemctl(fields []string, seg string) bool {
+	action := ""
+	for i := 1; i < len(fields); i++ {
+		f := fields[i]
+		if strings.HasPrefix(f, "-") {
+			if f == "-t" || f == "--type" || f == "--state" || f == "-p" || f == "--property" {
+				i++
+			}
+			continue
+		}
+		action = strings.ToLower(f)
+		break
+	}
+	if action == "" {
+		return readOnlyCommandRE.MatchString(seg)
+	}
+	if action == "status" || action == "show" || action == "cat" || action == "help" || action == "get-default" || action == "show-environment" || action == "is-system-running" || action == "is-active" || action == "is-enabled" || action == "is-failed" {
+		return readOnlyCommandRE.MatchString(seg)
+	}
+	if strings.HasPrefix(action, "list-") {
+		return readOnlyCommandRE.MatchString(seg)
+	}
+	return false
+}
+
+func isReadOnlyFirewall(fields []string, seg string) bool {
+	if len(fields) < 2 {
+		return false
+	}
+	hasList := false
+	for _, f := range fields[1:] {
+		if !strings.HasPrefix(f, "-") || f == "-t" {
+			continue
+		}
+		lower := strings.ToLower(f)
+		if lower == "--list" || lower == "--list-rules" || lower == "-l" || lower == "-s" {
+			hasList = true
+		}
+		chars := f[1:]
+		for _, r := range chars {
+			switch r {
+			case 'A', 'I', 'D', 'F', 'P', 'X', 'Z', 'N', 'R', 'E':
+				return false
+			case 'L', 'S':
+				hasList = true
+			}
+		}
+	}
+	if !hasList {
+		return false
+	}
+	low := strings.ToLower(seg)
+	if containsAnyLower(low, "--append", "--insert", "--delete", "--flush", "--policy", "--delete-chain", "--zero", "--replace", "--new-chain") {
+		return false
+	}
+	return readOnlyCommandRE.MatchString(seg)
+}
+
+func isReadOnlyPackageCommand(fields []string, base, seg string) bool {
+	action := firstActionField(fields)
+	if action == "" {
+		return readOnlyCommandRE.MatchString(seg)
+	}
+	if strings.HasPrefix(action, "-") {
+		action = strings.TrimLeft(action, "-")
+	}
+	switch base {
+	case "apt", "apt-cache", "aptitude":
+		return isOneOf(action, "list", "search", "show", "policy", "depends", "rdepends", "changelog", "showsrc", "versions", "madison", "pkgnames", "stats") && readOnlyCommandRE.MatchString(seg)
+	case "yum", "dnf":
+		return isOneOf(action, "list", "info", "search", "repoquery", "repolist", "check-update", "provides", "deplist") && readOnlyCommandRE.MatchString(seg)
+	case "apk":
+		return isOneOf(action, "info", "search", "list", "version", "dot") && readOnlyCommandRE.MatchString(seg)
+	case "opkg":
+		return isOneOf(action, "list", "list-installed", "list-upgradable", "status", "info", "whatdepends", "whatprovides") && readOnlyCommandRE.MatchString(seg)
+	case "pip", "pip3":
+		return isOneOf(action, "list", "show", "freeze", "check", "debug", "inspect") && readOnlyCommandRE.MatchString(seg)
+	}
+	return false
+}
+
+func isReadOnlyNPMCommand(fields []string) bool {
+	action := firstActionField(fields)
+	if action == "" {
+		return false
+	}
+	if action == "config" {
+		low := strings.ToLower(strings.Join(fields, " "))
+		return (strings.Contains(low, " get ") || strings.Contains(low, " list ")) && readOnlyCommandRE.MatchString(strings.Join(fields, " "))
+	}
+	return isOneOf(action, "ls", "list", "outdated", "view", "root", "prefix", "explain") && readOnlyCommandRE.MatchString(strings.Join(fields, " "))
+}
+
+func isReadOnlyCurl(fields []string) bool {
+	low := strings.ToLower(strings.Join(fields, " "))
+	if containsAnyLower(low, " -d", "--data", " -f", "--form", " -t", "--upload-file", " -x", "--request", " -o", "--output", " -c", "--cookie-jar", " -k", "--config", " -w", "--write-out") {
+		return false
+	}
+	return readOnlyCommandRE.MatchString(strings.Join(fields, " "))
 }
 
 func isReadOnlyContainerCommand(fields []string) bool {
@@ -1347,41 +1622,43 @@ func isReadOnlyContainerCommand(fields []string) bool {
 	switch sub {
 	case "ps", "images", "inspect", "logs", "info", "version", "diff", "top", "port", "history", "stats", "events":
 		return readOnlyCommandRE.MatchString(strings.Join(fields, " "))
+	case "context":
+		return len(fields) >= 3 && isOneOf(strings.ToLower(fields[2]), "ls", "list", "show", "inspect") && readOnlyCommandRE.MatchString(strings.Join(fields, " "))
 	case "container":
 		if len(fields) < 3 {
 			return false
 		}
-		return isOneOf(strings.ToLower(fields[2]), "ls", "list", "ps", "inspect", "logs", "stats", "top", "port", "diff")
+		return isOneOf(strings.ToLower(fields[2]), "ls", "list", "ps", "inspect", "logs", "stats", "top", "port", "diff") && readOnlyCommandRE.MatchString(strings.Join(fields, " "))
 	case "image":
 		if len(fields) < 3 {
 			return false
 		}
-		return isOneOf(strings.ToLower(fields[2]), "ls", "list", "inspect", "history")
+		return isOneOf(strings.ToLower(fields[2]), "ls", "list", "inspect", "history") && readOnlyCommandRE.MatchString(strings.Join(fields, " "))
 	case "network":
 		if len(fields) < 3 {
 			return false
 		}
-		return isOneOf(strings.ToLower(fields[2]), "ls", "list", "inspect")
+		return isOneOf(strings.ToLower(fields[2]), "ls", "list", "inspect") && readOnlyCommandRE.MatchString(strings.Join(fields, " "))
 	case "volume":
 		if len(fields) < 3 {
 			return false
 		}
-		return isOneOf(strings.ToLower(fields[2]), "ls", "list", "inspect")
+		return isOneOf(strings.ToLower(fields[2]), "ls", "list", "inspect") && readOnlyCommandRE.MatchString(strings.Join(fields, " "))
 	case "system":
 		if len(fields) < 3 {
 			return false
 		}
-		return isOneOf(strings.ToLower(fields[2]), "df", "info", "events")
+		return isOneOf(strings.ToLower(fields[2]), "df", "info", "events") && readOnlyCommandRE.MatchString(strings.Join(fields, " "))
 	case "compose":
 		if len(fields) < 3 {
 			return false
 		}
-		return isOneOf(strings.ToLower(fields[2]), "ps", "logs", "config", "top", "ls", "images", "version")
+		return isOneOf(strings.ToLower(fields[2]), "ps", "logs", "config", "top", "ls", "images", "version", "stats", "events", "port") && readOnlyCommandRE.MatchString(strings.Join(fields, " "))
 	case "buildx":
 		if len(fields) < 3 {
 			return false
 		}
-		return isOneOf(strings.ToLower(fields[2]), "ls", "version", "inspect")
+		return isOneOf(strings.ToLower(fields[2]), "ls", "version", "inspect") && readOnlyCommandRE.MatchString(strings.Join(fields, " "))
 	}
 	return false
 }
@@ -1390,39 +1667,63 @@ func isReadOnlyGitCommand(fields []string) bool {
 	if len(fields) < 2 {
 		return true
 	}
-	sub := strings.ToLower(fields[1])
-	args := strings.ToLower(strings.Join(fields[2:], " "))
+	idx := 1
+	for idx < len(fields) {
+		f := fields[idx]
+		if f == "-C" || f == "-c" || f == "--git-dir" || f == "--work-tree" {
+			idx += 2
+			continue
+		}
+		if strings.HasPrefix(f, "-") {
+			idx++
+			continue
+		}
+		break
+	}
+	if idx >= len(fields) {
+		return true
+	}
+	sub := strings.ToLower(fields[idx])
+	rest := fields[idx+1:]
+	args := strings.ToLower(strings.Join(rest, " "))
+	joined := strings.Join(fields, " ")
 	switch sub {
-	case "status", "log", "diff", "show", "rev-parse", "describe", "ls-files", "ls-tree", "blame", "shortlog", "grep", "show-ref", "for-each-ref":
-		return readOnlyCommandRE.MatchString(strings.Join(fields, " "))
+	case "status", "log", "diff", "show", "rev-parse", "rev-list", "describe", "ls-files", "ls-tree", "blame", "annotate", "shortlog", "grep", "show-ref", "for-each-ref", "name-rev", "cat-file", "count-objects", "verify-commit":
+		return readOnlyCommandRE.MatchString(joined)
 	case "reflog":
-		return !strings.Contains(args, "expire")
+		return !strings.Contains(args, "expire") && readOnlyCommandRE.MatchString(joined)
 	case "branch":
-		if strings.Contains(args, " -d") || strings.Contains(args, " --delete") || strings.Contains(args, " -m") || strings.Contains(args, "--move") || strings.Contains(args, " --copy") || strings.Contains(args, " -c ") || strings.Contains(args, " -C ") || strings.Contains(args, "--set-upstream") || strings.Contains(args, "--unset-upstream") {
+		if containsAnyLower(args, " -d", " --delete", " -m", "--move", " --copy", " -c ", " -C ", "--set-upstream", "--unset-upstream", " --edit-description") {
 			return false
 		}
-		for _, f := range fields[2:] {
+		for _, f := range rest {
 			if !strings.HasPrefix(f, "-") {
 				return false
 			}
 		}
-		return true
+		return readOnlyCommandRE.MatchString(joined)
 	case "tag":
-		if strings.Contains(args, " -d") || strings.Contains(args, "--delete") || strings.Contains(args, " -a") || strings.Contains(args, " -s") || strings.Contains(args, " -f") || strings.Contains(args, "--force") {
+		if containsAnyLower(args, " -d", "--delete", " -a", " -s", " -f", "--force") {
 			return false
 		}
 		listing := strings.Contains(args, " -l") || strings.Contains(args, "--list")
-		for _, f := range fields[2:] {
+		for _, f := range rest {
 			if !strings.HasPrefix(f, "-") && !listing {
 				return false
 			}
 		}
-		return true
+		return readOnlyCommandRE.MatchString(joined)
 	case "remote":
 		trimmed := strings.TrimSpace(args)
-		return trimmed == "" || trimmed == "-v" || trimmed == "--verbose" || trimmed == "show"
+		return (trimmed == "" || trimmed == "-v" || trimmed == "--verbose" || strings.HasPrefix(trimmed, "show")) && readOnlyCommandRE.MatchString(joined)
 	case "config":
-		return (strings.Contains(args, "--get") || strings.Contains(args, "--list") || strings.Contains(args, " -l")) && !strings.Contains(args, "--unset") && !strings.Contains(args, "--replace-all") && !strings.Contains(args, "--add")
+		return (strings.Contains(args, "--get") || strings.Contains(args, "--list") || strings.Contains(args, " -l")) && !containsAnyLower(args, "--unset", "--replace-all", "--add") && readOnlyCommandRE.MatchString(joined)
+	case "stash":
+		return (strings.HasPrefix(strings.TrimSpace(args), "list") || strings.HasPrefix(strings.TrimSpace(args), "show")) && readOnlyCommandRE.MatchString(joined)
+	case "worktree":
+		return strings.HasPrefix(strings.TrimSpace(args), "list") && readOnlyCommandRE.MatchString(joined)
+	case "submodule":
+		return (strings.HasPrefix(strings.TrimSpace(args), "status") || strings.HasPrefix(strings.TrimSpace(args), "summary")) && readOnlyCommandRE.MatchString(joined)
 	}
 	return false
 }

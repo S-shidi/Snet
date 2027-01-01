@@ -4540,8 +4540,8 @@ html.ssh-route #app, html.ssh-route #login-page, html.ssh-route #setup-page { di
 .ssh-status.err { color: #ff8a8a; background: #3d1d22; }
 .ssh-main { flex: 1 1 auto; display: grid; grid-template-columns: minmax(0, 1fr) 1px var(--ssh-ai-width, 380px); min-height: 0; }
 .ssh-terminal-pane { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #0b1018; }
-.ssh-pane-head { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 44px; box-sizing: border-box; padding: 0 12px; border-bottom: 1px solid #1e2a3d; }
-.ssh-terminal-head { background: #0b1018; }
+.ssh-pane-head { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 44px; box-sizing: border-box; padding: 0 12px; border-bottom: 1px solid #1e2a3d; background: #0f1624; }
+.ssh-terminal-head { background: #0f1624; }
 .ssh-terminal-title { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 13px; color: #cfe0f6; }
 .ssh-terminal-title b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .ssh-terminal-title .ssh-terminal-addr { color: #8fa3bf; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
@@ -4657,7 +4657,7 @@ html.ssh-route #app, html.ssh-route #login-page, html.ssh-route #setup-page { di
 .ssh-ai-record-command { display: block; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; color: #8ea9cb; word-break: break-word; white-space: pre-wrap; }
 .ssh-ai-record .ssh-ai-purpose { font-size: 11.5px; color: #b8c8de; }
 .ssh-ai-record-answer { color: #9fd6b8; font-size: 11.5px; line-height: 1.5; word-break: break-word; }
-.ssh-ai-composer { position: relative; flex: 0 0 auto; display: flex; align-items: flex-end; width: 100%; box-sizing: border-box; margin: 0; padding: 8px 10px; border-top: 1px solid #1e2a3d; background: #0d1421; }
+.ssh-ai-composer { position: relative; flex: 0 0 auto; display: flex; align-items: flex-end; width: 100%; box-sizing: border-box; margin: 0; padding: 8px 10px; border-top: 0; background: #0d1421; }
 .ssh-ai-input-wrap { position: relative; flex: 1 1 auto; min-width: 0; display: flex; }
 .ssh-ai-composer textarea { width: 100%; box-sizing: border-box; min-height: 36px; height: 36px; max-height: 120px; resize: none; background: #0b1220; border: 1px solid #2a3a52; border-radius: 10px; color: #e4ecf8; padding: 8px 38px 8px 10px; font: inherit; font-size: 12.5px; line-height: 1.4; }
 .ssh-ai-composer textarea:disabled { opacity: .55; }
