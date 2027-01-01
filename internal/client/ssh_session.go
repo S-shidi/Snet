@@ -19,7 +19,13 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-const sshMaxEventBuffer = 5000
+const (
+	sshMaxEventBuffer = 2000
+	sshMaxEventBytes  = 2 << 20 // 2 MiB per SSH session event buffer
+	sshEventsMaxCount = 200
+	sshEventsMaxBytes = 128 << 10 // 128 KiB per poll response
+	sshMaxOutputEvent = 8 << 10   // mirror PTY read chunk size for sizing
+)
 
 // SSHEvent is one item in a session's ordered event stream. Terminal output
 // uses DataB64 so arbitrary binary/escape sequences survive JSON transport;
@@ -49,20 +55,24 @@ type sshSession struct {
 	port     int
 	platform string
 
-	mu       sync.Mutex
-	events   []SSHEvent
-	nextSeq  int64
-	notify   chan struct{}
-	closed   bool
-	status   string
-	client   *ssh.Client
-	shell    *ssh.Session
-	stdin    io.WriteCloser
-	closeFn  func()
-	ai       *sshAISession
-	cwd      string
-	created  time.Time
-	lastUsed time.Time
+	mu            sync.Mutex
+	events        []SSHEvent
+	eventsBytes   int
+	nextSeq       int64
+	trimmedUpTo   int64
+	notify        chan struct{}
+	closed        bool
+	status        string
+	client        *ssh.Client
+	shell         *ssh.Session
+	stdin         io.WriteCloser
+	closeFn       func()
+	ai            *sshAISession
+	cwd           string
+	created       time.Time
+	lastUsed      time.Time
+	outputBytes   int64
+	droppedEvents int64
 
 	ptyMu    sync.Mutex
 	aiPTY    *aiPTYExec
@@ -87,13 +97,29 @@ func newSSHSession(mgr *sshSessionManager, nid, nodeID, nodeName, host, platform
 	}
 }
 
-func (s *sshSession) appendEventLocked(evType, data string) int64 {
+func sshEventSize(ev SSHEvent) int {
+	return len(ev.Data) + len(ev.DataB64) + 64
+}
+
+func (s *sshSession) appendEventRecordLocked(ev SSHEvent) int64 {
 	seq := s.nextSeq
 	s.nextSeq++
-	s.events = append(s.events, SSHEvent{Seq: seq, Type: evType, Data: data})
-	if len(s.events) > sshMaxEventBuffer {
-		copy(s.events, s.events[len(s.events)-sshMaxEventBuffer:])
-		s.events = s.events[:sshMaxEventBuffer]
+	ev.Seq = seq
+	s.events = append(s.events, ev)
+	s.eventsBytes += sshEventSize(ev)
+	drop := 0
+	for drop < len(s.events) && (len(s.events)-drop > sshMaxEventBuffer || s.eventsBytes > sshMaxEventBytes) {
+		old := s.events[drop]
+		s.eventsBytes -= sshEventSize(old)
+		if old.Seq > s.trimmedUpTo {
+			s.trimmedUpTo = old.Seq
+		}
+		s.droppedEvents++
+		drop++
+	}
+	if drop > 0 {
+		n := copy(s.events, s.events[drop:])
+		s.events = s.events[:n]
 	}
 	if s.notify != nil {
 		close(s.notify)
@@ -101,6 +127,10 @@ func (s *sshSession) appendEventLocked(evType, data string) int64 {
 	}
 	s.lastUsed = time.Now()
 	return seq
+}
+
+func (s *sshSession) appendEventLocked(evType, data string) int64 {
+	return s.appendEventRecordLocked(SSHEvent{Type: evType, Data: data})
 }
 
 func (s *sshSession) appendEvent(evType, data string) int64 {
@@ -114,22 +144,11 @@ func (s *sshSession) appendOutput(chunk []byte) {
 		return
 	}
 	s.mu.Lock()
-	seq := s.nextSeq
-	s.nextSeq++
-	s.events = append(s.events, SSHEvent{
-		Seq:     seq,
+	s.outputBytes += int64(len(chunk))
+	s.appendEventRecordLocked(SSHEvent{
 		Type:    "output",
 		DataB64: base64.StdEncoding.EncodeToString(chunk),
 	})
-	if len(s.events) > sshMaxEventBuffer {
-		copy(s.events, s.events[len(s.events)-sshMaxEventBuffer:])
-		s.events = s.events[:sshMaxEventBuffer]
-	}
-	if s.notify != nil {
-		close(s.notify)
-		s.notify = make(chan struct{})
-	}
-	s.lastUsed = time.Now()
 	s.mu.Unlock()
 }
 
@@ -139,6 +158,29 @@ func (s *sshSession) appendEventJSON(evType string, v any) {
 		return
 	}
 	s.appendEvent(evType, string(b))
+}
+
+func (s *sshSession) collectEventsLocked(after int64, maxCount, maxBytes int) []SSHEvent {
+	out := make([]SSHEvent, 0, 16)
+	if s.trimmedUpTo > after {
+		out = append(out, SSHEvent{Seq: s.trimmedUpTo, Type: "output_reset", Data: "终端输出过多，已丢弃部分旧输出"})
+	}
+	total := 0
+	for _, ev := range s.events {
+		if ev.Seq <= after {
+			continue
+		}
+		sz := sshEventSize(ev)
+		if len(out) > 0 && (len(out) >= maxCount || total+sz > maxBytes) {
+			break
+		}
+		out = append(out, ev)
+		total += sz
+		if len(out) >= maxCount || total >= maxBytes {
+			break
+		}
+	}
+	return out
 }
 
 func (s *sshSession) snapshotEvents(after int64) []SSHEvent {
@@ -158,12 +200,7 @@ func (s *sshSession) waitEvents(ctx context.Context, after int64, wait time.Dura
 	defer deadline.Stop()
 	for {
 		s.mu.Lock()
-		out := make([]SSHEvent, 0, len(s.events))
-		for _, ev := range s.events {
-			if ev.Seq > after {
-				out = append(out, ev)
-			}
-		}
+		out := s.collectEventsLocked(after, sshEventsMaxCount, sshEventsMaxBytes)
 		closed := s.closed
 		ch := s.notify
 		s.mu.Unlock()
@@ -194,9 +231,14 @@ func (s *sshSession) markClosed(reason string) {
 	s.shell = nil
 	s.stdin = nil
 	s.appendEventLocked("closed", reason)
+	outputBytes := s.outputBytes
+	droppedEvents := s.droppedEvents
+	duration := time.Since(s.created).Round(time.Second)
+	sessionID := s.id
 	closeFn := s.closeFn
 	s.closeFn = nil
 	s.mu.Unlock()
+	log.Printf("ssh session %s closed: reason=%s duration=%s outputBytes=%d droppedEvents=%d", sessionID, reason, duration, outputBytes, droppedEvents)
 	if closeFn != nil {
 		closeFn()
 	}
@@ -316,6 +358,7 @@ type SSHSessionReq struct {
 	Rows         int    `json:"rows,omitempty"`
 	SaveProfile  bool   `json:"saveProfile,omitempty"`
 	ClearProfile bool   `json:"clearProfile,omitempty"`
+	Local        bool   `json:"local,omitempty"`
 }
 
 // SSHSessionResp is returned when a session is opened, or when a first-use
@@ -375,7 +418,7 @@ func (d *Daemon) CreateSSHSession(req SSHSessionReq) (SSHSessionResp, error) {
 	nid := strings.TrimSpace(req.NID)
 	nodeID := strings.TrimSpace(req.NodeID)
 	host := strings.TrimSpace(req.Host)
-	if nid == "" || nodeID == "" || host == "" {
+	if nid == "" || nodeID == "" || (!req.Local && host == "") {
 		return SSHSessionResp{}, errors.New("缺少网络或目标设备信息")
 	}
 	d.mu.RLock()
@@ -384,11 +427,20 @@ func (d *Daemon) CreateSSHSession(req SSHSessionReq) (SSHSessionResp, error) {
 		d.mu.RUnlock()
 		return SSHSessionResp{}, errors.New("网络不存在")
 	}
-	ip := net.ParseIP(host)
-	_, cidr, _ := net.ParseCIDR(nc.Subnet)
-	if ip == nil || cidr == nil || !cidr.Contains(ip) {
-		d.mu.RUnlock()
-		return SSHSessionResp{}, errors.New("目标地址不在该网络网段内")
+	localPort := d.cfg.RemoteSSH.EffectiveLocalPort()
+	if req.Local {
+		if nc.NodeID == "" || nodeID != nc.NodeID {
+			d.mu.RUnlock()
+			return SSHSessionResp{}, errors.New("只能连接本机设备")
+		}
+		host = "127.0.0.1"
+	} else {
+		ip := net.ParseIP(host)
+		_, cidr, _ := net.ParseCIDR(nc.Subnet)
+		if ip == nil || cidr == nil || !cidr.Contains(ip) {
+			d.mu.RUnlock()
+			return SSHSessionResp{}, errors.New("目标地址不在该网络网段内")
+		}
 	}
 	profile := d.cfg.SSHProfiles[sshProfileKey(nid, nodeID)]
 	knownHostKey := d.cfg.SSHKnownHosts[sshProfileKey(nid, nodeID)]
@@ -460,6 +512,11 @@ func (d *Daemon) CreateSSHSession(req SSHSessionReq) (SSHSessionResp, error) {
 	}
 
 	gatewayPort := req.Port
+	if req.Local {
+		if gatewayPort <= 0 || gatewayPort > 65535 {
+			gatewayPort = localPort
+		}
+	}
 	if gatewayPort <= 0 || gatewayPort > 65535 {
 		gatewayPort = protocol.DefaultSSHGatewayPort
 	}
@@ -479,9 +536,18 @@ func (d *Daemon) CreateSSHSession(req SSHSessionReq) (SSHSessionResp, error) {
 		},
 		Timeout: 8 * time.Second,
 	}
-	conn, err := net.DialTimeout("tcp", addr, 8*time.Second)
-	if err != nil {
-		return SSHSessionResp{}, fmt.Errorf("无法连接目标 SSH 网关 %s：%w", addr, err)
+	var conn net.Conn
+	var err error
+	if req.Local {
+		conn, err = dialLocalSSHD(gatewayPort, 8*time.Second)
+		if err != nil {
+			return SSHSessionResp{}, fmt.Errorf("无法连接本机 SSH 服务（端口 %d）：%w%s", gatewayPort, err, sshLocalSSHDHint(gatewayPort))
+		}
+	} else {
+		conn, err = net.DialTimeout("tcp", addr, 8*time.Second)
+		if err != nil {
+			return SSHSessionResp{}, fmt.Errorf("无法连接目标 SSH 网关 %s：%w", addr, err)
+		}
 	}
 	sshConn, chans, reqs, err := ssh.NewClientConn(conn, addr, clientCfg)
 	if err != nil {
@@ -553,6 +619,7 @@ func (d *Daemon) CreateSSHSession(req SSHSessionReq) (SSHSessionResp, error) {
 	sess.cwd = "~"
 	sess.ai = newSSHAISession(d, sess)
 	d.sshSessions.add(sess)
+	log.Printf("ssh session %s opened: node=%s host=%s port=%d local=%v", sessionID, nodeID, host, gatewayPort, req.Local)
 
 	go func() {
 		defer sess.markClosed("远程 shell 已退出")
@@ -716,6 +783,7 @@ func (d *Daemon) sshSessionInfo(sessionID string) map[string]any {
 	return map[string]any{
 		"id": s.id, "status": s.status, "closed": s.closed,
 		"host": s.host, "port": s.port, "nodeId": s.nodeID, "nid": s.nid,
+		"outputBytes": s.outputBytes, "droppedEvents": s.droppedEvents,
 	}
 }
 

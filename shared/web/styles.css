@@ -4661,3 +4661,30 @@ html.ssh-route #app, html.ssh-route #login-page, html.ssh-route #setup-page { di
   .ssh-splitter { display: none; }
   .ssh-ai-pane { border-top: 1px solid #1e2a3d; }
 }
+
+/* ── Local shared-directory file manager ──────────────────────── */
+.modal.self-files-modal { width: min(780px, 96vw); max-width: 96vw; }
+.self-files { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.self-files-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.self-files-root { font-size: 12px; color: #8fa3bf; word-break: break-all; }
+.self-files-root code { color: #9fd0ff; }
+.self-files-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.self-files-path { padding: 6px 8px; border: 1px solid #26364f; border-radius: 6px; background: #0b1220; color: #b9d7ff; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; word-break: break-all; }
+.self-files-editor { display: flex; align-items: center; gap: 6px; }
+.self-files-editor[hidden] { display: none !important; }
+.self-files-editor input { flex: 1 1 auto; min-width: 0; }
+.self-files-drop { padding: 10px; border: 1px dashed #3a557a; border-radius: 8px; background: #0b1322; color: #8fa3bf; font-size: 12px; text-align: center; }
+.self-files-drop.dragover { border-color: #7fb4ff; background: #12243f; color: #dbe7f8; }
+.self-files-drop.busy { opacity: .6; }
+.self-files-list { max-height: 50vh; overflow: auto; border: 1px solid #26364f; border-radius: 8px; background: #0b1220; }
+.self-file-row { display: flex; align-items: center; gap: 10px; padding: 7px 9px; border-bottom: 1px solid #17253a; font-size: 12px; }
+.self-file-row:last-child { border-bottom: 0; }
+.self-file-name { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 7px; padding: 0; border: 0; background: transparent; color: #dbe7f8; font: inherit; text-align: left; word-break: break-all; }
+button.self-file-name { cursor: pointer; }
+button.self-file-name:hover { color: #9fd0ff; }
+.self-file-meta { flex: 0 0 auto; color: #7e93ad; font-size: 11px; white-space: nowrap; }
+.self-file-actions { flex: 0 0 auto; display: flex; gap: 4px; }
+.self-file-actions button { padding: 2px 4px; border: 0; background: transparent; color: #7fa6d9; cursor: pointer; font-size: 11px; }
+.self-file-actions button:hover { color: #b9d7ff; }
+.self-file-actions button[data-sf-delete]:hover { color: #ff8a8a; }
+.self-files-empty { padding: 24px; color: #7e93ad; font-size: 12px; text-align: center; }

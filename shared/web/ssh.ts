@@ -181,6 +181,8 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   const aiSettingsToggle = q<HTMLButtonElement>(root, "#ssh-ai-settings-toggle");
 
   let targetNode: NetNode | undefined;
+  let localTarget = false;
+  let localSSHPort = 22;
   let host = "";
   let sshPort = 0;
   let platform = "";
@@ -211,6 +213,9 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   const commandCards = new Map<string, AICommandCard>();
   const approvalCards = new Map<string, AIApprovalCardRef>();
   let aiAutoScroll = true;
+  const terminalOutputQueue: Uint8Array[] = [];
+  let terminalOutputBytes = 0;
+  let terminalOutputReset = false;
   let pendingCreds: Partial<SSHSessionReq> = {};
   let pendingHostFingerprint = "";
 
@@ -723,10 +728,50 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     scrollAIToBottom();
   }
 
+  async function flushTerminalOutput(): Promise<void> {
+    if (terminalOutputReset) {
+      terminalOutputReset = false;
+      if (term) term.write("\x1bc\x1b[32m[终端输出过多，已丢弃部分旧输出]\x1b[0m\r\n");
+    }
+    if (!terminalOutputQueue.length) return;
+    const chunks = terminalOutputQueue.splice(0, terminalOutputQueue.length);
+    terminalOutputBytes = 0;
+    let total = 0;
+    for (const c of chunks) total += c.length;
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const c of chunks) {
+      merged.set(c, offset);
+      offset += c.length;
+    }
+    if (!term) return;
+    await new Promise<void>((resolve) => {
+      try {
+        term!.write(merged, () => resolve());
+      } catch {
+        resolve();
+      }
+    });
+  }
+
   function handleEvent(ev: SSHEvent): void {
     switch (ev.type) {
       case "output":
-        if (ev.dataB64 && term) term.write(b64ToBytes(ev.dataB64));
+        if (ev.dataB64) {
+          const bytes = b64ToBytes(ev.dataB64);
+          terminalOutputQueue.push(bytes);
+          terminalOutputBytes += bytes.length;
+          if (terminalOutputBytes > 2 * 1024 * 1024) {
+            terminalOutputQueue.length = 0;
+            terminalOutputBytes = 0;
+            terminalOutputReset = true;
+          }
+        }
+        break;
+      case "output_reset":
+        terminalOutputQueue.length = 0;
+        terminalOutputBytes = 0;
+        terminalOutputReset = true;
         break;
       case "status": {
         if (ev.data) setStatus(ev.data);
@@ -832,6 +877,8 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
           handleEvent(ev);
           if (closed) break;
         }
+        await flushTerminalOutput();
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
       } catch (e) {
         if (!closed) {
           setStatus("事件流断开", "err");
@@ -861,6 +908,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
         host,
         port: sshPort,
         platform,
+        local: localTarget || undefined,
         cols: term?.cols || 100,
         rows: term?.rows || 30,
         ...req,
@@ -1061,36 +1109,41 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
 
   try {
     const cfg = await backend.sshConfig?.();
-    if (cfg) applyAIConfig(cfg.ai);
+    if (cfg) {
+      applyAIConfig(cfg.ai);
+      const lp = Number(cfg.remote?.localPort || 22);
+      if (Number.isInteger(lp) && lp > 0 && lp <= 65535) localSSHPort = lp;
+    }
   } catch { /* ignore AI config load error */ }
 
   try {
     const peers = await backend.peers(nid, true);
-    targetNode = (peers.peers ?? []).find((p) => p.id === nodeId);
     const self = peers.self;
-    if (!targetNode && self && self.id === nodeId) {
-      throw new Error("不能 SSH 到当前设备自身");
-    }
+    const isSelfTarget = !!(self && self.id === nodeId);
+    targetNode = (peers.peers ?? []).find((p) => p.id === nodeId);
+    if (!targetNode && isSelfTarget) targetNode = self;
     if (!targetNode) throw new Error("目标设备不在当前成员列表中");
-    if (!targetNode.online) throw new Error("目标设备当前离线");
-    host = targetNode.ip || "";
-    sshPort = nodeSSHPortFromNode(targetNode);
+    if (!isSelfTarget && !targetNode.online) throw new Error("目标设备当前离线");
+    localTarget = isSelfTarget;
+    host = localTarget ? "127.0.0.1" : (targetNode.ip || "");
+    sshPort = localTarget ? localSSHPort : nodeSSHPortFromNode(targetNode);
     platform = String(targetNode.platform || "").toLowerCase();
     const displayName = targetNode.deviceName || paramName || nodeId;
     targetDisplayName = displayName;
     document.title = `SSH · ${displayName}`;
     if (!host) throw new Error("目标设备没有可用的 Snet 虚拟 IP");
-    if (!sshPort) throw new Error("目标设备未开启远程 SSH 网关");
+    if (!sshPort) throw new Error(localTarget ? "本机 SSH 端口无效" : "目标设备未开启远程 SSH 网关");
     setStatus("正在准备连接…");
     let profile: SSHProfileInfo | null = null;
     try {
       profile = (await backend.sshProfile?.(nid, nodeId)) ?? null;
     } catch { /* ignore */ }
     applyProfile(profile);
+    const connectHint = localTarget ? "将直接连接本机 sshd；登录凭证仅保存在本机，不会上传到协调服务端或 AI 模型。" : "";
     if (profile && (profile.hasPassword || profile.hasKey)) {
       void connect({});
     } else {
-      setConnectVisible(true, `连接 ${displayName} 的 SSH`);
+      setConnectVisible(true, localTarget ? `连接本机 ${displayName} 的 SSH` : `连接 ${displayName} 的 SSH`, connectHint);
     }
   } catch (e) {
     setStatus("无法打开 SSH", "err");

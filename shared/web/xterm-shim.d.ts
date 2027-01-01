@@ -16,7 +16,7 @@ declare module "@xterm/xterm" {
     rows: number;
     open(parent: HTMLElement): void;
     loadAddon(addon: unknown): void;
-    write(data: string | Uint8Array): void;
+    write(data: string | Uint8Array, callback?: () => void): void;
     writeln(data: string): void;
     focus(): void;
     clear(): void;

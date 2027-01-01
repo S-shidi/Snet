@@ -1,7 +1,7 @@
 /* ── Web adapter: fetch HTTP → shared UI ────────────────────────
  * Thin adapter: provides Backend + auth flow, delegates UI to shared/ui.ts.
  */
-import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq, NetworkCreationPolicy, NetworkService, ServiceProbeTarget, ServiceProbeResp, ScreenShareStateResp, ScreenShareStartResp, ScreenShareICEResp, ScreenShareJoinResp, ScreenShareEvent, ScreenShareSignalReq, ScreenShareRequest, ScreenShareRequestsResp, FileTransfer, FileTransferListResp, FileTransferStateResp, FileTransferConfig, SSHConfigState, SSHAIConfig, SSHProfileInfo, SSHSessionReq, SSHSessionResp, SSHEvent, NotificationSettings, NotificationItem, NotificationEvent, NotificationSnapshot, AuditEvent, ACLState, ACLGroup, ACLPolicy } from "../../../shared/web/types.js";
+import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq, NetworkCreationPolicy, NetworkService, ServiceProbeTarget, ServiceProbeResp, ScreenShareStateResp, ScreenShareStartResp, ScreenShareICEResp, ScreenShareJoinResp, ScreenShareEvent, ScreenShareSignalReq, ScreenShareRequest, ScreenShareRequestsResp, FileTransfer, FileTransferListResp, FileTransferStateResp, FileTransferConfig, SSHConfigState, SSHAIConfig, SSHProfileInfo, SSHSessionReq, SSHSessionResp, SSHEvent, SelfFileList, NotificationSettings, NotificationItem, NotificationEvent, NotificationSnapshot, AuditEvent, ACLState, ACLGroup, ACLPolicy } from "../../../shared/web/types.js";
 import { init, showFirstRunGate } from "../../../shared/web/ui.js";
 import { LEGAL_VERSION, writeLocalLegalAcceptance, clearLocalLegalAcceptance } from "../../../shared/web/legal.js";
 import { initI18n } from "../../../shared/web/i18n.js";
@@ -383,6 +383,44 @@ const backend: Backend = {
   },
   async cancelSSHAI(params: { sessionId: string }): Promise<void> {
     await api("/ssh/ai/cancel", jsonPost("/ssh/ai/cancel", params));
+  },
+  async selfFilesList(path: string): Promise<SelfFileList> {
+    return api("/self-files?path=" + encodeURIComponent(path || ""));
+  },
+  async selfFilesUpload(path: string, files: File[]): Promise<{ path: string; uploaded: string[] }> {
+    const fd = new FormData();
+    for (const f of files) fd.append("files", f, f.name);
+    const headers: Record<string, string> = {};
+    if (authToken) headers.Authorization = "Bearer " + authToken;
+    const res = await abortableFetch(NS + "/self-files/upload?path=" + encodeURIComponent(path || ""), { method: "POST", headers, body: fd }, 0);
+    const text = await res.text();
+    if (!res.ok) {
+      let msg = "HTTP " + res.status;
+      try { const j = JSON.parse(text); if (j.error) msg = j.error; } catch { if (text) msg = text; }
+      throw new Error(msg);
+    }
+    return text ? JSON.parse(text) : { path, uploaded: [] };
+  },
+  async selfFilesDownload(path: string): Promise<Blob> {
+    const headers: Record<string, string> = {};
+    if (authToken) headers.Authorization = "Bearer " + authToken;
+    const res = await abortableFetch(NS + "/self-files/download?path=" + encodeURIComponent(path || ""), { headers }, 0);
+    if (!res.ok) {
+      const text = await res.text();
+      let msg = "HTTP " + res.status;
+      try { const j = JSON.parse(text); if (j.error) msg = j.error; } catch { if (text) msg = text; }
+      throw new Error(msg);
+    }
+    return await res.blob();
+  },
+  async selfFilesMkdir(path: string, name: string): Promise<void> {
+    await api("/self-files/mkdir", jsonPost("/self-files/mkdir", { path, name }));
+  },
+  async selfFilesRename(path: string, name: string): Promise<void> {
+    await api("/self-files/rename", jsonPost("/self-files/rename", { path, name }));
+  },
+  async selfFilesDelete(path: string): Promise<void> {
+    await api("/self-files/delete", jsonPost("/self-files/delete", { path }));
   },
   async openSshWindow(params: { nid: string; nodeId: string; name?: string }): Promise<void> {
     if (isAndroidWebView()) {

@@ -398,7 +398,10 @@ export type SSHSessionReq = {
   rows?: number;
   saveProfile?: boolean;
   clearProfile?: boolean;
+  local?: boolean;
 };
+export type SelfFileEntry = { name: string; isDir: boolean; size: number; modTime: number };
+export type SelfFileList = { root: string; path: string; entries: SelfFileEntry[] };
 export type SSHSessionResp = {
   sessionId?: string;
   status: "connected" | "host_key_required" | "closed";
@@ -615,6 +618,13 @@ export interface Backend {
   resolveSSHAIDecision?(params: { sessionId: string; requestId: string; decision: string; command?: string; answer?: string }): Promise<void>;
   cancelSSHAI?(params: { sessionId: string }): Promise<void>;
   openSshWindow?(params: { nid: string; nodeId: string; name?: string }): Promise<void>;
+  /** Shared-directory file manager for the local device. */
+  selfFilesList?(path: string): Promise<SelfFileList>;
+  selfFilesUpload?(path: string, files: File[]): Promise<{ path: string; uploaded: string[] }>;
+  selfFilesDownload?(path: string): Promise<Blob>;
+  selfFilesMkdir?(path: string, name: string): Promise<void>;
+  selfFilesRename?(path: string, name: string): Promise<void>;
+  selfFilesDelete?(path: string): Promise<void>;
   /** Android screen sharing (ephemeral WebRTC mesh, max 4 viewers). */
   screenShareState?(nid: string): Promise<ScreenShareStateResp>;
   screenShareStart?(nid: string, requireApproval?: boolean): Promise<ScreenShareStartResp>;

@@ -4,7 +4,7 @@
  * Platform adapters (Desktop/Web/Android) provide a Backend implementation
  * and call init() to wire everything up.
  */
-import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo, type WireGuardExport, type NetInfoDetail, type PeersResp, type CreateResp, type JoinResp, type PeerDirect, type NetInfo, type NetNode, type RelayRoute, type IngressRoute, type CreateIngressReq, type NetworkCreationPolicy, type NetworkService, type ICEServer, type ScreenShareInfo, type ScreenShareEvent, type ScreenShareRequest, type ScreenShareRequestsResp, type FileTransfer, type FileTransferListResp, type FileTransferConfig, type SSHConfigState, type NotificationSettings, type NotificationItem, type NotificationEvent, type NotificationSnapshot, type AuditEvent, type ACLState, type ACLGroup, type ACLPolicy } from "./types.js";
+import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo, type WireGuardExport, type NetInfoDetail, type PeersResp, type CreateResp, type JoinResp, type PeerDirect, type NetInfo, type NetNode, type RelayRoute, type IngressRoute, type CreateIngressReq, type NetworkCreationPolicy, type NetworkService, type ICEServer, type ScreenShareInfo, type ScreenShareEvent, type ScreenShareRequest, type ScreenShareRequestsResp, type FileTransfer, type FileTransferListResp, type FileTransferConfig, type SSHConfigState, type SelfFileList, type NotificationSettings, type NotificationItem, type NotificationEvent, type NotificationSnapshot, type AuditEvent, type ACLState, type ACLGroup, type ACLPolicy } from "./types.js";
 import { initSSHWindowRoute } from "./ssh.js";
 import { $, esc, SPIN, fmtBytes, onlineCount, toast, copyText, renderQR, loadQR, openModal, closeModal, confirmDialog, initTabs, displayDeviceID, registerDismissHandler, dismissTransientUI } from "./utils.js";
 import { domainRouteCheck, routeCheck, subnetCheck, subnetWidgetHTML, subnetWidgetInit } from "./subnet.js";
@@ -8164,6 +8164,232 @@ async function continueFileTransferFromDrop(nid: string, targetNodeId: string, f
   }
 }
 
+function selfFileJoin(base: string, name: string): string {
+  return base ? base + "/" + name : name;
+}
+
+function selfFileParent(path: string): string {
+  const parts = path.split("/").filter(Boolean);
+  parts.pop();
+  return parts.join("/");
+}
+
+function openSelfFileManager(initialPath = ""): void {
+  if (!backend.selfFilesList || !backend.selfFilesUpload || !backend.selfFilesDownload || !backend.selfFilesMkdir || !backend.selfFilesRename || !backend.selfFilesDelete) {
+    toast("当前客户端不支持本机文件管理，请更新客户端", "err");
+    return;
+  }
+  const folderIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+  const fileIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7Z"/><path d="M14 2v5h5"/></svg>';
+  let curPath = initialPath;
+  let list: SelfFileList | null = null;
+  let editorMode: "" | "mkdir" | "rename" = "";
+  let renamePath = "";
+  openModal({
+    title: "本机共享文件",
+    wide: true,
+    className: "self-files-modal",
+    body: `<div class="self-files">
+      <div class="self-files-head">
+        <div class="self-files-root">共享目录：<code id="sf-root">加载中…</code></div>
+        <div class="self-files-actions">
+          <button type="button" class="btn ghost sm" id="sf-up" disabled>上级</button>
+          <button type="button" class="btn ghost sm" id="sf-refresh">刷新</button>
+          <button type="button" class="btn ghost sm" id="sf-mkdir">新建文件夹</button>
+          <button type="button" class="btn ghost sm" id="sf-upload">上传文件</button>
+          <input id="sf-input" type="file" multiple hidden />
+        </div>
+      </div>
+      <div class="self-files-path" id="sf-path">/</div>
+      <div class="self-files-editor" id="sf-editor" hidden>
+        <input id="sf-editor-input" class="form-control" placeholder="输入名称" />
+        <button type="button" class="btn primary sm" id="sf-editor-ok">确定</button>
+        <button type="button" class="btn ghost sm" id="sf-editor-cancel">取消</button>
+      </div>
+      <div class="self-files-drop" id="sf-drop">拖拽文件到此处上传到当前目录</div>
+      <div class="self-files-list" id="sf-list">加载中…</div>
+      <p class="msg" id="sf-msg"></p>
+    </div>`,
+    footer: `<button type="button" data-close class="btn ghost">关闭</button>`,
+    onBody: (modal) => {
+      const rootEl = modal.querySelector<HTMLElement>("#sf-root")!;
+      const pathEl = modal.querySelector<HTMLElement>("#sf-path")!;
+      const listEl = modal.querySelector<HTMLElement>("#sf-list")!;
+      const msgEl = modal.querySelector<HTMLElement>("#sf-msg")!;
+      const upBtn = modal.querySelector<HTMLButtonElement>("#sf-up")!;
+      const refreshBtn = modal.querySelector<HTMLButtonElement>("#sf-refresh")!;
+      const mkdirBtn = modal.querySelector<HTMLButtonElement>("#sf-mkdir")!;
+      const uploadBtn = modal.querySelector<HTMLButtonElement>("#sf-upload")!;
+      const input = modal.querySelector<HTMLInputElement>("#sf-input")!;
+      const dropEl = modal.querySelector<HTMLElement>("#sf-drop")!;
+      const editorEl = modal.querySelector<HTMLElement>("#sf-editor")!;
+      const editorInput = modal.querySelector<HTMLInputElement>("#sf-editor-input")!;
+      const editorOk = modal.querySelector<HTMLButtonElement>("#sf-editor-ok")!;
+      const editorCancel = modal.querySelector<HTMLButtonElement>("#sf-editor-cancel")!;
+      const setMsg = (text: string, err = false) => {
+        msgEl.className = "msg" + (err ? " err" : "");
+        msgEl.textContent = text;
+      };
+      const hideEditor = () => {
+        editorMode = "";
+        renamePath = "";
+        editorEl.hidden = true;
+      };
+      const showEditor = (mode: "mkdir" | "rename", initial: string) => {
+        editorMode = mode;
+        editorInput.value = initial;
+        editorEl.hidden = false;
+        editorInput.focus();
+        editorInput.select();
+      };
+      const render = () => {
+        if (!list || !modal.isConnected) return;
+        rootEl.textContent = list.root;
+        pathEl.textContent = "/" + curPath;
+        upBtn.disabled = !curPath;
+        if (!list.entries.length) {
+          listEl.innerHTML = `<div class="self-files-empty">此文件夹为空</div>`;
+          return;
+        }
+        listEl.innerHTML = list.entries.map((entry) => {
+          const full = selfFileJoin(curPath, entry.name);
+          const nameHtml = entry.isDir
+            ? `<button type="button" class="self-file-name self-file-dir" data-sf-open="${esc(full)}">${folderIcon}<span>${esc(entry.name)}</span></button>`
+            : `<span class="self-file-name">${fileIcon}<span>${esc(entry.name)}</span></span>`;
+          return `<div class="self-file-row">
+            ${nameHtml}
+            <span class="self-file-meta">${entry.isDir ? "文件夹" : fmtBytes(entry.size)}</span>
+            <div class="self-file-actions">
+              ${entry.isDir ? "" : `<button type="button" data-sf-download="${esc(full)}" data-sf-name="${esc(entry.name)}">下载</button>`}
+              <button type="button" data-sf-rename="${esc(full)}" data-sf-name="${esc(entry.name)}">重命名</button>
+              <button type="button" data-sf-delete="${esc(full)}" data-sf-name="${esc(entry.name)}">删除</button>
+            </div>
+          </div>`;
+        }).join("");
+      };
+      const load = async (clearMsg = true) => {
+        if (clearMsg) setMsg("");
+        try {
+          list = await backend.selfFilesList!(curPath);
+          curPath = list.path || "";
+          render();
+        } catch (e) {
+          if (!modal.isConnected) return;
+          listEl.innerHTML = `<div class="self-files-empty">加载失败：${esc(String(e).replace(/^Error:\s*/, ""))}</div>`;
+        }
+      };
+      const uploadFiles = async (files: File[]) => {
+        if (!files.length) return;
+        setMsg(`正在上传 ${files.length} 个文件…`);
+        dropEl.classList.add("busy");
+        try {
+          const res = await backend.selfFilesUpload!(curPath, files);
+          setMsg(`已上传 ${res.uploaded.length} 个文件`);
+          await load(false);
+        } catch (e) {
+          setMsg("上传失败：" + String(e).replace(/^Error:\s*/, ""), true);
+        } finally {
+          dropEl.classList.remove("busy");
+          input.value = "";
+        }
+      };
+      upBtn.addEventListener("click", () => {
+        if (!curPath) return;
+        curPath = selfFileParent(curPath);
+        hideEditor();
+        void load();
+      });
+      refreshBtn.addEventListener("click", () => { void load(); });
+      mkdirBtn.addEventListener("click", () => showEditor("mkdir", "新建文件夹"));
+      uploadBtn.addEventListener("click", () => input.click());
+      input.addEventListener("change", () => { void uploadFiles(Array.from(input.files || [])); });
+      dropEl.addEventListener("dragover", (e) => { e.preventDefault(); dropEl.classList.add("dragover"); });
+      dropEl.addEventListener("dragleave", () => dropEl.classList.remove("dragover"));
+      dropEl.addEventListener("drop", (e) => {
+        e.preventDefault();
+        dropEl.classList.remove("dragover");
+        const files = Array.from(e.dataTransfer?.files || []);
+        void uploadFiles(files);
+      });
+      editorCancel.addEventListener("click", hideEditor);
+      editorOk.addEventListener("click", async () => {
+        const name = editorInput.value.trim();
+        if (!name) { setMsg("请输入名称", true); return; }
+        editorOk.disabled = true;
+        try {
+          if (editorMode === "mkdir") {
+            await backend.selfFilesMkdir!(curPath, name);
+          } else if (editorMode === "rename") {
+            await backend.selfFilesRename!(renamePath, name);
+          }
+          hideEditor();
+          await load();
+        } catch (e) {
+          setMsg("操作失败：" + String(e).replace(/^Error:\s*/, ""), true);
+        } finally {
+          editorOk.disabled = false;
+        }
+      });
+      editorInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); editorOk.click(); }
+        if (e.key === "Escape") { e.preventDefault(); hideEditor(); }
+      });
+      listEl.addEventListener("click", async (e) => {
+        const target = e.target as HTMLElement;
+        const openEl = target.closest<HTMLButtonElement>("[data-sf-open]");
+        if (openEl) {
+          curPath = openEl.dataset.sfOpen || "";
+          hideEditor();
+          void load();
+          return;
+        }
+        const downloadEl = target.closest<HTMLButtonElement>("[data-sf-download]");
+        if (downloadEl) {
+          const full = downloadEl.dataset.sfDownload || "";
+          const name = downloadEl.dataset.sfName || "download";
+          downloadEl.disabled = true;
+          try {
+            const blob = await backend.selfFilesDownload!(full);
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = name;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+          } catch (err) {
+            setMsg("下载失败：" + String(err).replace(/^Error:\s*/, ""), true);
+          } finally {
+            downloadEl.disabled = false;
+          }
+          return;
+        }
+        const renameEl = target.closest<HTMLButtonElement>("[data-sf-rename]");
+        if (renameEl) {
+          renamePath = renameEl.dataset.sfRename || "";
+          showEditor("rename", renameEl.dataset.sfName || "");
+          return;
+        }
+        const deleteEl = target.closest<HTMLButtonElement>("[data-sf-delete]");
+        if (deleteEl) {
+          const full = deleteEl.dataset.sfDelete || "";
+          const name = deleteEl.dataset.sfName || full;
+          if (!(await confirmDialog("删除文件", `确定删除「${name}」吗？文件夹将连同内部内容一起删除。`, true))) return;
+          try {
+            await backend.selfFilesDelete!(full);
+            await load();
+          } catch (err) {
+            setMsg("删除失败：" + String(err).replace(/^Error:\s*/, ""), true);
+          }
+        }
+      });
+      void load();
+    },
+    onClose: () => { /* uploads/downloads finish on their own promises */ },
+  });
+}
+
 function openFileTransferSendModal(nid: string, targetNodeId: string, sessionId?: string): void {
   if (!backend.offerFileTransfer || !backend.stageFileTransferFiles) {
     toast("当前客户端不支持文件互传，请更新客户端", "err");
@@ -9891,6 +10117,7 @@ type MemberView = {
   wgExport?: WireGuardExport;
   canScreenShare: boolean;
   canFileTransfer: boolean;
+  canSelfFiles: boolean;
   canSSH: boolean;
   canRename: boolean;
   canEditIP: boolean;
@@ -9954,7 +10181,8 @@ function memberViewFor(n: NetInfo, r: PeersResp, canManage: boolean, selfRole: s
     public4, public6, showPublic6, last, fqdn, dnsUrl, wgExport,
     canScreenShare: !isSelf && connected && online && nodeHasScreenShareCapability(nd),
     canFileTransfer: !isSelf && connected && online && !!backend.offerFileTransfer && nodeHasFileTransferCapability(nd),
-    canSSH: !isSelf && !isAndroidClient() && connected && online && nodeSSHPort(nd) > 0 && !!backend.openSshWindow,
+    canSelfFiles: isSelf && !isAndroidClient() && !!backend.selfFilesList && !!backend.selfFilesUpload && !!backend.selfFilesDownload,
+    canSSH: !isAndroidClient() && !!backend.openSshWindow && (isSelf || (connected && online && nodeSSHPort(nd) > 0)),
     canRename: !nd.isHub && (canManage || isSelf),
     canEditIP: canManage && !nd.isHub,
     canTest: !isSelf && canManage,
@@ -9965,7 +10193,9 @@ function memberViewFor(n: NetInfo, r: PeersResp, canManage: boolean, selfRole: s
 function memberRowHTML(n: NetInfo, vm: MemberView): string {
   const nd = vm.nd;
   const fullName = vm.shownDeviceName || vm.deviceName || "成员";
-  const fileBtn = vm.canFileTransfer
+  const fileBtn = vm.canSelfFiles
+    ? `<button type="button" class="member-card-action-btn member-card-file-btn" data-self-files-open="1" data-self-files-nid="${esc(n.networkId)}" title="本机共享文件" aria-label="打开本机共享文件">${ICON_FILE_TRANSFER}</button>`
+    : vm.canFileTransfer
     ? `<button type="button" class="member-card-action-btn member-card-file-btn" data-file-send="${esc(nd.id)}" data-file-send-nid="${esc(n.networkId)}" title="发送文件" aria-label="向 ${esc(fullName)} 发送文件">${ICON_FILE_TRANSFER}</button>`
     : "";
   const screenBtn = vm.canScreenShare
@@ -10003,6 +10233,11 @@ function memberInfoCopyRow(label: string, value: string, copyAttr: string, copyV
 function memberInfoActionsHTML(n: NetInfo, vm: MemberView): string {
   const nd = vm.nd;
   const buttons: string[] = [];
+  if (vm.canSelfFiles) {
+    buttons.push(`<button type="button" class="btn ghost sm member-interact-btn" data-self-files-open="1" data-self-files-nid="${esc(n.networkId)}" title="浏览和管理本机共享目录">
+      ${ICON_FILE_TRANSFER}<span>本机文件</span>
+    </button>`);
+  }
   if (vm.canFileTransfer) {
     buttons.push(`<button type="button" class="btn ghost sm member-interact-btn" data-file-send="${esc(nd.id)}" data-file-send-nid="${esc(n.networkId)}" title="向该成员发送文件">
       ${ICON_FILE_TRANSFER}<span>发送文件</span>
@@ -10164,6 +10399,12 @@ function bindMemberInfoActions(body: HTMLElement, nid: string, nodeId: string): 
     if (copyDns) {
       const dns = copyDns.dataset.copyDns || "";
       if (dns) await copyText(dns, copyDns);
+      return;
+    }
+    const selfFilesBtn = target.closest<HTMLButtonElement>("[data-self-files-open]");
+    if (selfFilesBtn) {
+      closeModal();
+      openSelfFileManager();
       return;
     }
     const sendFile = target.closest<HTMLButtonElement>("[data-file-send]");
@@ -11362,6 +11603,12 @@ function bindNetworkDetailEvents() {
     if (fileTransferCenterEl) {
       const nid = fileTransferCenterEl.dataset.fileTransferCenter || detailNid || "";
       if (nid) openFileTransferCenterModal(nid);
+      return;
+    }
+    const selfFilesDetailEl = target.closest<HTMLButtonElement>("[data-self-files-open]");
+    if (selfFilesDetailEl) {
+      closeModal();
+      openSelfFileManager();
       return;
     }
     const sendFileEl = target.closest<HTMLButtonElement>("[data-file-send]");

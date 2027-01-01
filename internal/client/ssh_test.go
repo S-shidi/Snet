@@ -677,3 +677,103 @@ func TestDialLocalSSHDIPv4AndError(t *testing.T) {
 		t.Fatalf("error should include both loopback attempts: %v", err)
 	}
 }
+
+func TestAIInteractiveCommandGuard(t *testing.T) {
+	blocked := []string{
+		"top", "top -n 1", "htop", "watch -n 1 uptime", "less /etc/hosts",
+		"vim /tmp/x", "tail -f /var/log/syslog", "journalctl -f",
+		"docker logs -f nginx", "ping 8.8.8.8",
+	}
+	for _, cmd := range blocked {
+		if aiInteractiveCommandHint(cmd) == "" {
+			t.Errorf("expected interactive command to be blocked: %q", cmd)
+		}
+	}
+	allowed := []string{
+		"ps aux", "top -b -n 1", "tail -n 100 /var/log/syslog",
+		"journalctl -n 50 --no-pager", "docker logs --tail 100 nginx",
+		"ping -c 4 8.8.8.8", "df -h",
+	}
+	for _, cmd := range allowed {
+		if hint := aiInteractiveCommandHint(cmd); hint != "" {
+			t.Errorf("unexpected block for %q: %s", cmd, hint)
+		}
+	}
+}
+
+func TestSSHOutputBufferBoundsAndReset(t *testing.T) {
+	d := NewDaemonAt(&Config{WireguardPort: protocol.DefaultWGPort}, "")
+	defer d.Close()
+	s := newSSHSession(d.sshSessions, "N1", "NODE1", "target", "10.0.0.2", "linux", 2222)
+	chunk := make([]byte, 64*1024)
+	for i := 0; i < 80; i++ {
+		s.appendOutput(chunk)
+	}
+	s.mu.Lock()
+	if s.eventsBytes > sshMaxEventBytes {
+		t.Fatalf("eventsBytes=%d exceeds cap=%d", s.eventsBytes, sshMaxEventBytes)
+	}
+	if s.droppedEvents == 0 || s.trimmedUpTo == 0 {
+		t.Fatalf("expected dropped events/trimmed marker, dropped=%d trimmed=%d", s.droppedEvents, s.trimmedUpTo)
+	}
+	s.mu.Unlock()
+	events := s.snapshotEvents(0)
+	if len(events) > sshMaxEventBuffer {
+		t.Fatalf("too many buffered events: %d", len(events))
+	}
+	s.mu.Lock()
+	after := s.trimmedUpTo - 1
+	s.mu.Unlock()
+	batch := s.waitEvents(context.Background(), after, 10*time.Millisecond)
+	if len(batch) == 0 || batch[0].Type != "output_reset" {
+		t.Fatalf("expected output_reset first, got %#v", batch)
+	}
+	if len(batch) > sshEventsMaxCount {
+		t.Fatalf("batch too large: %d", len(batch))
+	}
+}
+
+func TestSelfFilesOperationsAndConfinement(t *testing.T) {
+	root := t.TempDir()
+	d := NewDaemonAt(&Config{WireguardPort: protocol.DefaultWGPort, FileTransferDir: root}, "")
+	defer d.Close()
+	if err := os.WriteFile(filepath.Join(root, "hello.txt"), []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	list, err := d.SelfFilesList("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Entries) != 1 || list.Entries[0].Name != "hello.txt" || list.Entries[0].IsDir {
+		t.Fatalf("list entries = %+v", list.Entries)
+	}
+	if err := d.SelfFilesMkdir("", "docs"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SelfFilesRename("docs", "renamed"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.SelfFilesList("renamed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SelfFilesDelete("renamed"); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"../outside", "/etc", ".."} {
+		if _, err := d.SelfFilesList(bad); err == nil {
+			t.Fatalf("path traversal should be rejected: %q", bad)
+		}
+	}
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "escape")); err == nil {
+		if _, err := d.SelfFilesList("escape"); err == nil {
+			t.Fatal("symlink escape should be rejected")
+		}
+		if err := d.SelfFilesDelete("escape"); err != nil {
+			t.Fatalf("deleting symlink itself should work: %v", err)
+		}
+	}
+}
