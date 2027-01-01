@@ -47,7 +47,7 @@
 - 发送给 AI 模型的单次命令输出限制为前 16KB（终端和命令卡片保留完整输出），降低简单模型的上下文和 token 成本；
 - 密钥仅保存在本机 daemon 配置，前端不保存、不上传协调服务端；
 - AI 通过结构化工具调用：
-  - `run_command`：在 SSH 会话执行命令并返回退出码/输出（当前支持 POSIX 目标），每次调用附带中文 `purpose` 说明命令用途；
+  - `run_command`：在 SSH 会话执行命令并返回退出码/输出（支持 POSIX 目标及 Windows cmd/PowerShell），每次调用附带中文 `purpose` 说明命令用途；
   - `ask_user`：向用户提问或请求决定，等待用户选择/输入后继续；
 - 默认「智能审批」：只读查询（含 Docker/Podman 查询与安全管道）自动执行；仅修改文件、删除数据、变更服务/容器、提交推送代码、系统/网络/权限变更及未知命令弹出审批卡，用户可编辑命令、允许或拒绝；
 - 审批卡仅在待确认时使用黄色高亮，确认或拒绝后折叠为普通执行记录；命令记录显示用途说明、命令、状态、耗时与可展开输出；
@@ -61,7 +61,7 @@
 ## 限制
 
 - Android 客户端暂未提供独立 SSH 窗口（桌面 + Web 优先）。
-- AI 命令执行适配 Linux/macOS/OpenWrt 类 POSIX shell（`sh`/`bash`/`zsh`/`dash`/`ash` 等）；Windows SSH 终端可用但 AI 命令执行会提示手动执行；无法识别的 Shell 会自动回退到独立 exec 通道，此时不共享交互 Shell 的 `cd`/环境变量。
+- AI 命令执行适配 Linux/macOS/OpenWrt 类 POSIX shell（`sh`/`bash`/`zsh`/`dash`/`ash` 等）以及 Windows 的 `cmd.exe` / PowerShell（自动检测默认 Shell）；Windows 下命令通过临时脚本在当前交互终端执行并同步工作目录，PowerShell/cmd 只读查看命令（`Get-*`、`ipconfig`、`systeminfo`、`tasklist`、`dir` 等）自动执行，修改/删除/服务/注册表等操作仍需确认；无法识别或注入失败的 Shell 自动回退独立 exec 通道。
 - 目标防火墙需要允许 Snet 虚拟接口访问所选网关端口（默认 `2222/tcp`）。
 - Windows 目标端需要先安装并启动系统 OpenSSH 服务器（服务名 `sshd`，默认监听本机 `22`）；设置页会按服务状态直接提示「未安装 OpenSSH 服务器 / 服务未启动 / 已运行但未监听端口」，并提供可复制的管理员 PowerShell 命令，执行后点击「重新检测」。
 - 本机 sshd 探测优先 IPv4 `127.0.0.1`，失败时回退 IPv6 `::1`；两者都失败会在状态中显示具体原因。
