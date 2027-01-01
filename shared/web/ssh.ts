@@ -106,7 +106,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
       <div class="ssh-splitter" id="ssh-splitter" role="separator" aria-orientation="vertical" aria-label="拖动调整 AI 面板宽度" title="拖动调整 AI 面板宽度，双击恢复默认" tabindex="0"></div>
       <aside class="ssh-ai-pane" aria-label="AI 协同终端">
         <div class="ssh-ai-head">
-          <div class="ssh-ai-title"><span class="ssh-ai-dot" id="ssh-ai-dot" title="AI 状态指示：灰色=空闲，黄色=处理中"></span><b>AI 协同</b><span id="ssh-ai-state-label" class="ssh-muted" title="AI 当前状态">空闲</span></div>
+          <div class="ssh-ai-title"><span class="ssh-ai-dot" id="ssh-ai-dot" title="AI 状态指示：绿色=空闲，黄色=处理中"></span><b>AI 协同</b></div>
           <div class="ssh-ai-actions">
             <button type="button" id="ssh-ai-settings-toggle" class="btn ghost sm">设置</button>
             <button type="button" id="ssh-ai-stop" class="btn ghost sm" disabled>停止</button>
@@ -118,9 +118,9 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
           <div class="ssh-form-row"><label for="ssh-ai-key">API Key</label><input id="ssh-ai-key" class="form-control" type="password" autocomplete="off" placeholder="本地模型可留空" /></div>
           <div class="ssh-form-row"><label for="ssh-ai-mode">审批策略</label>
             <select id="ssh-ai-mode" class="form-control">
-              <option value="smart">智能审批（推荐）</option>
+              <option value="smart">智能审批（推荐：仅关键修改/删除确认）</option>
               <option value="always">每条命令都确认</option>
-              <option value="auto">会话内自动执行</option>
+              <option value="auto">会话内自动执行（高风险仍确认）</option>
             </select>
           </div>
           <div class="ssh-form-actions">
@@ -129,7 +129,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
           </div>
         </div>
         <div id="ssh-ai-messages" class="ssh-ai-messages">
-          <div class="ssh-ai-empty" id="ssh-ai-empty">用自然语言告诉 AI 你想做什么。AI 会执行只读检查、展示命令与输出；需要决策或执行高风险命令时会向你确认。</div>
+          <div class="ssh-ai-empty" id="ssh-ai-empty">用自然语言告诉 AI 你想做什么。只读检查会自动执行；修改、删除、提交或需要决策时会向你确认，每条命令都会显示用途说明。</div>
         </div>
         <div class="ssh-ai-composer">
           <textarea id="ssh-ai-input" rows="2" placeholder="例如：帮我看看磁盘占用，并清理超过 30 天的日志（先问我）" disabled></textarea>
@@ -176,7 +176,6 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   const aiInput = q<HTMLTextAreaElement>(root, "#ssh-ai-input");
   const aiSend = q<HTMLButtonElement>(root, "#ssh-ai-send");
   const aiStop = q<HTMLButtonElement>(root, "#ssh-ai-stop");
-  const aiStateLabel = q<HTMLElement>(root, "#ssh-ai-state-label");
   const aiDot = q<HTMLElement>(root, "#ssh-ai-dot");
   const aiSettingsToggle = q<HTMLButtonElement>(root, "#ssh-ai-settings-toggle");
 
@@ -193,7 +192,24 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   let aiConfig: SSHAIConfig = { baseUrl: "", model: "", apiKey: "", approvalMode: "smart", configured: false };
   let aiBusy = false;
   let terminalLocked = false;
-  const commandCards = new Map<string, { output: HTMLElement; status: HTMLElement; text: string }>();
+  interface AICommandCard {
+    card: HTMLElement;
+    output: HTMLElement;
+    outputWrap: HTMLElement;
+    toggleBtn: HTMLButtonElement;
+    status: HTMLElement;
+    meta: HTMLElement;
+    text: string;
+  }
+  interface AIApprovalCardRef {
+    card: HTMLElement;
+    purpose: string;
+    command: string;
+    converted: boolean;
+  }
+  const commandCards = new Map<string, AICommandCard>();
+  const approvalCards = new Map<string, AIApprovalCardRef>();
+  let aiAutoScroll = true;
   let pendingCreds: Partial<SSHSessionReq> = {};
   let pendingHostFingerprint = "";
 
@@ -366,11 +382,16 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     root.classList.toggle("ai-terminal-locked", locked);
   }
 
+  function scrollAIToBottom(force = false): void {
+    if (force || aiAutoScroll) aiMessages.scrollTop = aiMessages.scrollHeight;
+  }
+  aiMessages.addEventListener("scroll", () => {
+    aiAutoScroll = aiMessages.scrollHeight - aiMessages.scrollTop - aiMessages.clientHeight < 48;
+  });
+
   function setAIState(busy: boolean): void {
     aiBusy = busy;
-    aiStateLabel.textContent = busy ? "执行中…" : "空闲";
     const tip = busy ? "AI 正在处理或执行命令" : "AI 空闲，等待输入";
-    aiStateLabel.title = tip;
     aiDot.title = "AI 状态指示：" + tip;
     aiDot.classList.toggle("busy", busy);
     aiStop.disabled = !busy;
@@ -388,79 +409,220 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     aiSend.disabled = !aiConfig.configured || aiBusy;
   }
 
+  function makePurposeEl(purpose: string): HTMLElement {
+    const wrap = document.createElement("div");
+    wrap.className = "ssh-ai-purpose";
+    const label = document.createElement("span");
+    label.className = "ssh-ai-purpose-label";
+    label.textContent = "目的";
+    const text = document.createElement("span");
+    text.className = "ssh-ai-purpose-text";
+    text.textContent = purpose || "执行命令";
+    wrap.appendChild(label);
+    wrap.appendChild(text);
+    return wrap;
+  }
+
   function addAIMessage(role: "user" | "assistant" | "error" | "system", text: string): HTMLElement {
     aiEmpty.hidden = true;
     const el = document.createElement("div");
     el.className = "ssh-ai-msg ssh-ai-msg-" + role;
     el.textContent = text;
     aiMessages.appendChild(el);
-    aiMessages.scrollTop = aiMessages.scrollHeight;
+    scrollAIToBottom(role === "user");
     return el;
   }
 
-  function addAICommandCard(id: string, command: string, cwd: string): void {
+  function makeCopyButton(command: string): HTMLButtonElement {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "ssh-ai-copy-btn";
+    btn.textContent = "复制命令";
+    btn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard?.writeText(command);
+        btn.textContent = "已复制";
+        window.setTimeout(() => { btn.textContent = "复制命令"; }, 1500);
+      } catch {
+        btn.textContent = "复制失败";
+        window.setTimeout(() => { btn.textContent = "复制命令"; }, 1500);
+      }
+    });
+    return btn;
+  }
+
+  function refreshCommandOutput(info: AICommandCard): void {
+    info.output.textContent = info.text;
+    const hasOutput = info.text.length > 0;
+    info.outputWrap.hidden = !hasOutput;
+    if (!hasOutput) return;
+    if (!info.output.classList.contains("expanded")) {
+      info.toggleBtn.hidden = info.output.scrollHeight <= 190;
+    } else {
+      info.toggleBtn.hidden = false;
+    }
+    info.toggleBtn.textContent = info.output.classList.contains("expanded") ? "收起输出" : "展开全部";
+  }
+
+  function addAICommandCard(id: string, command: string, cwd: string, purpose: string, approvalId = ""): void {
     aiEmpty.hidden = true;
-    const card = document.createElement("div");
-    card.className = "ssh-ai-command";
+    let card: HTMLElement = document.createElement("div");
+    card.className = "ssh-ai-card ssh-ai-command";
+    const ref = approvalId ? approvalCards.get(approvalId) : undefined;
+    if (ref && !ref.converted) {
+      card = ref.card;
+      ref.converted = true;
+      card.className = "ssh-ai-card ssh-ai-command";
+      card.innerHTML = "";
+    } else {
+      aiMessages.appendChild(card);
+    }
     const head = document.createElement("div");
     head.className = "ssh-ai-command-head";
-    const title = document.createElement("span");
-    title.className = "ssh-ai-command-title";
-    title.textContent = "$ " + command;
+    const purposeEl = document.createElement("div");
+    purposeEl.className = "ssh-ai-command-purpose";
+    purposeEl.textContent = purpose || "执行命令";
     const status = document.createElement("span");
     status.className = "ssh-ai-command-status";
     status.textContent = "执行中…";
-    head.appendChild(title);
+    head.appendChild(purposeEl);
     head.appendChild(status);
+    const code = document.createElement("code");
+    code.className = "ssh-ai-command-code";
+    code.textContent = "$ " + command;
     const meta = document.createElement("div");
     meta.className = "ssh-ai-command-meta";
-    meta.textContent = cwd ? "目录 " + cwd : "";
+    const metaText = document.createElement("span");
+    metaText.textContent = cwd ? "目录 " + cwd : "";
+    meta.appendChild(metaText);
+    meta.appendChild(makeCopyButton(command));
+    const outputWrap = document.createElement("div");
+    outputWrap.className = "ssh-ai-command-output-wrap";
     const output = document.createElement("pre");
     output.className = "ssh-ai-command-output";
+    const toggleBtn = document.createElement("button");
+    toggleBtn.type = "button";
+    toggleBtn.className = "ssh-ai-output-toggle";
+    toggleBtn.textContent = "展开全部";
+    toggleBtn.hidden = true;
+    toggleBtn.addEventListener("click", () => {
+      output.classList.toggle("expanded");
+      refreshCommandOutput(info);
+    });
+    outputWrap.appendChild(output);
+    outputWrap.appendChild(toggleBtn);
+    outputWrap.hidden = true;
     card.appendChild(head);
-    if (cwd) card.appendChild(meta);
-    card.appendChild(output);
-    aiMessages.appendChild(card);
-    aiMessages.scrollTop = aiMessages.scrollHeight;
-    commandCards.set(id, { output, status, text: "" });
+    card.appendChild(code);
+    card.appendChild(meta);
+    card.appendChild(outputWrap);
+    const info: AICommandCard = { card, output, outputWrap, toggleBtn, status, meta, text: "" };
+    commandCards.set(id, info);
+    scrollAIToBottom();
+  }
+
+  function transformApprovalResolved(card: HTMLElement, approved: boolean, command: string, purpose: string): void {
+    card.className = "ssh-ai-card ssh-ai-record" + (approved ? " record-approved" : " record-denied");
+    card.innerHTML = "";
+    const head = document.createElement("div");
+    head.className = "ssh-ai-record-head";
+    const icon = document.createElement("span");
+    icon.className = "ssh-ai-record-icon";
+    icon.textContent = approved ? "✓" : "✕";
+    const title = document.createElement("span");
+    title.className = "ssh-ai-record-title";
+    title.textContent = approved ? "已允许执行" : "已拒绝执行";
+    head.appendChild(icon);
+    head.appendChild(title);
+    const recordPurpose = makePurposeEl(purpose);
+    const code = document.createElement("code");
+    code.className = "ssh-ai-record-command";
+    code.textContent = "$ " + command;
+    card.appendChild(head);
+    card.appendChild(recordPurpose);
+    card.appendChild(code);
+    scrollAIToBottom();
+  }
+
+  function transformQuestionResolved(card: HTMLElement, question: string, context: string, answer: string): void {
+    card.className = "ssh-ai-card ssh-ai-record record-question";
+    card.innerHTML = "";
+    const head = document.createElement("div");
+    head.className = "ssh-ai-record-head";
+    const icon = document.createElement("span");
+    icon.className = "ssh-ai-record-icon question";
+    icon.textContent = "?";
+    const title = document.createElement("span");
+    title.className = "ssh-ai-record-title";
+    title.textContent = "AI 提问";
+    head.appendChild(icon);
+    head.appendChild(title);
+    const q = document.createElement("div");
+    q.className = "ssh-ai-decision-question";
+    q.textContent = question;
+    const a = document.createElement("div");
+    a.className = "ssh-ai-record-answer";
+    a.textContent = "回答：" + answer;
+    card.appendChild(head);
+    if (context) {
+      const ctx = document.createElement("div");
+      ctx.className = "ssh-ai-decision-context";
+      ctx.textContent = context;
+      card.appendChild(ctx);
+    }
+    card.appendChild(q);
+    card.appendChild(a);
+    scrollAIToBottom();
   }
 
   function addAIDecisionCard(requestId: string, kind: "approval" | "question", data: Record<string, unknown>): void {
     aiEmpty.hidden = true;
     const card = document.createElement("div");
-    card.className = "ssh-ai-decision";
-    const title = document.createElement("div");
-    title.className = "ssh-ai-decision-title";
-    title.textContent = kind === "approval" ? "需要你的确认" : "AI 想问你";
-    card.appendChild(title);
     if (kind === "approval") {
-      const risk = String(data.risk || "需要确认");
-      const riskEl = document.createElement("div");
-      riskEl.className = "ssh-ai-decision-risk";
-      riskEl.textContent = risk;
+      const purpose = String(data.purpose || "执行命令");
+      const command = String(data.command || "");
+      card.className = "ssh-ai-card ssh-ai-decision pending";
+      const head = document.createElement("div");
+      head.className = "ssh-ai-decision-head";
+      const title = document.createElement("div");
+      title.className = "ssh-ai-decision-title";
+      title.textContent = "需要确认";
+      const riskEl = document.createElement("span");
+      riskEl.className = "ssh-ai-risk-chip";
+      riskEl.textContent = String(data.risk || "需要确认");
+      head.appendChild(title);
+      head.appendChild(riskEl);
       const edit = document.createElement("textarea");
       edit.className = "ssh-ai-decision-command";
       edit.rows = 2;
-      edit.value = String(data.command || "");
+      edit.value = command;
       const actions = document.createElement("div");
       actions.className = "ssh-ai-decision-actions";
       const approve = document.createElement("button");
       approve.type = "button";
       approve.className = "btn primary sm";
-      approve.textContent = "执行";
+      approve.textContent = "允许执行";
       const deny = document.createElement("button");
       deny.type = "button";
       deny.className = "btn ghost sm";
       deny.textContent = "拒绝";
       actions.appendChild(approve);
       actions.appendChild(deny);
-      card.appendChild(riskEl);
+      const errorEl = document.createElement("div");
+      errorEl.className = "ssh-ai-decision-result err";
+      errorEl.hidden = true;
+      card.appendChild(head);
+      card.appendChild(makePurposeEl(purpose));
       card.appendChild(edit);
       card.appendChild(actions);
+      card.appendChild(errorEl);
+      const ref: AIApprovalCardRef = { card, purpose, command, converted: false };
+      approvalCards.set(requestId, ref);
       const resolve = async (approved: boolean) => {
         approve.disabled = true;
         deny.disabled = true;
         edit.disabled = true;
+        errorEl.hidden = true;
         try {
           await backend.resolveSSHAIDecision?.({
             sessionId,
@@ -468,28 +630,36 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
             decision: approved ? "approve" : "deny",
             command: edit.value.trim(),
           });
-          const done = document.createElement("div");
-          done.className = "ssh-ai-decision-result";
-          done.textContent = approved ? "已允许执行" : "已拒绝";
-          card.appendChild(done);
+          const current = approvalCards.get(requestId);
+          if (current && !current.converted) {
+            transformApprovalResolved(current.card, approved, edit.value.trim(), current.purpose);
+          }
         } catch (e) {
-          const err = document.createElement("div");
-          err.className = "ssh-ai-decision-result err";
-          err.textContent = "提交失败：" + errText(e);
-          card.appendChild(err);
+          approve.disabled = false;
+          deny.disabled = false;
+          edit.disabled = false;
+          errorEl.hidden = false;
+          errorEl.textContent = "提交失败：" + errText(e);
         }
       };
       approve.addEventListener("click", () => { void resolve(true); });
       deny.addEventListener("click", () => { void resolve(false); });
     } else {
+      const questionText = String(data.question || "");
+      const contextText = String(data.context || "");
+      card.className = "ssh-ai-card ssh-ai-question";
+      const title = document.createElement("div");
+      title.className = "ssh-ai-question-title";
+      title.textContent = "AI 想问你";
+      card.appendChild(title);
       const question = document.createElement("div");
       question.className = "ssh-ai-decision-question";
-      question.textContent = String(data.question || "");
+      question.textContent = questionText;
       card.appendChild(question);
-      if (data.context) {
+      if (contextText) {
         const ctx = document.createElement("div");
         ctx.className = "ssh-ai-decision-context";
-        ctx.textContent = String(data.context);
+        ctx.textContent = contextText;
         card.appendChild(ctx);
       }
       const options = Array.isArray(data.options) ? data.options.map(String).filter(Boolean) : [];
@@ -502,6 +672,9 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
       submit.type = "button";
       submit.className = "btn primary sm";
       submit.textContent = "回答";
+      const errorEl = document.createElement("div");
+      errorEl.className = "ssh-ai-decision-result err";
+      errorEl.hidden = true;
       actions.appendChild(submit);
       const resolve = async (answer: string) => {
         const text = answer.trim();
@@ -509,17 +682,16 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
         submit.disabled = true;
         for (const b of Array.from(card.querySelectorAll<HTMLButtonElement>("button"))) b.disabled = true;
         answerInput.disabled = true;
+        errorEl.hidden = true;
         try {
           await backend.resolveSSHAIDecision?.({ sessionId, requestId, decision: "answer", answer: text });
-          const done = document.createElement("div");
-          done.className = "ssh-ai-decision-result";
-          done.textContent = "已回答：" + text;
-          card.appendChild(done);
+          transformQuestionResolved(card, questionText, contextText, text);
         } catch (e) {
-          const err = document.createElement("div");
-          err.className = "ssh-ai-decision-result err";
-          err.textContent = "提交失败：" + errText(e);
-          card.appendChild(err);
+          submit.disabled = false;
+          for (const b of Array.from(card.querySelectorAll<HTMLButtonElement>("button"))) b.disabled = false;
+          answerInput.disabled = false;
+          errorEl.hidden = false;
+          errorEl.textContent = "提交失败：" + errText(e);
         }
       };
       for (const opt of options) {
@@ -532,13 +704,14 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
       }
       card.appendChild(answerInput);
       card.appendChild(actions);
+      card.appendChild(errorEl);
       submit.addEventListener("click", () => { void resolve(answerInput.value); });
       answerInput.addEventListener("keydown", (e) => {
         if (e.key === "Enter") { e.preventDefault(); void resolve(answerInput.value); }
       });
     }
     aiMessages.appendChild(card);
-    aiMessages.scrollTop = aiMessages.scrollHeight;
+    scrollAIToBottom();
   }
 
   function handleEvent(ev: SSHEvent): void {
@@ -584,11 +757,13 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
         break;
       case "ai_command_start": {
         try {
-          const d = JSON.parse(ev.data || "{}") as { id?: string; command?: string; cwd?: string };
+          const d = JSON.parse(ev.data || "{}") as { id?: string; command?: string; cwd?: string; purpose?: string; approvalId?: string };
           const id = String(d.id || "");
           const cmd = String(d.command || "");
           const cwd = String(d.cwd || "");
-          addAICommandCard(id, cmd, cwd);
+          const purpose = String(d.purpose || "执行命令");
+          const approvalId = String(d.approvalId || "");
+          addAICommandCard(id, cmd, cwd, purpose, approvalId);
         } catch { /* ignore */ }
         break;
       }
@@ -598,8 +773,8 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
         const text = ev.dataB64 ? b64ToText(ev.dataB64) : "";
         if (card) {
           card.text += text;
-          card.output.textContent = card.text;
-          aiMessages.scrollTop = aiMessages.scrollHeight;
+          refreshCommandOutput(card);
+          scrollAIToBottom();
         }
         break;
       }
@@ -608,9 +783,18 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
           const d = JSON.parse(ev.data || "{}") as { id?: string; exitCode?: number; durationMs?: number; cwd?: string };
           const card = d.id ? commandCards.get(String(d.id)) : undefined;
           if (card) {
-            const ok = Number(d.exitCode) === 0;
-            card.status.textContent = `${ok ? "完成" : "退出码 " + d.exitCode} · ${d.durationMs ?? 0}ms`;
+            const code = Number(d.exitCode);
+            const ok = code === 0;
+            const label = ok ? "完成" : code === -1 ? "已中断" : "退出码 " + d.exitCode;
+            card.status.textContent = `${label} · ${d.durationMs ?? 0}ms`;
             card.status.className = "ssh-ai-command-status " + (ok ? "ok" : "err");
+            const parts: string[] = [];
+            if (d.cwd) parts.push("目录 " + d.cwd);
+            parts.push(`${d.durationMs ?? 0}ms`);
+            const metaText = card.meta.querySelector("span");
+            if (metaText) metaText.textContent = parts.join(" · ");
+            refreshCommandOutput(card);
+            scrollAIToBottom();
           }
         } catch { /* ignore */ }
         break;
