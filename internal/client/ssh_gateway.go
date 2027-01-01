@@ -47,7 +47,7 @@ func (g *sshGateway) apply(cfg RemoteSSHConfig) {
 		g.mu.Lock()
 		g.port = 0
 		g.running = false
-		g.lastErr = fmt.Sprintf("未检测到本机 SSH 服务（127.0.0.1:%d）：%v", localPort, err)
+		g.lastErr = fmt.Sprintf("未检测到本机 SSH 服务（本机端口 %d）：%v%s", localPort, err, sshLocalSSHDHint(localPort))
 		g.mu.Unlock()
 		return
 	}
@@ -130,7 +130,7 @@ func (g *sshGateway) handleConn(conn net.Conn, localPort int) {
 	if !g.d.sshSourceAllowed(src) {
 		return
 	}
-	local, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(localPort)), 3*time.Second)
+	local, err := dialLocalSSHD(localPort, 3*time.Second)
 	if err != nil {
 		return
 	}
@@ -164,15 +164,25 @@ func (g *sshGateway) capabilityPort() (int, bool) {
 	return g.port, true
 }
 
+// dialLocalSSHD connects to the local sshd, preferring IPv4 loopback and
+// falling back to IPv6 loopback (some hosts only bind ::1).
+func dialLocalSSHD(port int, timeout time.Duration) (net.Conn, error) {
+	portStr := strconv.Itoa(port)
+	conn, v4err := net.DialTimeout("tcp4", net.JoinHostPort("127.0.0.1", portStr), timeout)
+	if v4err == nil {
+		return conn, nil
+	}
+	conn, v6err := net.DialTimeout("tcp6", net.JoinHostPort("::1", portStr), timeout)
+	if v6err == nil {
+		return conn, nil
+	}
+	return nil, fmt.Errorf("127.0.0.1:%d 连接失败（%v）；[::1]:%d 连接失败（%v）", port, v4err, port, v6err)
+}
+
 func probeLocalSSHD(port int) error {
-	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
-	conn, err := net.DialTimeout("tcp", addr, 800*time.Millisecond)
+	conn, err := dialLocalSSHD(port, 800*time.Millisecond)
 	if err != nil {
-		// Some hosts only bind localhost to ::1.
-		conn, err = net.DialTimeout("tcp", net.JoinHostPort("::1", strconv.Itoa(port)), 800*time.Millisecond)
-		if err != nil {
-			return err
-		}
+		return err
 	}
 	defer conn.Close()
 	_ = conn.SetReadDeadline(time.Now().Add(800 * time.Millisecond))

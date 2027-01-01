@@ -3,6 +3,7 @@
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import type { Backend, SSHAIConfig, SSHEvent, SSHProfileInfo, SSHSessionReq, NetNode } from "./types.js";
+import { renderMarkdown } from "./markdown.js";
 
 function q<T extends HTMLElement>(root: ParentNode, sel: string): T {
   const el = root.querySelector(sel);
@@ -427,9 +428,17 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     aiEmpty.hidden = true;
     const el = document.createElement("div");
     el.className = "ssh-ai-msg ssh-ai-msg-" + role;
-    el.textContent = text;
+    if (role === "assistant") {
+      el.classList.add("ssh-ai-msg-markdown");
+      renderMarkdown(el, text);
+    } else {
+      el.textContent = text;
+    }
     aiMessages.appendChild(el);
     scrollAIToBottom(role === "user");
+    if (role === "assistant") {
+      window.requestAnimationFrame(() => scrollAIToBottom());
+    }
     return el;
   }
 

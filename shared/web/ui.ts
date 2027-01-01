@@ -5756,30 +5756,35 @@ async function loadSSHConfigSettings(body: HTMLElement): Promise<void> {
 
 function bindSSHConfigSettingsEvents(body: HTMLElement): void {
   const remoteSave = body.querySelector<HTMLButtonElement>("#s-ssh-remote-save");
-  remoteSave?.addEventListener("click", async () => {
+  const remoteRecheck = body.querySelector<HTMLButtonElement>("#s-ssh-remote-recheck");
+  const runRemoteSSH = async (recheck: boolean) => {
     if (!backend.setRemoteSSHConfig) return;
     const enabled = !!body.querySelector<HTMLInputElement>("#s-ssh-enabled")?.checked;
     const localPort = Number(body.querySelector<HTMLInputElement>("#s-ssh-local-port")?.value || 22);
     const gatewayPort = Number(body.querySelector<HTMLInputElement>("#s-ssh-gateway-port")?.value || 2222);
-    remoteSave.disabled = true;
+    if (remoteSave) remoteSave.disabled = true;
+    if (remoteRecheck) remoteRecheck.disabled = true;
     const stateEl = body.querySelector<HTMLElement>("#s-ssh-remote-state");
     if (stateEl) {
       stateEl.className = "settings-row-desc";
-      stateEl.textContent = "正在保存…";
+      stateEl.textContent = recheck ? "正在重新检测本机 SSH 服务…" : "正在保存…";
     }
     try {
       const cfg = await backend.setRemoteSSHConfig({ enabled, localPort, gatewayPort });
       applySSHConfigToSettings(body, cfg);
-      toast(cfg.remote?.running ? "远程 SSH 网关已开启" : enabled ? "已保存，但 SSH 网关未启动" : "已关闭远程 SSH");
+      toast(cfg.remote?.running ? "远程 SSH 网关已开启" : enabled ? (recheck ? "重新检测完成，SSH 网关仍未启动" : "已保存，但 SSH 网关未启动") : "已关闭远程 SSH");
     } catch (e) {
       if (stateEl) {
         stateEl.className = "settings-row-desc err";
-        stateEl.textContent = `保存失败：${String(e).replace(/^Error:\s*/, "")}`;
+        stateEl.textContent = `${recheck ? "重新检测" : "保存"}失败：${String(e).replace(/^Error:\s*/, "")}`;
       }
     } finally {
-      remoteSave.disabled = false;
+      if (remoteSave) remoteSave.disabled = false;
+      if (remoteRecheck) remoteRecheck.disabled = false;
     }
-  });
+  };
+  remoteSave?.addEventListener("click", () => { void runRemoteSSH(false); });
+  remoteRecheck?.addEventListener("click", () => { void runRemoteSSH(true); });
   const aiSave = body.querySelector<HTMLButtonElement>("#s-ai-save");
   aiSave?.addEventListener("click", async () => {
     if (!backend.setSSHAIConfig) return;
@@ -5935,9 +5940,12 @@ function openSettingsModal() {
           <div class="settings-row">
             <div class="settings-row-main">
               <div class="settings-row-title">网关状态</div>
-              <div class="settings-row-desc" id="s-ssh-remote-state">正在加载…</div>
+              <div class="settings-row-desc" id="s-ssh-remote-state" style="word-break:break-word">正在加载…</div>
             </div>
-            <button id="s-ssh-remote-save" type="button" class="btn ghost sm">保存</button>
+            <div class="ssh-settings-actions">
+              <button id="s-ssh-remote-save" type="button" class="btn ghost sm">保存</button>
+              <button id="s-ssh-remote-recheck" type="button" class="btn ghost sm">重新检测</button>
+            </div>
           </div>
         </div>
         <div class="settings-group-head" style="margin-top:18px"><h3>AI 协同助手</h3><span>OpenAI 兼容接口，密钥仅保存在本机</span></div>

@@ -644,3 +644,36 @@ func TestSSHAIApprovalRequestIncludesPurpose(t *testing.T) {
 		t.Fatal("did not receive approval request")
 	}
 }
+
+func TestDialLocalSSHDIPv4AndError(t *testing.T) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = c.Write([]byte("SSH-2.0-test\r\n"))
+			_ = c.Close()
+		}
+	}()
+	conn, err := dialLocalSSHD(port, time.Second)
+	if err != nil {
+		t.Fatalf("dialLocalSSHD ipv4: %v", err)
+	}
+	_ = conn.Close()
+	_ = ln.Close()
+
+	closedPort := freeSSHTestPort(t)
+	_, err = dialLocalSSHD(closedPort, 200*time.Millisecond)
+	if err == nil {
+		t.Fatal("expected error for closed port")
+	}
+	if !strings.Contains(err.Error(), "127.0.0.1") || !strings.Contains(err.Error(), "[::1]") {
+		t.Fatalf("error should include both loopback attempts: %v", err)
+	}
+}
