@@ -305,6 +305,17 @@ func decodeB64(s string) ([]byte, error) {
 	return base64.StdEncoding.DecodeString(s)
 }
 
+func TestAIOutputStreamFilter(t *testing.T) {
+	var f aiOutputStreamFilter
+	var got []byte
+	got = append(got, f.Feed([]byte("line1\n__SNET_CW"))...)
+	got = append(got, f.Feed([]byte("D__/tmp/secret\n__SNET_RC__0\nline2\npart"))...)
+	got = append(got, f.Flush()...)
+	if string(got) != "line1\nline2\npart" {
+		t.Fatalf("filtered output = %q, want %q", got, "line1\nline2\npart")
+	}
+}
+
 func TestAICommandMarkerParse(t *testing.T) {
 	cwd, rc, clean := parseAICommandMarkers("hello\nworld\n__SNET_CWD__/var/log\n__SNET_RC__7\n")
 	if cwd != "/var/log" || rc != 7 || clean != "hello\nworld" {

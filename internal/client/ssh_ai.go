@@ -446,36 +446,45 @@ func (a *sshAISession) runSSHCommand(ctx context.Context, id, command string, ti
 	var mu sync.Mutex
 	var buf bytes.Buffer
 	var readers sync.WaitGroup
+	emitOutput := func(data []byte) {
+		if len(data) == 0 {
+			return
+		}
+		a.s.mu.Lock()
+		seq := a.s.nextSeq
+		a.s.nextSeq++
+		a.s.events = append(a.s.events, SSHEvent{
+			Seq:     seq,
+			Type:    "ai_command_output",
+			DataB64: base64.StdEncoding.EncodeToString(data),
+			Data:    id,
+		})
+		if len(a.s.events) > sshMaxEventBuffer {
+			copy(a.s.events, a.s.events[len(a.s.events)-sshMaxEventBuffer:])
+			a.s.events = a.s.events[:sshMaxEventBuffer]
+		}
+		if a.s.notify != nil {
+			close(a.s.notify)
+			a.s.notify = make(chan struct{})
+		}
+		a.s.mu.Unlock()
+	}
 	read := func(r io.Reader) {
 		defer readers.Done()
+		var filter aiOutputStreamFilter
 		chunk := make([]byte, 4096)
 		for {
 			n, err := r.Read(chunk)
 			if n > 0 {
 				mu.Lock()
-				if buf.Len() < 512*1024 {
+				if buf.Len() < 1024*1024 {
 					buf.Write(chunk[:n])
 				}
 				mu.Unlock()
-				a.s.mu.Lock()
-				seq := a.s.nextSeq
-				a.s.nextSeq++
-				a.s.events = append(a.s.events, SSHEvent{
-					Seq: seq, Type: "ai_command_output",
-					DataB64: base64.StdEncoding.EncodeToString(chunk[:n]),
-					Data:    id,
-				})
-				if len(a.s.events) > sshMaxEventBuffer {
-					copy(a.s.events, a.s.events[len(a.s.events)-sshMaxEventBuffer:])
-					a.s.events = a.s.events[:sshMaxEventBuffer]
-				}
-				if a.s.notify != nil {
-					close(a.s.notify)
-					a.s.notify = make(chan struct{})
-				}
-				a.s.mu.Unlock()
+				emitOutput(filter.Feed(chunk[:n]))
 			}
 			if err != nil {
+				emitOutput(filter.Flush())
 				return
 			}
 		}
@@ -534,6 +543,48 @@ func (a *sshAISession) runSSHCommand(ctx context.Context, id, command string, ti
 
 func shellSingleQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'"
+}
+
+// aiOutputStreamFilter removes the internal cwd/exit-code marker lines from
+// streamed command output while keeping line boundaries intact even when a
+// marker is split across two SSH reads.
+type aiOutputStreamFilter struct {
+	pending []byte
+}
+
+func isAICommandMarkerLine(line []byte) bool {
+	s := strings.TrimSpace(strings.TrimRight(string(line), "\r\n"))
+	return strings.HasPrefix(s, "__SNET_CWD__") || strings.HasPrefix(s, "__SNET_RC__")
+}
+
+func (f *aiOutputStreamFilter) Feed(chunk []byte) []byte {
+	f.pending = append(f.pending, chunk...)
+	var out bytes.Buffer
+	for {
+		idx := bytes.IndexByte(f.pending, '\n')
+		if idx < 0 {
+			break
+		}
+		line := f.pending[:idx+1]
+		f.pending = f.pending[idx+1:]
+		if isAICommandMarkerLine(line) {
+			continue
+		}
+		out.Write(line)
+	}
+	return out.Bytes()
+}
+
+func (f *aiOutputStreamFilter) Flush() []byte {
+	if len(f.pending) == 0 {
+		return nil
+	}
+	line := f.pending
+	f.pending = nil
+	if isAICommandMarkerLine(line) {
+		return nil
+	}
+	return line
 }
 
 var aiMarkerRE = regexp.MustCompile(`(?m)\n?__SNET_CWD__(.*)\n__SNET_RC__(-?\d+)\n?`)

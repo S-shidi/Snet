@@ -61,20 +61,13 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   const root = document.createElement("div");
   root.className = "ssh-window";
   root.innerHTML = `
-    <header class="ssh-header">
-      <div class="ssh-header-title">
-        <span class="ssh-header-icon" aria-hidden="true">${'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="18" height="18"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3"/><path d="m12 15 5 0"/></svg>'}</span>
-        <span>SSH · <b id="ssh-target-name">连接中…</b></span>
-        <span id="ssh-conn-status" class="ssh-status">准备中</span>
-      </div>
-      <div class="ssh-header-actions">
-        <button type="button" id="ssh-reconnect-btn" class="btn ghost sm" hidden>重新连接</button>
-        <button type="button" id="ssh-close-btn" class="btn ghost sm">关闭</button>
-      </div>
-    </header>
     <div class="ssh-main">
       <section class="ssh-terminal-pane">
         <div id="ssh-terminal" class="ssh-terminal" aria-label="SSH 终端"></div>
+        <div class="ssh-terminal-status">
+          <span id="ssh-conn-status" class="ssh-status">准备中</span>
+          <button type="button" id="ssh-reconnect-btn" class="btn ghost sm" hidden>重新连接</button>
+        </div>
         <div id="ssh-connect-panel" class="ssh-connect-panel" hidden>
           <div class="ssh-connect-card">
             <h2 id="ssh-connect-title">连接远程 SSH</h2>
@@ -144,7 +137,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     </div>`;
   document.body.appendChild(root);
 
-  const targetNameEl = q<HTMLElement>(root, "#ssh-target-name");
+  let targetDisplayName = paramName || nodeId;
   const statusEl = q<HTMLElement>(root, "#ssh-conn-status");
   const terminalEl = q<HTMLElement>(root, "#ssh-terminal");
   const connectPanel = q<HTMLElement>(root, "#ssh-connect-panel");
@@ -166,7 +159,6 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   const hostKeyTrust = q<HTMLButtonElement>(root, "#ssh-hostkey-trust");
   const hostKeyCancel = q<HTMLButtonElement>(root, "#ssh-hostkey-cancel");
   const reconnectBtn = q<HTMLButtonElement>(root, "#ssh-reconnect-btn");
-  const closeBtn = q<HTMLButtonElement>(root, "#ssh-close-btn");
   const aiConfigPanel = q<HTMLElement>(root, "#ssh-ai-config");
   const aiBaseInput = q<HTMLInputElement>(root, "#ssh-ai-base");
   const aiModelInput = q<HTMLInputElement>(root, "#ssh-ai-model");
@@ -292,11 +284,6 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     }
     window.addEventListener("resize", resize);
     term.focus();
-  }
-
-  function writeTerminalText(text: string): void {
-    if (!term) return;
-    term.write(text.replace(/\r?\n/g, "\r\n"));
   }
 
   function setAIState(busy: boolean): void {
@@ -511,7 +498,6 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
           const cmd = String(d.command || "");
           const cwd = String(d.cwd || "");
           addAICommandCard(id, cmd, cwd);
-          if (term) writeTerminalText(`\r\n\x1b[36m[AI] $ ${cmd}\x1b[0m\r\n`);
         } catch { /* ignore */ }
         break;
       }
@@ -524,7 +510,6 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
           card.output.textContent = card.text;
           aiMessages.scrollTop = aiMessages.scrollHeight;
         }
-        if (ev.dataB64 && term) term.write(b64ToBytes(ev.dataB64));
         break;
       }
       case "ai_command_done": {
@@ -536,7 +521,6 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
             card.status.textContent = `${ok ? "完成" : "退出码 " + d.exitCode} · ${d.durationMs ?? 0}ms`;
             card.status.className = "ssh-ai-command-status " + (ok ? "ok" : "err");
           }
-          if (term && d.exitCode !== 0) writeTerminalText(`\r\n\x1b[31m[AI 命令退出码 ${d.exitCode}]\x1b[0m\r\n`);
         } catch { /* ignore */ }
         break;
       }
@@ -589,7 +573,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
       const payload: SSHSessionReq = {
         nid,
         nodeId,
-        nodeName: targetNameEl.textContent || paramName || nodeId,
+        nodeName: targetDisplayName,
         host,
         port: sshPort,
         platform,
@@ -623,7 +607,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
       connectMsg.textContent = "";
       connectMsg.className = "msg";
       if (term) {
-        term.writeln(`\x1b[32m已连接到 ${targetNameEl.textContent || paramName || host} (${host}:${sshPort})\x1b[0m`);
+        term.writeln(`\x1b[32m已连接到 ${targetDisplayName || host} (${host}:${sshPort})\x1b[0m`);
         term.focus();
       }
       updateAIAvailability();
@@ -700,11 +684,6 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
       sessionId = "";
     }
     setConnectVisible(true);
-  });
-  closeBtn.addEventListener("click", () => {
-    if (pollAbort) pollAbort.abort();
-    if (sessionId && backend.closeSSHSession) void backend.closeSSHSession({ sessionId }).catch(() => {});
-    try { window.close(); } catch { /* ignore */ }
   });
   const closeSessionOnLeave = () => {
     if (sessionId && backend.closeSSHSession) {
@@ -813,7 +792,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     sshPort = nodeSSHPortFromNode(targetNode);
     platform = String(targetNode.platform || "").toLowerCase();
     const displayName = targetNode.deviceName || paramName || nodeId;
-    targetNameEl.textContent = displayName;
+    targetDisplayName = displayName;
     document.title = `SSH · ${displayName}`;
     if (!host) throw new Error("目标设备没有可用的 Snet 虚拟 IP");
     if (!sshPort) throw new Error("目标设备未开启远程 SSH 网关");
