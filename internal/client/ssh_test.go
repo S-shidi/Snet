@@ -91,6 +91,7 @@ func TestSSHCommandApprovalPolicy(t *testing.T) {
 		{"git status --short", "smart", false},
 		{"git log --oneline -5 | head -20", "smart", false},
 		{"cat /etc/os-release", "smart", false},
+		{"cd /tmp", "smart", false},
 		{"find /tmp -delete", "smart", true},
 		{"rm -rf /tmp/test", "smart", true},
 		{"echo hi > /etc/passwd", "smart", true},
@@ -840,5 +841,136 @@ func TestLocalSSHDFailureMessageIsConcise(t *testing.T) {
 		if strings.Contains(combined, leak) {
 			t.Fatalf("user-facing message leaked raw error %q: %s", leak, combined)
 		}
+	}
+}
+
+func TestWindowsCommandApprovalPolicy(t *testing.T) {
+	auto := []string{
+		"ipconfig /all",
+		"systeminfo",
+		"tasklist",
+		"route print",
+		"netstat -ano",
+		"arp -a",
+		"ping -n 4 223.5.5.5",
+		"dir C:\\Users",
+		"type C:\\Windows\\win.ini",
+		"findstr foo file.txt",
+		"Get-Process",
+		"Get-Service | Where-Object { $_.Status -eq 'Running' }",
+		"Get-NetIPConfiguration",
+		"Get-NetRoute | Format-Table",
+		"Test-NetConnection 1.1.1.1 -Port 443",
+		"Get-Content C:\\x | Select-String foo",
+		"sc query sshd",
+		"reg query HKLM\\SOFTWARE\\OpenSSH",
+		"wmic logicaldisk get size,freespace,caption",
+		"netsh show interfaces",
+		"winget list",
+		"cd C:\\Windows",
+		"net user",
+	}
+	for _, cmd := range auto {
+		if need, risk := sshCommandNeedsApprovalForPlatform(cmd, "smart", "windows"); need {
+			t.Errorf("windows read-only command should auto-run: %q (risk=%s)", cmd, risk)
+		}
+	}
+	confirm := []string{
+		"del C:\\tmp\\x",
+		"Remove-Item C:\\tmp\\x",
+		"Stop-Process -Name notepad",
+		"Restart-Service sshd",
+		"Set-Content C:\\x y",
+		"New-Item -ItemType Directory C:\\x",
+		"mkdir C:\\x",
+		"copy a b",
+		"shutdown /r /t 0",
+		"format C:",
+		"taskkill /f /im notepad.exe",
+		"Get-Process | Stop-Process",
+		"Invoke-Expression 'calc'",
+		"reg add HKLM\\SOFTWARE\\Test /v x /d y",
+		"netsh advfirewall set allprofiles state off",
+		"winget install 7zip",
+		"C:\\tools\\foo.exe /x",
+		"echo hi > C:\\tmp\\x",
+		"net share foo=C:\\data",
+		"Get-Disk | Clear-Disk -Number 1",
+	}
+	for _, cmd := range confirm {
+		if need, _ := sshCommandNeedsApprovalForPlatform(cmd, "smart", "windows"); !need {
+			t.Errorf("windows mutating/unknown command should require approval: %q", cmd)
+		}
+	}
+}
+
+func TestAIPTYCmdMarkerParser(t *testing.T) {
+	d := NewDaemonAt(&Config{WireguardPort: protocol.DefaultWGPort}, "")
+	defer d.Close()
+	s := newSSHSession(d.sshSessions, "N1", "NODE1", "target", "10.0.0.2", "windows", 2222)
+	s.id = "ssh_test_win_parser"
+	s.status = "connected"
+	s.ai = newSSHAISession(d, s)
+	ex := newAIPTYExec("cmd1", "tokcmd", "ipconfig /all")
+	ex.useCmdMarkers()
+	s.ptyMu.Lock()
+	s.aiPTY = ex
+	s.ptyMu.Unlock()
+	s.handlePTYOutput([]byte("C:\\Users\\S>call \"C:\\Temp\\x.cmd\" & del x.cmd\r\n"))
+	s.handlePTYOutput([]byte("__SNET_AI_START__tokcmd__\r\nWindows IP Configuration\r\n"))
+	s.handlePTYOutput([]byte("__SNET_AI_END__tokcmd__0;C:\\Users\\S\r\nC:\\Users\\S>"))
+	select {
+	case res := <-ex.done:
+		if res.exitCode != 0 || res.cwd != "C:\\Users\\S" {
+			t.Fatalf("windows pty result exit=%d cwd=%q", res.exitCode, res.cwd)
+		}
+		if !strings.Contains(res.output, "Windows IP Configuration") {
+			t.Fatalf("windows pty output=%q", res.output)
+		}
+		if strings.Contains(res.output, "__SNET_AI_") {
+			t.Fatalf("windows marker leaked into output: %q", res.output)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for windows PTY command result")
+	}
+	var termOut, aiOut strings.Builder
+	for _, ev := range s.snapshotEvents(0) {
+		switch ev.Type {
+		case "output":
+			b, _ := decodeB64(ev.DataB64)
+			termOut.Write(b)
+		case "ai_command_output":
+			b, _ := decodeB64(ev.DataB64)
+			aiOut.Write(b)
+		}
+	}
+	if strings.Contains(termOut.String(), "__SNET_AI_") || strings.Contains(termOut.String(), "call \"C:") {
+		t.Fatalf("terminal leaked marker/echo: %q", termOut.String())
+	}
+	if !strings.Contains(termOut.String(), "\x1b[36mipconfig /all\x1b[0m\r\n") {
+		t.Fatalf("terminal missing clean command display: %q", termOut.String())
+	}
+	if !strings.Contains(termOut.String(), "Windows IP Configuration\r\n") || !strings.Contains(termOut.String(), "C:\\Users\\S>") {
+		t.Fatalf("terminal output = %q", termOut.String())
+	}
+	if aiOut.String() != "Windows IP Configuration\n" {
+		t.Fatalf("AI card output = %q", aiOut.String())
+	}
+}
+
+func TestWindowsScriptBuilders(t *testing.T) {
+	ps := buildWindowsPowerShellScript(`C:\Users\S shidi`, "Get-Process")
+	if !strings.Contains(ps, `Set-Location -LiteralPath 'C:\Users\S shidi'`) || !strings.Contains(ps, "Get-Process") {
+		t.Fatalf("powershell script = %q", ps)
+	}
+	cmd := buildWindowsCmdScript("tok1", `C:\Users\S shidi`, "ipconfig /all")
+	for _, want := range []string{"@echo off", `cd /d "C:\Users\S shidi"`, "__SNET_AI_START__tok1__", "ipconfig /all", "__SNET_AI_END__tok1__%__snet_rc%__%CD%"} {
+		if !strings.Contains(cmd, want) {
+			t.Fatalf("cmd script missing %q: %q", want, cmd)
+		}
+	}
+	inject := buildWindowsCmdInjection(`C:\Temp\snet.cmd`)
+	if !strings.Contains(inject, `call "C:\Temp\snet.cmd"`) {
+		t.Fatalf("cmd inject = %q", inject)
 	}
 }
