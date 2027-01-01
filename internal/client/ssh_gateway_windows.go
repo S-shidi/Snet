@@ -11,29 +11,49 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 )
 
-func sshLocalSSHDHint(port int) string {
-	const installHint = "。Windows 默认未启用 OpenSSH 服务器：请以管理员身份运行 PowerShell，执行 Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0；Start-Service sshd；Set-Service sshd -StartupType Automatic"
+const windowsOpenSSHInstallCommand = "Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0; Start-Service sshd; Set-Service sshd -StartupType Automatic"
+const windowsOpenSSHStartCommand = "Start-Service sshd; Set-Service sshd -StartupType Automatic"
+
+func platformLocalSSHDFailure(port int) localSSHDFailure {
+	generic := localSSHDFailure{
+		Problem: fmt.Sprintf("未检测到本机 SSH 服务（端口 %d）", port),
+		Hint:    "请确认已安装并启动 OpenSSH 服务器，然后点击「重新检测」。",
+		Command: windowsOpenSSHInstallCommand,
+	}
 	m, err := mgr.Connect()
 	if err != nil {
-		return installHint
+		return generic
 	}
 	defer m.Disconnect()
 	s, err := m.OpenService("sshd")
 	if err != nil {
 		if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
-			return "。Windows 未安装 OpenSSH 服务器：" + "请以管理员身份运行 PowerShell，执行 Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0；Start-Service sshd；Set-Service sshd -StartupType Automatic"
+			return localSSHDFailure{
+				Problem: "未安装本机 OpenSSH 服务器",
+				Hint:    "请以管理员身份在 PowerShell 执行安装命令，完成后点击「重新检测」。",
+				Command: windowsOpenSSHInstallCommand,
+			}
 		}
-		return installHint
+		return generic
 	}
 	defer s.Close()
 	st, err := s.Query()
-	if err == nil {
-		switch st.State {
-		case svc.Stopped, svc.StopPending:
-			return "。Windows 的 OpenSSH 服务器服务 sshd 未启动，请以管理员身份运行 PowerShell：Start-Service sshd；Set-Service sshd -StartupType Automatic"
-		case svc.Running:
-			return fmt.Sprintf("。Windows 的 OpenSSH 服务器服务 sshd 正在运行，请确认其监听本机端口 %d", port)
-		}
+	if err != nil {
+		return generic
 	}
-	return installHint
+	switch st.State {
+	case svc.Stopped, svc.StopPending:
+		return localSSHDFailure{
+			Problem: "本机 SSH 服务（sshd）未启动",
+			Hint:    "请以管理员身份在 PowerShell 执行启动命令，完成后点击「重新检测」。",
+			Command: windowsOpenSSHStartCommand,
+		}
+	case svc.Running:
+		return localSSHDFailure{
+			Problem: fmt.Sprintf("本机 SSH 服务已运行，但未监听端口 %d", port),
+			Hint:    "请确认 sshd 配置，或修改上方的「本机 sshd 端口」后点击「重新检测」。",
+		}
+	default:
+		return generic
+	}
 }

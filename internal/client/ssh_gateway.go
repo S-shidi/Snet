@@ -18,15 +18,17 @@ import (
 // address is not an active member virtual IP, so sshd does not need to listen
 // on the overlay interface or expose itself to the physical LAN.
 type sshGateway struct {
-	mu       sync.Mutex
-	d        *Daemon
-	ln       net.Listener
-	port     int
-	running  bool
-	lastErr  string
-	stopOnce sync.Once
-	stopCh   chan struct{}
-	doneCh   chan struct{}
+	mu          sync.Mutex
+	d           *Daemon
+	ln          net.Listener
+	port        int
+	running     bool
+	lastErr     string
+	lastHint    string
+	lastCommand string
+	stopOnce    sync.Once
+	stopCh      chan struct{}
+	doneCh      chan struct{}
 }
 
 func newSSHGateway(d *Daemon) *sshGateway {
@@ -38,25 +40,34 @@ func (g *sshGateway) apply(cfg RemoteSSHConfig) {
 	if !cfg.Enabled {
 		g.mu.Lock()
 		g.lastErr = ""
+		g.lastHint = ""
+		g.lastCommand = ""
 		g.mu.Unlock()
 		return
 	}
 	localPort := cfg.EffectiveLocalPort()
 	gatewayPort := cfg.EffectiveGatewayPort()
 	if err := probeLocalSSHD(localPort); err != nil {
+		log.Printf("ssh gateway: local sshd probe port=%d failed: %v", localPort, err)
+		failure := platformLocalSSHDFailure(localPort)
 		g.mu.Lock()
 		g.port = 0
 		g.running = false
-		g.lastErr = fmt.Sprintf("未检测到本机 SSH 服务（本机端口 %d）：%v%s", localPort, err, sshLocalSSHDHint(localPort))
+		g.lastErr = failure.Problem
+		g.lastHint = failure.Hint
+		g.lastCommand = failure.Command
 		g.mu.Unlock()
 		return
 	}
 	ln, err := net.Listen("tcp", "0.0.0.0:"+strconv.Itoa(gatewayPort))
 	if err != nil {
+		log.Printf("ssh gateway: listen port=%d failed: %v", gatewayPort, err)
 		g.mu.Lock()
 		g.port = 0
 		g.running = false
-		g.lastErr = fmt.Sprintf("SSH 网关监听端口 %d 启动失败：%v", gatewayPort, err)
+		g.lastErr = fmt.Sprintf("SSH 网关监听端口 %d 启动失败", gatewayPort)
+		g.lastHint = "请检查端口是否被占用，或修改「Snet 网关端口」后重试。"
+		g.lastCommand = ""
 		g.mu.Unlock()
 		return
 	}
@@ -67,6 +78,8 @@ func (g *sshGateway) apply(cfg RemoteSSHConfig) {
 	g.port = gatewayPort
 	g.running = true
 	g.lastErr = ""
+	g.lastHint = ""
+	g.lastCommand = ""
 	g.stopCh = stopCh
 	g.doneCh = doneCh
 	g.stopOnce = sync.Once{}
@@ -149,10 +162,26 @@ func (g *sshGateway) handleConn(conn net.Conn, localPort int) {
 	<-done
 }
 
-func (g *sshGateway) state() (running bool, port int, errMsg string) {
+func (g *sshGateway) state() (running bool, port int, errMsg, errHint, errCommand string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.running, g.port, g.lastErr
+	return g.running, g.port, g.lastErr, g.lastHint, g.lastCommand
+}
+
+// localSSHDFailure is the concise, user-facing problem + solution pair for a
+// failed local sshd probe. Raw dial errors are logged, not shown in the UI.
+type localSSHDFailure struct {
+	Problem string
+	Hint    string
+	Command string
+}
+
+func localSSHDFailureFor(port int) string {
+	failure := platformLocalSSHDFailure(port)
+	if failure.Hint == "" {
+		return failure.Problem
+	}
+	return failure.Problem + "；" + failure.Hint
 }
 
 func (g *sshGateway) capabilityPort() (int, bool) {

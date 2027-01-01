@@ -829,3 +829,16 @@ func TestSelfFilesOperationsAndConfinement(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalSSHDFailureMessageIsConcise(t *testing.T) {
+	f := platformLocalSSHDFailure(22)
+	if f.Problem == "" || f.Hint == "" {
+		t.Fatalf("incomplete local sshd failure: %+v", f)
+	}
+	combined := f.Problem + " " + f.Hint + " " + f.Command
+	for _, leak := range []string{"dial tcp", "connectex", "actively refused", "127.0.0.1:22 连接失败"} {
+		if strings.Contains(combined, leak) {
+			t.Fatalf("user-facing message leaked raw error %q: %s", leak, combined)
+		}
+	}
+}

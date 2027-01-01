@@ -5764,20 +5764,34 @@ function applySSHConfigToSettings(body: HTMLElement, cfg: SSHConfigState): void 
   setVal("#s-ai-mode", aiCfg.approvalMode || "smart");
   syncSettingsAIProvider(body, providerPreset.id);
   const remoteState = body.querySelector<HTMLElement>("#s-ssh-remote-state");
+  const remoteFix = body.querySelector<HTMLElement>("#s-ssh-remote-fix");
+  const remoteHint = body.querySelector<HTMLElement>("#s-ssh-remote-hint");
+  const remoteCmdRow = body.querySelector<HTMLElement>("#s-ssh-remote-cmd-row");
+  const remoteCmd = body.querySelector<HTMLElement>("#s-ssh-remote-cmd");
+  const setRemoteFix = (hint: string, command: string) => {
+    if (remoteFix) remoteFix.hidden = !hint && !command;
+    if (remoteHint) remoteHint.textContent = hint;
+    if (remoteCmdRow) remoteCmdRow.hidden = !command;
+    if (remoteCmd) remoteCmd.textContent = command;
+  };
   if (remoteState) {
     const err = String(cfg.remote?.error || "");
     if (err) {
       remoteState.className = "settings-row-desc err";
       remoteState.textContent = err;
+      setRemoteFix(String(cfg.remote?.errorHint || ""), String(cfg.remote?.errorCommand || ""));
     } else if (cfg.remote?.enabled && cfg.remote?.running) {
       remoteState.className = "settings-row-desc ok";
       remoteState.textContent = `运行中：成员连接 Snet 网关端口 ${cfg.remote.activePort || cfg.remote.gatewayPort}`;
+      setRemoteFix("", "");
     } else if (cfg.remote?.enabled) {
       remoteState.className = "settings-row-desc";
       remoteState.textContent = "已启用，等待网关启动";
+      setRemoteFix("", "");
     } else {
       remoteState.className = "settings-row-desc";
       remoteState.textContent = "已关闭";
+      setRemoteFix("", "");
     }
   }
   const aiState = body.querySelector<HTMLElement>("#s-ai-state");
@@ -5851,6 +5865,11 @@ function bindSSHConfigSettingsEvents(body: HTMLElement): void {
       if (preset.defaultModel) model.value = preset.defaultModel;
     }
     syncSettingsAIProvider(body, preset.id);
+  });
+  const remoteCopyBtn = body.querySelector<HTMLButtonElement>("#s-ssh-remote-copy");
+  remoteCopyBtn?.addEventListener("click", () => {
+    const cmd = body.querySelector<HTMLElement>("#s-ssh-remote-cmd")?.textContent || "";
+    if (cmd) void copyText(cmd, remoteCopyBtn);
   });
   const aiSave = body.querySelector<HTMLButtonElement>("#s-ai-save");
   aiSave?.addEventListener("click", async () => {
@@ -6008,6 +6027,13 @@ function openSettingsModal(opts?: { tab?: string; sectionId?: string }) {
             <div class="settings-row-main">
               <div class="settings-row-title">网关状态</div>
               <div class="settings-row-desc" id="s-ssh-remote-state" style="word-break:break-word">正在加载…</div>
+              <div class="ssh-remote-fix" id="s-ssh-remote-fix" hidden>
+                <div class="settings-row-desc" id="s-ssh-remote-hint"></div>
+                <div class="ssh-remote-cmd-row" id="s-ssh-remote-cmd-row" hidden>
+                  <code class="ssh-remote-cmd" id="s-ssh-remote-cmd"></code>
+                  <button type="button" id="s-ssh-remote-copy" class="btn ghost sm">复制命令</button>
+                </div>
+              </div>
             </div>
             <div class="ssh-settings-actions">
               <button id="s-ssh-remote-save" type="button" class="btn ghost sm">保存</button>

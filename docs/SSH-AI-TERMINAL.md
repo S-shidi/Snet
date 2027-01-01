@@ -63,6 +63,5 @@
 - Android 客户端暂未提供独立 SSH 窗口（桌面 + Web 优先）。
 - AI 命令执行适配 Linux/macOS/OpenWrt 类 POSIX shell（`sh`/`bash`/`zsh`/`dash`/`ash` 等）；Windows SSH 终端可用但 AI 命令执行会提示手动执行；无法识别的 Shell 会自动回退到独立 exec 通道，此时不共享交互 Shell 的 `cd`/环境变量。
 - 目标防火墙需要允许 Snet 虚拟接口访问所选网关端口（默认 `2222/tcp`）。
-- Windows 目标端需要先安装并启动系统 OpenSSH 服务器（服务名 `sshd`，默认监听本机 `22`）；可在管理员 PowerShell 执行：
-  `Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0`、`Start-Service sshd`、`Set-Service sshd -StartupType Automatic`，随后在设置页点击「重新检测」。
+- Windows 目标端需要先安装并启动系统 OpenSSH 服务器（服务名 `sshd`，默认监听本机 `22`）；设置页会按服务状态直接提示「未安装 OpenSSH 服务器 / 服务未启动 / 已运行但未监听端口」，并提供可复制的管理员 PowerShell 命令，执行后点击「重新检测」。
 - 本机 sshd 探测优先 IPv4 `127.0.0.1`，失败时回退 IPv6 `::1`；两者都失败会在状态中显示具体原因。

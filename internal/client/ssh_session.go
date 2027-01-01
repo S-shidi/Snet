@@ -541,7 +541,8 @@ func (d *Daemon) CreateSSHSession(req SSHSessionReq) (SSHSessionResp, error) {
 	if req.Local {
 		conn, err = dialLocalSSHD(gatewayPort, 8*time.Second)
 		if err != nil {
-			return SSHSessionResp{}, fmt.Errorf("无法连接本机 SSH 服务（端口 %d）：%w%s", gatewayPort, err, sshLocalSSHDHint(gatewayPort))
+			log.Printf("local ssh session connect port=%d failed: %v", gatewayPort, err)
+			return SSHSessionResp{}, errors.New(localSSHDFailureFor(gatewayPort))
 		}
 	} else {
 		conn, err = net.DialTimeout("tcp", addr, 8*time.Second)
@@ -707,18 +708,20 @@ func (d *Daemon) sshConfigState() map[string]any {
 	cfg := d.cfg.RemoteSSH
 	ai := d.cfg.SSHAI
 	d.mu.RUnlock()
-	running, port, errMsg := false, cfg.EffectiveGatewayPort(), ""
+	running, port, errMsg, errHint, errCommand := false, cfg.EffectiveGatewayPort(), "", "", ""
 	if d.sshGateway != nil {
-		running, port, errMsg = d.sshGateway.state()
+		running, port, errMsg, errHint, errCommand = d.sshGateway.state()
 	}
 	return map[string]any{
 		"remote": map[string]any{
-			"enabled":     cfg.Enabled,
-			"localPort":   cfg.EffectiveLocalPort(),
-			"gatewayPort": cfg.EffectiveGatewayPort(),
-			"running":     running,
-			"activePort":  port,
-			"error":       errMsg,
+			"enabled":      cfg.Enabled,
+			"localPort":    cfg.EffectiveLocalPort(),
+			"gatewayPort":  cfg.EffectiveGatewayPort(),
+			"running":      running,
+			"activePort":   port,
+			"error":        errMsg,
+			"errorHint":    errHint,
+			"errorCommand": errCommand,
 		},
 		"ai": map[string]any{
 			"baseUrl":      ai.BaseURL,

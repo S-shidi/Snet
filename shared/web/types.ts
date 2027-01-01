@@ -366,6 +366,8 @@ export type SSHRemoteConfig = {
   running?: boolean;
   activePort?: number;
   error?: string;
+  errorHint?: string;
+  errorCommand?: string;
 };
 export type SSHAIConfig = {
   baseUrl: string;
