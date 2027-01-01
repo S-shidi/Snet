@@ -224,7 +224,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   const AI_WIDTH_KEY = "ssh_ai_pane_width";
   const AI_PANE_MIN = 260;
   const TERMINAL_PANE_MIN = 280;
-  const SPLITTER_WIDTH = 6;
+  const SPLITTER_WIDTH = 1;
   let aiWidthPref = 380;
   try {
     const saved = Number(localStorage.getItem(AI_WIDTH_KEY));
@@ -471,7 +471,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     info.outputWrap.hidden = !hasOutput;
     if (!hasOutput) return;
     if (!info.output.classList.contains("expanded")) {
-      info.toggleBtn.hidden = info.output.scrollHeight <= 190;
+      info.toggleBtn.hidden = info.output.scrollHeight <= 146;
     } else {
       info.toggleBtn.hidden = false;
     }
