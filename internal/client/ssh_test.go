@@ -11,6 +11,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -403,5 +405,141 @@ func TestSSHAIAskUserFlow(t *testing.T) {
 	}
 	if !asked || !answered || !finished {
 		t.Fatalf("asked=%v answered=%v finished=%v requests=%d", asked, answered, finished, requests)
+	}
+}
+
+func TestAIPTYParserAndEvents(t *testing.T) {
+	d := NewDaemonAt(&Config{WireguardPort: protocol.DefaultWGPort}, "")
+	defer d.Close()
+	s := newSSHSession(d.sshSessions, "N1", "NODE1", "target", "10.0.0.2", "linux", 2222)
+	s.id = "ssh_test_pty_parser"
+	s.status = "connected"
+	s.ai = newSSHAISession(d, s)
+	d.sshSessions.add(s)
+	ex := newAIPTYExec("cmd1", "tok123", "printf 'hi'\r\necho ok")
+	s.ptyMu.Lock()
+	s.aiPTY = ex
+	s.ptyMu.Unlock()
+	s.handlePTYOutput([]byte("stty -echo; wrapper-echo\r\n\x1b]9;SNET_STA"))
+	s.handlePTYOutput([]byte("RT;tok123\x07hello \x1b[31mred\x1b[0m\r\n"))
+	s.handlePTYOutput([]byte("world\r\n\x1b]9;SNET_END;tok123;3;/tmp/a;b\x07"))
+	s.handlePTYOutput([]byte("prompt$ "))
+	select {
+	case res := <-ex.done:
+		if res.exitCode != 3 || res.cwd != "/tmp/a;b" {
+			t.Fatalf("result exit=%d cwd=%q", res.exitCode, res.cwd)
+		}
+		if !strings.Contains(res.output, "hello") || !strings.Contains(res.output, "world") {
+			t.Fatalf("output = %q", res.output)
+		}
+		if strings.Contains(res.output, "wrapper-echo") || strings.Contains(res.output, "SNET_END") || strings.Contains(res.output, "prompt$") {
+			t.Fatalf("output leaked wrapper/prompt/marker: %q", res.output)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for PTY command result")
+	}
+	var termOut, aiOut strings.Builder
+	for _, ev := range s.snapshotEvents(0) {
+		switch ev.Type {
+		case "output":
+			b, _ := decodeB64(ev.DataB64)
+			termOut.Write(b)
+		case "ai_command_output":
+			b, _ := decodeB64(ev.DataB64)
+			aiOut.Write(b)
+		}
+	}
+	if strings.Contains(termOut.String(), "wrapper-echo") || strings.Contains(termOut.String(), "SNET_END") {
+		t.Fatalf("terminal leaked wrapper/marker: %q", termOut.String())
+	}
+	if !strings.Contains(termOut.String(), "\x1b[36mprintf 'hi'\r\necho ok\x1b[0m\r\n") {
+		t.Fatalf("terminal missing clean display command: %q", termOut.String())
+	}
+	if !strings.Contains(termOut.String(), "hello \x1b[31mred\x1b[0m\r\nworld\r\nprompt$ ") {
+		t.Fatalf("terminal output = %q", termOut.String())
+	}
+	if got := aiOut.String(); got != "hello red\nworld\n" {
+		t.Fatalf("AI card output = %q", got)
+	}
+}
+
+func TestAIPTYShellProtocol(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh not available")
+	}
+	tmp := t.TempDir()
+	sub := filepath.Join(tmp, "sub")
+	scriptPath := filepath.Join(tmp, "cmd.sh")
+	script := buildAIPTYScript(tmp, "printf 'out-ok\\n'; mkdir -p sub; cd sub")
+	if err := os.WriteFile(scriptPath, []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", "-i")
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Stderr = io.Discard
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = stdin.Close()
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}()
+	d := NewDaemonAt(&Config{WireguardPort: protocol.DefaultWGPort}, "")
+	defer d.Close()
+	s := newSSHSession(d.sshSessions, "N1", "NODE1", "target", "10.0.0.2", "linux", 2222)
+	s.id = "ssh_test_pty_shell"
+	s.status = "connected"
+	s.ai = newSSHAISession(d, s)
+	ex := newAIPTYExec("cmd1", "tokshell", "printf 'out-ok\\n'; mkdir -p sub; cd sub")
+	s.ptyMu.Lock()
+	s.aiPTY = ex
+	s.ptyMu.Unlock()
+	readDone := make(chan struct{})
+	go func() {
+		defer close(readDone)
+		buf := make([]byte, 4096)
+		for {
+			n, err := stdout.Read(buf)
+			if n > 0 {
+				s.handlePTYOutput(buf[:n])
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	if _, err := io.WriteString(stdin, buildAIPTYInjection("tokshell", scriptPath)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case res := <-ex.done:
+		if res.exitCode != 0 {
+			t.Fatalf("exitCode=%d err=%q output=%q", res.exitCode, res.errMsg, res.output)
+		}
+		if res.cwd != sub && res.cwd != tmp {
+			// Some shells report the logical PWD; require the cd to persist.
+			t.Fatalf("cwd=%q want %q", res.cwd, sub)
+		}
+		if res.cwd == tmp {
+			t.Fatalf("cd in sourced script did not persist, cwd=%q", res.cwd)
+		}
+		if !strings.Contains(res.output, "out-ok") {
+			t.Fatalf("output=%q", res.output)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for interactive shell command")
+	}
+	_ = stdin.Close()
+	select {
+	case <-readDone:
+	case <-time.After(time.Second):
 	}
 }

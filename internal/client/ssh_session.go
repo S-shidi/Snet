@@ -63,6 +63,10 @@ type sshSession struct {
 	cwd      string
 	created  time.Time
 	lastUsed time.Time
+
+	ptyMu    sync.Mutex
+	aiPTY    *aiPTYExec
+	aiLocked bool // guarded by mu; true while an AI command owns the PTY
 }
 
 func newSSHSession(mgr *sshSessionManager, nid, nodeID, nodeName, host, platform string, port int) *sshSession {
@@ -202,6 +206,7 @@ func (s *sshSession) markClosed(reason string) {
 	if client != nil {
 		_ = client.Close()
 	}
+	s.abortAIPTYOnClose("SSH 会话已关闭")
 }
 
 func (s *sshSession) close() {
@@ -209,6 +214,21 @@ func (s *sshSession) close() {
 }
 
 func (s *sshSession) writeInput(data string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.stdin == nil {
+		return errors.New("SSH 会话已关闭")
+	}
+	if s.aiLocked {
+		return errors.New("AI 正在终端执行命令，键盘输入已锁定")
+	}
+	_, err := io.WriteString(s.stdin, data)
+	return err
+}
+
+// writeInputRaw bypasses the AI terminal lock and is only used by the daemon
+// to inject AI commands and interrupt signals into the interactive shell.
+func (s *sshSession) writeInputRaw(data string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed || s.stdin == nil {
@@ -542,7 +562,7 @@ func (d *Daemon) CreateSSHSession(req SSHSessionReq) (SSHSessionResp, error) {
 			for {
 				n, err := r.Read(buf)
 				if n > 0 {
-					sess.appendOutput(buf[:n])
+					sess.handlePTYOutput(buf[:n])
 				}
 				if err != nil {
 					select {

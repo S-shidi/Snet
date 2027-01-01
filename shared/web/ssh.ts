@@ -65,6 +65,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
       <section class="ssh-terminal-pane">
         <div id="ssh-terminal" class="ssh-terminal" aria-label="SSH 终端"></div>
         <div class="ssh-terminal-status">
+          <span id="ssh-terminal-lock" class="ssh-status warn" hidden>AI 执行中 · 输入已锁定</span>
           <span id="ssh-conn-status" class="ssh-status">准备中</span>
           <button type="button" id="ssh-reconnect-btn" class="btn ghost sm" hidden>重新连接</button>
         </div>
@@ -102,9 +103,10 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
           </div>
         </div>
       </section>
+      <div class="ssh-splitter" id="ssh-splitter" role="separator" aria-orientation="vertical" aria-label="拖动调整 AI 面板宽度" title="拖动调整 AI 面板宽度，双击恢复默认" tabindex="0"></div>
       <aside class="ssh-ai-pane" aria-label="AI 协同终端">
         <div class="ssh-ai-head">
-          <div class="ssh-ai-title"><span class="ssh-ai-dot" id="ssh-ai-dot"></span><b>AI 协同</b><span id="ssh-ai-state-label" class="ssh-muted">空闲</span></div>
+          <div class="ssh-ai-title"><span class="ssh-ai-dot" id="ssh-ai-dot" title="AI 状态指示：灰色=空闲，黄色=处理中"></span><b>AI 协同</b><span id="ssh-ai-state-label" class="ssh-muted" title="AI 当前状态">空闲</span></div>
           <div class="ssh-ai-actions">
             <button type="button" id="ssh-ai-settings-toggle" class="btn ghost sm">设置</button>
             <button type="button" id="ssh-ai-stop" class="btn ghost sm" disabled>停止</button>
@@ -138,7 +140,10 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   document.body.appendChild(root);
 
   let targetDisplayName = paramName || nodeId;
+  const mainEl = q<HTMLElement>(root, ".ssh-main");
+  const splitterEl = q<HTMLElement>(root, "#ssh-splitter");
   const statusEl = q<HTMLElement>(root, "#ssh-conn-status");
+  const terminalLockEl = q<HTMLElement>(root, "#ssh-terminal-lock");
   const terminalEl = q<HTMLElement>(root, "#ssh-terminal");
   const connectPanel = q<HTMLElement>(root, "#ssh-connect-panel");
   const connectTitle = q<HTMLElement>(root, "#ssh-connect-title");
@@ -187,9 +192,78 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   let fit: FitAddon | null = null;
   let aiConfig: SSHAIConfig = { baseUrl: "", model: "", apiKey: "", approvalMode: "smart", configured: false };
   let aiBusy = false;
+  let terminalLocked = false;
   const commandCards = new Map<string, { output: HTMLElement; status: HTMLElement; text: string }>();
   let pendingCreds: Partial<SSHSessionReq> = {};
   let pendingHostFingerprint = "";
+
+  // Resizable AI panel: CSS grid keeps the terminal flexible and drives the AI
+  // pane width through --ssh-ai-width. The preference is local to the browser.
+  const AI_WIDTH_KEY = "ssh_ai_pane_width";
+  const AI_PANE_MIN = 260;
+  const TERMINAL_PANE_MIN = 280;
+  const SPLITTER_WIDTH = 6;
+  let aiWidthPref = 380;
+  try {
+    const saved = Number(localStorage.getItem(AI_WIDTH_KEY));
+    if (Number.isFinite(saved) && saved > 0) aiWidthPref = saved;
+  } catch { /* ignore */ }
+  function clampAIWidth(width: number): number {
+    const max = Math.max(AI_PANE_MIN, mainEl.clientWidth - TERMINAL_PANE_MIN - SPLITTER_WIDTH);
+    return Math.min(Math.max(Math.round(width), AI_PANE_MIN), max);
+  }
+  function applyAIWidth(width: number, persist = false): void {
+    const clamped = clampAIWidth(width);
+    aiWidthPref = clamped;
+    root.style.setProperty("--ssh-ai-width", `${clamped}px`);
+    if (persist) {
+      try { localStorage.setItem(AI_WIDTH_KEY, String(clamped)); } catch { /* ignore */ }
+    }
+  }
+  applyAIWidth(aiWidthPref);
+  let resizingAI = false;
+  const endAIResize = (e?: PointerEvent) => {
+    if (!resizingAI) return;
+    resizingAI = false;
+    splitterEl.classList.remove("dragging");
+    document.body.classList.remove("ssh-resizing");
+    if (e && typeof e.pointerId === "number") {
+      try { splitterEl.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+    }
+    try { localStorage.setItem(AI_WIDTH_KEY, String(aiWidthPref)); } catch { /* ignore */ }
+  };
+  splitterEl.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || window.matchMedia("(max-width: 760px)").matches) return;
+    e.preventDefault();
+    resizingAI = true;
+    splitterEl.classList.add("dragging");
+    document.body.classList.add("ssh-resizing");
+    try { splitterEl.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+  });
+  splitterEl.addEventListener("pointermove", (e) => {
+    if (!resizingAI) return;
+    const rect = mainEl.getBoundingClientRect();
+    applyAIWidth(rect.right - e.clientX - SPLITTER_WIDTH / 2);
+    try { fit?.fit(); } catch { /* ignore */ }
+  });
+  splitterEl.addEventListener("pointerup", endAIResize);
+  splitterEl.addEventListener("pointercancel", endAIResize);
+  splitterEl.addEventListener("lostpointercapture", () => endAIResize());
+  splitterEl.addEventListener("dblclick", () => {
+    applyAIWidth(380, true);
+    try { fit?.fit(); } catch { /* ignore */ }
+  });
+  splitterEl.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const current = parseFloat(getComputedStyle(root).getPropertyValue("--ssh-ai-width")) || aiWidthPref;
+    applyAIWidth(current + (e.key === "ArrowLeft" ? 24 : -24), true);
+    try { fit?.fit(); } catch { /* ignore */ }
+  });
+  window.addEventListener("resize", () => {
+    applyAIWidth(aiWidthPref);
+    try { fit?.fit(); } catch { /* ignore */ }
+  });
 
   function setStatus(text: string, cls = ""): void {
     statusEl.textContent = text;
@@ -265,7 +339,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     term.open(terminalEl);
     try { fit.fit(); } catch { /* ignore */ }
     term.onData((data) => {
-      if (sessionId && !closed && backend.sshInput) {
+      if (sessionId && !closed && !terminalLocked && backend.sshInput) {
         void backend.sshInput({ sessionId, data }).catch(() => {});
       }
     });
@@ -286,9 +360,18 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     term.focus();
   }
 
+  function setTerminalLocked(locked: boolean): void {
+    terminalLocked = locked;
+    terminalLockEl.hidden = !locked;
+    root.classList.toggle("ai-terminal-locked", locked);
+  }
+
   function setAIState(busy: boolean): void {
     aiBusy = busy;
     aiStateLabel.textContent = busy ? "执行中…" : "空闲";
+    const tip = busy ? "AI 正在处理或执行命令" : "AI 空闲，等待输入";
+    aiStateLabel.title = tip;
+    aiDot.title = "AI 状态指示：" + tip;
     aiDot.classList.toggle("busy", busy);
     aiStop.disabled = !busy;
     aiInput.disabled = !sessionId || !aiConfig.configured;
@@ -473,9 +556,17 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
         setStatus("已断开", "err");
         if (term) term.writeln("\r\n[SSH 会话已断开：" + reason + "]");
         reconnectBtn.hidden = false;
+        setTerminalLocked(false);
         setAIState(false);
         aiInput.disabled = true;
         aiSend.disabled = true;
+        break;
+      }
+      case "ai_terminal_lock": {
+        try {
+          const d = JSON.parse(ev.data || "{}") as { locked?: boolean };
+          setTerminalLocked(!!d.locked);
+        } catch { /* ignore */ }
         break;
       }
       case "ai_state": {
@@ -601,6 +692,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
       sessionId = resp.sessionId;
       closed = false;
       afterSeq = 0;
+      setTerminalLocked(false);
       reconnectBtn.hidden = true;
       setConnectVisible(false);
       setStatus("已连接", "ok");
