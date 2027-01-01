@@ -52,6 +52,12 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     document.documentElement.classList.add("wails-desktop");
   }
   document.body.classList.add("ssh-route");
+  // The browser adapter unhides #app before init(); the standalone SSH window
+  // replaces the main console rather than being stacked below it.
+  for (const id of ["app", "login-page", "setup-page"]) {
+    const el = document.getElementById(id);
+    if (el) el.hidden = true;
+  }
   const root = document.createElement("div");
   root.className = "ssh-window";
   root.innerHTML = `
