@@ -4,8 +4,9 @@
  * Platform adapters (Desktop/Web/Android) provide a Backend implementation
  * and call init() to wire everything up.
  */
-import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo, type WireGuardExport, type NetInfoDetail, type PeersResp, type CreateResp, type JoinResp, type PeerDirect, type NetInfo, type NetNode, type RelayRoute, type IngressRoute, type CreateIngressReq, type NetworkCreationPolicy, type NetworkService, type ICEServer, type ScreenShareInfo, type ScreenShareEvent, type ScreenShareRequest, type ScreenShareRequestsResp, type FileTransfer, type FileTransferListResp, type FileTransferConfig, type SSHConfigState, type SelfFileList, type NotificationSettings, type NotificationItem, type NotificationEvent, type NotificationSnapshot, type AuditEvent, type ACLState, type ACLGroup, type ACLPolicy } from "./types.js";
+import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo, type WireGuardExport, type NetInfoDetail, type PeersResp, type CreateResp, type JoinResp, type PeerDirect, type NetInfo, type NetNode, type RelayRoute, type IngressRoute, type CreateIngressReq, type NetworkCreationPolicy, type NetworkService, type ICEServer, type ScreenShareInfo, type ScreenShareEvent, type ScreenShareRequest, type ScreenShareRequestsResp, type FileTransfer, type FileTransferListResp, type FileTransferConfig, type SSHConfigState, type SSHAIConfig, type SelfFileList, type NotificationSettings, type NotificationItem, type NotificationEvent, type NotificationSnapshot, type AuditEvent, type ACLState, type ACLGroup, type ACLPolicy } from "./types.js";
 import { initSSHWindowRoute } from "./ssh.js";
+import { CUSTOM_AI_PROVIDER_ID, aiProviderOptionsHTML, aiProviderPresetById, matchAIProviderPreset, normalizeAIBaseUrl } from "./ai-presets.js";
 import { $, esc, SPIN, fmtBytes, onlineCount, toast, copyText, renderQR, loadQR, openModal, closeModal, confirmDialog, initTabs, displayDeviceID, registerDismissHandler, dismissTransientUI } from "./utils.js";
 import { domainRouteCheck, routeCheck, subnetCheck, subnetWidgetHTML, subnetWidgetInit } from "./subnet.js";
 import { getLocalePreference, setLocale } from "./i18n.js";
@@ -5721,6 +5722,26 @@ function installNotificationOpenBridge(): void {
   }
 }
 
+let settingsSavedAIConfig: SSHAIConfig = { baseUrl: "", model: "", apiKey: "", approvalMode: "smart", configured: false };
+
+function syncSettingsAIProvider(body: HTMLElement, presetId: string): void {
+  const preset = aiProviderPresetById(presetId);
+  setValSafe(body, "#s-ai-provider", preset.id);
+  const hint = body.querySelector<HTMLElement>("#s-ai-provider-hint");
+  if (hint) hint.textContent = preset.description;
+  const base = body.querySelector<HTMLInputElement>("#s-ai-base-url");
+  const model = body.querySelector<HTMLInputElement>("#s-ai-model");
+  const key = body.querySelector<HTMLInputElement>("#s-ai-key");
+  if (base) base.placeholder = preset.baseUrl || "https://api.openai.com/v1";
+  if (model) model.placeholder = preset.modelPlaceholder;
+  if (key) key.placeholder = preset.keyPlaceholder;
+}
+
+function setValSafe(body: ParentNode, sel: string, v: string): void {
+  const el = body.querySelector<HTMLInputElement | HTMLSelectElement>(sel);
+  if (el) el.value = v;
+}
+
 function applySSHConfigToSettings(body: HTMLElement, cfg: SSHConfigState): void {
   const setVal = (sel: string, v: string) => {
     const el = body.querySelector<HTMLInputElement | HTMLSelectElement>(sel);
@@ -5733,10 +5754,15 @@ function applySSHConfigToSettings(body: HTMLElement, cfg: SSHConfigState): void 
   setCheck("#s-ssh-enabled", !!cfg.remote?.enabled);
   setVal("#s-ssh-local-port", String(cfg.remote?.localPort || 22));
   setVal("#s-ssh-gateway-port", String(cfg.remote?.gatewayPort || 2222));
-  setVal("#s-ai-base-url", String(cfg.ai?.baseUrl || ""));
-  setVal("#s-ai-model", String(cfg.ai?.model || ""));
-  setVal("#s-ai-key", String(cfg.ai?.apiKey || ""));
-  setVal("#s-ai-mode", cfg.ai?.approvalMode || "smart");
+  const aiCfg = cfg.ai || { baseUrl: "", model: "", apiKey: "", approvalMode: "smart", configured: false };
+  settingsSavedAIConfig = { ...aiCfg };
+  const providerPreset = matchAIProviderPreset(aiCfg.baseUrl || "");
+  setVal("#s-ai-provider", providerPreset.id);
+  setVal("#s-ai-base-url", String(aiCfg.baseUrl || ""));
+  setVal("#s-ai-model", String(aiCfg.model || ""));
+  setVal("#s-ai-key", String(aiCfg.apiKey || ""));
+  setVal("#s-ai-mode", aiCfg.approvalMode || "smart");
+  syncSettingsAIProvider(body, providerPreset.id);
   const remoteState = body.querySelector<HTMLElement>("#s-ssh-remote-state");
   if (remoteState) {
     const err = String(cfg.remote?.error || "");
@@ -5806,6 +5832,26 @@ function bindSSHConfigSettingsEvents(body: HTMLElement): void {
   };
   remoteSave?.addEventListener("click", () => { void runRemoteSSH(false); });
   remoteRecheck?.addEventListener("click", () => { void runRemoteSSH(true); });
+  const aiProviderSel = body.querySelector<HTMLSelectElement>("#s-ai-provider");
+  aiProviderSel?.addEventListener("change", () => {
+    const preset = aiProviderPresetById(aiProviderSel.value);
+    const base = body.querySelector<HTMLInputElement>("#s-ai-base-url");
+    const model = body.querySelector<HTMLInputElement>("#s-ai-model");
+    const key = body.querySelector<HTMLInputElement>("#s-ai-key");
+    if (!base || !model || !key) return;
+    if (preset.id === CUSTOM_AI_PROVIDER_ID) {
+      base.value = settingsSavedAIConfig.baseUrl || "";
+      model.value = settingsSavedAIConfig.model || "";
+      key.value = settingsSavedAIConfig.apiKey || "";
+    } else {
+      if (normalizeAIBaseUrl(base.value) !== normalizeAIBaseUrl(preset.baseUrl)) {
+        key.value = "";
+      }
+      base.value = preset.baseUrl;
+      if (preset.defaultModel) model.value = preset.defaultModel;
+    }
+    syncSettingsAIProvider(body, preset.id);
+  });
   const aiSave = body.querySelector<HTMLButtonElement>("#s-ai-save");
   aiSave?.addEventListener("click", async () => {
     if (!backend.setSSHAIConfig) return;
@@ -5972,15 +6018,19 @@ function openSettingsModal(opts?: { tab?: string; sectionId?: string }) {
         <div class="settings-group-head" style="margin-top:18px"><h3>AI 协同助手</h3><span>OpenAI 兼容接口，密钥仅保存在本机</span></div>
         <div class="settings-card">
           <div class="settings-row">
-            <div class="settings-row-main"><div class="settings-row-title">Base URL</div><div class="settings-row-desc">例如 https://api.openai.com/v1 或本地 http://127.0.0.1:11434/v1</div></div>
+            <div class="settings-row-main"><div class="settings-row-title">模型厂商</div><div class="settings-row-desc" id="s-ai-provider-hint">预置国内常见厂商，也可保留当前自定义配置</div></div>
+            <select id="s-ai-provider" class="form-control" style="width:240px;max-width:100%">${aiProviderOptionsHTML()}</select>
+          </div>
+          <div class="settings-row">
+            <div class="settings-row-main"><div class="settings-row-title">Base URL</div><div class="settings-row-desc">OpenAI Chat Completions 兼容地址，可手动修改</div></div>
             <input id="s-ai-base-url" class="form-control" type="url" placeholder="https://api.openai.com/v1" style="width:280px;max-width:100%" />
           </div>
           <div class="settings-row">
-            <div class="settings-row-main"><div class="settings-row-title">模型</div><div class="settings-row-desc">支持 tool calling 的模型</div></div>
-            <input id="s-ai-model" class="form-control" type="text" placeholder="gpt-4o-mini" style="width:220px;max-width:100%" />
+            <div class="settings-row-main"><div class="settings-row-title">模型</div><div class="settings-row-desc">必须支持 tool calling；推荐低成本非推理模型（deepseek-chat / qwen-turbo / GLM Flash 等）</div></div>
+            <input id="s-ai-model" class="form-control" type="text" placeholder="deepseek-chat / qwen-turbo / glm-4-flash" style="width:220px;max-width:100%" />
           </div>
           <div class="settings-row">
-            <div class="settings-row-main"><div class="settings-row-title">API Key</div><div class="settings-row-desc">本地模型可留空</div></div>
+            <div class="settings-row-main"><div class="settings-row-title">API Key</div><div class="settings-row-desc">本地模型可留空，密钥仅保存在本机</div></div>
             <input id="s-ai-key" class="form-control" type="password" autocomplete="off" style="width:240px;max-width:100%" />
           </div>
           <div class="settings-row">

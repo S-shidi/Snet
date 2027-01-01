@@ -42,6 +42,9 @@
 窗口右侧为 AI 协同面板，使用本机配置的 OpenAI-compatible Provider：
 
 - Base URL、模型、可选 API Key；支持云端与本地兼容服务；
+- 内置国内常见厂商预置：智谱 BigModel（Coding Plan / 通用）、DeepSeek、阿里云百炼、火山方舟、Moonshot Kimi、硅基流动、腾讯混元、百度千帆、本地 Ollama / LM Studio，以及「当前自定义配置」；选择预置只自动填充 Base URL/推荐模型提示，所有字段仍可修改，切换到「当前自定义配置」可恢复原配置；
+- 模型必须支持 tool calling；命令行场景推荐低成本非推理模型，如 `deepseek-chat`、`qwen-turbo`、智谱 Flash 系列或本地 Ollama `qwen2.5:7b`；不建议默认使用深度思考/推理模型；
+- 发送给 AI 模型的单次命令输出限制为前 16KB（终端和命令卡片保留完整输出），降低简单模型的上下文和 token 成本；
 - 密钥仅保存在本机 daemon 配置，前端不保存、不上传协调服务端；
 - AI 通过结构化工具调用：
   - `run_command`：在 SSH 会话执行命令并返回退出码/输出（当前支持 POSIX 目标），每次调用附带中文 `purpose` 说明命令用途；

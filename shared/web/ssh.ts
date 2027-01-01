@@ -4,6 +4,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import type { Backend, SSHAIConfig, SSHEvent, SSHProfileInfo, SSHSessionReq, NetNode } from "./types.js";
 import { renderMarkdown } from "./markdown.js";
+import { CUSTOM_AI_PROVIDER_ID, aiProviderOptionsHTML, aiProviderPresetById, matchAIProviderPreset, normalizeAIBaseUrl } from "./ai-presets.js";
 
 function q<T extends HTMLElement>(root: ParentNode, sel: string): T {
   const el = root.querySelector(sel);
@@ -64,12 +65,15 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   root.innerHTML = `
     <div class="ssh-main">
       <section class="ssh-terminal-pane">
+        <header class="ssh-pane-head ssh-terminal-head">
+          <div id="ssh-terminal-title" class="ssh-terminal-title"></div>
+          <div class="ssh-terminal-head-actions">
+            <span id="ssh-terminal-lock" class="ssh-status warn" hidden>AI 执行中 · 输入已锁定</span>
+            <span id="ssh-conn-status" class="ssh-status">准备中</span>
+            <button type="button" id="ssh-reconnect-btn" class="btn ghost sm" hidden>重新连接</button>
+          </div>
+        </header>
         <div id="ssh-terminal" class="ssh-terminal" aria-label="SSH 终端"></div>
-        <div class="ssh-terminal-status">
-          <span id="ssh-terminal-lock" class="ssh-status warn" hidden>AI 执行中 · 输入已锁定</span>
-          <span id="ssh-conn-status" class="ssh-status">准备中</span>
-          <button type="button" id="ssh-reconnect-btn" class="btn ghost sm" hidden>重新连接</button>
-        </div>
         <div id="ssh-connect-panel" class="ssh-connect-panel" hidden>
           <div class="ssh-connect-card">
             <h2 id="ssh-connect-title">连接远程 SSH</h2>
@@ -106,7 +110,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
       </section>
       <div class="ssh-splitter" id="ssh-splitter" role="separator" aria-orientation="vertical" aria-label="拖动调整 AI 面板宽度" title="拖动调整 AI 面板宽度，双击恢复默认" tabindex="0"></div>
       <aside class="ssh-ai-pane" aria-label="AI 协同终端">
-        <div class="ssh-ai-head">
+        <div class="ssh-ai-head ssh-pane-head">
           <div class="ssh-ai-title"><span class="ssh-ai-dot" id="ssh-ai-dot" title="AI 状态指示：绿色=空闲，黄色=处理中"></span><b>AI 协同</b></div>
           <div class="ssh-ai-actions">
             <button type="button" id="ssh-ai-settings-toggle" class="btn ghost sm">设置</button>
@@ -114,8 +118,10 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
           </div>
         </div>
         <div id="ssh-ai-config" class="ssh-ai-config" hidden>
+          <div class="ssh-form-row"><label for="ssh-ai-provider">模型厂商</label><select id="ssh-ai-provider" class="form-control">${aiProviderOptionsHTML()}</select></div>
+          <p id="ssh-ai-provider-hint" class="ssh-muted ssh-ai-provider-hint"></p>
           <div class="ssh-form-row"><label for="ssh-ai-base">OpenAI 兼容 Base URL</label><input id="ssh-ai-base" class="form-control" type="url" placeholder="https://api.openai.com/v1" /></div>
-          <div class="ssh-form-row"><label for="ssh-ai-model">模型</label><input id="ssh-ai-model" class="form-control" type="text" placeholder="gpt-4o-mini" /></div>
+          <div class="ssh-form-row"><label for="ssh-ai-model">模型</label><input id="ssh-ai-model" class="form-control" type="text" placeholder="deepseek-chat / qwen-turbo / glm-4-flash" /></div>
           <div class="ssh-form-row"><label for="ssh-ai-key">API Key</label><input id="ssh-ai-key" class="form-control" type="password" autocomplete="off" placeholder="本地模型可留空" /></div>
           <div class="ssh-form-row"><label for="ssh-ai-mode">审批策略</label>
             <select id="ssh-ai-mode" class="form-control">
@@ -145,6 +151,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   const splitterEl = q<HTMLElement>(root, "#ssh-splitter");
   const statusEl = q<HTMLElement>(root, "#ssh-conn-status");
   const terminalLockEl = q<HTMLElement>(root, "#ssh-terminal-lock");
+  const terminalTitleEl = q<HTMLElement>(root, "#ssh-terminal-title");
   const terminalEl = q<HTMLElement>(root, "#ssh-terminal");
   const connectPanel = q<HTMLElement>(root, "#ssh-connect-panel");
   const connectTitle = q<HTMLElement>(root, "#ssh-connect-title");
@@ -166,6 +173,8 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   const hostKeyCancel = q<HTMLButtonElement>(root, "#ssh-hostkey-cancel");
   const reconnectBtn = q<HTMLButtonElement>(root, "#ssh-reconnect-btn");
   const aiConfigPanel = q<HTMLElement>(root, "#ssh-ai-config");
+  const aiProviderSelect = q<HTMLSelectElement>(root, "#ssh-ai-provider");
+  const aiProviderHint = q<HTMLElement>(root, "#ssh-ai-provider-hint");
   const aiBaseInput = q<HTMLInputElement>(root, "#ssh-ai-base");
   const aiModelInput = q<HTMLInputElement>(root, "#ssh-ai-model");
   const aiKeyInput = q<HTMLInputElement>(root, "#ssh-ai-key");
@@ -193,6 +202,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   let term: Terminal | null = null;
   let fit: FitAddon | null = null;
   let aiConfig: SSHAIConfig = { baseUrl: "", model: "", apiKey: "", approvalMode: "smart", configured: false };
+  let savedAIConfig: SSHAIConfig = { baseUrl: "", model: "", apiKey: "", approvalMode: "smart", configured: false };
   let aiBusy = false;
   let terminalLocked = false;
   interface AICommandCard {
@@ -291,6 +301,23 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     statusEl.textContent = text;
     statusEl.className = "ssh-status" + (cls ? " " + cls : "");
   }
+
+  function updateTerminalTitle(mode: "idle" | "connected" | "disconnected" | "failed" = "idle"): void {
+    terminalTitleEl.textContent = "";
+    const prefix = document.createElement("span");
+    prefix.textContent = mode === "connected" ? "已连接到 " : mode === "disconnected" ? "已断开 · " : mode === "failed" ? "连接失败 · " : "SSH · ";
+    const name = document.createElement("b");
+    name.textContent = targetDisplayName || host || nodeId;
+    terminalTitleEl.appendChild(prefix);
+    terminalTitleEl.appendChild(name);
+    if (host && sshPort) {
+      const addr = document.createElement("span");
+      addr.className = "ssh-terminal-addr";
+      addr.textContent = ` (${host}:${sshPort})`;
+      terminalTitleEl.appendChild(addr);
+    }
+  }
+  updateTerminalTitle("idle");
 
   function setConnectVisible(visible: boolean, title = "连接远程 SSH", hint = ""): void {
     connectPanel.hidden = !visible;
@@ -782,6 +809,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
         const reason = ev.data || "连接已关闭";
         setStatus("已断开", "err");
         if (term) term.writeln("\r\n[SSH 会话已断开：" + reason + "]");
+        updateTerminalTitle("disconnected");
         reconnectBtn.hidden = false;
         setTerminalLocked(false);
         setAIState(false);
@@ -937,12 +965,10 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
       reconnectBtn.hidden = true;
       setConnectVisible(false);
       setStatus("已连接", "ok");
+      updateTerminalTitle("connected");
       connectMsg.textContent = "";
       connectMsg.className = "msg";
-      if (term) {
-        term.writeln(`\x1b[32m已连接到 ${targetDisplayName || host} (${host}:${sshPort})\x1b[0m`);
-        term.focus();
-      }
+      if (term) term.focus();
       updateAIAvailability();
       void pollEvents();
     } catch (e) {
@@ -950,6 +976,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
       connectMsg.className = "msg err";
       connectMsg.textContent = "连接失败：" + msg;
       setStatus("连接失败", "err");
+      updateTerminalTitle("failed");
       connectSubmit.disabled = false;
       connectSubmit.textContent = "连接";
       setConnectVisible(true, "连接远程 SSH", "登录凭证仅保存在本机，不会上传到协调服务端或 AI 模型。");
@@ -1012,6 +1039,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   });
   reconnectBtn.addEventListener("click", () => {
     closed = false;
+    updateTerminalTitle("idle");
     if (sessionId && backend.closeSSHSession) {
       void backend.closeSSHSession({ sessionId }).catch(() => {});
       sessionId = "";
@@ -1028,17 +1056,45 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   window.addEventListener("beforeunload", closeSessionOnLeave);
 
   // AI config/panel setup.
+  function syncAIProviderPlaceholders(presetId: string): void {
+    const preset = aiProviderPresetById(presetId);
+    aiProviderSelect.value = preset.id;
+    aiProviderHint.textContent = preset.description;
+    aiBaseInput.placeholder = preset.baseUrl || "https://api.openai.com/v1";
+    aiModelInput.placeholder = preset.modelPlaceholder;
+    aiKeyInput.placeholder = preset.keyPlaceholder;
+  }
+
   function applyAIConfig(cfg: SSHAIConfig): void {
     aiConfig = cfg;
+    savedAIConfig = { ...cfg };
+    const preset = matchAIProviderPreset(cfg.baseUrl || "");
+    aiProviderSelect.value = preset.id;
     aiBaseInput.value = cfg.baseUrl || "";
     aiModelInput.value = cfg.model || "";
     aiKeyInput.value = cfg.apiKey || "";
     aiModeSelect.value = cfg.approvalMode || "smart";
+    syncAIProviderPlaceholders(preset.id);
     aiConfigMsg.textContent = cfg.configured ? `已配置：${cfg.model}` : "未配置：SSH 终端仍可使用";
     aiConfigMsg.className = "ssh-muted";
     if (!cfg.configured) aiConfigPanel.hidden = false;
     updateAIAvailability();
   }
+  aiProviderSelect.addEventListener("change", () => {
+    const preset = aiProviderPresetById(aiProviderSelect.value);
+    if (preset.id === CUSTOM_AI_PROVIDER_ID) {
+      aiBaseInput.value = savedAIConfig.baseUrl || "";
+      aiModelInput.value = savedAIConfig.model || "";
+      aiKeyInput.value = savedAIConfig.apiKey || "";
+    } else {
+      if (normalizeAIBaseUrl(aiBaseInput.value) !== normalizeAIBaseUrl(preset.baseUrl)) {
+        aiKeyInput.value = "";
+      }
+      aiBaseInput.value = preset.baseUrl;
+      if (preset.defaultModel) aiModelInput.value = preset.defaultModel;
+    }
+    syncAIProviderPlaceholders(preset.id);
+  });
   aiSettingsToggle.addEventListener("click", () => { aiConfigPanel.hidden = !aiConfigPanel.hidden; });
   aiSaveBtn.addEventListener("click", async () => {
     if (!backend.setSSHAIConfig) {
@@ -1131,6 +1187,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     const displayName = targetNode.deviceName || paramName || nodeId;
     targetDisplayName = displayName;
     document.title = `SSH · ${displayName}`;
+    updateTerminalTitle("idle");
     if (!host) throw new Error("目标设备没有可用的 Snet 虚拟 IP");
     if (!sshPort) throw new Error(localTarget ? "本机 SSH 端口无效" : "目标设备未开启远程 SSH 网关");
     setStatus("正在准备连接…");

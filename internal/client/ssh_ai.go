@@ -506,8 +506,9 @@ func (a *sshAISession) finishAICommand(id, command string, started time.Time, ou
 	a.mu.Unlock()
 	clean := stripANSI(strings.ReplaceAll(out.output, "\r\n", "\n"))
 	clean = strings.ReplaceAll(clean, "\r", "")
-	if len(clean) > 64*1024 {
-		clean = clean[:64*1024] + "\n...[输出已截断]"
+	const aiModelOutputLimit = 16 * 1024
+	if len(clean) > aiModelOutputLimit {
+		clean = clean[:aiModelOutputLimit] + "\n...[输出已截断，仅保留前 16KB 供模型分析；终端与命令卡片保留完整输出]"
 	}
 	if out.errMsg != "" {
 		clean += "\n[执行错误: " + out.errMsg + "]"
