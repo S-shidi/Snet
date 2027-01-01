@@ -83,6 +83,7 @@ func main() {
 		},
 	})
 	installScreenShareWindow(app, window)
+	installSSHWindow(app, window)
 	notifier := newDesktopNotifier(app, window, notificationService)
 	notificationService.OnNotificationResponse(notifier.handleResponse)
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {

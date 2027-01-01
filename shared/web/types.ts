@@ -358,6 +358,61 @@ export type FileTransferListResp = { incoming?: FileTransfer[]; outgoing?: FileT
 export type FileTransferStateResp = { transfer?: FileTransfer };
 export type FileTransferConfig = { dir: string; custom?: boolean; defaultDir?: string; canOpenDir?: boolean; maxFileBytes?: number; maxTotalBytes?: number; minFreeBytes?: number };
 
+/** Remote SSH / AI terminal types. */
+export type SSHRemoteConfig = {
+  enabled: boolean;
+  localPort: number;
+  gatewayPort: number;
+  running?: boolean;
+  activePort?: number;
+  error?: string;
+};
+export type SSHAIConfig = {
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+  approvalMode: "smart" | "always" | "auto";
+  configured?: boolean;
+};
+export type SSHConfigState = { remote: SSHRemoteConfig; ai: SSHAIConfig };
+export type SSHProfileInfo = {
+  username?: string;
+  authType?: string;
+  hasPassword?: boolean;
+  hasKey?: boolean;
+  hasHostKey?: boolean;
+  hostKey?: string;
+};
+export type SSHSessionReq = {
+  nid: string;
+  nodeId: string;
+  nodeName?: string;
+  host: string;
+  port?: number;
+  platform?: string;
+  username?: string;
+  password?: string;
+  privateKey?: string;
+  authType?: string;
+  cols?: number;
+  rows?: number;
+  saveProfile?: boolean;
+  clearProfile?: boolean;
+};
+export type SSHSessionResp = {
+  sessionId?: string;
+  status: "connected" | "host_key_required" | "closed";
+  fingerprint?: string;
+  host?: string;
+  port?: number;
+};
+export type SSHEvent = {
+  seq: number;
+  type: string;
+  data?: string;
+  dataB64?: string;
+};
+
 export type CreateResp = { networkId: string; ip: string; pairingCode: string; link: string };
 
 /** Public network-creation policy fetched before showing the create form. */
@@ -545,6 +600,21 @@ export interface Backend {
   openFileTransferDir?(params: { nid: string; transferId: string }): Promise<void>;
   pickFileTransferPaths?(): Promise<string[] | null>;
   pickFileTransferDir?(): Promise<string | null>;
+  /** Remote SSH gateway configuration and AI assistant (SSH window). */
+  sshConfig?(): Promise<SSHConfigState>;
+  setRemoteSSHConfig?(params: { enabled: boolean; localPort: number; gatewayPort: number }): Promise<SSHConfigState>;
+  setSSHAIConfig?(cfg: SSHAIConfig): Promise<SSHConfigState>;
+  sshProfile?(nid: string, nodeId: string): Promise<SSHProfileInfo>;
+  trustSSHHostKey?(params: { nid: string; nodeId: string; fingerprint: string }): Promise<void>;
+  openSSHSession?(params: SSHSessionReq): Promise<SSHSessionResp>;
+  sshEvents?(sessionId: string, after: number, wait?: number, signal?: AbortSignal): Promise<SSHEvent[]>;
+  sshInput?(params: { sessionId: string; data: string }): Promise<void>;
+  sshResize?(params: { sessionId: string; cols: number; rows: number }): Promise<void>;
+  closeSSHSession?(params: { sessionId: string }): Promise<void>;
+  sendSSHAIMessage?(params: { sessionId: string; text: string }): Promise<void>;
+  resolveSSHAIDecision?(params: { sessionId: string; requestId: string; decision: string; command?: string; answer?: string }): Promise<void>;
+  cancelSSHAI?(params: { sessionId: string }): Promise<void>;
+  openSshWindow?(params: { nid: string; nodeId: string; name?: string }): Promise<void>;
   /** Android screen sharing (ephemeral WebRTC mesh, max 4 viewers). */
   screenShareState?(nid: string): Promise<ScreenShareStateResp>;
   screenShareStart?(nid: string, requireApproval?: boolean): Promise<ScreenShareStartResp>;

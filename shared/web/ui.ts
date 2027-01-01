@@ -4,7 +4,8 @@
  * Platform adapters (Desktop/Web/Android) provide a Backend implementation
  * and call init() to wire everything up.
  */
-import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo, type WireGuardExport, type NetInfoDetail, type PeersResp, type CreateResp, type JoinResp, type PeerDirect, type NetInfo, type NetNode, type RelayRoute, type IngressRoute, type CreateIngressReq, type NetworkCreationPolicy, type NetworkService, type ICEServer, type ScreenShareInfo, type ScreenShareEvent, type ScreenShareRequest, type ScreenShareRequestsResp, type FileTransfer, type FileTransferListResp, type FileTransferConfig, type NotificationSettings, type NotificationItem, type NotificationEvent, type NotificationSnapshot, type AuditEvent, type ACLState, type ACLGroup, type ACLPolicy } from "./types.js";
+import { type Backend, type DaemonStatus, type UpgradeProgress, type GatewayInfo, type WireGuardExport, type NetInfoDetail, type PeersResp, type CreateResp, type JoinResp, type PeerDirect, type NetInfo, type NetNode, type RelayRoute, type IngressRoute, type CreateIngressReq, type NetworkCreationPolicy, type NetworkService, type ICEServer, type ScreenShareInfo, type ScreenShareEvent, type ScreenShareRequest, type ScreenShareRequestsResp, type FileTransfer, type FileTransferListResp, type FileTransferConfig, type SSHConfigState, type NotificationSettings, type NotificationItem, type NotificationEvent, type NotificationSnapshot, type AuditEvent, type ACLState, type ACLGroup, type ACLPolicy } from "./types.js";
+import { initSSHWindowRoute } from "./ssh.js";
 import { $, esc, SPIN, fmtBytes, onlineCount, toast, copyText, renderQR, loadQR, openModal, closeModal, confirmDialog, initTabs, displayDeviceID, registerDismissHandler, dismissTransientUI } from "./utils.js";
 import { domainRouteCheck, routeCheck, subnetCheck, subnetWidgetHTML, subnetWidgetInit } from "./subnet.js";
 import { getLocalePreference, setLocale } from "./i18n.js";
@@ -1514,6 +1515,7 @@ const ICON_AUDIT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 const ICON_WG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M12 3 5 6v5c0 4.4 2.9 8.4 7 10 4.1-1.6 7-5.6 7-10V6l-7-3Z"/><circle cx="12" cy="11" r="2"/><path d="M12 13v3"/></svg>';
 const ICON_TRANSFER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M4 7h14"/><path d="m15 4 3 3-3 3"/><path d="M20 17H6"/><path d="m9 14-3 3 3 3"/></svg>';
 const ICON_FILE_TRANSFER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7Z"/><path d="M14 2v5h5"/><path d="M9 13h6"/><path d="M9 17h4"/></svg>';
+const ICON_SSH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3"/><path d="m12 15 5 0"/></svg>';
 const ICON_HUB = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M17.5 19a4.5 4.5 0 0 0 .5-8.97A6.5 6.5 0 0 0 5.2 12.2 3.5 3.5 0 0 0 6.5 19h11Z"/></svg>';
 const ICON_DNS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>';
 const ICON_LAN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4"/><path d="M6 16v-2h12v2"/></svg>';
@@ -5698,6 +5700,116 @@ function installNotificationOpenBridge(): void {
   }
 }
 
+function applySSHConfigToSettings(body: HTMLElement, cfg: SSHConfigState): void {
+  const setVal = (sel: string, v: string) => {
+    const el = body.querySelector<HTMLInputElement | HTMLSelectElement>(sel);
+    if (el) el.value = v;
+  };
+  const setCheck = (sel: string, v: boolean) => {
+    const el = body.querySelector<HTMLInputElement>(sel);
+    if (el) el.checked = v;
+  };
+  setCheck("#s-ssh-enabled", !!cfg.remote?.enabled);
+  setVal("#s-ssh-local-port", String(cfg.remote?.localPort || 22));
+  setVal("#s-ssh-gateway-port", String(cfg.remote?.gatewayPort || 2222));
+  setVal("#s-ai-base-url", String(cfg.ai?.baseUrl || ""));
+  setVal("#s-ai-model", String(cfg.ai?.model || ""));
+  setVal("#s-ai-key", String(cfg.ai?.apiKey || ""));
+  setVal("#s-ai-mode", cfg.ai?.approvalMode || "smart");
+  const remoteState = body.querySelector<HTMLElement>("#s-ssh-remote-state");
+  if (remoteState) {
+    const err = String(cfg.remote?.error || "");
+    if (err) {
+      remoteState.className = "settings-row-desc err";
+      remoteState.textContent = err;
+    } else if (cfg.remote?.enabled && cfg.remote?.running) {
+      remoteState.className = "settings-row-desc ok";
+      remoteState.textContent = `运行中：成员连接 Snet 网关端口 ${cfg.remote.activePort || cfg.remote.gatewayPort}`;
+    } else if (cfg.remote?.enabled) {
+      remoteState.className = "settings-row-desc";
+      remoteState.textContent = "已启用，等待网关启动";
+    } else {
+      remoteState.className = "settings-row-desc";
+      remoteState.textContent = "已关闭";
+    }
+  }
+  const aiState = body.querySelector<HTMLElement>("#s-ai-state");
+  if (aiState) {
+    const ok = !!cfg.ai?.configured;
+    aiState.className = `settings-row-desc ${ok ? "ok" : ""}`;
+    aiState.textContent = ok ? `已配置：${cfg.ai.model}（${cfg.ai.approvalMode || "smart"}）` : "未配置：SSH 终端仍可使用，AI 协同区需要先配置";
+  }
+}
+
+async function loadSSHConfigSettings(body: HTMLElement): Promise<void> {
+  if (!backend.sshConfig) return;
+  try {
+    applySSHConfigToSettings(body, await backend.sshConfig());
+  } catch (e) {
+    const remoteState = body.querySelector<HTMLElement>("#s-ssh-remote-state");
+    if (remoteState) {
+      remoteState.className = "settings-row-desc err";
+      remoteState.textContent = `加载失败：${String(e).replace(/^Error:\s*/, "")}`;
+    }
+  }
+}
+
+function bindSSHConfigSettingsEvents(body: HTMLElement): void {
+  const remoteSave = body.querySelector<HTMLButtonElement>("#s-ssh-remote-save");
+  remoteSave?.addEventListener("click", async () => {
+    if (!backend.setRemoteSSHConfig) return;
+    const enabled = !!body.querySelector<HTMLInputElement>("#s-ssh-enabled")?.checked;
+    const localPort = Number(body.querySelector<HTMLInputElement>("#s-ssh-local-port")?.value || 22);
+    const gatewayPort = Number(body.querySelector<HTMLInputElement>("#s-ssh-gateway-port")?.value || 2222);
+    remoteSave.disabled = true;
+    const stateEl = body.querySelector<HTMLElement>("#s-ssh-remote-state");
+    if (stateEl) {
+      stateEl.className = "settings-row-desc";
+      stateEl.textContent = "正在保存…";
+    }
+    try {
+      const cfg = await backend.setRemoteSSHConfig({ enabled, localPort, gatewayPort });
+      applySSHConfigToSettings(body, cfg);
+      toast(cfg.remote?.running ? "远程 SSH 网关已开启" : enabled ? "已保存，但 SSH 网关未启动" : "已关闭远程 SSH");
+    } catch (e) {
+      if (stateEl) {
+        stateEl.className = "settings-row-desc err";
+        stateEl.textContent = `保存失败：${String(e).replace(/^Error:\s*/, "")}`;
+      }
+    } finally {
+      remoteSave.disabled = false;
+    }
+  });
+  const aiSave = body.querySelector<HTMLButtonElement>("#s-ai-save");
+  aiSave?.addEventListener("click", async () => {
+    if (!backend.setSSHAIConfig) return;
+    const cfg = {
+      baseUrl: String(body.querySelector<HTMLInputElement>("#s-ai-base-url")?.value || "").trim(),
+      model: String(body.querySelector<HTMLInputElement>("#s-ai-model")?.value || "").trim(),
+      apiKey: String(body.querySelector<HTMLInputElement>("#s-ai-key")?.value || "").trim(),
+      approvalMode: String(body.querySelector<HTMLSelectElement>("#s-ai-mode")?.value || "smart") as "smart" | "always" | "auto",
+    };
+    aiSave.disabled = true;
+    const stateEl = body.querySelector<HTMLElement>("#s-ai-state");
+    if (stateEl) {
+      stateEl.className = "settings-row-desc";
+      stateEl.textContent = "正在保存…";
+    }
+    try {
+      const state = await backend.setSSHAIConfig(cfg);
+      applySSHConfigToSettings(body, state);
+      toast("AI 协同配置已保存");
+    } catch (e) {
+      if (stateEl) {
+        stateEl.className = "settings-row-desc err";
+        stateEl.textContent = `保存失败：${String(e).replace(/^Error:\s*/, "")}`;
+      }
+    } finally {
+      aiSave.disabled = false;
+    }
+  });
+}
+
 function openSettingsModal() {
   const nat = status?.natMapping;
   const natEnabled = nat?.enabled !== false;
@@ -5795,6 +5907,67 @@ function openSettingsModal() {
           </div>
         </div>
       </section>
+
+      ${backend.sshConfig ? `<section class="settings-group" id="settings-ssh" data-settings-tab="ssh" data-settings-label="SSH 与 AI">
+        <div class="settings-group-head"><h3>远程 SSH</h3><span>允许网络成员通过 Snet 网关连接本机 sshd</span></div>
+        <div class="settings-card">
+          <div class="settings-row">
+            <div class="settings-row-main">
+              <div class="settings-row-title">允许远程 SSH</div>
+              <div class="settings-row-desc">仅转发来自当前 Snet 网络成员的连接；默认关闭</div>
+            </div>
+            <label class="switch"><input id="s-ssh-enabled" type="checkbox" /><span class="slider"></span></label>
+          </div>
+          <div class="settings-row">
+            <div class="settings-row-main">
+              <div class="settings-row-title">本机 sshd 端口</div>
+              <div class="settings-row-desc">网关连接 127.0.0.1 上的这个端口</div>
+            </div>
+            <input id="s-ssh-local-port" class="form-control" type="number" min="1" max="65535" value="22" style="width:120px" />
+          </div>
+          <div class="settings-row">
+            <div class="settings-row-main">
+              <div class="settings-row-title">Snet 网关端口</div>
+              <div class="settings-row-desc">成员通过该端口访问本机 SSH，建议保持 2222</div>
+            </div>
+            <input id="s-ssh-gateway-port" class="form-control" type="number" min="1" max="65535" value="2222" style="width:120px" />
+          </div>
+          <div class="settings-row">
+            <div class="settings-row-main">
+              <div class="settings-row-title">网关状态</div>
+              <div class="settings-row-desc" id="s-ssh-remote-state">正在加载…</div>
+            </div>
+            <button id="s-ssh-remote-save" type="button" class="btn ghost sm">保存</button>
+          </div>
+        </div>
+        <div class="settings-group-head" style="margin-top:18px"><h3>AI 协同助手</h3><span>OpenAI 兼容接口，密钥仅保存在本机</span></div>
+        <div class="settings-card">
+          <div class="settings-row">
+            <div class="settings-row-main"><div class="settings-row-title">Base URL</div><div class="settings-row-desc">例如 https://api.openai.com/v1 或本地 http://127.0.0.1:11434/v1</div></div>
+            <input id="s-ai-base-url" class="form-control" type="url" placeholder="https://api.openai.com/v1" style="width:280px;max-width:100%" />
+          </div>
+          <div class="settings-row">
+            <div class="settings-row-main"><div class="settings-row-title">模型</div><div class="settings-row-desc">支持 tool calling 的模型</div></div>
+            <input id="s-ai-model" class="form-control" type="text" placeholder="gpt-4o-mini" style="width:220px;max-width:100%" />
+          </div>
+          <div class="settings-row">
+            <div class="settings-row-main"><div class="settings-row-title">API Key</div><div class="settings-row-desc">本地模型可留空</div></div>
+            <input id="s-ai-key" class="form-control" type="password" autocomplete="off" style="width:240px;max-width:100%" />
+          </div>
+          <div class="settings-row">
+            <div class="settings-row-main"><div class="settings-row-title">命令审批策略</div><div class="settings-row-desc">智能模式会自动执行只读命令，写操作和高风险命令需确认</div></div>
+            <select id="s-ai-mode" class="form-control" style="width:180px;max-width:100%">
+              <option value="smart">智能审批</option>
+              <option value="always">每条命令都确认</option>
+              <option value="auto">会话内自动执行</option>
+            </select>
+          </div>
+          <div class="settings-row">
+            <div class="settings-row-main"><div class="settings-row-title">AI 配置</div><div class="settings-row-desc" id="s-ai-state">正在加载…</div></div>
+            <button id="s-ai-save" type="button" class="btn ghost sm">保存</button>
+          </div>
+        </div>
+      </section>` : ""}
 
       ${backend.notificationRequests || backend.notificationSettings ? notificationSettingsHTML() : ""}
 
@@ -5969,6 +6142,10 @@ function openSettingsModal() {
       if (backend.fileTransferConfig) {
         bindFileTransferConfigEvents(body);
         void loadFileTransferConfig();
+      }
+      if (backend.sshConfig) {
+        bindSSHConfigSettingsEvents(body);
+        void loadSSHConfigSettings(body);
       }
 
       const checkBtn = body.querySelector<HTMLButtonElement>("#btn-check-update");
@@ -9004,6 +9181,18 @@ function initScreenShareViewerRoute(): void {
   void startScreenViewerSession(st);
 }
 
+async function openSSHWindowFor(nid: string, nodeId: string, name = ""): Promise<void> {
+  if (!backend.openSshWindow) {
+    toast("当前版本不支持 SSH 终端窗口，请更新客户端", "err");
+    return;
+  }
+  try {
+    await backend.openSshWindow({ nid, nodeId, name });
+  } catch (e) {
+    toast(`打开 SSH 窗口失败：${String(e).replace(/^Error:\s*/, "")}`, "err");
+  }
+}
+
 async function openScreenShareViewerWindow(nid: string, nodeId: string): Promise<void> {
   if (!backend.openScreenShareViewer) {
     toast("当前版本不支持独立观看窗口，请更新客户端", "err");
@@ -9660,6 +9849,19 @@ function nodeHasFileTransferCapability(nd: NetNode): boolean {
   return caps.some((c) => String(c).toLowerCase() === "file-transfer");
 }
 
+function nodeSSHPort(nd: NetNode): number {
+  const caps = nd.capabilities ?? [];
+  for (const raw of caps) {
+    const c = String(raw || "").toLowerCase().trim();
+    if (c === "remote-ssh") return 2222;
+    if (c.startsWith("remote-ssh:")) {
+      const p = Number(c.slice("remote-ssh:".length));
+      if (Number.isInteger(p) && p > 0 && p <= 65535) return p;
+    }
+  }
+  return 0;
+}
+
 type MemberView = {
   nd: NetNode;
   isSelf: boolean;
@@ -9681,6 +9883,7 @@ type MemberView = {
   wgExport?: WireGuardExport;
   canScreenShare: boolean;
   canFileTransfer: boolean;
+  canSSH: boolean;
   canRename: boolean;
   canEditIP: boolean;
   canTest: boolean;
@@ -9743,6 +9946,7 @@ function memberViewFor(n: NetInfo, r: PeersResp, canManage: boolean, selfRole: s
     public4, public6, showPublic6, last, fqdn, dnsUrl, wgExport,
     canScreenShare: !isSelf && connected && online && nodeHasScreenShareCapability(nd),
     canFileTransfer: !isSelf && connected && online && !!backend.offerFileTransfer && nodeHasFileTransferCapability(nd),
+    canSSH: !isSelf && !isAndroidClient() && connected && online && nodeSSHPort(nd) > 0 && !!backend.openSshWindow,
     canRename: !nd.isHub && (canManage || isSelf),
     canEditIP: canManage && !nd.isHub,
     canTest: !isSelf && canManage,
@@ -9759,6 +9963,9 @@ function memberRowHTML(n: NetInfo, vm: MemberView): string {
   const screenBtn = vm.canScreenShare
     ? `<button type="button" class="member-card-action-btn member-card-screen-btn" data-view-screen="${esc(nd.id)}" data-view-nid="${esc(n.networkId)}" title="查看屏幕" aria-label="请求查看 ${esc(fullName)} 的屏幕">${ICON_SCREEN}</button>`
     : "";
+  const sshBtn = vm.canSSH
+    ? `<button type="button" class="member-card-action-btn member-card-ssh-btn" data-ssh-open="${esc(nd.id)}" data-ssh-nid="${esc(n.networkId)}" data-ssh-name="${esc(fullName)}" title="SSH 终端" aria-label="打开 ${esc(fullName)} 的 SSH 终端">${ICON_SSH}</button>`
+    : "";
   return `<article class="member-card${vm.isSelf ? " self" : ""}${vm.online ? "" : " offline"}" data-member-id="${esc(nd.id)}">
       <div class="member-card-head">
         <div class="member-card-name">
@@ -9768,7 +9975,7 @@ function memberRowHTML(n: NetInfo, vm: MemberView): string {
         </div>
         <div class="member-card-status">${vm.pathHTML}</div>
         <div class="member-card-right">
-          ${fileBtn}${screenBtn}
+          ${fileBtn}${screenBtn}${sshBtn}
           <button type="button" class="member-card-ip-btn" data-copy-ip="${esc(nd.ip || "")}" title="${nd.ip ? "点击复制虚拟 IP" : "无虚拟 IP"}" ${nd.ip ? "" : "disabled"}><code class="member-card-ip">${esc(nd.ip || "-")}</code></button>
         </div>
       </div>
@@ -9797,6 +10004,12 @@ function memberInfoActionsHTML(n: NetInfo, vm: MemberView): string {
     buttons.push(`<button type="button" class="btn ghost sm member-interact-btn" data-view-screen="${esc(nd.id)}" data-view-nid="${esc(n.networkId)}" title="请求查看该成员的屏幕">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="14" height="14" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
       <span>查看屏幕</span>
+    </button>`);
+  }
+  if (vm.canSSH) {
+    const sshName = vm.shownDeviceName || vm.deviceName || "成员";
+    buttons.push(`<button type="button" class="btn ghost sm member-interact-btn" data-ssh-open="${esc(nd.id)}" data-ssh-nid="${esc(n.networkId)}" data-ssh-name="${esc(sshName)}" title="打开 SSH 与 AI 终端窗口">
+      ${ICON_SSH}<span>SSH 终端</span>
     </button>`);
   }
   if (vm.canRename) {
@@ -9957,6 +10170,12 @@ function bindMemberInfoActions(body: HTMLElement, nid: string, nodeId: string): 
     if (viewScreen) {
       closeModal();
       void openScreenShareViewerWindow(nid, nodeId);
+      return;
+    }
+    const sshOpen = target.closest<HTMLButtonElement>("[data-ssh-open]");
+    if (sshOpen) {
+      closeModal();
+      void openSSHWindowFor(sshOpen.dataset.sshNid || nid, sshOpen.dataset.sshOpen || nodeId, sshOpen.dataset.sshName || "");
       return;
     }
     const rename = target.closest<HTMLButtonElement>("[data-detail-rename]");
@@ -11233,6 +11452,13 @@ function bindNetworkDetailEvents() {
       if (nid && nodeId) void openScreenShareViewerWindow(nid, nodeId);
       return;
     }
+    const sshOpenEl = target.closest<HTMLButtonElement>("[data-ssh-open]");
+    if (sshOpenEl) {
+      const nid = sshOpenEl.dataset.sshNid || detailNid || "";
+      const nodeId = sshOpenEl.dataset.sshOpen || "";
+      if (nid && nodeId) void openSSHWindowFor(nid, nodeId, sshOpenEl.dataset.sshName || "");
+      return;
+    }
     const approveRequestEl = target.closest<HTMLButtonElement>("[data-share-request-approve]");
     if (approveRequestEl) {
       const nid = approveRequestEl.dataset.shareRequestNid || detailNid || "";
@@ -11944,6 +12170,10 @@ function bindEvents() {
 export async function init(b: Backend) {
   backend = b;
   const viewerParams = new URLSearchParams(window.location.search);
+  if (viewerParams.get("window") === "ssh") {
+    initSSHWindowRoute(b);
+    return;
+  }
   if (viewerParams.get("viewer") === "screen-share") {
     initScreenShareViewerRoute();
     return;

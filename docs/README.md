@@ -17,6 +17,7 @@
 | [`FILE-TRANSFER.md`](FILE-TRANSFER.md) | 文件互传行为、保存目录、`/ctl/file-transfers/*` 接口与平台支持 |
 | [`HARDWARE.md`](HARDWARE.md) | OpenWrt 固件构建、设备刷机与一键升级 |
 | [`ONLINE-STATUS-LOGIC.md`](ONLINE-STATUS-LOGIC.md) | 在线状态判定 |
+| [`SSH-AI-TERMINAL.md`](SSH-AI-TERMINAL.md) | 远程 SSH 网关与 AI 协同终端 |
 
 ## 服务端（Cell）
 

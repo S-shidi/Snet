@@ -1,0 +1,830 @@
+/* SPDX-License-Identifier: BSD-3-Clause */
+/* SSH terminal window: xterm.js + AI collaboration panel. */
+import { Terminal } from "@xterm/xterm";
+import { FitAddon } from "@xterm/addon-fit";
+import type { Backend, SSHAIConfig, SSHEvent, SSHProfileInfo, SSHSessionReq, NetNode } from "./types.js";
+
+function q<T extends HTMLElement>(root: ParentNode, sel: string): T {
+  const el = root.querySelector(sel);
+  if (!el) throw new Error("SSH UI missing element: " + sel);
+  return el as T;
+}
+
+function nodeSSHPortFromNode(nd: NetNode | undefined): number {
+  if (!nd) return 0;
+  for (const raw of nd.capabilities ?? []) {
+    const c = String(raw || "").toLowerCase().trim();
+    if (c === "remote-ssh") return 2222;
+    if (c.startsWith("remote-ssh:")) {
+      const p = Number(c.slice("remote-ssh:".length));
+      if (Number.isInteger(p) && p > 0 && p <= 65535) return p;
+    }
+  }
+  return 0;
+}
+
+function b64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function b64ToText(b64: string): string {
+  try {
+    return new TextDecoder().decode(b64ToBytes(b64));
+  } catch {
+    return "";
+  }
+}
+
+function errText(e: unknown): string {
+  return String(e).replace(/^Error:\s*/, "");
+}
+
+export async function initSSHWindowRoute(backend: Backend): Promise<void> {
+  const params = new URLSearchParams(window.location.search);
+  const nid = (params.get("nid") || "").trim();
+  const nodeId = (params.get("node") || "").trim();
+  let paramName = (params.get("name") || "").trim();
+  document.documentElement.classList.add("ssh-route");
+  if (backend.hasDaemonControl) {
+    document.documentElement.classList.add("wails-desktop");
+  }
+  document.body.classList.add("ssh-route");
+  const root = document.createElement("div");
+  root.className = "ssh-window";
+  root.innerHTML = `
+    <header class="ssh-header">
+      <div class="ssh-header-title">
+        <span class="ssh-header-icon" aria-hidden="true">${'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="18" height="18"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3"/><path d="m12 15 5 0"/></svg>'}</span>
+        <span>SSH · <b id="ssh-target-name">连接中…</b></span>
+        <span id="ssh-conn-status" class="ssh-status">准备中</span>
+      </div>
+      <div class="ssh-header-actions">
+        <button type="button" id="ssh-reconnect-btn" class="btn ghost sm" hidden>重新连接</button>
+        <button type="button" id="ssh-close-btn" class="btn ghost sm">关闭</button>
+      </div>
+    </header>
+    <div class="ssh-main">
+      <section class="ssh-terminal-pane">
+        <div id="ssh-terminal" class="ssh-terminal" aria-label="SSH 终端"></div>
+        <div id="ssh-connect-panel" class="ssh-connect-panel" hidden>
+          <div class="ssh-connect-card">
+            <h2 id="ssh-connect-title">连接远程 SSH</h2>
+            <p id="ssh-connect-hint" class="ssh-muted">登录凭证仅保存在本机，不会上传到协调服务端或 AI 模型。</p>
+            <div class="ssh-form-row"><label for="ssh-username">用户名</label><input id="ssh-username" class="form-control" autocomplete="username" /></div>
+            <div class="ssh-form-row"><label for="ssh-auth-type">认证方式</label>
+              <select id="ssh-auth-type" class="form-control">
+                <option value="password">密码</option>
+                <option value="key">SSH 私钥</option>
+              </select>
+            </div>
+            <div class="ssh-form-row" id="ssh-password-row"><label for="ssh-password">密码</label><input id="ssh-password" class="form-control" type="password" autocomplete="current-password" /></div>
+            <div class="ssh-form-row" id="ssh-key-row" hidden><label for="ssh-key">私钥（PEM/OpenSSH）</label><textarea id="ssh-key" class="form-control" rows="5" spellcheck="false"></textarea></div>
+            <label class="ssh-check"><input id="ssh-save-profile" type="checkbox" checked /> 记住此设备的连接配置</label>
+            <p id="ssh-connect-msg" class="msg"></p>
+            <div class="ssh-form-actions">
+              <button type="button" id="ssh-connect-submit" class="btn primary sm">连接</button>
+              <button type="button" id="ssh-connect-cancel" class="btn ghost sm">取消</button>
+            </div>
+          </div>
+        </div>
+        <div id="ssh-hostkey-panel" class="ssh-connect-panel" hidden>
+          <div class="ssh-connect-card">
+            <h2>首次连接：确认主机密钥</h2>
+            <p class="ssh-muted">请确认指纹与目标设备一致；确认后会保存在本机，之后指纹变化将阻止连接。</p>
+            <code id="ssh-hostkey-fp" class="ssh-hostkey-fp"></code>
+            <p id="ssh-hostkey-msg" class="msg"></p>
+            <div class="ssh-form-actions">
+              <button type="button" id="ssh-hostkey-trust" class="btn primary sm">信任并继续</button>
+              <button type="button" id="ssh-hostkey-cancel" class="btn ghost sm">取消</button>
+            </div>
+          </div>
+        </div>
+      </section>
+      <aside class="ssh-ai-pane" aria-label="AI 协同终端">
+        <div class="ssh-ai-head">
+          <div class="ssh-ai-title"><span class="ssh-ai-dot" id="ssh-ai-dot"></span><b>AI 协同</b><span id="ssh-ai-state-label" class="ssh-muted">空闲</span></div>
+          <div class="ssh-ai-actions">
+            <button type="button" id="ssh-ai-settings-toggle" class="btn ghost sm">设置</button>
+            <button type="button" id="ssh-ai-stop" class="btn ghost sm" disabled>停止</button>
+          </div>
+        </div>
+        <div id="ssh-ai-config" class="ssh-ai-config" hidden>
+          <div class="ssh-form-row"><label for="ssh-ai-base">OpenAI 兼容 Base URL</label><input id="ssh-ai-base" class="form-control" type="url" placeholder="https://api.openai.com/v1" /></div>
+          <div class="ssh-form-row"><label for="ssh-ai-model">模型</label><input id="ssh-ai-model" class="form-control" type="text" placeholder="gpt-4o-mini" /></div>
+          <div class="ssh-form-row"><label for="ssh-ai-key">API Key</label><input id="ssh-ai-key" class="form-control" type="password" autocomplete="off" placeholder="本地模型可留空" /></div>
+          <div class="ssh-form-row"><label for="ssh-ai-mode">审批策略</label>
+            <select id="ssh-ai-mode" class="form-control">
+              <option value="smart">智能审批（推荐）</option>
+              <option value="always">每条命令都确认</option>
+              <option value="auto">会话内自动执行</option>
+            </select>
+          </div>
+          <div class="ssh-form-actions">
+            <button type="button" id="ssh-ai-save" class="btn primary sm">保存</button>
+            <span id="ssh-ai-config-msg" class="ssh-muted">密钥仅保存在本机</span>
+          </div>
+        </div>
+        <div id="ssh-ai-messages" class="ssh-ai-messages">
+          <div class="ssh-ai-empty" id="ssh-ai-empty">用自然语言告诉 AI 你想做什么。AI 会执行只读检查、展示命令与输出；需要决策或执行高风险命令时会向你确认。</div>
+        </div>
+        <div class="ssh-ai-composer">
+          <textarea id="ssh-ai-input" rows="2" placeholder="例如：帮我看看磁盘占用，并清理超过 30 天的日志（先问我）" disabled></textarea>
+          <button type="button" id="ssh-ai-send" class="btn primary sm" disabled>发送</button>
+        </div>
+      </aside>
+    </div>`;
+  document.body.appendChild(root);
+
+  const targetNameEl = q<HTMLElement>(root, "#ssh-target-name");
+  const statusEl = q<HTMLElement>(root, "#ssh-conn-status");
+  const terminalEl = q<HTMLElement>(root, "#ssh-terminal");
+  const connectPanel = q<HTMLElement>(root, "#ssh-connect-panel");
+  const connectTitle = q<HTMLElement>(root, "#ssh-connect-title");
+  const connectHint = q<HTMLElement>(root, "#ssh-connect-hint");
+  const connectMsg = q<HTMLElement>(root, "#ssh-connect-msg");
+  const usernameInput = q<HTMLInputElement>(root, "#ssh-username");
+  const authTypeSelect = q<HTMLSelectElement>(root, "#ssh-auth-type");
+  const passwordRow = q<HTMLElement>(root, "#ssh-password-row");
+  const passwordInput = q<HTMLInputElement>(root, "#ssh-password");
+  const keyRow = q<HTMLElement>(root, "#ssh-key-row");
+  const keyInput = q<HTMLTextAreaElement>(root, "#ssh-key");
+  const saveProfileInput = q<HTMLInputElement>(root, "#ssh-save-profile");
+  const connectSubmit = q<HTMLButtonElement>(root, "#ssh-connect-submit");
+  const connectCancel = q<HTMLButtonElement>(root, "#ssh-connect-cancel");
+  const hostKeyPanel = q<HTMLElement>(root, "#ssh-hostkey-panel");
+  const hostKeyFp = q<HTMLElement>(root, "#ssh-hostkey-fp");
+  const hostKeyMsg = q<HTMLElement>(root, "#ssh-hostkey-msg");
+  const hostKeyTrust = q<HTMLButtonElement>(root, "#ssh-hostkey-trust");
+  const hostKeyCancel = q<HTMLButtonElement>(root, "#ssh-hostkey-cancel");
+  const reconnectBtn = q<HTMLButtonElement>(root, "#ssh-reconnect-btn");
+  const closeBtn = q<HTMLButtonElement>(root, "#ssh-close-btn");
+  const aiConfigPanel = q<HTMLElement>(root, "#ssh-ai-config");
+  const aiBaseInput = q<HTMLInputElement>(root, "#ssh-ai-base");
+  const aiModelInput = q<HTMLInputElement>(root, "#ssh-ai-model");
+  const aiKeyInput = q<HTMLInputElement>(root, "#ssh-ai-key");
+  const aiModeSelect = q<HTMLSelectElement>(root, "#ssh-ai-mode");
+  const aiSaveBtn = q<HTMLButtonElement>(root, "#ssh-ai-save");
+  const aiConfigMsg = q<HTMLElement>(root, "#ssh-ai-config-msg");
+  const aiMessages = q<HTMLElement>(root, "#ssh-ai-messages");
+  const aiEmpty = q<HTMLElement>(root, "#ssh-ai-empty");
+  const aiInput = q<HTMLTextAreaElement>(root, "#ssh-ai-input");
+  const aiSend = q<HTMLButtonElement>(root, "#ssh-ai-send");
+  const aiStop = q<HTMLButtonElement>(root, "#ssh-ai-stop");
+  const aiStateLabel = q<HTMLElement>(root, "#ssh-ai-state-label");
+  const aiDot = q<HTMLElement>(root, "#ssh-ai-dot");
+  const aiSettingsToggle = q<HTMLButtonElement>(root, "#ssh-ai-settings-toggle");
+
+  let targetNode: NetNode | undefined;
+  let host = "";
+  let sshPort = 0;
+  let platform = "";
+  let sessionId = "";
+  let closed = false;
+  let afterSeq = 0;
+  let pollAbort: AbortController | null = null;
+  let term: Terminal | null = null;
+  let fit: FitAddon | null = null;
+  let aiConfig: SSHAIConfig = { baseUrl: "", model: "", apiKey: "", approvalMode: "smart", configured: false };
+  let aiBusy = false;
+  const commandCards = new Map<string, { output: HTMLElement; status: HTMLElement; text: string }>();
+  let pendingCreds: Partial<SSHSessionReq> = {};
+  let pendingHostFingerprint = "";
+
+  function setStatus(text: string, cls = ""): void {
+    statusEl.textContent = text;
+    statusEl.className = "ssh-status" + (cls ? " " + cls : "");
+  }
+
+  function setConnectVisible(visible: boolean, title = "连接远程 SSH", hint = ""): void {
+    connectPanel.hidden = !visible;
+    if (visible) {
+      connectTitle.textContent = title;
+      connectHint.textContent = hint || "登录凭证仅保存在本机，不会上传到协调服务端或 AI 模型。";
+      connectMsg.textContent = "";
+      connectMsg.className = "msg";
+      connectSubmit.disabled = false;
+      connectSubmit.textContent = "连接";
+    }
+  }
+
+  function syncAuthFields(): void {
+    const useKey = authTypeSelect.value === "key";
+    passwordRow.hidden = useKey;
+    keyRow.hidden = !useKey;
+  }
+  authTypeSelect.addEventListener("change", syncAuthFields);
+  syncAuthFields();
+
+  function applyProfile(profile: SSHProfileInfo | null): void {
+    if (!profile) return;
+    usernameInput.value = profile.username || "";
+    if (profile.authType === "key" || profile.hasKey) authTypeSelect.value = "key";
+    else if (profile.hasPassword) authTypeSelect.value = "password";
+    syncAuthFields();
+    if (profile.hasHostKey && !root.querySelector("#ssh-profile-note")) {
+      const note = document.createElement("p");
+      note.id = "ssh-profile-note";
+      note.className = "ssh-muted";
+      note.textContent = "已保存该设备的登录配置" + (profile.hostKey ? "与主机指纹" : "");
+      connectHint.textContent = "";
+      connectHint.appendChild(note);
+    }
+  }
+
+  function connectAvailable(): boolean {
+    return !!(backend.openSSHSession && backend.sshEvents && backend.sshInput && backend.sshResize);
+  }
+
+  function ensureTerminal(): void {
+    if (term) return;
+    term = new Terminal({
+      cursorBlink: true,
+      cursorStyle: "bar",
+      fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace",
+      fontSize: 13,
+      lineHeight: 1.25,
+      scrollback: 5000,
+      theme: {
+        background: "#0b1018",
+        foreground: "#d8e1f0",
+        cursor: "#7fb4ff",
+        selectionBackground: "#2b4d7a",
+        black: "#111827",
+        red: "#ff6b6b",
+        green: "#5fd38d",
+        yellow: "#f5c76b",
+        blue: "#7fb4ff",
+        magenta: "#c792ea",
+        cyan: "#67d8ef",
+        white: "#d8e1f0",
+      },
+    });
+    fit = new FitAddon();
+    term.loadAddon(fit);
+    term.open(terminalEl);
+    try { fit.fit(); } catch { /* ignore */ }
+    term.onData((data) => {
+      if (sessionId && !closed && backend.sshInput) {
+        void backend.sshInput({ sessionId, data }).catch(() => {});
+      }
+    });
+    term.onResize((size) => {
+      if (sessionId && !closed && backend.sshResize) {
+        void backend.sshResize({ sessionId, cols: size.cols, rows: size.rows }).catch(() => {});
+      }
+    });
+    const resize = () => {
+      try {
+        fit?.fit();
+      } catch { /* ignore */ }
+    };
+    if (typeof ResizeObserver !== "undefined") {
+      new ResizeObserver(resize).observe(terminalEl);
+    }
+    window.addEventListener("resize", resize);
+    term.focus();
+  }
+
+  function writeTerminalText(text: string): void {
+    if (!term) return;
+    term.write(text.replace(/\r?\n/g, "\r\n"));
+  }
+
+  function setAIState(busy: boolean): void {
+    aiBusy = busy;
+    aiStateLabel.textContent = busy ? "执行中…" : "空闲";
+    aiDot.classList.toggle("busy", busy);
+    aiStop.disabled = !busy;
+    aiInput.disabled = !sessionId || !aiConfig.configured;
+    aiSend.disabled = !sessionId || !aiConfig.configured || busy;
+  }
+
+  function updateAIAvailability(): void {
+    if (!sessionId) {
+      aiInput.disabled = true;
+      aiSend.disabled = true;
+      return;
+    }
+    aiInput.disabled = !aiConfig.configured;
+    aiSend.disabled = !aiConfig.configured || aiBusy;
+  }
+
+  function addAIMessage(role: "user" | "assistant" | "error" | "system", text: string): HTMLElement {
+    aiEmpty.hidden = true;
+    const el = document.createElement("div");
+    el.className = "ssh-ai-msg ssh-ai-msg-" + role;
+    el.textContent = text;
+    aiMessages.appendChild(el);
+    aiMessages.scrollTop = aiMessages.scrollHeight;
+    return el;
+  }
+
+  function addAICommandCard(id: string, command: string, cwd: string): void {
+    aiEmpty.hidden = true;
+    const card = document.createElement("div");
+    card.className = "ssh-ai-command";
+    const head = document.createElement("div");
+    head.className = "ssh-ai-command-head";
+    const title = document.createElement("span");
+    title.className = "ssh-ai-command-title";
+    title.textContent = "$ " + command;
+    const status = document.createElement("span");
+    status.className = "ssh-ai-command-status";
+    status.textContent = "执行中…";
+    head.appendChild(title);
+    head.appendChild(status);
+    const meta = document.createElement("div");
+    meta.className = "ssh-ai-command-meta";
+    meta.textContent = cwd ? "目录 " + cwd : "";
+    const output = document.createElement("pre");
+    output.className = "ssh-ai-command-output";
+    card.appendChild(head);
+    if (cwd) card.appendChild(meta);
+    card.appendChild(output);
+    aiMessages.appendChild(card);
+    aiMessages.scrollTop = aiMessages.scrollHeight;
+    commandCards.set(id, { output, status, text: "" });
+  }
+
+  function addAIDecisionCard(requestId: string, kind: "approval" | "question", data: Record<string, unknown>): void {
+    aiEmpty.hidden = true;
+    const card = document.createElement("div");
+    card.className = "ssh-ai-decision";
+    const title = document.createElement("div");
+    title.className = "ssh-ai-decision-title";
+    title.textContent = kind === "approval" ? "需要你的确认" : "AI 想问你";
+    card.appendChild(title);
+    if (kind === "approval") {
+      const risk = String(data.risk || "需要确认");
+      const riskEl = document.createElement("div");
+      riskEl.className = "ssh-ai-decision-risk";
+      riskEl.textContent = risk;
+      const edit = document.createElement("textarea");
+      edit.className = "ssh-ai-decision-command";
+      edit.rows = 2;
+      edit.value = String(data.command || "");
+      const actions = document.createElement("div");
+      actions.className = "ssh-ai-decision-actions";
+      const approve = document.createElement("button");
+      approve.type = "button";
+      approve.className = "btn primary sm";
+      approve.textContent = "执行";
+      const deny = document.createElement("button");
+      deny.type = "button";
+      deny.className = "btn ghost sm";
+      deny.textContent = "拒绝";
+      actions.appendChild(approve);
+      actions.appendChild(deny);
+      card.appendChild(riskEl);
+      card.appendChild(edit);
+      card.appendChild(actions);
+      const resolve = async (approved: boolean) => {
+        approve.disabled = true;
+        deny.disabled = true;
+        edit.disabled = true;
+        try {
+          await backend.resolveSSHAIDecision?.({
+            sessionId,
+            requestId,
+            decision: approved ? "approve" : "deny",
+            command: edit.value.trim(),
+          });
+          const done = document.createElement("div");
+          done.className = "ssh-ai-decision-result";
+          done.textContent = approved ? "已允许执行" : "已拒绝";
+          card.appendChild(done);
+        } catch (e) {
+          const err = document.createElement("div");
+          err.className = "ssh-ai-decision-result err";
+          err.textContent = "提交失败：" + errText(e);
+          card.appendChild(err);
+        }
+      };
+      approve.addEventListener("click", () => { void resolve(true); });
+      deny.addEventListener("click", () => { void resolve(false); });
+    } else {
+      const question = document.createElement("div");
+      question.className = "ssh-ai-decision-question";
+      question.textContent = String(data.question || "");
+      card.appendChild(question);
+      if (data.context) {
+        const ctx = document.createElement("div");
+        ctx.className = "ssh-ai-decision-context";
+        ctx.textContent = String(data.context);
+        card.appendChild(ctx);
+      }
+      const options = Array.isArray(data.options) ? data.options.map(String).filter(Boolean) : [];
+      const answerInput = document.createElement("input");
+      answerInput.className = "form-control";
+      answerInput.placeholder = "或者输入你的决定";
+      const actions = document.createElement("div");
+      actions.className = "ssh-ai-decision-actions";
+      const submit = document.createElement("button");
+      submit.type = "button";
+      submit.className = "btn primary sm";
+      submit.textContent = "回答";
+      actions.appendChild(submit);
+      const resolve = async (answer: string) => {
+        const text = answer.trim();
+        if (!text) return;
+        submit.disabled = true;
+        for (const b of Array.from(card.querySelectorAll<HTMLButtonElement>("button"))) b.disabled = true;
+        answerInput.disabled = true;
+        try {
+          await backend.resolveSSHAIDecision?.({ sessionId, requestId, decision: "answer", answer: text });
+          const done = document.createElement("div");
+          done.className = "ssh-ai-decision-result";
+          done.textContent = "已回答：" + text;
+          card.appendChild(done);
+        } catch (e) {
+          const err = document.createElement("div");
+          err.className = "ssh-ai-decision-result err";
+          err.textContent = "提交失败：" + errText(e);
+          card.appendChild(err);
+        }
+      };
+      for (const opt of options) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn ghost sm";
+        btn.textContent = opt;
+        btn.addEventListener("click", () => { void resolve(opt); });
+        actions.appendChild(btn);
+      }
+      card.appendChild(answerInput);
+      card.appendChild(actions);
+      submit.addEventListener("click", () => { void resolve(answerInput.value); });
+      answerInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); void resolve(answerInput.value); }
+      });
+    }
+    aiMessages.appendChild(card);
+    aiMessages.scrollTop = aiMessages.scrollHeight;
+  }
+
+  function handleEvent(ev: SSHEvent): void {
+    switch (ev.type) {
+      case "output":
+        if (ev.dataB64 && term) term.write(b64ToBytes(ev.dataB64));
+        break;
+      case "status": {
+        if (ev.data) setStatus(ev.data);
+        break;
+      }
+      case "closed": {
+        closed = true;
+        const reason = ev.data || "连接已关闭";
+        setStatus("已断开", "err");
+        if (term) term.writeln("\r\n[SSH 会话已断开：" + reason + "]");
+        reconnectBtn.hidden = false;
+        setAIState(false);
+        aiInput.disabled = true;
+        aiSend.disabled = true;
+        break;
+      }
+      case "ai_state": {
+        try {
+          const d = JSON.parse(ev.data || "{}") as { state?: string };
+          setAIState(d.state === "busy");
+        } catch { /* ignore */ }
+        break;
+      }
+      case "ai_message":
+        addAIMessage("assistant", ev.data || "");
+        break;
+      case "ai_error":
+        addAIMessage("error", ev.data || "AI 出错");
+        break;
+      case "ai_command_start": {
+        try {
+          const d = JSON.parse(ev.data || "{}") as { id?: string; command?: string; cwd?: string };
+          const id = String(d.id || "");
+          const cmd = String(d.command || "");
+          const cwd = String(d.cwd || "");
+          addAICommandCard(id, cmd, cwd);
+          if (term) writeTerminalText(`\r\n\x1b[36m[AI] $ ${cmd}\x1b[0m\r\n`);
+        } catch { /* ignore */ }
+        break;
+      }
+      case "ai_command_output": {
+        const id = ev.data || "";
+        const card = commandCards.get(id);
+        const text = ev.dataB64 ? b64ToText(ev.dataB64) : "";
+        if (card) {
+          card.text += text;
+          card.output.textContent = card.text;
+          aiMessages.scrollTop = aiMessages.scrollHeight;
+        }
+        if (ev.dataB64 && term) term.write(b64ToBytes(ev.dataB64));
+        break;
+      }
+      case "ai_command_done": {
+        try {
+          const d = JSON.parse(ev.data || "{}") as { id?: string; exitCode?: number; durationMs?: number; cwd?: string };
+          const card = d.id ? commandCards.get(String(d.id)) : undefined;
+          if (card) {
+            const ok = Number(d.exitCode) === 0;
+            card.status.textContent = `${ok ? "完成" : "退出码 " + d.exitCode} · ${d.durationMs ?? 0}ms`;
+            card.status.className = "ssh-ai-command-status " + (ok ? "ok" : "err");
+          }
+          if (term && d.exitCode !== 0) writeTerminalText(`\r\n\x1b[31m[AI 命令退出码 ${d.exitCode}]\x1b[0m\r\n`);
+        } catch { /* ignore */ }
+        break;
+      }
+      case "ai_approval_request":
+      case "ai_question": {
+        try {
+          const d = JSON.parse(ev.data || "{}") as Record<string, unknown>;
+          addAIDecisionCard(String(d.id || ""), ev.type === "ai_approval_request" ? "approval" : "question", d);
+        } catch { /* ignore */ }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  async function pollEvents(): Promise<void> {
+    if (!backend.sshEvents) return;
+    while (sessionId && !closed) {
+      try {
+        pollAbort = new AbortController();
+        const events = await backend.sshEvents(sessionId, afterSeq, 8, pollAbort.signal);
+        for (const ev of events) {
+          if (typeof ev.seq === "number" && ev.seq > afterSeq) afterSeq = ev.seq;
+          handleEvent(ev);
+          if (closed) break;
+        }
+      } catch (e) {
+        if (!closed) {
+          setStatus("事件流断开", "err");
+          addAIMessage("error", "SSH 事件流断开：" + errText(e));
+          reconnectBtn.hidden = false;
+        }
+        return;
+      }
+    }
+  }
+
+  async function connect(req: Partial<SSHSessionReq>): Promise<void> {
+    if (!backend.openSSHSession) return;
+    pendingCreds = { ...req };
+    connectMsg.className = "msg";
+    connectMsg.textContent = "正在连接…";
+    connectSubmit.disabled = true;
+    connectSubmit.textContent = "连接中…";
+    setStatus("正在连接…");
+    hostKeyPanel.hidden = true;
+    try {
+      ensureTerminal();
+      const payload: SSHSessionReq = {
+        nid,
+        nodeId,
+        nodeName: targetNameEl.textContent || paramName || nodeId,
+        host,
+        port: sshPort,
+        platform,
+        cols: term?.cols || 100,
+        rows: term?.rows || 30,
+        ...req,
+      };
+      const resp = await backend.openSSHSession(payload);
+      if (resp.status === "host_key_required") {
+        pendingHostFingerprint = resp.fingerprint || "";
+        hostKeyFp.textContent = pendingHostFingerprint;
+        hostKeyMsg.textContent = "";
+        hostKeyMsg.className = "msg";
+        hostKeyPanel.hidden = false;
+        hostKeyTrust.disabled = false;
+        connectSubmit.disabled = false;
+        connectSubmit.textContent = "连接";
+        setConnectVisible(false);
+        setStatus("等待确认主机密钥", "warn");
+        return;
+      }
+      if (resp.status !== "connected" || !resp.sessionId) {
+        throw new Error("SSH 连接未建立");
+      }
+      sessionId = resp.sessionId;
+      closed = false;
+      afterSeq = 0;
+      reconnectBtn.hidden = true;
+      setConnectVisible(false);
+      setStatus("已连接", "ok");
+      connectMsg.textContent = "";
+      connectMsg.className = "msg";
+      if (term) {
+        term.writeln(`\x1b[32m已连接到 ${targetNameEl.textContent || paramName || host} (${host}:${sshPort})\x1b[0m`);
+        term.focus();
+      }
+      updateAIAvailability();
+      void pollEvents();
+    } catch (e) {
+      const msg = errText(e);
+      connectMsg.className = "msg err";
+      connectMsg.textContent = "连接失败：" + msg;
+      setStatus("连接失败", "err");
+      connectSubmit.disabled = false;
+      connectSubmit.textContent = "连接";
+      setConnectVisible(true, "连接远程 SSH", "登录凭证仅保存在本机，不会上传到协调服务端或 AI 模型。");
+      connectMsg.className = "msg err";
+      connectMsg.textContent = "连接失败：" + msg;
+      if (msg.includes("请输入 SSH 用户名") || msg.includes("请输入 SSH 密码")) {
+        // Keep the form open for first-time credentials.
+      }
+    }
+  }
+
+  connectSubmit.addEventListener("click", () => {
+    const username = usernameInput.value.trim();
+    const authType = authTypeSelect.value;
+    const password = passwordInput.value;
+    const privateKey = keyInput.value;
+    if (!username) {
+      connectMsg.className = "msg err";
+      connectMsg.textContent = "请输入 SSH 用户名";
+      return;
+    }
+    if (authType === "password" && !password) {
+      connectMsg.className = "msg err";
+      connectMsg.textContent = "请输入 SSH 密码";
+      return;
+    }
+    if (authType === "key" && !privateKey.trim()) {
+      connectMsg.className = "msg err";
+      connectMsg.textContent = "请粘贴 SSH 私钥";
+      return;
+    }
+    void connect({
+      username,
+      authType,
+      password: authType === "password" ? password : "",
+      privateKey: authType === "key" ? privateKey : "",
+      saveProfile: saveProfileInput.checked,
+    });
+  });
+  connectCancel.addEventListener("click", () => setConnectVisible(false));
+  hostKeyTrust.addEventListener("click", async () => {
+    if (!pendingHostFingerprint) return;
+    hostKeyTrust.disabled = true;
+    hostKeyMsg.textContent = "正在保存并继续连接…";
+    hostKeyMsg.className = "msg";
+    try {
+      await backend.trustSSHHostKey?.({ nid, nodeId, fingerprint: pendingHostFingerprint });
+      hostKeyPanel.hidden = true;
+      await connect(pendingCreds);
+    } catch (e) {
+      hostKeyTrust.disabled = false;
+      hostKeyMsg.className = "msg err";
+      hostKeyMsg.textContent = "保存主机密钥失败：" + errText(e);
+    }
+  });
+  hostKeyCancel.addEventListener("click", () => {
+    hostKeyPanel.hidden = true;
+    setConnectVisible(true);
+    setStatus("已取消");
+  });
+  reconnectBtn.addEventListener("click", () => {
+    closed = false;
+    if (sessionId && backend.closeSSHSession) {
+      void backend.closeSSHSession({ sessionId }).catch(() => {});
+      sessionId = "";
+    }
+    setConnectVisible(true);
+  });
+  closeBtn.addEventListener("click", () => {
+    if (pollAbort) pollAbort.abort();
+    if (sessionId && backend.closeSSHSession) void backend.closeSSHSession({ sessionId }).catch(() => {});
+    try { window.close(); } catch { /* ignore */ }
+  });
+  const closeSessionOnLeave = () => {
+    if (sessionId && backend.closeSSHSession) {
+      void backend.closeSSHSession({ sessionId }).catch(() => {});
+      sessionId = "";
+    }
+  };
+  window.addEventListener("pagehide", closeSessionOnLeave);
+  window.addEventListener("beforeunload", closeSessionOnLeave);
+
+  // AI config/panel setup.
+  function applyAIConfig(cfg: SSHAIConfig): void {
+    aiConfig = cfg;
+    aiBaseInput.value = cfg.baseUrl || "";
+    aiModelInput.value = cfg.model || "";
+    aiKeyInput.value = cfg.apiKey || "";
+    aiModeSelect.value = cfg.approvalMode || "smart";
+    aiConfigMsg.textContent = cfg.configured ? `已配置：${cfg.model}` : "未配置：SSH 终端仍可使用";
+    aiConfigMsg.className = "ssh-muted";
+    if (!cfg.configured) aiConfigPanel.hidden = false;
+    updateAIAvailability();
+  }
+  aiSettingsToggle.addEventListener("click", () => { aiConfigPanel.hidden = !aiConfigPanel.hidden; });
+  aiSaveBtn.addEventListener("click", async () => {
+    if (!backend.setSSHAIConfig) {
+      aiConfigMsg.textContent = "当前版本不支持 AI 配置";
+      return;
+    }
+    aiSaveBtn.disabled = true;
+    aiConfigMsg.textContent = "正在保存…";
+    try {
+      const state = await backend.setSSHAIConfig({
+        baseUrl: aiBaseInput.value.trim(),
+        model: aiModelInput.value.trim(),
+        apiKey: aiKeyInput.value.trim(),
+        approvalMode: aiModeSelect.value as "smart" | "always" | "auto",
+      });
+      applyAIConfig(state.ai);
+      aiConfigPanel.hidden = true;
+      addAIMessage("system", "AI 配置已保存，可以开始对话。");
+    } catch (e) {
+      aiConfigMsg.className = "ssh-error";
+      aiConfigMsg.textContent = "保存失败：" + errText(e);
+    } finally {
+      aiSaveBtn.disabled = false;
+    }
+  });
+  const sendAIMessage = async () => {
+    const text = aiInput.value.trim();
+    if (!text || !sessionId || aiBusy) return;
+    if (!aiConfig.configured) {
+      aiConfigPanel.hidden = false;
+      aiConfigMsg.textContent = "请先配置 AI Provider";
+      return;
+    }
+    if (!backend.sendSSHAIMessage) return;
+    aiInput.value = "";
+    addAIMessage("user", text);
+    aiSend.disabled = true;
+    try {
+      await backend.sendSSHAIMessage({ sessionId, text });
+    } catch (e) {
+      addAIMessage("error", "发送失败：" + errText(e));
+      aiSend.disabled = false;
+    }
+  };
+  aiSend.addEventListener("click", () => { void sendAIMessage(); });
+  aiInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      void sendAIMessage();
+    }
+  });
+  aiStop.addEventListener("click", () => {
+    if (sessionId && backend.cancelSSHAI) void backend.cancelSSHAI({ sessionId }).catch(() => {});
+  });
+
+  if (!nid || !nodeId) {
+    setStatus("缺少参数", "err");
+    setConnectVisible(true, "无法打开 SSH 窗口", "缺少网络或目标设备参数");
+    connectSubmit.disabled = true;
+    return;
+  }
+  if (!connectAvailable()) {
+    setStatus("当前客户端不支持 SSH", "err");
+    setConnectVisible(true, "当前版本不支持 SSH 终端", "请更新客户端后重试");
+    connectSubmit.disabled = true;
+    return;
+  }
+
+  try {
+    const cfg = await backend.sshConfig?.();
+    if (cfg) applyAIConfig(cfg.ai);
+  } catch { /* ignore AI config load error */ }
+
+  try {
+    const peers = await backend.peers(nid, true);
+    targetNode = (peers.peers ?? []).find((p) => p.id === nodeId);
+    const self = peers.self;
+    if (!targetNode && self && self.id === nodeId) {
+      throw new Error("不能 SSH 到当前设备自身");
+    }
+    if (!targetNode) throw new Error("目标设备不在当前成员列表中");
+    if (!targetNode.online) throw new Error("目标设备当前离线");
+    host = targetNode.ip || "";
+    sshPort = nodeSSHPortFromNode(targetNode);
+    platform = String(targetNode.platform || "").toLowerCase();
+    const displayName = targetNode.deviceName || paramName || nodeId;
+    targetNameEl.textContent = displayName;
+    document.title = `SSH · ${displayName}`;
+    if (!host) throw new Error("目标设备没有可用的 Snet 虚拟 IP");
+    if (!sshPort) throw new Error("目标设备未开启远程 SSH 网关");
+    setStatus("正在准备连接…");
+    let profile: SSHProfileInfo | null = null;
+    try {
+      profile = (await backend.sshProfile?.(nid, nodeId)) ?? null;
+    } catch { /* ignore */ }
+    applyProfile(profile);
+    if (profile && (profile.hasPassword || profile.hasKey)) {
+      void connect({});
+    } else {
+      setConnectVisible(true, `连接 ${displayName} 的 SSH`);
+    }
+  } catch (e) {
+    setStatus("无法打开 SSH", "err");
+    setConnectVisible(true, "无法打开 SSH 窗口", errText(e));
+    connectSubmit.disabled = true;
+  }
+}

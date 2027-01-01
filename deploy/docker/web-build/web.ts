@@ -1,7 +1,7 @@
 /* ── Web adapter: fetch HTTP → shared UI ────────────────────────
  * Thin adapter: provides Backend + auth flow, delegates UI to shared/ui.ts.
  */
-import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq, NetworkCreationPolicy, NetworkService, ServiceProbeTarget, ServiceProbeResp, ScreenShareStateResp, ScreenShareStartResp, ScreenShareICEResp, ScreenShareJoinResp, ScreenShareEvent, ScreenShareSignalReq, ScreenShareRequest, ScreenShareRequestsResp, FileTransfer, FileTransferListResp, FileTransferStateResp, FileTransferConfig, NotificationSettings, NotificationItem, NotificationEvent, NotificationSnapshot, AuditEvent, ACLState, ACLGroup, ACLPolicy } from "../../../shared/web/types.js";
+import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq, NetworkCreationPolicy, NetworkService, ServiceProbeTarget, ServiceProbeResp, ScreenShareStateResp, ScreenShareStartResp, ScreenShareICEResp, ScreenShareJoinResp, ScreenShareEvent, ScreenShareSignalReq, ScreenShareRequest, ScreenShareRequestsResp, FileTransfer, FileTransferListResp, FileTransferStateResp, FileTransferConfig, SSHConfigState, SSHAIConfig, SSHProfileInfo, SSHSessionReq, SSHSessionResp, SSHEvent, NotificationSettings, NotificationItem, NotificationEvent, NotificationSnapshot, AuditEvent, ACLState, ACLGroup, ACLPolicy } from "../../../shared/web/types.js";
 import { init, showFirstRunGate } from "../../../shared/web/ui.js";
 import { LEGAL_VERSION, writeLocalLegalAcceptance, clearLocalLegalAcceptance } from "../../../shared/web/legal.js";
 import { initI18n } from "../../../shared/web/i18n.js";
@@ -18,6 +18,8 @@ function requestTimeoutMs(path: string, method = "GET"): number {
       path.startsWith("/upgrade/")) return 60000;
   if (path.startsWith("/screen-share/events")) return 15000;
   if (path.startsWith("/notifications/events")) return 16000;
+  if (path.startsWith("/ssh/events")) return 19000;
+  if (path === "/ssh/session") return 30000;
   if (path.startsWith("/screen-share")) return 15000;
   if (path === "/file-transfers/stage") return 0;
   // Hashing local files for offer metadata can take a while for large files.
@@ -341,6 +343,65 @@ const backend: Backend = {
   },
   async fileTransferConfig(): Promise<FileTransferConfig> {
     return api("/file-transfers/config");
+  },
+  async sshConfig(): Promise<SSHConfigState> {
+    return api("/ssh/config");
+  },
+  async setRemoteSSHConfig(params: { enabled: boolean; localPort: number; gatewayPort: number }): Promise<SSHConfigState> {
+    return api("/ssh/config", jsonPost("/ssh/config", params));
+  },
+  async setSSHAIConfig(cfg: SSHAIConfig): Promise<SSHConfigState> {
+    return api("/ssh/ai/config", jsonPost("/ssh/ai/config", cfg));
+  },
+  async sshProfile(nid: string, nodeId: string): Promise<SSHProfileInfo> {
+    return api("/ssh/profile?nid=" + encodeURIComponent(nid) + "&nodeId=" + encodeURIComponent(nodeId));
+  },
+  async trustSSHHostKey(params: { nid: string; nodeId: string; fingerprint: string }): Promise<void> {
+    await api("/ssh/hostkey/trust", jsonPost("/ssh/hostkey/trust", params));
+  },
+  async openSSHSession(params: SSHSessionReq): Promise<SSHSessionResp> {
+    return api("/ssh/session", jsonPost("/ssh/session", params));
+  },
+  async sshEvents(sessionId: string, after: number, wait = 6, signal?: AbortSignal): Promise<SSHEvent[]> {
+    const path = "/ssh/events?sessionId=" + encodeURIComponent(sessionId) + "&after=" + encodeURIComponent(String(after)) + "&wait=" + encodeURIComponent(String(wait));
+    return api(path, { signal });
+  },
+  async sshInput(params: { sessionId: string; data: string }): Promise<void> {
+    await api("/ssh/input", jsonPost("/ssh/input", params));
+  },
+  async sshResize(params: { sessionId: string; cols: number; rows: number }): Promise<void> {
+    await api("/ssh/resize", jsonPost("/ssh/resize", params));
+  },
+  async closeSSHSession(params: { sessionId: string }): Promise<void> {
+    await api("/ssh/close", jsonPost("/ssh/close", params));
+  },
+  async sendSSHAIMessage(params: { sessionId: string; text: string }): Promise<void> {
+    await api("/ssh/ai/message", jsonPost("/ssh/ai/message", params));
+  },
+  async resolveSSHAIDecision(params: { sessionId: string; requestId: string; decision: string; command?: string; answer?: string }): Promise<void> {
+    await api("/ssh/ai/decision", jsonPost("/ssh/ai/decision", params));
+  },
+  async cancelSSHAI(params: { sessionId: string }): Promise<void> {
+    await api("/ssh/ai/cancel", jsonPost("/ssh/ai/cancel", params));
+  },
+  async openSshWindow(params: { nid: string; nodeId: string; name?: string }): Promise<void> {
+    if (isAndroidWebView()) {
+      const bridge = (globalThis as any).SnetAndroid;
+      if (bridge && typeof bridge.openSshWindow === "function") {
+        bridge.openSshWindow(params.nid, params.nodeId, params.name || "");
+        return;
+      }
+      throw new Error("当前 Android 客户端暂不支持独立 SSH 窗口，请使用桌面端或 Web 端");
+    }
+    if (isWailsDesktop()) {
+      const res = await fetch("/desktop/ssh/open", jsonPost("/desktop/ssh/open", params));
+      if (!res.ok) throw new Error((await res.text()) || "无法打开 SSH 窗口");
+      return;
+    }
+    const url = "/?window=ssh&nid=" + encodeURIComponent(params.nid) + "&node=" + encodeURIComponent(params.nodeId) + (params.name ? "&name=" + encodeURIComponent(params.name) : "");
+    const win = window.open(url, "_blank", "popup=yes,width=1200,height=820");
+    if (!win) throw new Error("浏览器拦截了新窗口，请允许弹出窗口后重试");
+    try { win.focus(); } catch { /* ignore */ }
   },
   async setFileTransferConfig(dir: string): Promise<FileTransferConfig> {
     return api("/file-transfers/config", jsonPost("/file-transfers/config", { dir }));

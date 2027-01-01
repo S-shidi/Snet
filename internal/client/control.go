@@ -351,15 +351,25 @@ func (c *apiClient) Join(nid, code, publicKey, deviceID string) (protocol.JoinRe
 
 // RegisterDevice records (or refreshes) this device on the server.
 func (c *apiClient) RegisterDevice(deviceID, publicKey, name string) error {
+	return c.RegisterDeviceWithCapabilities(deviceID, publicKey, name, ClientCapabilities())
+}
+
+// RegisterDeviceWithCapabilities records this device with the caller-selected
+// capabilities (for example remote-ssh once the local SSH gateway is active).
+func (c *apiClient) RegisterDeviceWithCapabilities(deviceID, publicKey, name string, capabilities []string) error {
 	return c.do(http.MethodPost, "/api/v1/devices", "",
-		protocol.RegisterDeviceReq{DeviceID: deviceID, PublicKey: publicKey, Name: name, Platform: PlatformKind(), Capabilities: ClientCapabilities()}, nil)
+		protocol.RegisterDeviceReq{DeviceID: deviceID, PublicKey: publicKey, Name: name, Platform: PlatformKind(), Capabilities: capabilities}, nil)
 }
 
 // RegisterDeviceFresh registers a just-generated identity and asks the server
 // to reject it if the ID is already in use.
 func (c *apiClient) RegisterDeviceFresh(deviceID, publicKey, name string) error {
+	return c.RegisterDeviceFreshWithCapabilities(deviceID, publicKey, name, ClientCapabilities())
+}
+
+func (c *apiClient) RegisterDeviceFreshWithCapabilities(deviceID, publicKey, name string, capabilities []string) error {
 	return c.do(http.MethodPost, "/api/v1/devices", "",
-		protocol.RegisterDeviceReq{DeviceID: deviceID, PublicKey: publicKey, Name: name, Fresh: true, Platform: PlatformKind(), Capabilities: ClientCapabilities()}, nil)
+		protocol.RegisterDeviceReq{DeviceID: deviceID, PublicKey: publicKey, Name: name, Fresh: true, Platform: PlatformKind(), Capabilities: capabilities}, nil)
 }
 
 // EnsureRecoveryToken asks the server for the device-scoped recovery token.
@@ -415,8 +425,12 @@ func (c *apiClient) CancelPending(pendingID, deviceID string) error {
 }
 
 func (c *apiClient) RenameDevice(nid, token, name string) error {
+	return c.RenameDeviceWithCapabilities(nid, token, name, ClientCapabilities())
+}
+
+func (c *apiClient) RenameDeviceWithCapabilities(nid, token, name string, capabilities []string) error {
 	return c.do(http.MethodPatch, "/api/v1/networks/"+nid+"/device-name", token,
-		protocol.DeviceNameReq{Name: name, Platform: PlatformKind(), Capabilities: ClientCapabilities()}, nil)
+		protocol.DeviceNameReq{Name: name, Platform: PlatformKind(), Capabilities: capabilities}, nil)
 }
 
 func (c *apiClient) RenameNetworkDevice(nid, nodeID, token, name string) error {

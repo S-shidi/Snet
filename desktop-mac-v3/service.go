@@ -458,6 +458,23 @@ func (p *ctlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
+	if r.URL.Path == "/desktop/ssh/open" && r.Method == http.MethodPost {
+		var req struct {
+			NID    string `json:"nid"`
+			NodeID string `json:"nodeId"`
+			Name   string `json:"name"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "请求格式错误", http.StatusBadRequest)
+			return
+		}
+		if err := p.service.OpenSSHWindow(req.NID, req.NodeID, req.Name); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if r.URL.Path == "/desktop/screen-share/open" && r.Method == http.MethodPost {
 		var req struct {
 			NID    string `json:"nid"`

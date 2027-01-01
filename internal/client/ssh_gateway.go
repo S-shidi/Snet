@@ -1,0 +1,266 @@
+package client
+
+import (
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/S-shidi/snet/shared/protocol"
+)
+
+// sshGateway exposes the local sshd to active Snet peers. It binds only a
+// dedicated Snet-side port (default 2222) and rejects connections whose source
+// address is not an active member virtual IP, so sshd does not need to listen
+// on the overlay interface or expose itself to the physical LAN.
+type sshGateway struct {
+	mu       sync.Mutex
+	d        *Daemon
+	ln       net.Listener
+	port     int
+	running  bool
+	lastErr  string
+	stopOnce sync.Once
+	stopCh   chan struct{}
+	doneCh   chan struct{}
+}
+
+func newSSHGateway(d *Daemon) *sshGateway {
+	return &sshGateway{d: d}
+}
+
+func (g *sshGateway) apply(cfg RemoteSSHConfig) {
+	g.stop()
+	if !cfg.Enabled {
+		g.mu.Lock()
+		g.lastErr = ""
+		g.mu.Unlock()
+		return
+	}
+	localPort := cfg.EffectiveLocalPort()
+	gatewayPort := cfg.EffectiveGatewayPort()
+	if err := probeLocalSSHD(localPort); err != nil {
+		g.mu.Lock()
+		g.port = 0
+		g.running = false
+		g.lastErr = fmt.Sprintf("未检测到本机 SSH 服务（127.0.0.1:%d）：%v", localPort, err)
+		g.mu.Unlock()
+		return
+	}
+	ln, err := net.Listen("tcp", "0.0.0.0:"+strconv.Itoa(gatewayPort))
+	if err != nil {
+		g.mu.Lock()
+		g.port = 0
+		g.running = false
+		g.lastErr = fmt.Sprintf("SSH 网关监听端口 %d 启动失败：%v", gatewayPort, err)
+		g.mu.Unlock()
+		return
+	}
+	stopCh := make(chan struct{})
+	doneCh := make(chan struct{})
+	g.mu.Lock()
+	g.ln = ln
+	g.port = gatewayPort
+	g.running = true
+	g.lastErr = ""
+	g.stopCh = stopCh
+	g.doneCh = doneCh
+	g.stopOnce = sync.Once{}
+	g.mu.Unlock()
+	log.Printf("SSH gateway listening on :%d -> 127.0.0.1:%d", gatewayPort, localPort)
+	go g.acceptLoop(ln, localPort, stopCh, doneCh)
+}
+
+func (g *sshGateway) stop() {
+	g.mu.Lock()
+	ln := g.ln
+	stopCh := g.stopCh
+	doneCh := g.doneCh
+	g.ln = nil
+	g.running = false
+	g.port = 0
+	g.stopCh = nil
+	g.doneCh = nil
+	g.mu.Unlock()
+	if stopCh != nil {
+		g.stopOnce.Do(func() { close(stopCh) })
+	}
+	if ln != nil {
+		_ = ln.Close()
+	}
+	if doneCh != nil {
+		select {
+		case <-doneCh:
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+func (g *sshGateway) acceptLoop(ln net.Listener, localPort int, stopCh <-chan struct{}, doneCh chan<- struct{}) {
+	defer close(doneCh)
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			select {
+			case <-stopCh:
+				return
+			default:
+				if ne, ok := err.(net.Error); ok && ne.Temporary() {
+					time.Sleep(50 * time.Millisecond)
+					continue
+				}
+				return
+			}
+		}
+		go g.handleConn(conn, localPort)
+	}
+}
+
+func (g *sshGateway) handleConn(conn net.Conn, localPort int) {
+	defer conn.Close()
+	host, _, err := net.SplitHostPort(conn.RemoteAddr().String())
+	if err != nil {
+		return
+	}
+	src := net.ParseIP(host)
+	if !g.d.sshSourceAllowed(src) {
+		return
+	}
+	local, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(localPort)), 3*time.Second)
+	if err != nil {
+		return
+	}
+	defer local.Close()
+	done := make(chan struct{}, 2)
+	copyHalf := func(dst, src net.Conn) {
+		_, _ = io.Copy(dst, src)
+		if cw, ok := dst.(interface{ CloseWrite() error }); ok {
+			_ = cw.CloseWrite()
+		}
+		done <- struct{}{}
+	}
+	go copyHalf(local, conn)
+	go copyHalf(conn, local)
+	<-done
+	<-done
+}
+
+func (g *sshGateway) state() (running bool, port int, errMsg string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.running, g.port, g.lastErr
+}
+
+func (g *sshGateway) capabilityPort() (int, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.running || g.port <= 0 {
+		return 0, false
+	}
+	return g.port, true
+}
+
+func probeLocalSSHD(port int) error {
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	conn, err := net.DialTimeout("tcp", addr, 800*time.Millisecond)
+	if err != nil {
+		// Some hosts only bind localhost to ::1.
+		conn, err = net.DialTimeout("tcp", net.JoinHostPort("::1", strconv.Itoa(port)), 800*time.Millisecond)
+		if err != nil {
+			return err
+		}
+	}
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(800 * time.Millisecond))
+	buf := make([]byte, 64)
+	n, err := conn.Read(buf)
+	if err != nil {
+		return err
+	}
+	if !strings.HasPrefix(string(buf[:n]), "SSH-") {
+		return fmt.Errorf("端口返回的不是 SSH 服务")
+	}
+	return nil
+}
+
+func (d *Daemon) sshSourceAllowed(ip net.IP) bool {
+	if ip == nil || ip.IsLoopback() || ip.IsUnspecified() {
+		return false
+	}
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	for nid, nc := range d.cfg.Networks {
+		if nc == nil || !nc.Active {
+			continue
+		}
+		if d.nets[nid] == nil {
+			continue
+		}
+		_, cidr, err := net.ParseCIDR(nc.Subnet)
+		if err != nil || !cidr.Contains(ip) {
+			continue
+		}
+		if self := net.ParseIP(nc.IP); self != nil && self.Equal(ip) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+func (d *Daemon) capabilities() []string {
+	caps := ClientCapabilities()
+	if d.sshGateway != nil {
+		if port, ok := d.sshGateway.capabilityPort(); ok {
+			caps = append(caps, protocol.SSHCapability(port))
+		}
+	}
+	return caps
+}
+
+func (d *Daemon) applySSHGateway() {
+	if d.sshGateway == nil {
+		return
+	}
+	d.mu.RLock()
+	cfg := d.cfg.RemoteSSH
+	d.mu.RUnlock()
+	d.sshGateway.apply(cfg)
+}
+
+func (d *Daemon) publishDeviceProfileAsync() {
+	d.mu.RLock()
+	started := d.started
+	d.mu.RUnlock()
+	if !started {
+		return
+	}
+	go func() {
+		d.mu.Lock()
+		deviceID := d.cfg.DeviceID
+		pub := d.publicKeyLocked()
+		hostname := d.hostnameLocked()
+		type target struct{ nid, token, server string }
+		targets := make([]target, 0, len(d.cfg.Networks))
+		for nid, nc := range d.cfg.Networks {
+			if nc != nil {
+				targets = append(targets, target{nid: nid, token: nc.Token, server: d.serverForConfigLocked(nc)})
+			}
+		}
+		d.mu.Unlock()
+		caps := d.capabilities()
+		for _, t := range targets {
+			api, err := d.apiForServerLocked(t.server)
+			if err != nil {
+				continue
+			}
+			if err := api.RegisterDeviceWithCapabilities(deviceID, pub, hostname, caps); err != nil {
+				log.Printf("report device profile %s: %v", t.nid, err)
+			}
+		}
+	}()
+}

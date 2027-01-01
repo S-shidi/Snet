@@ -196,6 +196,76 @@ type Config struct {
 	// Notifications stores shared request/result notification preferences for
 	// desktop, Android and Web adapters. Missing fields keep defaults.
 	Notifications NotificationPrefs `json:"notifications,omitempty"`
+
+	// RemoteSSH configures this device as an SSH target. The Snet-side
+	// gateway forwards connections from active network peers to the local
+	// sshd and never exposes credentials to the coordination server.
+	RemoteSSH RemoteSSHConfig `json:"remoteSsh,omitempty"`
+	// SSHProfiles stores optional per-target connection profiles
+	// ("nid|nodeId" -> profile) on this device only. Passwords/private keys
+	// never leave the local config file.
+	SSHProfiles map[string]SSHProfile `json:"sshProfiles,omitempty"`
+	// SSHKnownHosts stores TOFU host-key fingerprints per target.
+	SSHKnownHosts map[string]string `json:"sshKnownHosts,omitempty"`
+	// SSHAI configures the optional OpenAI-compatible assistant used by the
+	// SSH window. Keys stay local to this device.
+	SSHAI SSHAIConfig `json:"sshAi,omitempty"`
+}
+
+// RemoteSSHConfig controls the target-side SSH gateway.
+type RemoteSSHConfig struct {
+	Enabled     bool `json:"enabled,omitempty"`
+	LocalPort   int  `json:"localPort,omitempty"`
+	GatewayPort int  `json:"gatewayPort,omitempty"`
+}
+
+// EffectiveLocalPort returns the configured local sshd port or the default.
+func (c RemoteSSHConfig) EffectiveLocalPort() int {
+	if c.LocalPort > 0 && c.LocalPort <= 65535 {
+		return c.LocalPort
+	}
+	return protocol.DefaultSSHLocalPort
+}
+
+// EffectiveGatewayPort returns the configured Snet gateway port or default.
+func (c RemoteSSHConfig) EffectiveGatewayPort() int {
+	if c.GatewayPort > 0 && c.GatewayPort <= 65535 {
+		return c.GatewayPort
+	}
+	return protocol.DefaultSSHGatewayPort
+}
+
+// SSHProfile is a local-only saved login profile for a remote SSH target.
+type SSHProfile struct {
+	Username   string `json:"username,omitempty"`
+	AuthType   string `json:"authType,omitempty"` // password | key
+	Password   string `json:"password,omitempty"`
+	PrivateKey string `json:"privateKey,omitempty"`
+	UpdatedAt  int64  `json:"updatedAt,omitempty"`
+}
+
+// SSHAIConfig configures the daemon-side OpenAI-compatible assistant.
+type SSHAIConfig struct {
+	BaseURL      string `json:"baseUrl,omitempty"`
+	Model        string `json:"model,omitempty"`
+	APIKey       string `json:"apiKey,omitempty"`
+	ApprovalMode string `json:"approvalMode,omitempty"` // smart | always | auto
+}
+
+// Configured reports whether the provider has enough settings to make calls.
+// APIKey is optional so local OpenAI-compatible servers can run without auth.
+func (c SSHAIConfig) Configured() bool {
+	return strings.TrimSpace(c.BaseURL) != "" && strings.TrimSpace(c.Model) != ""
+}
+
+// EffectiveApprovalMode normalizes unknown modes to smart approval.
+func (c SSHAIConfig) EffectiveApprovalMode() string {
+	switch strings.ToLower(strings.TrimSpace(c.ApprovalMode)) {
+	case "always", "auto":
+		return strings.ToLower(strings.TrimSpace(c.ApprovalMode))
+	default:
+		return "smart"
+	}
 }
 
 // RelayAllowed reports whether this device may act as a relay gateway.

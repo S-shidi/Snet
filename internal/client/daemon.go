@@ -348,6 +348,10 @@ type Daemon struct {
 	// notify tracks actionable requests and short-lived results for native
 	// notifications across desktop, Android and Web clients.
 	notify *notificationCenter
+	// sshGateway exposes the local sshd to active Snet peers when enabled.
+	sshGateway *sshGateway
+	// sshSessions owns active remote SSH terminal and AI sessions.
+	sshSessions *sshSessionManager
 	// serviceProbeMu guards short-lived quick-service TCP reachability probes.
 	serviceProbeMu    sync.Mutex
 	serviceProbeCache map[string]serviceProbeCacheEntry
@@ -560,7 +564,7 @@ func NewDaemonAt(cfg *Config, configPath string) *Daemon {
 			sp[nid] = nc.PublicIP
 		}
 	}
-	return &Daemon{
+	d := &Daemon{
 		cfg:                  cfg,
 		fileTransfers:        newFileTransferManager(),
 		notify:               newNotificationCenter(),
@@ -605,6 +609,9 @@ func NewDaemonAt(cfg *Config, configPath string) *Daemon {
 		ctx:                  ctx,
 		cancel:               cancel,
 	}
+	d.sshGateway = newSSHGateway(d)
+	d.sshSessions = newSSHSessionManager(d)
+	return d
 }
 
 // SetDeviceIDFile overrides the on-disk device identity path.
@@ -1780,7 +1787,7 @@ func (d *Daemon) reconcileOwnership(nid string) {
 	if err != nil {
 		return
 	}
-	if err := api.RegisterDevice(d.cfg.DeviceID, d.publicKeyLocked(), d.hostnameLocked()); err != nil {
+	if err := api.RegisterDeviceWithCapabilities(d.cfg.DeviceID, d.publicKeyLocked(), d.hostnameLocked(), d.capabilities()); err != nil {
 		log.Printf("register device: %v", err)
 	}
 	if err := api.SetNodeDevice(nid, nc.NodeID, nc.Token, d.cfg.DeviceID); err != nil {
@@ -1859,7 +1866,7 @@ func (d *Daemon) ensureDeviceIDUnique(api *apiClient) error {
 		pub := d.publicKeyLocked()
 		hostname := d.hostnameLocked()
 		d.mu.Unlock()
-		err := api.RegisterDeviceFresh(deviceID, pub, hostname)
+		err := api.RegisterDeviceFreshWithCapabilities(deviceID, pub, hostname, d.capabilities())
 		if err == nil {
 			d.mu.Lock()
 			if d.cfg.DeviceID == deviceID {
@@ -1955,6 +1962,7 @@ func (d *Daemon) Start() error {
 	d.starting = true
 	d.mu.Unlock()
 
+	d.applySSHGateway()
 	startPlatformFileTransferFirewall()
 	go d.fileTransferMaintenanceLoop()
 	go d.notificationLoop()
@@ -2061,7 +2069,7 @@ func (d *Daemon) reconcileOwnershipAsync(nid string) {
 		log.Printf("reconcile ownership %s: %v", nid, err)
 		return
 	}
-	if err := api.RegisterDevice(deviceID, pub, hostname); err != nil {
+	if err := api.RegisterDeviceWithCapabilities(deviceID, pub, hostname, d.capabilities()); err != nil {
 		log.Printf("register device: %v", err)
 	}
 	if err := api.SetNodeDevice(nid, nodeID, token, deviceID); err != nil {
@@ -2203,7 +2211,7 @@ func (d *Daemon) SyncNetworks() error {
 		pub := d.publicKeyLocked()
 		hostname := d.hostnameLocked()
 		d.mu.Unlock()
-		if err := api.RegisterDevice(deviceID, pub, hostname); err != nil {
+		if err := api.RegisterDeviceWithCapabilities(deviceID, pub, hostname, d.capabilities()); err != nil {
 			log.Printf("sync networks: register device on %s: %v", server, err)
 		}
 		results = append(results, syncResult{server: server, details: details})
@@ -5311,7 +5319,7 @@ func (d *Daemon) SetDeviceName(name string) error {
 			}
 			continue
 		}
-		if err := api.RenameDevice(t.nid, t.token, name); err != nil && firstErr == nil {
+		if err := api.RenameDeviceWithCapabilities(t.nid, t.token, name, d.capabilities()); err != nil && firstErr == nil {
 			firstErr = fmt.Errorf("更新设备名称失败: %w", err)
 		}
 	}
@@ -5347,7 +5355,7 @@ func (d *Daemon) publishDeviceNameAsync() {
 			log.Printf("report device name %s: %v", t.nid, err)
 			continue
 		}
-		if err := api.RenameDevice(t.nid, t.token, name); err != nil {
+		if err := api.RenameDeviceWithCapabilities(t.nid, t.token, name, d.capabilities()); err != nil {
 			log.Printf("report device name %s: %v", t.nid, err)
 		}
 	}
@@ -6392,6 +6400,12 @@ func (d *Daemon) Close() {
 	d.cancel()
 	if d.fileTransfers != nil {
 		d.fileTransfers.closeAll()
+	}
+	if d.sshSessions != nil {
+		d.sshSessions.closeAll()
+	}
+	if d.sshGateway != nil {
+		d.sshGateway.stop()
 	}
 	d.mu.Lock()
 	if d.retryStop != nil {
