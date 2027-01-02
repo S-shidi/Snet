@@ -194,6 +194,45 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   const aiDot = q<HTMLElement>(root, "#ssh-ai-dot");
   const aiSettingsToggle = q<HTMLButtonElement>(root, "#ssh-ai-settings-toggle");
 
+  // Submit on Enter only when the IME is not composing. Chinese/Japanese input
+  // uses Enter to confirm candidates; Safari/WKWebView may fire the confirming
+  // keydown right after compositionend, so keep a short post-composition guard.
+  function bindComposerEnter(el: HTMLInputElement | HTMLTextAreaElement, onSubmit: () => void): void {
+    let composing = false;
+    let clearTimer: number | undefined;
+    const clearGuardLater = () => {
+      if (clearTimer !== undefined) window.clearTimeout(clearTimer);
+      clearTimer = window.setTimeout(() => {
+        composing = false;
+        clearTimer = undefined;
+      }, 50);
+    };
+    const isComposingEvent = (e: KeyboardEvent): boolean =>
+      composing || e.isComposing || e.keyCode === 229 || e.key === "Process";
+    el.addEventListener("compositionstart", () => {
+      composing = true;
+      if (clearTimer !== undefined) {
+        window.clearTimeout(clearTimer);
+        clearTimer = undefined;
+      }
+    });
+    el.addEventListener("compositionend", clearGuardLater);
+    el.addEventListener("blur", () => {
+      composing = false;
+      if (clearTimer !== undefined) {
+        window.clearTimeout(clearTimer);
+        clearTimer = undefined;
+      }
+    });
+    el.addEventListener("keydown", (event) => {
+      const e = event as KeyboardEvent;
+      if (e.key !== "Enter" || e.shiftKey) return;
+      if (isComposingEvent(e)) return;
+      e.preventDefault();
+      onSubmit();
+    });
+  }
+
   let targetNode: NetNode | undefined;
   let localTarget = false;
   let localSSHPort = 22;
@@ -848,9 +887,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
       card.appendChild(actions);
       card.appendChild(errorEl);
       submit.addEventListener("click", () => { void resolve(answerInput.value); });
-      answerInput.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") { e.preventDefault(); void resolve(answerInput.value); }
-      });
+      bindComposerEnter(answerInput, () => { void resolve(answerInput.value); });
     }
     aiMessages.appendChild(card);
     scrollAIToBottom();
@@ -1248,12 +1285,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     }
   };
   aiSend.addEventListener("click", () => { void sendAIMessage(); });
-  aiInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      void sendAIMessage();
-    }
-  });
+  bindComposerEnter(aiInput, () => { void sendAIMessage(); });
   aiStop.addEventListener("click", () => {
     if (sessionId && backend.cancelSSHAI) void backend.cancelSSHAI({ sessionId }).catch(() => {});
   });
