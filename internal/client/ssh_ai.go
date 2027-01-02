@@ -1,6 +1,7 @@
 package client
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"path"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -159,6 +161,11 @@ func (a *sshAISession) run(ctx context.Context, cfg SSHAIConfig) {
 				a.emitText("ai_error", "已停止")
 				return
 			}
+			if reply.Streamed {
+				if content := strings.TrimSpace(reply.Content); content != "" {
+					a.emitText("ai_message", content)
+				}
+			}
 			a.mu.Lock()
 			a.msgs = append(a.msgs, aiChatMessage{Role: "assistant", Content: reply.Content, ToolCalls: reply.ToolCalls})
 			a.mu.Unlock()
@@ -192,12 +199,14 @@ func (a *sshAISession) run(ctx context.Context, cfg SSHAIConfig) {
 type aiModelReply struct {
 	Content   string
 	ToolCalls []aiToolCall
+	Streamed  bool
 }
 
 type aiChatRequest struct {
 	Model    string           `json:"model"`
 	Messages []aiChatMessage  `json:"messages"`
 	Tools    []map[string]any `json:"tools,omitempty"`
+	Stream   bool             `json:"stream,omitempty"`
 }
 
 func (a *sshAISession) systemPrompt() string {
@@ -283,57 +292,7 @@ func trimAIChatHistory(msgs []aiChatMessage, maxChars int) []aiChatMessage {
 	return out
 }
 
-func (a *sshAISession) callModel(ctx context.Context, cfg SSHAIConfig) (aiModelReply, error) {
-	a.mu.Lock()
-	msgs := append([]aiChatMessage(nil), a.msgs...)
-	cwd := a.cwd
-	a.mu.Unlock()
-	a.cwd = cwd
-	reqMessages := make([]aiChatMessage, 0, len(msgs)+1)
-	reqMessages = append(reqMessages, aiChatMessage{Role: "system", Content: a.systemPrompt()})
-	// Keep a bounded recent history by character budget, preserving complete
-	// assistant tool-call/tool-result groups.
-	msgs = trimAIChatHistory(msgs, aiHistoryCharBudget)
-	reqMessages = append(reqMessages, msgs...)
-	reqBody := aiChatRequest{
-		Model:    strings.TrimSpace(cfg.Model),
-		Messages: reqMessages,
-		Tools:    sshAITools(),
-	}
-	raw, err := json.Marshal(reqBody)
-	if err != nil {
-		return aiModelReply{}, err
-	}
-	endpoint := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
-	if !strings.HasSuffix(endpoint, "/chat/completions") {
-		endpoint += "/chat/completions"
-	}
-	reqCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, bytes.NewReader(raw))
-	if err != nil {
-		return aiModelReply{}, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if strings.TrimSpace(cfg.APIKey) != "" {
-		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(cfg.APIKey))
-	}
-	resp, err := (&http.Client{Timeout: 95 * time.Second}).Do(req)
-	if err != nil {
-		return aiModelReply{}, fmt.Errorf("AI 请求失败：%w", err)
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return aiModelReply{}, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		snippet := strings.TrimSpace(string(body))
-		if len(snippet) > 500 {
-			snippet = snippet[:500]
-		}
-		return aiModelReply{}, fmt.Errorf("AI 服务返回 HTTP %d：%s", resp.StatusCode, snippet)
-	}
+func parseAIChatCompletion(body []byte) (aiModelReply, error) {
 	var parsed struct {
 		Choices []struct {
 			Message struct {
@@ -350,6 +309,201 @@ func (a *sshAISession) callModel(ctx context.Context, cfg SSHAIConfig) (aiModelR
 	}
 	m := parsed.Choices[0].Message
 	return aiModelReply{Content: m.Content, ToolCalls: m.ToolCalls}, nil
+}
+
+func parseAIStream(r io.Reader, onDelta func(string)) (aiModelReply, error) {
+	var content strings.Builder
+	type streamChunk struct {
+		Choices []struct {
+			Delta struct {
+				Content   string `json:"content"`
+				ToolCalls []struct {
+					Index    int    `json:"index"`
+					ID       string `json:"id"`
+					Type     string `json:"type"`
+					Function struct {
+						Name      string `json:"name"`
+						Arguments string `json:"arguments"`
+					} `json:"function"`
+				} `json:"tool_calls"`
+			} `json:"delta"`
+		} `json:"choices"`
+		Error *struct {
+			Message string `json:"message"`
+		} `json:"error,omitempty"`
+	}
+	calls := make(map[int]*aiToolCall)
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
+	totalBytes := 0
+	for scanner.Scan() {
+		line := scanner.Text()
+		totalBytes += len(line) + 1
+		if totalBytes > 4<<20 {
+			return aiModelReply{}, errors.New("AI 流式响应超过 4MB 限制")
+		}
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, ":") || !strings.HasPrefix(line, "data:") {
+			continue
+		}
+		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+		if data == "" {
+			continue
+		}
+		if data == "[DONE]" {
+			break
+		}
+		var chunk streamChunk
+		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
+			return aiModelReply{}, fmt.Errorf("AI 流式响应解析失败：%w", err)
+		}
+		if chunk.Error != nil && strings.TrimSpace(chunk.Error.Message) != "" {
+			return aiModelReply{}, fmt.Errorf("AI 服务错误：%s", strings.TrimSpace(chunk.Error.Message))
+		}
+		if len(chunk.Choices) == 0 {
+			continue
+		}
+		delta := chunk.Choices[0].Delta
+		if delta.Content != "" {
+			content.WriteString(delta.Content)
+			if onDelta != nil {
+				onDelta(delta.Content)
+			}
+		}
+		for _, tc := range delta.ToolCalls {
+			idx := tc.Index
+			call := calls[idx]
+			if call == nil {
+				call = &aiToolCall{Type: "function"}
+				calls[idx] = call
+			}
+			if tc.ID != "" && call.ID == "" {
+				call.ID = tc.ID
+			}
+			if tc.Type != "" {
+				call.Type = tc.Type
+			}
+			if tc.Function.Name != "" {
+				call.Function.Name += tc.Function.Name
+			}
+			if tc.Function.Arguments != "" {
+				call.Function.Arguments += tc.Function.Arguments
+			}
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return aiModelReply{}, fmt.Errorf("读取 AI 流式响应失败：%w", err)
+	}
+	indexes := make([]int, 0, len(calls))
+	for idx := range calls {
+		indexes = append(indexes, idx)
+	}
+	sort.Ints(indexes)
+	toolCalls := make([]aiToolCall, 0, len(indexes))
+	for _, idx := range indexes {
+		call := *calls[idx]
+		if call.ID == "" {
+			call.ID = "call_" + randomShortID()
+		}
+		if call.Type == "" {
+			call.Type = "function"
+		}
+		toolCalls = append(toolCalls, call)
+	}
+	return aiModelReply{Content: content.String(), ToolCalls: toolCalls, Streamed: content.Len() > 0}, nil
+}
+
+func (a *sshAISession) callModel(ctx context.Context, cfg SSHAIConfig) (aiModelReply, error) {
+	a.mu.Lock()
+	msgs := append([]aiChatMessage(nil), a.msgs...)
+	cwd := a.cwd
+	a.mu.Unlock()
+	a.cwd = cwd
+	reqMessages := make([]aiChatMessage, 0, len(msgs)+1)
+	reqMessages = append(reqMessages, aiChatMessage{Role: "system", Content: a.systemPrompt()})
+	// Keep a bounded recent history by character budget, preserving complete
+	// assistant tool-call/tool-result groups.
+	msgs = trimAIChatHistory(msgs, aiHistoryCharBudget)
+	reqMessages = append(reqMessages, msgs...)
+	endpoint := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
+	if !strings.HasSuffix(endpoint, "/chat/completions") {
+		endpoint += "/chat/completions"
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	client := &http.Client{Timeout: 95 * time.Second}
+
+	doRequest := func(stream bool) (*http.Response, error) {
+		reqBody := aiChatRequest{
+			Model:    strings.TrimSpace(cfg.Model),
+			Messages: reqMessages,
+			Tools:    sshAITools(),
+			Stream:   stream,
+		}
+		raw, err := json.Marshal(reqBody)
+		if err != nil {
+			return nil, err
+		}
+		req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, bytes.NewReader(raw))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "text/event-stream, application/json")
+		if strings.TrimSpace(cfg.APIKey) != "" {
+			req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(cfg.APIKey))
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil, fmt.Errorf("AI 请求失败：%w", err)
+		}
+		return resp, nil
+	}
+
+	resp, err := doRequest(true)
+	if err != nil {
+		return aiModelReply{}, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		_ = resp.Body.Close()
+		snippet := strings.TrimSpace(string(body))
+		if len(snippet) > 500 {
+			snippet = snippet[:500]
+		}
+		if resp.StatusCode == 400 || resp.StatusCode == 404 || resp.StatusCode == 415 || resp.StatusCode == 422 || resp.StatusCode == 501 {
+			resp2, err := doRequest(false)
+			if err != nil {
+				return aiModelReply{}, err
+			}
+			defer resp2.Body.Close()
+			body2, readErr := io.ReadAll(io.LimitReader(resp2.Body, 4<<20))
+			if readErr != nil {
+				return aiModelReply{}, readErr
+			}
+			if resp2.StatusCode < 200 || resp2.StatusCode >= 300 {
+				snippet2 := strings.TrimSpace(string(body2))
+				if len(snippet2) > 500 {
+					snippet2 = snippet2[:500]
+				}
+				return aiModelReply{}, fmt.Errorf("AI 服务返回 HTTP %d：%s", resp2.StatusCode, snippet2)
+			}
+			return parseAIChatCompletion(body2)
+		}
+		return aiModelReply{}, fmt.Errorf("AI 服务返回 HTTP %d：%s", resp.StatusCode, snippet)
+	}
+	defer resp.Body.Close()
+	contentType := strings.ToLower(resp.Header.Get("Content-Type"))
+	if strings.Contains(contentType, "text/event-stream") {
+		return parseAIStream(resp.Body, func(delta string) {
+			a.emitText("ai_message_delta", delta)
+		})
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return aiModelReply{}, err
+	}
+	return parseAIChatCompletion(body)
 }
 
 func sshAITools() []map[string]any {

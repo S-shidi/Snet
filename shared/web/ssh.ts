@@ -318,6 +318,8 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   const approvalCards = new Map<string, AIApprovalCardRef>();
   const questionCards = new Map<string, AIQuestionCardRef>();
   let aiAutoScroll = true;
+  let streamingAssistantEl: HTMLElement | null = null;
+  let streamingAssistantText = "";
   const terminalOutputQueue: Uint8Array[] = [];
   let terminalOutputBytes = 0;
   let terminalOutputReset = false;
@@ -964,6 +966,42 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     return el;
   }
 
+  function appendStreamingAssistantDelta(delta: string): void {
+    if (!delta) return;
+    if (!streamingAssistantEl) {
+      aiEmpty.hidden = true;
+      const el = document.createElement("div");
+      el.className = "ssh-ai-msg ssh-ai-msg-assistant streaming";
+      aiMessages.appendChild(el);
+      streamingAssistantEl = el;
+      streamingAssistantText = "";
+    }
+    streamingAssistantText += delta;
+    streamingAssistantEl.textContent = streamingAssistantText;
+    scrollAIToBottom();
+  }
+
+  function finalizeStreamingAssistant(text: string): void {
+    if (!streamingAssistantEl) {
+      addAIMessage("assistant", text);
+      return;
+    }
+    const el = streamingAssistantEl;
+    streamingAssistantEl = null;
+    streamingAssistantText = "";
+    el.classList.remove("streaming");
+    el.classList.add("ssh-ai-msg-markdown");
+    renderMarkdown(el, text);
+    scrollAIToBottom();
+    window.requestAnimationFrame(() => scrollAIToBottom());
+  }
+
+  function clearStreamingAssistant(): void {
+    if (streamingAssistantEl) streamingAssistantEl.classList.remove("streaming");
+    streamingAssistantEl = null;
+    streamingAssistantText = "";
+  }
+
   function makeCopyButton(command: string): HTMLButtonElement {
     const btn = document.createElement("button");
     btn.type = "button";
@@ -1287,6 +1325,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   }
 
   function clearAIMessagesUI(): void {
+    clearStreamingAssistant();
     commandCards.clear();
     approvalCards.clear();
     questionCards.clear();
@@ -1380,6 +1419,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
         setStatus("已断开", "err");
         if (term) term.writeln("\r\n[SSH 会话已断开：" + reason + "]");
         updateTerminalTitle("disconnected");
+        clearStreamingAssistant();
         reconnectBtn.hidden = false;
         reconnectBtn.textContent = "重新连接";
         setTerminalLocked(false);
@@ -1408,10 +1448,14 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
         setAIState(false);
         break;
       }
+      case "ai_message_delta":
+        appendStreamingAssistantDelta(ev.data || "");
+        break;
       case "ai_message":
-        addAIMessage("assistant", ev.data || "");
+        finalizeStreamingAssistant(ev.data || "");
         break;
       case "ai_error":
+        clearStreamingAssistant();
         addAIMessage("error", ev.data || "AI 出错");
         break;
       case "ai_command_start": {
