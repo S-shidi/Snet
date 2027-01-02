@@ -64,6 +64,30 @@ Use-case pages:
 - Desktop supports multiple networks in parallel; Android is single-network today; iPhone / iPad and routers import standard WireGuard configs; optional self-hosted Cell and on-demand snet-edge public ingress.
 - Boundaries: no 0.0.0.0/0 global exit; no native iOS app; File Transfer and screen sharing have count/concurrency and feature limits; public access requires Relay HUB enabled and target-device approval.
 
+## Remote NAS access / 无公网 IP 访问 NAS
+
+Use-case pages:
+- Chinese: https://snet.ink/solutions/nas-remote-access.html
+- English: https://snet.ink/en/solutions/nas-remote-access.html
+
+### 中文摘要
+
+- 面向没有公网 IP 的家庭 NAS、家庭实验室和小团队：远程访问 NAS 文件、相册、Docker 服务、路由器管理页与本地 AI 服务。
+- 在 NAS / Linux 主机用 Docker 运行客户端（host 网络、NET_ADMIN、/dev/net/tun，持久化 data 目录；官方镜像为 linux/amd64，ARM NAS 需自行构建），把电脑、手机和软路由加入同一张 WireGuard 私有网；P2P 直连优先，失败时按需 Relay v2 回退，路径、NAT 类型、RTT 与丢包可见。
+- 使用官方默认协调服务器时无需公网 IP、DDNS 或端口映射；需要完全自持时部署自建 Cell（Linux + Docker Compose v2、公网 IPv4、域名 A 记录、wireguard 内核模块，完整 Cell 需空闲 80/443）。
+- 通过虚拟 IP 或 .snet 名称访问 NAS 与 Docker 服务；需要访问路由器、打印机等整段局域网设备时，用常开网关委派子网；未装客户端的设备可启用 LAN NAT 网关。
+- iPhone / iPad 使用标准 WireGuard 配置，.snet 名称同样依赖中继 HUB；Android 当前单网络；桌面端多网络并行。公网访问为可选能力，需中继 HUB 与目标设备允许，支持 basic / PIN / OIDC 与 IP 白名单，但不能替代应用自身鉴权。
+- 明确边界：不提供 0.0.0.0/0 全局出口，不用于翻墙；不是加速器或 CDN，速度取决于家庭宽带上行与当前路径；无原生 iOS App；Snet 不提供 NAS 厂商专用套件，只要 NAS 能运行满足要求的 Docker Compose 容器即可按通用方式尝试。
+
+### English summary
+
+- For home NAS, home labs and small teams without a public IP that need remote access to files, photos, Docker services, router admin pages and local AI services.
+- Run the Docker client on the NAS / Linux host (host networking, NET_ADMIN, /dev/net/tun, persistent data directory; official image is linux/amd64, ARM NAS needs a self-built image) and add laptops, phones and routers to one WireGuard private network; P2P direct first with on-demand Relay v2 fallback, and visible path, NAT type, RTT and loss.
+- The official default coordination server needs no public IP, DDNS or port forwarding; self-host a Cell for full ownership (Linux + Docker Compose v2, public IPv4, domain A record, wireguard kernel module; a complete Cell needs 80/443 free).
+- Reach NAS and Docker services by virtual IP or .snet name; use an always-on gateway and subnet routes for routers, printers and other LAN devices; enable a LAN NAT gateway for devices without a client.
+- iPhone / iPad uses a standard WireGuard config and .snet names depend on Relay HUB; Android is single-network today; desktop supports multiple networks. Public access is optional and requires Relay HUB plus target-device approval; it supports basic / PIN / OIDC and IP allowlists but does not replace application authentication.
+- Boundaries: no 0.0.0.0/0 global exit or circumvention use; not an accelerator or CDN, so speed depends on home upload and the current path; no native iOS app; Snet does not provide NAS-vendor-specific packages — any NAS that can run a Docker Compose container with the requirements can try the generic setup.
+
 ## Team governance & access security / 团队治理与访问安全
 
 Use-case pages:

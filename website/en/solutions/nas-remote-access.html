@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Remote NAS Access Without a Public IP · Private Home Lab Network | Snet</title>
+  <meta name="description" content="No public IP? Still reach your home NAS, photos, Docker services and router from anywhere. Snet puts NAS, computers and phones on one WireGuard private network with P2P-first direct paths, on-demand relay and visible latency." />
+  <meta name="theme-color" content="#08090c" />
+  <script>document.documentElement.classList.add('reveal');</script>
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Remote NAS Access Without a Public IP · Private Home Lab Network | Snet" />
+  <meta property="og:description" content="Skip the public IP, DDNS and port forwarding. Put your home NAS, Docker services and router on a private network with P2P-first direct paths and on-demand relay." />
+  <meta property="og:url" content="https://snet.ink/en/solutions/nas-remote-access.html" />
+  <meta property="og:image" content="https://snet.ink/assets/web-console.png" />
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+  <link rel="canonical" href="https://snet.ink/en/solutions/nas-remote-access.html" />
+  <link rel="alternate" hreflang="zh-CN" href="https://snet.ink/solutions/nas-remote-access.html" />
+  <link rel="alternate" hreflang="en" href="https://snet.ink/en/solutions/nas-remote-access.html" />
+  <link rel="alternate" hreflang="x-default" href="https://snet.ink/solutions/nas-remote-access.html" />
+  <link rel="stylesheet" href="/tokens.css" />
+  <link rel="stylesheet" href="/kit.css" />
+  <link rel="stylesheet" href="/solutions.css" />
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "@id": "https://snet.ink/en/solutions/nas-remote-access.html#webpage",
+      "url": "https://snet.ink/en/solutions/nas-remote-access.html",
+      "name": "Remote NAS Access Without a Public IP · Private Home Lab Network | Snet",
+      "description": "No public IP? Still reach your home NAS, photos, Docker services and router from anywhere. Snet puts NAS, computers and phones on one WireGuard private network with P2P-first direct paths, on-demand relay and visible latency.",
+      "inLanguage": "en",
+      "dateModified": "2026-12-30",
+      "isPartOf": {
+        "@id": "https://snet.ink/#website"
+      },
+      "about": {
+        "@id": "https://snet.ink/#software"
+      },
+      "breadcrumb": {
+        "@id": "https://snet.ink/en/solutions/nas-remote-access.html#breadcrumb"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://snet.ink/en/solutions/nas-remote-access.html#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Home",
+          "item": "https://snet.ink/en/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Remote NAS access",
+          "item": "https://snet.ink/en/solutions/nas-remote-access.html"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://snet.ink/en/solutions/nas-remote-access.html#faq",
+      "url": "https://snet.ink/en/solutions/nas-remote-access.html#faq",
+      "inLanguage": "en",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Can I reach my NAS without a public IP?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. With the official default coordination server, both the NAS and the remote device can sit behind NAT. Snet tries P2P direct first and falls back to Relay v2 on demand. No public IP, DDNS or router port forwarding is required."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How do I install Snet on my NAS?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Deploy the Docker client. The container needs host networking, NET_ADMIN and /dev/net/tun, and a persistent data directory to keep its device identity. Open http://<NAS-IP>:8081 after it starts. The official Docker image is linux/amd64; ARM NAS needs a self-built image. Any NAS that can run a Docker Compose container with those requirements can try the generic setup; Snet does not provide NAS-vendor-specific packages. See the help docs for the full steps."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does it work on iPhone and iPad?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes, but there is no native iOS / iPadOS app. Enable Relay HUB, generate a standard WireGuard config or QR code in the network, and import it into the system or a third-party WireGuard client."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What determines remote NAS speed?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Check whether the member card shows a direct or relayed path, then run Test connection to see RTT and loss. Direct speed depends mainly on your home upload bandwidth and both networks; relayed speed also depends on relay bandwidth and distance. Snet is not a bandwidth booster or CDN."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Do I need to expose NAS ports to the public internet?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Not for private access. Only enable a public mapping when you need to share a specific web service. It requires Relay HUB enabled and target-device approval, supports PIN / OIDC ingress auth and IP allowlists, and does not replace authentication in the NAS or application itself."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I reach other devices on the NAS LAN?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Enable a gateway on the NAS or another always-on device on the same LAN and delegate a subnet such as 192.168.x.0/24. Subnets that conflict with the local LAN are skipped by default. Enable a LAN NAT gateway when devices without Snet also need access."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does my data pass through Snet servers?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "When a direct path works, traffic stays on the WireGuard tunnel between the two endpoints. Only when direct fails is encrypted traffic relayed on demand via Relay v2; Relay does not terminate WireGuard payload encryption. The coordination server handles control-plane data such as devices, networks and routes. Self-host a Cell for full ownership."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How do I manage access for a larger family or team?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Invite members, use owner / admin / member roles and group ACLs to control reachable targets, and review key actions in the audit log. Remove departed members and reset invites promptly."
+          }
+        }
+      ]
+    }
+  ]
+}
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-head">
+    <div class="container">
+      <a class="brand" href="/en/index.html" aria-label="Snet">
+        <img class="brand__mark" src="/assets/snet-logo.svg" alt="" width="42" height="42" />
+        <span>Snet</span>
+        <small>NAS Remote</small>
+      </a>
+
+      <nav class="nav" aria-label="Main">
+        <div class="nav-menu nav-menu--active">
+          <button type="button" class="nav-menu__trigger" aria-haspopup="true">Use cases</button>
+          <div class="nav-menu__panel">
+            <a href="/en/solutions/ai-team.html">AI teams</a>
+            <a href="/en/solutions/nas-remote-access.html" aria-current="page">Remote NAS access</a>
+            <a href="/en/solutions/multi-site.html">Cross-city mesh</a>
+          </div>
+        </div>
+        <a href="/en/security.html">Security</a>
+        <a href="/en/index.html#download">Download &amp; deploy</a>
+        <a href="/en/help.html">Guide &amp; docs</a>
+      </nav>
+
+      <div class="head-actions">
+        <div class="lang-switch" role="group" aria-label="Language">
+          <a href="/solutions/nas-remote-access.html" hreflang="zh-CN" lang="zh-CN">中</a>
+          <a href="/en/solutions/nas-remote-access.html" hreflang="en" lang="en" aria-current="true">EN</a>
+        </div>
+        <a class="btn btn--ghost" href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener" aria-label="GitHub">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.72.5.1.68-.22.68-.49l-.01-1.9c-2.78.62-3.37-1.2-3.37-1.2-.46-1.18-1.12-1.5-1.12-1.5-.91-.64.07-.63.07-.63 1.01.07 1.54 1.06 1.54 1.06.9 1.57 2.36 1.12 2.94.86.09-.66.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.05 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.7 0 0 .84-.28 2.75 1.05a9.4 9.4 0 0 1 5 0c1.91-1.33 2.75-1.05 2.75-1.05.55 1.4.2 2.44.1 2.7.64.72 1.03 1.63 1.03 2.75 0 3.92-2.34 4.79-4.57 5.04.36.32.68.94.68 1.9l-.01 2.82c0 .27.18.6.69.49A10.02 10.02 0 0 0 22 12.25C22 6.58 17.52 2 12 2Z"/></svg>
+        </a>
+        <a class="btn btn--primary" href="/en/index.html#download">
+          <span>Download</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ================= HERO ================= -->
+    <section class="sol-hero" id="top">
+      <div class="container">
+        <div class="sol-hero__grid">
+          <div class="sol-hero__copy">
+            <div class="hero-kicker">
+              <b>SOLUTIONS · NAS REMOTE</b>
+              <span>No public IP · Home lab · Remote access</span>
+            </div>
+            <h1>
+              <span>No public IP,</span><br />
+              <span class="grad">still reach your home NAS</span>
+            </h1>
+            <p class="hero__sub">Put your NAS, computers, phone and router on one WireGuard private network. P2P direct first with automatic relay fallback; path, NAT type and latency stay visible. Reach files, photos, Docker services and admin pages without a public IP, DDNS or router port forwarding.</p>
+            <div class="hero__cta">
+              <a class="btn btn--primary" href="/en/index.html#download">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 20h16"/></svg>
+                <span>Download and get started</span>
+              </a>
+              <a class="btn btn--secondary" href="#steps">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                <span>See the 4 steps</span>
+              </a>
+            </div>
+            <ul class="hero__meta">
+              <li>No public IP</li>
+              <li>P2P direct first</li>
+              <li>NAS / Docker</li>
+              <li>Standard WireGuard</li>
+              <li>Optional self-hosted Cell</li>
+            </ul>
+          </div>
+
+          <div class="sol-topology" role="img" aria-label="Snet private network topology for a home NAS">
+            <span class="sol-topo__scan" aria-hidden="true"></span>
+            <div class="sol-topo__bar">
+              <span class="sol-topo__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <b>HOME NAS PRIVATE NETWORK</b>
+              <code>P2P + RELAY</code>
+            </div>
+            <div class="sol-topo__sites">
+              <div class="sol-topo__site">
+                <small>HOME / LAB</small>
+                <b>Home / home lab</b>
+                <span>NAS · Docker · router</span>
+              </div>
+              <div class="sol-topo__site">
+                <small>ON THE GO</small>
+                <b>On the go</b>
+                <span>Laptop · phone · tablet</span>
+              </div>
+              <div class="sol-topo__site">
+                <small>OFFICE / TRAVEL</small>
+                <b>Office or travel</b>
+                <span>Work PC · cloud hosts</span>
+              </div>
+            </div>
+            <div class="sol-topo__mesh">
+              <div>
+                <small>PRIVATE MESH</small>
+                <b>Snet private network</b>
+              </div>
+              <div class="sol-topo__pills">
+                <span>No public IP needed</span>
+                <span>P2P direct first</span>
+                <span>Relay v2 on demand</span>
+              </div>
+            </div>
+            <div class="sol-topo__services">
+              <div class="sol-topo__service">
+                <small>NAS &amp; DOCKER</small>
+                <b>Files · photos · services</b>
+              </div>
+              <div class="sol-topo__service">
+                <small>HOME LAN</small>
+                <b>Whole home subnet</b>
+              </div>
+              <div class="sol-topo__service">
+                <small>OPTIONAL INGRESS</small>
+                <b>Optional public ingress + HTTPS</b>
+              </div>
+            </div>
+            <div class="sol-topo__foot">
+              <span><i class="sol-topo__dot"></i><span>End-to-end WireGuard encryption</span></span>
+              <span><i class="sol-topo__dot"></i><span>Visible path &amp; NAT</span></span>
+              <span><i class="sol-topo__dot sol-topo__dot--muted"></i><span>Optional self-hosted Cell</span></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-strip" aria-hidden="true">
+          <span><b>01</b> NO PUBLIC IP</span>
+          <span><b>02</b> P2P FIRST</span>
+          <span><b>03</b> DOCKER / NAS</span>
+          <span><b>04</b> STANDARD WG</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 01 · GAPS ================= -->
+    <section class="section" id="gaps">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>01</b><span>Where remote NAS access breaks</span></div>
+          <h2 class="section-title">Reaching your NAS should not start with a networking project</h2>
+          <p class="lead">Most home connections have no public IPv4, or the address keeps changing. Port forwarding, DDNS and reverse proxies pile up work and make it easy to expose the NAS admin port to the public internet.</p>
+        </div>
+
+        <div class="grid grid--4">
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.5 4 5.7 4 9s-1.4 6.5-4 9c-2.6-2.5-4-5.7-4-9s1.4-6.5 4-9Z"/><path d="m4 4 16 16"/></svg></span>
+              <span class="card__idx">01</span>
+            </div>
+            <h3>No public IP, so DDNS cannot help</h3>
+            <p>Home connections sit behind carrier NAT or get changing addresses. DDNS handles changing addresses, not the absence of a reachable public entry point.</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 14v2"/></svg></span>
+              <span class="card__idx">02</span>
+            </div>
+            <h3>Port forwarding exposes too much</h3>
+            <p>Opening the NAS admin page or a Docker service means exposing router ports; when an address changes or a service is added, configuration and hardening start over.</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="7" height="16" rx="2"/><rect x="14" y="4" width="7" height="16" rx="2"/><path d="M6 8h1M6 12h1M6 16h1M17 8h1M17 12h1M17 16h1"/></svg></span>
+              <span class="card__idx">03</span>
+            </div>
+            <h3>The NAS remote entry is not enough</h3>
+            <p>Files and photos often use one entry while custom Docker services need another. A new phone, a new network or a new port means another setup pass.</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M12 7.5h5M12 16.5h5"/></svg></span>
+              <span class="card__idx">04</span>
+            </div>
+            <h3>More devices, more fragmented access</h3>
+            <p>Laptops, phones, tablets and routers each have their own method; reaching the router, Home Assistant or another LAN device needs yet another setup.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 02 · SOLUTION ================= -->
+    <section class="section section--alt" id="solution">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>02</b><span>Solution overview</span></div>
+          <h2 class="section-title">Put your home NAS on a private network of your own</h2>
+          <p class="lead">Run the Docker client on your NAS and join it to a network. Your laptop, phone and other home devices can then reach the NAS and intranet services by virtual IP or .snet name without exposing the NAS to the public internet.</p>
+        </div>
+
+        <div class="sol-layers">
+          <div class="sol-layer" data-reveal>
+            <div class="sol-layer__head"><b>01</b><span>ACCESS</span></div>
+            <h3>Access: bring the NAS, computers and phones in</h3>
+            <ul>
+              <li>NAS / Linux host runs the Docker client (official image is linux/amd64; ARM NAS needs a self-built image)</li>
+              <li>macOS, Windows and Linux laptops and desktops run the desktop client</li>
+              <li>Android uses the app; iPhone / iPad imports a standard WireGuard config</li>
+              <li>OpenWrt / WankeCloud can act as an always-on gateway on the home LAN</li>
+            </ul>
+          </div>
+
+          <div class="sol-layer" data-reveal>
+            <div class="sol-layer__head"><b>02</b><span>PRIVATE MESH</span></div>
+            <h3>Private mesh: direct first, relay on demand</h3>
+            <ul>
+              <li>End-to-end encrypted WireGuard tunnels</li>
+              <li>P2P direct via LAN, IPv6 and NAT hole-punching first</li>
+              <li>On-demand Relay v2 fallback when direct fails</li>
+              <li>Visible path, public address, NAT type and connectivity tests</li>
+            </ul>
+          </div>
+
+          <div class="sol-layer" data-reveal>
+            <div class="sol-layer__head"><b>03</b><span>EXTEND</span></div>
+            <h3>Extend: from the NAS to the whole home network</h3>
+            <ul>
+              <li>Reach NAS and Docker services by virtual IP or .snet name</li>
+              <li>Delegate the home subnet with subnet routes; LAN NAT gateway covers devices without a client</li>
+              <li>Official default coordination server works out of the box; self-host a Cell if needed</li>
+              <li>Enable a single public mapping only when something truly needs to be shared</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="grid grid--4">
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.5 4 5.7 4 9s-1.4 6.5-4 9c-2.6-2.5-4-5.7-4-9s1.4-6.5 4-9Z"/></svg></span>
+              <span class="card__idx">01</span>
+            </div>
+            <h3>No public IP needed</h3>
+            <p>Clients work behind NAT. With the official default coordination server you do not need a public host, DDNS or router port forwarding.</p>
+            <ul class="sol-list">
+              <li>NAS and remote devices can both sit behind NAT</li>
+              <li>Automatic on-demand relay when direct fails</li>
+              <li>No DDNS or port forwarding to maintain</li>
+            </ul>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M12 7.5h5M12 16.5h5"/></svg></span>
+              <span class="card__idx">02</span>
+            </div>
+            <h3>One NAS connects the whole network</h3>
+            <p>Once the NAS joins, remote members can reach it by virtual IP / .snet name. To include the router and printer, delegate the home subnet to an always-on gateway.</p>
+            <ul class="sol-list">
+              <li>The NAS can double as the home gateway</li>
+              <li>Delegate private subnets such as 192.168.x.0/24</li>
+              <li>Conflicting subnets are skipped by default</li>
+            </ul>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2M9 6h6"/></svg></span>
+              <span class="card__idx">03</span>
+            </div>
+            <h3>Access from your phone</h3>
+            <p>Android installs the app directly; iPhone / iPad exports a .conf or QR code for a standard WireGuard client.</p>
+            <ul class="sol-list">
+              <li>iPhone / iPad via standard WireGuard</li>
+              <li>Standard WireGuard needs Relay HUB enabled</li>
+              <li>Android is single-network today</li>
+            </ul>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 14v2"/></svg></span>
+              <span class="card__idx">04</span>
+            </div>
+            <h3>Expose only what you choose</h3>
+            <p>Keep normal access private. When a web service really must be shared, enable a public mapping with auth and allowlists as needed.</p>
+            <ul class="sol-list">
+              <li>basic / PIN / OIDC ingress auth</li>
+              <li>IP / CIDR allowlists and redacted access logs</li>
+              <li>Ingress auth does not replace app auth</li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="sol-route" data-reveal>
+          <div class="sol-route__head">
+            <div class="sol-route__title">Path selection · Direct first, relay on failure; from NAS to the whole LAN</div>
+            <span class="sol-route__hint">DIRECT → RELAY → HOME LAN</span>
+          </div>
+          <p class="lead" style="margin-top: 8px">The remote device tries a P2P direct path to the home NAS / gateway first and falls back to Relay v2 when needed. A gateway on the LAN delegates the subnet when you need devices beyond the NAS.</p>
+          <svg viewBox="0 0 980 188" aria-hidden="true" focusable="false">
+              <rect x="20" y="58" width="128" height="76" rx="8" fill="#0b101a" stroke="#30425f"/>
+              <path d="M42 76h84M42 88h58M42 100h70" stroke="#5b96ff" stroke-width="1.2"/>
+              <text x="84" y="122" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="8">REMOTE DEVICE</text>
+              <rect x="214" y="24" width="180" height="64" rx="8" fill="#10203a" stroke="#5b96ff"/>
+              <path d="M238 44h132M238 56h86" stroke="#5b96ff" stroke-width="1.2"/>
+              <text x="304" y="74" text-anchor="middle" fill="#a6c8ff" font-family="monospace" font-size="8">DIRECT · LAN / IPv6 / NAT</text>
+              <rect x="214" y="112" width="180" height="56" rx="8" fill="#0b101a" stroke="#30425f"/>
+              <path d="M238 132h132M238 144h72" stroke="#5b96ff" stroke-width="1.2"/>
+              <text x="304" y="154" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="8">RELAY V2 FALLBACK</text>
+              <rect x="468" y="50" width="144" height="94" rx="10" fill="#10203a" stroke="#5b96ff" class="sol-pulse"/>
+              <path d="M540 72l16 9v18c0 12-7 21-16 26-9-5-16-14-16-26V81z" fill="none" stroke="#a6c8ff" stroke-width="1.3"/>
+              <text x="540" y="130" text-anchor="middle" fill="#a6c8ff" font-family="monospace" font-size="8">NAS / GATEWAY</text>
+              <rect x="686" y="58" width="142" height="76" rx="8" fill="#0b101a" stroke="#30425f"/>
+              <path d="M706 76h102M706 88h72M706 100h88" stroke="#5b96ff" stroke-width="1.2"/>
+              <text x="757" y="122" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="8">NAS · DOCKER · LAN</text>
+              <rect x="852" y="70" width="104" height="52" rx="8" fill="#0b1a2f" stroke="#5b96ff"/>
+              <text x="904" y="100" text-anchor="middle" fill="#a6c8ff" font-family="monospace" font-size="8">192.168.1.0/24</text>
+              <path d="M148 90h40M394 64h52M394 140c34 0 34-38 74-38M612 98h74" stroke="#1f2c44" stroke-width="2"/>
+              <path d="M148 90h40M394 64h52M612 98h74" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+              <path d="M394 140c34 0 34-38 74-38" stroke="#5b96ff" stroke-width="1.4" stroke-dasharray="5 5" class="sol-flow sol-flow--reverse"/>
+              <path d="M828 98h22" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+              <circle cx="304" cy="64" r="3" fill="#5b96ff" class="sol-blink"/><circle cx="304" cy="140" r="3" fill="#5b96ff" class="sol-blink sol-blink--delay"/>
+            </svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 03 · USE CASES ================= -->
+    <section class="section" id="use-cases">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>03</b><span>Typical use</span></div>
+          <h2 class="section-title">From grabbing a file to running the whole home lab</h2>
+          <p class="lead">You do not have to replace how you use your NAS. Start with the remote access you need most, then add phones, routers and family members.</p>
+        </div>
+
+        <div class="grid grid--4">
+          <article class="card sol-team" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7a2 2 0 0 1 2-2h5l2 2h5a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M8 13h8M8 16h5"/></svg></span>
+              <span class="card__idx">01</span>
+            </div>
+            <span class="scenario__tag">FILES &amp; PHOTOS</span>
+            <h3>Reach NAS files and photos anytime</h3>
+            <p>Open the NAS admin page, SMB shares and Docker services such as Immich by virtual IP; no need to sync files to a public cloud first.</p>
+            <div class="sol-team__tags">
+              <span>SMB</span>
+              <span>Photos</span>
+              <span>Web UI</span>
+            </div>
+          </article>
+
+          <article class="card sol-team" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 10h6M9 14h4M12 7v3"/></svg></span>
+              <span class="card__idx">02</span>
+            </div>
+            <span class="scenario__tag">LOCAL AI</span>
+            <h3>Open local AI and dev services</h3>
+            <p>Reach Ollama, ComfyUI, Open WebUI, Jupyter or test environments that listen only on your LAN, and keep working away from home.</p>
+            <div class="sol-team__tags">
+              <span>Ollama</span>
+              <span>ComfyUI</span>
+              <span>Jupyter</span>
+            </div>
+          </article>
+
+          <article class="card sol-team" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="5" rx="1.5"/><rect x="3" y="14" width="18" height="5" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01M12 7.5h5M12 16.5h5"/></svg></span>
+              <span class="card__idx">03</span>
+            </div>
+            <span class="scenario__tag">HOME LAB</span>
+            <h3>Manage routers and the home lab</h3>
+            <p>Use subnet routes or a LAN NAT gateway to reach router admin pages, OpenWrt, printers and devices without a client; conflicting subnets are skipped by default.</p>
+            <div class="sol-team__tags">
+              <span>Router</span>
+              <span>OpenWrt</span>
+              <span>Subnet</span>
+            </div>
+          </article>
+
+          <article class="card sol-team" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M15 20a5 5 0 0 1 6 0"/></svg></span>
+              <span class="card__idx">04</span>
+            </div>
+            <span class="scenario__tag">SHARED</span>
+            <h3>Share the NAS with family or a small team</h3>
+            <p>Invite family or colleagues to the same network, use roles and group ACLs to control reachable targets, and review the audit log when needed.</p>
+            <div class="sol-team__tags">
+              <span>Roles</span>
+              <span>ACL</span>
+              <span>Audit</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 04 · STEPS ================= -->
+    <section class="section section--alt" id="steps">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>04</b><span>Four steps</span></div>
+          <h2 class="section-title">Put the NAS on a private network, then reach it from outside</h2>
+          <p class="lead">Get the NAS and one remote device working first, then add phones, a router and family members. No router changes or public IP required to start.</p>
+        </div>
+
+        <div class="sol-rollout">
+          <ol class="sol-steps" data-reveal>
+            <li>
+              <h3>Run the Docker client on the NAS</h3>
+              <p>Start the Snet Docker client with host networking, NET_ADMIN, /dev/net/tun and a persistent data directory to keep its device identity. Open <code>http://&lt;NAS-IP&gt;:8081</code> and finish setup. The official image is linux/amd64; ARM NAS needs a self-built image.</p>
+            </li>
+            <li>
+              <h3>Create a network and invite the next device</h3>
+              <p>Install the macOS / Windows / Linux client, create a network on the official default coordination server or join an existing one, then share an invite link or QR code for the second device.</p>
+            </li>
+            <li>
+              <h3>Join the NAS to the same network</h3>
+              <p>Paste the invite link in the NAS web console to join. Confirm the NAS is online in the member list and note its virtual IP (or its .snet name if enabled).</p>
+            </li>
+            <li>
+              <h3>Reach the NAS and verify the path</h3>
+              <p>Open the NAS admin page, SMB or a Docker service from your phone or laptop. Use Test connection to check RTT and loss, and confirm whether the path is direct or relayed.</p>
+            </li>
+          </ol>
+
+          <aside class="sol-checklist" data-reveal>
+            <div class="sol-checklist__tag">DEPLOYMENT CHECKLIST</div>
+            <h3>Before you rely on it</h3>
+            <ul class="check-list">
+              <li>NAS / Docker: host networking, NET_ADMIN, /dev/net/tun and a persistent data directory; container upgrades keep the device identity; the official image is linux/amd64, ARM NAS needs a self-built image</li>
+              <li>Official server: no public IP, DDNS or port forwarding; only a self-hosted Cell needs a domain, Linux + Docker and open ports</li>
+              <li>Use the virtual IP or .snet name for access; do not map the NAS admin port straight to the public internet</li>
+              <li>iPhone / iPad uses a standard WireGuard config, and .snet names also depend on Relay HUB; Android is single-network, desktop supports multiple networks</li>
+              <li>Enable public access only when sharing a specific service; add PIN / OIDC and IP allowlists as needed and keep NAS / app authentication</li>
+              <li>Speed depends on home upload and the current path; P2P direct first, relay only on failure. Snet does not promise acceleration</li>
+            </ul>
+            <a class="btn btn--secondary" href="/en/help.html#install">View install and join steps</a>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 05 · COMPARE & BOUNDARIES ================= -->
+    <section class="section" id="compare">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>05</b><span>Comparison &amp; boundaries</span></div>
+          <h2 class="section-title">Remote NAS access: how the common options compare</h2>
+          <p class="lead">Port forwarding, built-in NAS remote access, commercial SaaS networking and Snet each have a place. Check the network prerequisite, access scope and trade-offs before choosing.</p>
+        </div>
+
+        <div class="sol-table-wrap" data-reveal>
+          <table class="sol-table">
+            <thead>
+              <tr>
+                <th scope="col">Need</th>
+                <th scope="col">Port forwarding + DDNS</th>
+                <th scope="col">Built-in NAS remote access</th>
+                <th scope="col">Commercial SaaS mesh</th>
+                <th scope="col">Snet</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Public IP required</th>
+                <td>Needs public IPv4 or IPv6; changing addresses need DDNS.</td>
+                <td>Usually not; depends on vendor and plan.</td>
+                <td>No.</td>
+                <td>No; works with the official default server or a self-hosted Cell.</td>
+              </tr>
+              <tr>
+                <th scope="row">Docker / custom ports</th>
+                <td>Manually forward each service, often behind a reverse proxy.</td>
+                <td>Usually centered on files / admin entry; custom services depend on the product.</td>
+                <td>Usually yes, but configured in the platform.</td>
+                <td>Reach by virtual IP / .snet; delegate the LAN subnet when needed; expose only on demand.</td>
+              </tr>
+              <tr>
+                <th scope="row">Path &amp; troubleshooting</th>
+                <td>You check ports, firewall and routing yourself.</td>
+                <td>Depends on vendor client and cloud status.</td>
+                <td>Platform-side status, limited detail.</td>
+                <td>Direct / relayed path, NAT type, RTT and loss stay visible.</td>
+              </tr>
+              <tr>
+                <th scope="row">Data &amp; control plane</th>
+                <td>Service is exposed on your public IP and must be hardened.</td>
+                <td>Traffic usually relays through the vendor.</td>
+                <td>Control plane is third-party; features vary by plan.</td>
+                <td>Official server works out of the box; self-host a Cell to keep coordination, relay and ingress in your hands.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="sol-boundaries" data-reveal>
+          <h3 class="sol-boundaries__head">Capability boundaries, stated upfront</h3>
+          <div class="sol-boundary-grid">
+            <div class="sol-boundary">
+              <h3>Speed boundary</h3>
+              <p>Not an accelerator or CDN. Remote speed depends mainly on home upload bandwidth, both networks and the current path. P2P direct is usually more direct; relay is used on failure. Snet does not promise bandwidth beyond your connection.</p>
+            </div>
+            <div class="sol-boundary">
+              <h3>Routing boundary</h3>
+              <p>No 0.0.0.0/0 global exit and not a circumvention tool. Supports delegated private subnets, CGNAT 100.64.0.0/10 and a single public IP (/32) egress.</p>
+            </div>
+            <div class="sol-boundary">
+              <h3>Platform boundary</h3>
+              <p>No native iOS / iPadOS app; import configs into a standard WireGuard client. Android is single-network today; desktop supports multiple networks in parallel.</p>
+            </div>
+            <div class="sol-boundary">
+              <h3>Public access &amp; self-hosting</h3>
+              <p>Public access is optional: Relay HUB must be enabled and the target must approve, and ingress auth does not replace NAS / app authentication. A self-hosted Cell needs Linux + Docker Compose v2, public IPv4, a domain A record and the wireguard kernel module; a complete Cell needs 80/443 free. Never expose 8094/tcp or 8096/tcp.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 06 · FAQ ================= -->
+    <section class="section section--alt" id="faq">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>06</b><span>FAQ</span></div>
+          <h2 class="section-title">Remote NAS access: common questions</h2>
+          <p class="lead">No public IP, NAS installation, phones, speed and security boundaries, answered plainly.</p>
+        </div>
+
+        <div class="sol-faq-list" data-reveal>
+          <details class="sol-faq" open>
+            <summary>Can I reach my NAS without a public IP?</summary>
+            <p>Yes. With the official default coordination server, both the NAS and the remote device can sit behind NAT. Snet tries P2P direct first and falls back to Relay v2 on demand. No public IP, DDNS or router port forwarding is required.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>How do I install Snet on my NAS?</summary>
+            <p>Deploy the Docker client. The container needs host networking, NET_ADMIN, /dev/net/tun and a persistent data directory to keep its device identity. Open <code>http://&lt;NAS-IP&gt;:8081</code> after it starts. The official Docker image is linux/amd64; ARM NAS needs a self-built image. Any NAS that can run a Docker Compose container with those requirements can try the generic setup; Snet does not provide NAS-vendor-specific packages. See the help docs for the full steps.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>Does it work on iPhone and iPad?</summary>
+            <p>Yes, but there is no native iOS / iPadOS app. Enable Relay HUB, generate a standard WireGuard config or QR code in the network, and import it into the system or a third-party WireGuard client.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>What determines remote NAS speed?</summary>
+            <p>Check whether the member card shows a direct or relayed path, then run Test connection to see RTT and loss. Direct speed depends mainly on your home upload bandwidth and both networks; relayed speed also depends on relay bandwidth and distance. Snet is not a bandwidth booster or CDN.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>Do I need to expose NAS ports to the public internet?</summary>
+            <p>Not for private access. Only enable a public mapping when you need to share a specific web service. It requires Relay HUB enabled and target-device approval, supports PIN / OIDC ingress auth and IP allowlists, and does not replace authentication in the NAS or application itself.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>Can I reach other devices on the NAS LAN?</summary>
+            <p>Yes. Enable a gateway on the NAS or another always-on device on the same LAN and delegate a subnet such as 192.168.x.0/24. Subnets that conflict with the local LAN are skipped by default. Enable a LAN NAT gateway when devices without Snet also need access.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>Does my data pass through Snet servers?</summary>
+            <p>When a direct path works, traffic stays on the WireGuard tunnel between the two endpoints. Only when direct fails is encrypted traffic relayed on demand via Relay v2; Relay does not terminate WireGuard payload encryption. The coordination server handles control-plane data such as devices, networks and routes. Self-host a Cell for full ownership.</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>How do I manage access for a larger family or team?</summary>
+            <p>Invite members, use owner / admin / member roles and group ACLs to control reachable targets, and review key actions in the audit log. Remove departed members and reset invites promptly.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 07 · CTA ================= -->
+    <section class="sol-cta" id="start">
+      <div class="container">
+        <div class="sol-cta__inner" data-reveal>
+          <div class="section-tag"><b>07</b><span>Get started</span></div>
+          <h2>Put your home NAS on a private network that is always within reach</h2>
+          <p>Download the client and create a network in minutes. When coordination, relay and ingress need to stay entirely on your own server, deploy a self-hosted Cell.</p>
+          <div class="sol-cta__actions">
+            <a class="btn btn--primary" href="/en/index.html#download">Download client</a>
+            <a class="btn btn--secondary" href="/en/help.html#install">Install and join steps</a>
+            <a class="btn btn--secondary" href="/en/help.html#selfhost">Deploy a self-hosted Cell</a>
+            <a class="btn btn--secondary" href="/en/faq.html">FAQ</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <div class="container site-foot__grid">
+      <div class="site-foot__brand">
+        <a class="brand" href="/en/index.html" aria-label="Snet">
+          <img class="brand__mark" src="/assets/snet-logo.svg" alt="" width="32" height="32" />
+          <span>Snet</span>
+        </a>
+        <p>Bring your computers, NAS, phones and intranet services into one private network.</p>
+      </div>
+      <nav class="site-foot__col" aria-label="Product">
+        <h4>Product</h4>
+        <a href="/en/index.html#capabilities">Capabilities</a>
+        <a href="/en/index.html#scenarios">Use cases</a>
+        <a href="/en/solutions/nas-remote-access.html" aria-current="page">Remote NAS access</a>
+        <a href="/en/solutions/ai-team.html">For AI teams</a>
+        <a href="/en/solutions/multi-site.html">Cross-city mesh</a>
+        <a href="/en/security.html">Security</a>
+        <a href="/en/index.html#download">Download &amp; deploy</a>
+        <a href="/en/help.html">Guide &amp; docs</a>
+      </nav>
+      <nav class="site-foot__col" aria-label="Resources">
+        <h4>Resources</h4>
+        <a href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/S-shidi/Snet/tree/master/docs" target="_blank" rel="noopener">Docs repository</a>
+        <a href="/en/faq.html">FAQ</a>
+        <a href="/en/help.html#install">User guide</a>
+        <a href="/en/help.html#troubleshoot">Troubleshooting</a>
+      </nav>
+      <nav class="site-foot__col" aria-label="Security">
+        <h4>Security &amp; license</h4>
+        <a href="https://github.com/S-shidi/Snet/blob/master/SECURITY.md" target="_blank" rel="noopener">Security</a>
+        <a href="https://github.com/S-shidi/Snet/blob/master/LICENSE" target="_blank" rel="noopener">License (BSD-3)</a>
+        <a href="https://dl.snet.ink/stable/SHA256SUMS" target="_blank" rel="noopener">SHA256SUMS</a>
+      </nav>
+    </div>
+    <div class="container site-foot__bottom">
+      <span>© 2026 Snet</span>
+      <span>Client BSD-3-Clause</span>
+      <a class="icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">浙ICP备2026115736号-1</a>
+    </div>
+  </footer>
+  <script src="/solutions.js" defer onerror="document.documentElement.classList.remove('reveal')"></script>
+</body>
+</html>

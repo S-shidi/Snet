@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>无公网 IP 远程访问 NAS · 家庭实验室私有组网 | Snet</title>
+  <meta name="description" content="没有公网 IP，也能在外面访问家里的 NAS、相册、Docker 服务与路由器。Snet 基于 WireGuard，把 NAS、电脑和手机接入同一张私有网，P2P 直连优先、失败按需中继，路径与延迟可见。" />
+  <meta name="theme-color" content="#08090c" />
+  <script>document.documentElement.classList.add('reveal');</script>
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="无公网 IP 远程访问 NAS · 家庭实验室私有组网 | Snet" />
+  <meta property="og:description" content="不用公网 IP、DDNS 和端口映射，把家里的 NAS、Docker 服务与路由器接进一张私有网；P2P 直连优先，失败自动中继。" />
+  <meta property="og:url" content="https://snet.ink/solutions/nas-remote-access.html" />
+  <meta property="og:image" content="https://snet.ink/assets/web-console.png" />
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+  <link rel="canonical" href="https://snet.ink/solutions/nas-remote-access.html" />
+  <link rel="alternate" hreflang="zh-CN" href="https://snet.ink/solutions/nas-remote-access.html" />
+  <link rel="alternate" hreflang="en" href="https://snet.ink/en/solutions/nas-remote-access.html" />
+  <link rel="alternate" hreflang="x-default" href="https://snet.ink/solutions/nas-remote-access.html" />
+  <link rel="stylesheet" href="/tokens.css" />
+  <link rel="stylesheet" href="/kit.css" />
+  <link rel="stylesheet" href="/solutions.css" />
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "@id": "https://snet.ink/solutions/nas-remote-access.html#webpage",
+      "url": "https://snet.ink/solutions/nas-remote-access.html",
+      "name": "无公网 IP 远程访问 NAS · 家庭实验室私有组网 | Snet",
+      "description": "没有公网 IP，也能在外面访问家里的 NAS、相册、Docker 服务与路由器。Snet 基于 WireGuard，把 NAS、电脑和手机接入同一张私有网，P2P 直连优先、失败按需中继，路径与延迟可见。",
+      "inLanguage": "zh-CN",
+      "dateModified": "2026-12-30",
+      "isPartOf": {
+        "@id": "https://snet.ink/#website"
+      },
+      "about": {
+        "@id": "https://snet.ink/#software"
+      },
+      "breadcrumb": {
+        "@id": "https://snet.ink/solutions/nas-remote-access.html#breadcrumb"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://snet.ink/solutions/nas-remote-access.html#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "首页",
+          "item": "https://snet.ink/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "NAS 远程访问",
+          "item": "https://snet.ink/solutions/nas-remote-access.html"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://snet.ink/solutions/nas-remote-access.html#faq",
+      "url": "https://snet.ink/solutions/nas-remote-access.html#faq",
+      "inLanguage": "zh-CN",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "没有公网 IP 也能访问 NAS 吗？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "可以。使用官方默认协调服务器时，NAS 和远程设备都可以在 NAT 后；双方优先尝试 P2P 直连，失败时按需经 Relay v2 转发加密流量。无需公网 IP、DDNS 或路由器端口映射。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "NAS 上怎么安装 Snet？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "按 Docker 客户端方式部署：容器需要 host 网络、NET_ADMIN、/dev/net/tun，并持久化 data 目录以保留设备身份；启动后打开 http://<NAS-IP>:8081。官方 Docker 镜像为 linux/amd64，ARM NAS 需自行构建镜像。只要你的 NAS 能运行满足要求的 Docker Compose 容器即可按通用方式尝试，Snet 不提供各 NAS 系统的专用套件，完整步骤见帮助文档。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "iPhone / iPad 能用吗？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "可以，但没有原生 iOS / iPadOS App。启用中继 HUB 后，在网络中生成标准 WireGuard 配置或二维码，用系统或第三方 WireGuard 客户端导入即可。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "远程访问 NAS 的速度由什么决定？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "先看成员卡片当前是直连还是中继，再用「测试连接」查看 RTT 与丢包。直连速度主要受家庭宽带上行和两端网络影响；中继会受中继带宽与地理距离影响。Snet 不提供提速或 CDN 加速。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "需要把 NAS 端口暴露到公网吗？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "私有访问不需要。只有在要对外分享某个 Web 服务时才使用公网访问映射；它需要启用中继 HUB 且目标设备允许，并支持 PIN / OIDC 等入口认证和 IP 白名单，但仍建议 NAS 或应用本身开启鉴权。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "可以访问 NAS 所在局域网的其他设备吗？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "可以，在 NAS 或同一局域网内另一台常开设备上启用网关，委派 192.168.x.0/24 这类网段；与本地冲突的网段默认跳过。要让没装客户端的设备也能访问，可启用 LAN NAT 网关。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "数据会经过 Snet 服务器吗？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "直连时业务流量走两端之间的 WireGuard 隧道；直连失败时才按需经 Relay v2 转发，Relay 不终结 WireGuard 业务加密。协调服务器只负责设备、网络与路由等控制面信息。需要完全自持时可自建 Cell。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "设备多、家人多时怎么管理访问权限？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "可以邀请成员加入网络，用 owner / admin / member 角色和分组 ACL 管理可达目标，并通过审计日志查看关键操作；成员离开时及时移除并重置邀请。"
+          }
+        }
+      ]
+    }
+  ]
+}
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+
+  <header class="site-head">
+    <div class="container">
+      <a class="brand" href="/index.html" aria-label="Snet">
+        <img class="brand__mark" src="/assets/snet-logo.svg" alt="" width="42" height="42" />
+        <span>Snet</span>
+        <small>NAS Remote</small>
+      </a>
+
+      <nav class="nav" aria-label="Main">
+        <div class="nav-menu nav-menu--active">
+          <button type="button" class="nav-menu__trigger" aria-haspopup="true">应用场景</button>
+          <div class="nav-menu__panel">
+            <a href="/solutions/ai-team.html">AI 团队协作</a>
+            <a href="/solutions/nas-remote-access.html" aria-current="page">NAS 远程访问</a>
+            <a href="/solutions/multi-site.html">多设备异地互联</a>
+          </div>
+        </div>
+        <a href="/security.html">网络安全</a>
+        <a href="/index.html#download">下载与部署</a>
+        <a href="/help.html">帮助与文档</a>
+      </nav>
+
+      <div class="head-actions">
+        <div class="lang-switch" role="group" aria-label="Language">
+          <a href="/solutions/nas-remote-access.html" hreflang="zh-CN" lang="zh-CN" aria-current="true">中</a>
+          <a href="/en/solutions/nas-remote-access.html" hreflang="en" lang="en">EN</a>
+        </div>
+        <a class="btn btn--ghost" href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener" aria-label="GitHub">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.72.5.1.68-.22.68-.49l-.01-1.9c-2.78.62-3.37-1.2-3.37-1.2-.46-1.18-1.12-1.5-1.12-1.5-.91-.64.07-.63.07-.63 1.01.07 1.54 1.06 1.54 1.06.9 1.57 2.36 1.12 2.94.86.09-.66.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.05 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.7 0 0 .84-.28 2.75 1.05a9.4 9.4 0 0 1 5 0c1.91-1.33 2.75-1.05 2.75-1.05.55 1.4.2 2.44.1 2.7.64.72 1.03 1.63 1.03 2.75 0 3.92-2.34 4.79-4.57 5.04.36.32.68.94.68 1.9l-.01 2.82c0 .27.18.6.69.49A10.02 10.02 0 0 0 22 12.25C22 6.58 17.52 2 12 2Z"/></svg>
+        </a>
+        <a class="btn btn--primary" href="/index.html#download">
+          <span>下载客户端</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ================= HERO ================= -->
+    <section class="sol-hero" id="top">
+      <div class="container">
+        <div class="sol-hero__grid">
+          <div class="sol-hero__copy">
+            <div class="hero-kicker">
+              <b>SOLUTIONS · NAS REMOTE</b>
+              <span>无公网 IP · 家庭实验室 · 远程访问</span>
+            </div>
+            <h1>
+              <span>没有公网 IP，</span><br />
+              <span class="grad">也能随时访问家里的 NAS</span>
+            </h1>
+            <p class="hero__sub">把 NAS、电脑、手机和路由器接进同一张 WireGuard 私有网：P2P 直连优先，失败自动中继；路径、NAT 类型和延迟看得见。不用公网 IP、DDNS 或路由器端口映射，就能访问文件、相册、Docker 服务和内网管理页。</p>
+            <div class="hero__cta">
+              <a class="btn btn--primary" href="/index.html#download">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 20h16"/></svg>
+                <span>下载客户端，开始组网</span>
+              </a>
+              <a class="btn btn--secondary" href="#steps">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                <span>查看 4 步上手</span>
+              </a>
+            </div>
+            <ul class="hero__meta">
+              <li>无需公网 IP</li>
+              <li>P2P 直连优先</li>
+              <li>NAS / Docker</li>
+              <li>标准 WireGuard</li>
+              <li>可选自建 Cell</li>
+            </ul>
+          </div>
+
+          <div class="sol-topology" role="img" aria-label="Snet 家庭 NAS 私有网络拓扑">
+            <span class="sol-topo__scan" aria-hidden="true"></span>
+            <div class="sol-topo__bar">
+              <span class="sol-topo__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <b>HOME NAS PRIVATE NETWORK</b>
+              <code>P2P + RELAY</code>
+            </div>
+            <div class="sol-topo__sites">
+              <div class="sol-topo__site">
+                <small>HOME / LAB</small>
+                <b>家里 / 家庭实验室</b>
+                <span>NAS · Docker · 路由器</span>
+              </div>
+              <div class="sol-topo__site">
+                <small>ON THE GO</small>
+                <b>出门在外</b>
+                <span>笔记本 · 手机 · 平板</span>
+              </div>
+              <div class="sol-topo__site">
+                <small>OFFICE / TRAVEL</small>
+                <b>公司或旅途中</b>
+                <span>办公电脑 · 云端服务</span>
+              </div>
+            </div>
+            <div class="sol-topo__mesh">
+              <div>
+                <small>PRIVATE MESH</small>
+                <b>Snet 私有网</b>
+              </div>
+              <div class="sol-topo__pills">
+                <span>无需公网 IP</span>
+                <span>P2P 直连优先</span>
+                <span>Relay v2 按需回退</span>
+              </div>
+            </div>
+            <div class="sol-topo__services">
+              <div class="sol-topo__service">
+                <small>NAS &amp; DOCKER</small>
+                <b>文件 · 相册 · 内网服务</b>
+              </div>
+              <div class="sol-topo__service">
+                <small>HOME LAN</small>
+                <b>整段家庭局域网</b>
+              </div>
+              <div class="sol-topo__service">
+                <small>OPTIONAL INGRESS</small>
+                <b>可选公网入口 + HTTPS</b>
+              </div>
+            </div>
+            <div class="sol-topo__foot">
+              <span><i class="sol-topo__dot"></i><span>WireGuard 端到端加密</span></span>
+              <span><i class="sol-topo__dot"></i><span>路径与 NAT 可见</span></span>
+              <span><i class="sol-topo__dot sol-topo__dot--muted"></i><span>可选自建 Cell</span></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-strip" aria-hidden="true">
+          <span><b>01</b> NO PUBLIC IP</span>
+          <span><b>02</b> P2P FIRST</span>
+          <span><b>03</b> DOCKER / NAS</span>
+          <span><b>04</b> STANDARD WG</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 01 · GAPS ================= -->
+    <section class="section" id="gaps">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>01</b><span>回家访问的断点</span></div>
+          <h2 class="section-title">回家访问 NAS，不该先折腾一遍网络</h2>
+          <p class="lead">多数家庭宽带没有公网 IPv4，或者地址经常变化。端口映射、DDNS、反向代理一层层加，既麻烦，又容易把 NAS 管理口直接暴露在公网上。</p>
+        </div>
+
+        <div class="grid grid--4">
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.5 4 5.7 4 9s-1.4 6.5-4 9c-2.6-2.5-4-5.7-4-9s1.4-6.5 4-9Z"/><path d="m4 4 16 16"/></svg></span>
+              <span class="card__idx">01</span>
+            </div>
+            <h3>没有公网 IP，DDNS 也无从谈起</h3>
+            <p>家庭宽带处在运营商 NAT 后，或公网地址随时变化；DDNS 只能解决地址变化，解决不了“根本没有可用的公网入口”。</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 14v2"/></svg></span>
+              <span class="card__idx">02</span>
+            </div>
+            <h3>端口映射的暴露面太大</h3>
+            <p>为了访问 NAS 管理页或 Docker 服务，要在路由器上开放端口；一旦地址变化或服务增加，又要重新配置和加固。</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="7" height="16" rx="2"/><rect x="14" y="4" width="7" height="16" rx="2"/><path d="M6 8h1M6 12h1M6 16h1M17 8h1M17 12h1M17 16h1"/></svg></span>
+              <span class="card__idx">03</span>
+            </div>
+            <h3>NAS 自带入口不够用</h3>
+            <p>文件与相册入口往往和 Docker 里的自定义服务是两套配置；换手机、换网络或新增端口，就要再折腾一次。</p>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M12 7.5h5M12 16.5h5"/></svg></span>
+              <span class="card__idx">04</span>
+            </div>
+            <h3>设备一多，接入方式就散</h3>
+            <p>电脑、手机、平板和软路由各有各的接法；想顺便访问路由器、Home Assistant 或其他内网设备，又得另做一套。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 02 · SOLUTION ================= -->
+    <section class="section section--alt" id="solution">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>02</b><span>方案总览</span></div>
+          <h2 class="section-title">把家里的 NAS 拉进一张只属于你的私有网</h2>
+          <p class="lead">在 NAS 上用 Docker 跑一个客户端并加入网络；你的笔记本、手机和家里其他设备就能通过虚拟 IP 或 .snet 名称访问 NAS 和内网服务，不必把 NAS 直接暴露到公网。</p>
+        </div>
+
+        <div class="sol-layers">
+          <div class="sol-layer" data-reveal>
+            <div class="sol-layer__head"><b>01</b><span>ACCESS</span></div>
+            <h3>接入层：NAS、电脑、手机都能入网</h3>
+            <ul>
+              <li>NAS / Linux 主机使用 Docker 客户端（官方镜像为 linux/amd64，ARM NAS 需自行构建镜像）</li>
+              <li>macOS、Windows、Linux 笔记本与台式机使用桌面客户端</li>
+              <li>Android 手机使用 App；iPhone / iPad 导入标准 WireGuard 配置</li>
+              <li>OpenWrt / 玩客云可作为家庭局域网里的常开网关</li>
+            </ul>
+          </div>
+
+          <div class="sol-layer" data-reveal>
+            <div class="sol-layer__head"><b>02</b><span>PRIVATE MESH</span></div>
+            <h3>私有网层：直连优先，按需中继</h3>
+            <ul>
+              <li>WireGuard 端到端加密隧道</li>
+              <li>LAN、IPv6 与 NAT 打洞优先 P2P 直连</li>
+              <li>直连失败时按需回退 Relay v2</li>
+              <li>路径、公网地址、NAT 类型与连通性测试可见</li>
+            </ul>
+          </div>
+
+          <div class="sol-layer" data-reveal>
+            <div class="sol-layer__head"><b>03</b><span>EXTEND</span></div>
+            <h3>扩展层：从 NAS 到整段家庭网络</h3>
+            <ul>
+              <li>通过虚拟 IP 或 .snet 名称访问 NAS 与 Docker 服务</li>
+              <li>子网路由委派家庭网段，LAN NAT 网关覆盖未装客户端的设备</li>
+              <li>官方默认协调服务器开箱即用，也可自建 Cell</li>
+              <li>确需对外分享时，再按需启用单个公网访问映射</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="grid grid--4">
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.5 4 5.7 4 9s-1.4 6.5-4 9c-2.6-2.5-4-5.7-4-9s1.4-6.5 4-9Z"/></svg></span>
+              <span class="card__idx">01</span>
+            </div>
+            <h3>不用公网 IP</h3>
+            <p>客户端在 NAT 后也能工作；使用官方默认协调服务器时，不需要公网主机、DDNS 或路由器端口映射。</p>
+            <ul class="sol-list">
+              <li>NAS 与远程设备都可在 NAT 后</li>
+              <li>直连失败自动按需中继</li>
+              <li>无需维护 DDNS 与端口映射</li>
+            </ul>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M12 7.5h5M12 16.5h5"/></svg></span>
+              <span class="card__idx">02</span>
+            </div>
+            <h3>一台 NAS 接整张网</h3>
+            <p>NAS 加入网络后，远程成员可通过虚拟 IP / .snet 名称访问；要让路由器、打印机也进来，可把家庭网段委派给常开网关。</p>
+            <ul class="sol-list">
+              <li>NAS 可同时作为家庭网关</li>
+              <li>委派 192.168.x.0/24 等私网网段</li>
+              <li>冲突网段默认跳过</li>
+            </ul>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2M9 6h6"/></svg></span>
+              <span class="card__idx">03</span>
+            </div>
+            <h3>手机随手访问</h3>
+            <p>Android 直接安装 App；iPhone / iPad 导出 .conf 或二维码，导入标准 WireGuard 客户端即可。</p>
+            <ul class="sol-list">
+              <li>iPhone / iPad 用标准 WireGuard 接入</li>
+              <li>标准 WireGuard 接入需启用中继 HUB</li>
+              <li>Android 当前为单网络模式</li>
+            </ul>
+          </article>
+
+          <article class="card" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 14v2"/></svg></span>
+              <span class="card__idx">04</span>
+            </div>
+            <h3>只暴露你需要的</h3>
+            <p>平时只走私有网；确需对外分享某个 Web 服务时，再启用公网访问映射，按需加入认证与白名单。</p>
+            <ul class="sol-list">
+              <li>支持 basic / PIN / OIDC 入口认证</li>
+              <li>IP / CIDR 白名单与访问日志脱敏</li>
+              <li>入口认证不替代应用自身鉴权</li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="sol-route" data-reveal>
+          <div class="sol-route__head">
+            <div class="sol-route__title">路径选择 · 先直连，失败中继；从 NAS 到整段局域网</div>
+            <span class="sol-route__hint">DIRECT → RELAY → HOME LAN</span>
+          </div>
+          <p class="lead" style="margin-top: 8px">远程设备优先与家里的 NAS / 网关建立 P2P 直连；直连不可用时自动回退 Relay v2。需要访问 NAS 之外的家庭设备时，再由常开网关委派子网。</p>
+          <svg viewBox="0 0 980 188" aria-hidden="true" focusable="false">
+              <rect x="20" y="58" width="128" height="76" rx="8" fill="#0b101a" stroke="#30425f"/>
+              <path d="M42 76h84M42 88h58M42 100h70" stroke="#5b96ff" stroke-width="1.2"/>
+              <text x="84" y="122" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="8">REMOTE DEVICE</text>
+              <rect x="214" y="24" width="180" height="64" rx="8" fill="#10203a" stroke="#5b96ff"/>
+              <path d="M238 44h132M238 56h86" stroke="#5b96ff" stroke-width="1.2"/>
+              <text x="304" y="74" text-anchor="middle" fill="#a6c8ff" font-family="monospace" font-size="8">DIRECT · LAN / IPv6 / NAT</text>
+              <rect x="214" y="112" width="180" height="56" rx="8" fill="#0b101a" stroke="#30425f"/>
+              <path d="M238 132h132M238 144h72" stroke="#5b96ff" stroke-width="1.2"/>
+              <text x="304" y="154" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="8">RELAY V2 FALLBACK</text>
+              <rect x="468" y="50" width="144" height="94" rx="10" fill="#10203a" stroke="#5b96ff" class="sol-pulse"/>
+              <path d="M540 72l16 9v18c0 12-7 21-16 26-9-5-16-14-16-26V81z" fill="none" stroke="#a6c8ff" stroke-width="1.3"/>
+              <text x="540" y="130" text-anchor="middle" fill="#a6c8ff" font-family="monospace" font-size="8">NAS / GATEWAY</text>
+              <rect x="686" y="58" width="142" height="76" rx="8" fill="#0b101a" stroke="#30425f"/>
+              <path d="M706 76h102M706 88h72M706 100h88" stroke="#5b96ff" stroke-width="1.2"/>
+              <text x="757" y="122" text-anchor="middle" fill="#b4bfd3" font-family="monospace" font-size="8">NAS · DOCKER · LAN</text>
+              <rect x="852" y="70" width="104" height="52" rx="8" fill="#0b1a2f" stroke="#5b96ff"/>
+              <text x="904" y="100" text-anchor="middle" fill="#a6c8ff" font-family="monospace" font-size="8">192.168.1.0/24</text>
+              <path d="M148 90h40M394 64h52M394 140c34 0 34-38 74-38M612 98h74" stroke="#1f2c44" stroke-width="2"/>
+              <path d="M148 90h40M394 64h52M612 98h74" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+              <path d="M394 140c34 0 34-38 74-38" stroke="#5b96ff" stroke-width="1.4" stroke-dasharray="5 5" class="sol-flow sol-flow--reverse"/>
+              <path d="M828 98h22" stroke="#5b96ff" stroke-width="1.4" class="sol-flow"/>
+              <circle cx="304" cy="64" r="3" fill="#5b96ff" class="sol-blink"/><circle cx="304" cy="140" r="3" fill="#5b96ff" class="sol-blink sol-blink--delay"/>
+            </svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 03 · USE CASES ================= -->
+    <section class="section" id="use-cases">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>03</b><span>典型用法</span></div>
+          <h2 class="section-title">从取一份文件，到管理整个家庭实验室</h2>
+          <p class="lead">不需要一次性替换现有 NAS 用法。先把最常用的远程访问放到私有网里，再按需要加入手机、软路由和其他家人。</p>
+        </div>
+
+        <div class="grid grid--4">
+          <article class="card sol-team" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7a2 2 0 0 1 2-2h5l2 2h5a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M8 13h8M8 16h5"/></svg></span>
+              <span class="card__idx">01</span>
+            </div>
+            <span class="scenario__tag">FILES &amp; PHOTOS</span>
+            <h3>随时取用 NAS 文件与相册</h3>
+            <p>通过虚拟 IP 访问 NAS 管理页、SMB 共享、Immich 等 Docker 服务；出门在外不用把文件先同步到公有云。</p>
+            <div class="sol-team__tags">
+              <span>SMB</span>
+              <span>Photos</span>
+              <span>Web UI</span>
+            </div>
+          </article>
+
+          <article class="card sol-team" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 10h6M9 14h4M12 7v3"/></svg></span>
+              <span class="card__idx">02</span>
+            </div>
+            <span class="scenario__tag">LOCAL AI</span>
+            <h3>打开本地 AI 与开发服务</h3>
+            <p>远程访问只监听内网的 Ollama、ComfyUI、Open WebUI、Jupyter 或测试环境，在家外也能继续工作。</p>
+            <div class="sol-team__tags">
+              <span>Ollama</span>
+              <span>ComfyUI</span>
+              <span>Jupyter</span>
+            </div>
+          </article>
+
+          <article class="card sol-team" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="5" rx="1.5"/><rect x="3" y="14" width="18" height="5" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01M12 7.5h5M12 16.5h5"/></svg></span>
+              <span class="card__idx">03</span>
+            </div>
+            <span class="scenario__tag">HOME LAB</span>
+            <h3>管理路由器与家庭实验室</h3>
+            <p>用子网路由或 LAN NAT 网关访问路由器管理页、软路由、打印机和没装客户端的设备；冲突网段默认跳过。</p>
+            <div class="sol-team__tags">
+              <span>Router</span>
+              <span>OpenWrt</span>
+              <span>Subnet</span>
+            </div>
+          </article>
+
+          <article class="card sol-team" data-reveal>
+            <div class="card__top">
+              <span class="card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M15 20a5 5 0 0 1 6 0"/></svg></span>
+              <span class="card__idx">04</span>
+            </div>
+            <span class="scenario__tag">SHARED</span>
+            <h3>和家人 / 小团队共享 NAS</h3>
+            <p>邀请家人或同事加入同一网络，用角色与分组 ACL 控制能访问哪些目标；需要留痕时可查审计日志。</p>
+            <div class="sol-team__tags">
+              <span>Roles</span>
+              <span>ACL</span>
+              <span>Audit</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 04 · STEPS ================= -->
+    <section class="section section--alt" id="steps">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>04</b><span>4 步上手</span></div>
+          <h2 class="section-title">照着做：把 NAS 接进私有网，再从外面访问</h2>
+          <p class="lead">先在 NAS 和一台远程设备之间跑通，再按需加入手机、软路由和家人。不需要先改路由器或申请公网 IP。</p>
+        </div>
+
+        <div class="sol-rollout">
+          <ol class="sol-steps" data-reveal>
+            <li>
+              <h3>在 NAS 上运行 Docker 客户端</h3>
+              <p>按 Docker 客户端方式启动 Snet 客户端：容器需要 host 网络、NET_ADMIN、/dev/net/tun，并持久化 data 目录以保留设备身份。启动后打开 <code>http://&lt;NAS-IP&gt;:8081</code> 完成初始化。官方镜像为 linux/amd64，ARM NAS 需自行构建镜像。</p>
+            </li>
+            <li>
+              <h3>在电脑上创建网络并邀请设备</h3>
+              <p>安装 macOS / Windows / Linux 客户端，用官方默认协调服务器创建网络，或加入已有网络；创建后通过邀请链接或二维码邀请第二台设备。</p>
+            </li>
+            <li>
+              <h3>让 NAS 加入同一个网络</h3>
+              <p>在 NAS 的 Web 控制台粘贴邀请链接加入网络，回到成员列表确认 NAS 在线，并记下它的虚拟 IP（如已启用 .snet，也可记下 .snet 名称）。</p>
+            </li>
+            <li>
+              <h3>从外面访问并验证路径</h3>
+              <p>在手机或笔记本上打开 NAS 的 Web 管理页、SMB 或 Docker 服务；用成员「测试连接」查看 RTT / 丢包，确认当前是直连还是中继。</p>
+            </li>
+          </ol>
+
+          <aside class="sol-checklist" data-reveal>
+            <div class="sol-checklist__tag">DEPLOYMENT CHECKLIST</div>
+            <h3>上线前确认</h3>
+            <ul class="check-list">
+              <li>NAS / Docker：host 网络、NET_ADMIN、/dev/net/tun，并持久化 data 目录；升级容器不丢设备身份；官方镜像为 linux/amd64，ARM NAS 需自行构建</li>
+              <li>官方服务器：无需公网 IP、DDNS 或端口映射；自建 Cell 才需要域名、Linux + Docker 与放行端口</li>
+              <li>访问时认准虚拟 IP 或 .snet 名称；不要把 NAS 管理端口直接映射到公网</li>
+              <li>iPhone / iPad 使用标准 WireGuard 配置，.snet 名称同样依赖中继 HUB；Android 当前单网络，桌面端可多网络并行</li>
+              <li>需要对外分享单个服务时再开公网访问；按需加 PIN / OIDC、IP 白名单，并保留 NAS / 应用自身鉴权</li>
+              <li>速度取决于家庭宽带上行和链路；P2P 直连优先，失败才走中继，Snet 不承诺加速</li>
+            </ul>
+            <a class="btn btn--secondary" href="/help.html#install">查看安装与加入步骤</a>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 05 · COMPARE & BOUNDARIES ================= -->
+    <section class="section" id="compare">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>05</b><span>方案对比与边界</span></div>
+          <h2 class="section-title">远程访问 NAS，几种常见做法怎么选</h2>
+          <p class="lead">端口映射、NAS 自带远程访问、商业 SaaS 组网和 Snet 各有适用位置。先看清楚网络前提、访问范围与代价，再决定要不要试。</p>
+        </div>
+
+        <div class="sol-table-wrap" data-reveal>
+          <table class="sol-table">
+            <thead>
+              <tr>
+                <th scope="col">关键需求</th>
+                <th scope="col">端口映射 + DDNS</th>
+                <th scope="col">NAS 自带远程访问</th>
+                <th scope="col">商业 SaaS 组网</th>
+                <th scope="col">Snet</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">需要公网 IP</th>
+                <td>需要公网 IPv4 或 IPv6，地址变化还要维护 DDNS。</td>
+                <td>通常不需要，具体看厂商与套餐。</td>
+                <td>不需要。</td>
+                <td>不需要；使用官方默认服务器或自建 Cell 均可。</td>
+              </tr>
+              <tr>
+                <th scope="row">访问 Docker / 自定义端口</th>
+                <td>每个服务逐一手动映射，常要配合反向代理。</td>
+                <td>通常以文件 / 管理入口为主，自定义服务需按产品能力另配。</td>
+                <td>通常可以，但要在平台里配置。</td>
+                <td>通过虚拟 IP / .snet 访问；整段 LAN 可委派子网，按需开放。</td>
+              </tr>
+              <tr>
+                <th scope="row">路径与排障</th>
+                <td>只能自己查端口、防火墙和路由。</td>
+                <td>依赖厂商客户端与云端状态。</td>
+                <td>有平台侧状态，细节有限。</td>
+                <td>直连 / 中继路径、NAT 类型、RTT 与丢包可见。</td>
+              </tr>
+              <tr>
+                <th scope="row">数据与控制面</th>
+                <td>服务暴露在自己的公网 IP 上，需要自行加固。</td>
+                <td>流量通常经厂商中继。</td>
+                <td>控制面在第三方，能力随套餐变化。</td>
+                <td>官方服务器开箱即用；可自建 Cell，把协调、中继与入口握在自己手里。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="sol-boundaries" data-reveal>
+          <h3 class="sol-boundaries__head">能力边界，先讲清楚</h3>
+          <div class="sol-boundary-grid">
+            <div class="sol-boundary">
+              <h3>速度边界</h3>
+              <p>不是加速器或 CDN。远程访问速度主要取决于家庭宽带上行、两端网络和当前路径；P2P 直连通常更直接，失败时自动走中继，不承诺突破带宽。</p>
+            </div>
+            <div class="sol-boundary">
+              <h3>路由边界</h3>
+              <p>不提供 0.0.0.0/0 全局出口，也不用于翻墙；支持委派私网网段、CGNAT 100.64.0.0/10 与单个公网 IP（/32）出口。</p>
+            </div>
+            <div class="sol-boundary">
+              <h3>平台边界</h3>
+              <p>没有原生 iOS / iPadOS App，需用标准 WireGuard 客户端导入配置；Android 当前为单网络模式，桌面端支持多网络并行。</p>
+            </div>
+            <div class="sol-boundary">
+              <h3>公网访问与自建边界</h3>
+              <p>公网访问是可选能力，需要启用中继 HUB 且目标设备允许，入口认证不替代 NAS 或应用自身鉴权。自建 Cell 需要 Linux + Docker Compose v2、公网 IPv4、域名 A 记录与 wireguard 内核模块，完整 Cell 需要空闲 80/443；不要暴露 8094/tcp 与 8096/tcp。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 06 · FAQ ================= -->
+    <section class="section section--alt" id="faq">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <div class="section-tag"><b>06</b><span>常见问题</span></div>
+          <h2 class="section-title">关于 NAS 远程访问，你可能还想知道</h2>
+          <p class="lead">没有公网 IP、NAS 怎么装、手机能不能用、速度与安全边界，一次说清楚。</p>
+        </div>
+
+        <div class="sol-faq-list" data-reveal>
+          <details class="sol-faq" open>
+            <summary>没有公网 IP 也能访问 NAS 吗？</summary>
+            <p>可以。使用官方默认协调服务器时，NAS 和远程设备都可以在 NAT 后；双方优先尝试 P2P 直连，失败时按需经 Relay v2 转发加密流量。无需公网 IP、DDNS 或路由器端口映射。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>NAS 上怎么安装 Snet？</summary>
+            <p>按 Docker 客户端方式部署：容器需要 host 网络、NET_ADMIN、/dev/net/tun，并持久化 data 目录以保留设备身份；启动后打开 <code>http://&lt;NAS-IP&gt;:8081</code>。官方 Docker 镜像为 linux/amd64，ARM NAS 需自行构建镜像。只要你的 NAS 能运行满足要求的 Docker Compose 容器，就可以按通用方式尝试；Snet 不提供各 NAS 系统的专用套件，完整步骤见帮助文档。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>iPhone / iPad 能用吗？</summary>
+            <p>可以，但没有原生 iOS / iPadOS App。启用中继 HUB 后，在网络中生成标准 WireGuard 配置或二维码，用系统或第三方 WireGuard 客户端导入即可。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>远程访问 NAS 的速度由什么决定？</summary>
+            <p>先看成员卡片当前是直连还是中继，再用「测试连接」查看 RTT 与丢包。直连速度主要受家庭宽带上行和两端网络影响；中继会受中继带宽与地理距离影响。Snet 不提供提速或 CDN 加速。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>需要把 NAS 端口暴露到公网吗？</summary>
+            <p>私有访问不需要。只有在要对外分享某个 Web 服务时才使用公网访问映射；它需要启用中继 HUB 且目标设备允许，并支持 PIN / OIDC 等入口认证和 IP 白名单，但仍建议 NAS 或应用本身开启鉴权。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>可以访问 NAS 所在局域网的其他设备吗？</summary>
+            <p>可以。在 NAS 或同一局域网内另一台常开设备上启用网关，委派 192.168.x.0/24 这类网段；与本地冲突的网段默认跳过。要让没装客户端的设备也能访问，可启用 LAN NAT 网关。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>数据会经过 Snet 服务器吗？</summary>
+            <p>直连时业务流量走两端之间的 WireGuard 隧道；直连失败时才按需经 Relay v2 转发，Relay 不终结 WireGuard 业务加密。协调服务器只负责设备、网络与路由等控制面信息。需要完全自持时可自建 Cell。</p>
+          </details>
+
+          <details class="sol-faq">
+            <summary>设备多、家人多时怎么管理访问权限？</summary>
+            <p>可以邀请成员加入网络，用 owner / admin / member 角色和分组 ACL 管理可达目标，并通过审计日志查看关键操作；成员离开时及时移除并重置邀请。</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 07 · CTA ================= -->
+    <section class="sol-cta" id="start">
+      <div class="container">
+        <div class="sol-cta__inner" data-reveal>
+          <div class="section-tag"><b>07</b><span>开始上手</span></div>
+          <h2>把家里的 NAS，装进一张随时可用的私有网</h2>
+          <p>先下载客户端，3 分钟创建网络；需要把协调、中继与入口完全掌握在自己手里时，再部署自建 Cell。</p>
+          <div class="sol-cta__actions">
+            <a class="btn btn--primary" href="/index.html#download">下载客户端</a>
+            <a class="btn btn--secondary" href="/help.html#install">查看安装与加入步骤</a>
+            <a class="btn btn--secondary" href="/help.html#selfhost">部署团队协调服务端</a>
+            <a class="btn btn--secondary" href="/faq.html">常见问题</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <div class="container site-foot__grid">
+      <div class="site-foot__brand">
+        <a class="brand" href="/index.html" aria-label="Snet">
+          <img class="brand__mark" src="/assets/snet-logo.svg" alt="" width="32" height="32" />
+          <span>Snet</span>
+        </a>
+        <p>把你的电脑、NAS、手机与内网服务放进同一个私有网络。</p>
+      </div>
+      <nav class="site-foot__col" aria-label="Product">
+        <h4>产品</h4>
+        <a href="/index.html#capabilities">能力</a>
+        <a href="/index.html#scenarios">场景</a>
+        <a href="/solutions/nas-remote-access.html" aria-current="page">NAS 远程访问方案</a>
+        <a href="/solutions/ai-team.html">AI 团队方案</a>
+        <a href="/solutions/multi-site.html">多设备异地互联方案</a>
+        <a href="/security.html">网络安全</a>
+        <a href="/index.html#download">下载与部署</a>
+        <a href="/help.html">帮助与文档</a>
+      </nav>
+      <nav class="site-foot__col" aria-label="Resources">
+        <h4>资源</h4>
+        <a href="https://github.com/S-shidi/Snet" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/S-shidi/Snet/tree/master/docs" target="_blank" rel="noopener">文档仓库</a>
+        <a href="/faq.html">常见问题</a>
+        <a href="/help.html#install">使用指南</a>
+        <a href="/help.html#troubleshoot">排障手册</a>
+      </nav>
+      <nav class="site-foot__col" aria-label="Security">
+        <h4>安全与许可</h4>
+        <a href="https://github.com/S-shidi/Snet/blob/master/SECURITY.md" target="_blank" rel="noopener">安全说明</a>
+        <a href="https://github.com/S-shidi/Snet/blob/master/LICENSE" target="_blank" rel="noopener">License (BSD-3)</a>
+        <a href="https://dl.snet.ink/stable/SHA256SUMS" target="_blank" rel="noopener">SHA256SUMS</a>
+      </nav>
+    </div>
+    <div class="container site-foot__bottom">
+      <span>© 2026 Snet</span>
+      <span>客户端 BSD-3-Clause</span>
+      <a class="icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">浙ICP备2026115736号-1</a>
+    </div>
+  </footer>
+  <script src="/solutions.js" defer onerror="document.documentElement.classList.remove('reveal')"></script>
+</body>
+</html>
