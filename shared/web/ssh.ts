@@ -52,6 +52,8 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   document.documentElement.classList.add("ssh-route");
   if (backend.hasDaemonControl) {
     document.documentElement.classList.add("wails-desktop");
+    const isWindowsShell = /Windows/i.test(`${navigator.userAgent} ${navigator.platform}`);
+    document.documentElement.classList.add(isWindowsShell ? "wails-windows" : "wails-macos");
   }
   document.body.classList.add("ssh-route");
   // The browser adapter unhides #app before init(); the standalone SSH window
