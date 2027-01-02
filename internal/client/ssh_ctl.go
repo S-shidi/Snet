@@ -260,6 +260,39 @@ func (d *Daemon) registerSSHCtl(mux *http.ServeMux) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 
+	mux.HandleFunc("POST /ctl/ssh/ai/clear", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			SessionID string `json:"sessionId"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.ClearSSHAIConversation(req.SessionID); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	mux.HandleFunc("POST /ctl/ssh/ai/rerun", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			SessionID  string `json:"sessionId"`
+			Command    string `json:"command"`
+			Purpose    string `json:"purpose"`
+			TimeoutSec int    `json:"timeoutSec"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.RerunSSHAICommand(req.SessionID, req.Command, req.Purpose, req.TimeoutSec); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+	})
+
 	mux.HandleFunc("POST /ctl/ssh/ai/cancel", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			SessionID string `json:"sessionId"`

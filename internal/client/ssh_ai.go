@@ -155,23 +155,30 @@ func (a *sshAISession) run(ctx context.Context, cfg SSHAIConfig) {
 			return
 		}
 		if len(reply.ToolCalls) > 0 {
+			if ctx.Err() != nil {
+				a.emitText("ai_error", "已停止")
+				return
+			}
 			a.mu.Lock()
 			a.msgs = append(a.msgs, aiChatMessage{Role: "assistant", Content: reply.Content, ToolCalls: reply.ToolCalls})
 			a.mu.Unlock()
 			for _, call := range reply.ToolCalls {
 				result := a.executeTool(ctx, cfg, call)
-				a.mu.Lock()
-				a.msgs = append(a.msgs, aiChatMessage{Role: "tool", ToolCallID: call.ID, Name: call.Function.Name, Content: result})
-				a.mu.Unlock()
 				if ctx.Err() != nil {
 					a.emitText("ai_error", "已停止")
 					return
 				}
+				a.mu.Lock()
+				a.msgs = append(a.msgs, aiChatMessage{Role: "tool", ToolCallID: call.ID, Name: call.Function.Name, Content: result})
+				a.mu.Unlock()
 			}
 			continue
 		}
 		content := strings.TrimSpace(reply.Content)
 		if content != "" {
+			if ctx.Err() != nil {
+				return
+			}
 			a.mu.Lock()
 			a.msgs = append(a.msgs, aiChatMessage{Role: "assistant", Content: content})
 			a.mu.Unlock()
@@ -223,6 +230,59 @@ func (a *sshAISession) systemPrompt() string {
 8. 用简洁中文向用户汇报结果和下一步决策。`, a.s.nodeName, platform, a.cwd, ruleOverrides)
 }
 
+const aiHistoryCharBudget = 60 * 1024
+
+func aiChatMessageChars(m aiChatMessage) int {
+	n := len(m.Content) + len(m.Name) + len(m.ToolCallID) + 32
+	for _, tc := range m.ToolCalls {
+		n += len(tc.Function.Name) + len(tc.Function.Arguments) + 48
+	}
+	return n
+}
+
+// trimAIChatHistory keeps a suffix of messages within maxChars. An assistant
+// tool_calls message and its following tool result messages are treated as one
+// indivisible unit so the OpenAI-compatible history remains valid.
+func trimAIChatHistory(msgs []aiChatMessage, maxChars int) []aiChatMessage {
+	if len(msgs) == 0 {
+		return nil
+	}
+	if maxChars <= 0 {
+		maxChars = aiHistoryCharBudget
+	}
+	type unit struct {
+		start int
+		size  int
+	}
+	units := make([]unit, 0, len(msgs))
+	for i := 0; i < len(msgs); {
+		start := i
+		size := aiChatMessageChars(msgs[i])
+		if msgs[i].Role == "assistant" && len(msgs[i].ToolCalls) > 0 {
+			i++
+			for i < len(msgs) && msgs[i].Role == "tool" {
+				size += aiChatMessageChars(msgs[i])
+				i++
+			}
+		} else {
+			i++
+		}
+		units = append(units, unit{start: start, size: size})
+	}
+	total := 0
+	keepFrom := units[len(units)-1].start
+	for idx := len(units) - 1; idx >= 0; idx-- {
+		if total > 0 && total+units[idx].size > maxChars {
+			break
+		}
+		total += units[idx].size
+		keepFrom = units[idx].start
+	}
+	out := make([]aiChatMessage, len(msgs)-keepFrom)
+	copy(out, msgs[keepFrom:])
+	return out
+}
+
 func (a *sshAISession) callModel(ctx context.Context, cfg SSHAIConfig) (aiModelReply, error) {
 	a.mu.Lock()
 	msgs := append([]aiChatMessage(nil), a.msgs...)
@@ -231,10 +291,9 @@ func (a *sshAISession) callModel(ctx context.Context, cfg SSHAIConfig) (aiModelR
 	a.cwd = cwd
 	reqMessages := make([]aiChatMessage, 0, len(msgs)+1)
 	reqMessages = append(reqMessages, aiChatMessage{Role: "system", Content: a.systemPrompt()})
-	// Keep a bounded recent history.
-	if len(msgs) > 40 {
-		msgs = msgs[len(msgs)-40:]
-	}
+	// Keep a bounded recent history by character budget, preserving complete
+	// assistant tool-call/tool-result groups.
+	msgs = trimAIChatHistory(msgs, aiHistoryCharBudget)
 	reqMessages = append(reqMessages, msgs...)
 	reqBody := aiChatRequest{
 		Model:    strings.TrimSpace(cfg.Model),
@@ -1799,6 +1858,88 @@ func isOneOf(s string, values ...string) bool {
 		}
 	}
 	return false
+}
+
+func (d *Daemon) ClearSSHAIConversation(sessionID string) error {
+	s := d.sshSessions.get(strings.TrimSpace(sessionID))
+	if s == nil || s.ai == nil {
+		return errors.New("SSH 会话不存在")
+	}
+	a := s.ai
+	a.cancelAll()
+	deadline := time.Now().Add(4 * time.Second)
+	for {
+		a.mu.Lock()
+		busy := a.busy
+		a.mu.Unlock()
+		if !busy || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	a.mu.Lock()
+	a.msgs = nil
+	a.mu.Unlock()
+	a.emit("ai_cleared", map[string]any{})
+	return nil
+}
+
+func (d *Daemon) RerunSSHAICommand(sessionID, command, purpose string, timeoutSec int) error {
+	s := d.sshSessions.get(strings.TrimSpace(sessionID))
+	if s == nil || s.ai == nil {
+		return errors.New("SSH 会话不存在")
+	}
+	command = strings.TrimSpace(command)
+	if command == "" {
+		return errors.New("命令为空")
+	}
+	purpose = strings.TrimSpace(purpose)
+	if purpose == "" {
+		purpose = "重新执行命令"
+	}
+	if hint := aiInteractiveCommandHint(command); hint != "" {
+		return errors.New(hint)
+	}
+	if timeoutSec <= 0 {
+		timeoutSec = 30
+	}
+	if timeoutSec > 300 {
+		timeoutSec = 300
+	}
+	a := s.ai
+	if err := a.rejectIfBusy(); err != nil {
+		return err
+	}
+	cfg := a.config()
+	ctx, cancel := context.WithCancel(context.Background())
+	a.mu.Lock()
+	a.busy = true
+	a.cxl = cancel
+	a.mu.Unlock()
+	a.state(true)
+	go func() {
+		defer cancel()
+		defer func() {
+			a.mu.Lock()
+			a.busy = false
+			a.cxl = nil
+			a.mu.Unlock()
+			a.state(false)
+		}()
+		args, _ := json.Marshal(map[string]any{
+			"command": command, "purpose": purpose, "timeoutSec": timeoutSec,
+		})
+		call := aiToolCall{
+			ID:   "cmd_" + randomShortID(),
+			Type: "function",
+			Function: aiToolFunction{
+				Name:      "run_command",
+				Arguments: string(args),
+			},
+		}
+		_ = a.executeTool(ctx, cfg, call)
+	}()
+	return nil
 }
 
 func (d *Daemon) SendSSHAIMessage(sessionID, text string) error {

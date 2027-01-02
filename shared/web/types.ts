@@ -627,6 +627,8 @@ export interface Backend {
   sendSSHAIMessage?(params: { sessionId: string; text: string }): Promise<void>;
   resolveSSHAIDecision?(params: { sessionId: string; requestId: string; decision: string; command?: string; answer?: string }): Promise<void>;
   cancelSSHAI?(params: { sessionId: string }): Promise<void>;
+  clearSSHAI?(params: { sessionId: string }): Promise<void>;
+  rerunSSHAICommand?(params: { sessionId: string; command: string; purpose?: string; timeoutSec?: number }): Promise<void>;
   openSshWindow?(params: { nid: string; nodeId: string; name?: string }): Promise<void>;
   /** Shared-directory file manager for the local device. */
   selfFilesList?(path: string): Promise<SelfFileList>;

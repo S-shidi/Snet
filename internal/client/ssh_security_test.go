@@ -505,3 +505,113 @@ func TestSSHAIDecisionResolvedOnCancel(t *testing.T) {
 		t.Fatal("missing cancelled ai_decision_resolved event")
 	}
 }
+
+func TestTrimAIChatHistory(t *testing.T) {
+	msgs := []aiChatMessage{
+		{Role: "user", Content: strings.Repeat("old", 100)},
+		{Role: "assistant", ToolCalls: []aiToolCall{{ID: "c1", Type: "function", Function: aiToolFunction{Name: "run_command", Arguments: strings.Repeat("a", 80)}}}},
+		{Role: "tool", ToolCallID: "c1", Name: "run_command", Content: strings.Repeat("b", 80)},
+		{Role: "assistant", Content: "recent"},
+	}
+	got := trimAIChatHistory(msgs, 400)
+	if len(got) != 3 || got[0].Role != "assistant" || len(got[0].ToolCalls) != 1 || got[1].Role != "tool" || got[2].Content != "recent" {
+		t.Fatalf("trimmed = %+v", got)
+	}
+	small := trimAIChatHistory(msgs, 100)
+	if len(small) != 1 || small[0].Content != "recent" {
+		t.Fatalf("small trimmed = %+v", small)
+	}
+	if all := trimAIChatHistory(msgs, 10000); len(all) != len(msgs) {
+		t.Fatalf("short history trimmed to %d", len(all))
+	}
+	if empty := trimAIChatHistory(nil, 100); empty != nil {
+		t.Fatalf("nil history = %#v", empty)
+	}
+}
+
+func TestClearSSHAIConversation(t *testing.T) {
+	d := NewDaemonAt(&Config{WireguardPort: protocol.DefaultWGPort}, "")
+	defer d.Close()
+	s := newSSHSession(d.sshSessions, "N1", "NODE1", "target", "10.0.0.2", "linux", 2222)
+	s.id = "ssh_test_ai_clear"
+	s.status = "connected"
+	s.ai = newSSHAISession(d, s)
+	s.ai.msgs = []aiChatMessage{{Role: "user", Content: "hello"}, {Role: "assistant", Content: "hi"}}
+	d.sshSessions.add(s)
+	if err := d.ClearSSHAIConversation(s.id); err != nil {
+		t.Fatal(err)
+	}
+	s.ai.mu.Lock()
+	left := len(s.ai.msgs)
+	s.ai.mu.Unlock()
+	if left != 0 {
+		t.Fatalf("msgs left = %d", left)
+	}
+	events := s.snapshotEvents(0)
+	found := false
+	for _, ev := range events {
+		if ev.Type == "ai_cleared" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("missing ai_cleared event")
+	}
+}
+
+func TestRerunSSHAICommandApprovalFlow(t *testing.T) {
+	d := NewDaemonAt(&Config{
+		WireguardPort: protocol.DefaultWGPort,
+		SSHAI:         SSHAIConfig{ApprovalMode: "smart"},
+	}, "")
+	defer d.Close()
+	s := newSSHSession(d.sshSessions, "N1", "NODE1", "target", "10.0.0.2", "linux", 2222)
+	s.id = "ssh_test_ai_rerun"
+	s.status = "connected"
+	s.ai = newSSHAISession(d, s)
+	d.sshSessions.add(s)
+	if err := d.RerunSSHAICommand(s.id, "mkdir /tmp/rerun-test", "重新执行测试", 10); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	var after int64
+	var reqID string
+	for time.Now().Before(deadline) && reqID == "" {
+		events, _ := d.SSHSessionEvents(context.Background(), s.id, after, 1)
+		for _, ev := range events {
+			if ev.Seq > after {
+				after = ev.Seq
+			}
+			if ev.Type != "ai_approval_request" {
+				continue
+			}
+			var req struct {
+				ID      string `json:"id"`
+				Command string `json:"command"`
+				Purpose string `json:"purpose"`
+			}
+			_ = json.Unmarshal([]byte(ev.Data), &req)
+			if req.Command != "mkdir /tmp/rerun-test" || req.Purpose != "重新执行测试" {
+				t.Fatalf("rerun approval = %+v", req)
+			}
+			reqID = req.ID
+		}
+	}
+	if reqID == "" {
+		t.Fatal("rerun did not emit approval request")
+	}
+	if err := d.ResolveSSHAIDecision(s.id, reqID, "deny", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	deadline = time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		s.ai.mu.Lock()
+		busy := s.ai.busy
+		s.ai.mu.Unlock()
+		if !busy {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("rerun did not finish after deny")
+}

@@ -393,6 +393,12 @@ const backend: Backend = {
   async cancelSSHAI(params: { sessionId: string }): Promise<void> {
     await api("/ssh/ai/cancel", jsonPost("/ssh/ai/cancel", params));
   },
+  async clearSSHAI(params: { sessionId: string }): Promise<void> {
+    await api("/ssh/ai/clear", jsonPost("/ssh/ai/clear", params));
+  },
+  async rerunSSHAICommand(params: { sessionId: string; command: string; purpose?: string; timeoutSec?: number }): Promise<void> {
+    await api("/ssh/ai/rerun", jsonPost("/ssh/ai/rerun", params));
+  },
   async selfFilesList(path: string): Promise<SelfFileList> {
     return api("/self-files?path=" + encodeURIComponent(path || ""));
   },

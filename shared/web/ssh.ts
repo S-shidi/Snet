@@ -2,6 +2,7 @@
 /* SSH terminal window: xterm.js + AI collaboration panel. */
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { SearchAddon } from "@xterm/addon-search";
 import type { Backend, SSHAIConfig, SSHEvent, SSHProfileInfo, SSHSessionReq, NetNode } from "./types.js";
 import { renderMarkdown } from "./markdown.js";
 import { CUSTOM_AI_PROVIDER_ID, aiProviderOptionsHTML, aiProviderPresetById, matchAIProviderPreset, normalizeAIBaseUrl } from "./ai-presets.js";
@@ -77,6 +78,13 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
           </div>
         </header>
         <div id="ssh-terminal" class="ssh-terminal" aria-label="SSH 终端"></div>
+        <div id="ssh-terminal-search" class="ssh-terminal-search" hidden>
+          <input id="ssh-search-input" type="text" placeholder="搜索终端…" autocomplete="off" spellcheck="false" />
+          <span id="ssh-search-count" class="ssh-search-count"></span>
+          <button type="button" id="ssh-search-prev" title="上一个（Shift+Enter）" aria-label="上一个匹配">↑</button>
+          <button type="button" id="ssh-search-next" title="下一个（Enter）" aria-label="下一个匹配">↓</button>
+          <button type="button" id="ssh-search-close" title="关闭（Esc）" aria-label="关闭搜索">×</button>
+        </div>
         <div id="ssh-connect-panel" class="ssh-connect-panel" hidden>
           <div class="ssh-connect-card">
             <h2 id="ssh-connect-title">连接远程 SSH</h2>
@@ -121,6 +129,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
         <div class="ssh-ai-head ssh-pane-head">
           <div class="ssh-ai-title"><span class="ssh-ai-dot" id="ssh-ai-dot" title="AI 状态指示：绿色=空闲，黄色=处理中"></span><b>AI 协同</b></div>
           <div class="ssh-ai-actions">
+            <button type="button" id="ssh-ai-clear" class="btn ghost sm">清空</button>
             <button type="button" id="ssh-ai-settings-toggle" class="btn ghost sm">设置</button>
             <button type="button" id="ssh-ai-stop" class="btn ghost sm" disabled>停止</button>
           </div>
@@ -164,6 +173,12 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   const terminalLockEl = q<HTMLElement>(root, "#ssh-terminal-lock");
   const terminalTitleEl = q<HTMLElement>(root, "#ssh-terminal-title");
   const terminalEl = q<HTMLElement>(root, "#ssh-terminal");
+  const terminalSearchEl = q<HTMLElement>(root, "#ssh-terminal-search");
+  const searchInputEl = q<HTMLInputElement>(root, "#ssh-search-input");
+  const searchCountEl = q<HTMLElement>(root, "#ssh-search-count");
+  const searchPrevBtn = q<HTMLButtonElement>(root, "#ssh-search-prev");
+  const searchNextBtn = q<HTMLButtonElement>(root, "#ssh-search-next");
+  const searchCloseBtn = q<HTMLButtonElement>(root, "#ssh-search-close");
   const connectPanel = q<HTMLElement>(root, "#ssh-connect-panel");
   const connectTitle = q<HTMLElement>(root, "#ssh-connect-title");
   const connectHint = q<HTMLElement>(root, "#ssh-connect-hint");
@@ -204,7 +219,12 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   const aiSend = q<HTMLButtonElement>(root, "#ssh-ai-send");
   const aiStop = q<HTMLButtonElement>(root, "#ssh-ai-stop");
   const aiDot = q<HTMLElement>(root, "#ssh-ai-dot");
+  const aiClearBtn = q<HTMLButtonElement>(root, "#ssh-ai-clear");
   const aiSettingsToggle = q<HTMLButtonElement>(root, "#ssh-ai-settings-toggle");
+  const terminalMenuEl = document.createElement("div");
+  terminalMenuEl.className = "ssh-terminal-menu";
+  terminalMenuEl.hidden = true;
+  root.appendChild(terminalMenuEl);
 
   // Submit on Enter only when the IME is not composing. Chinese/Japanese input
   // uses Enter to confirm candidates; Safari/WKWebView may fire the confirming
@@ -261,6 +281,8 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   let pollAbort: AbortController | null = null;
   let term: Terminal | null = null;
   let fit: FitAddon | null = null;
+  let searchAddon: SearchAddon | null = null;
+  let statusFlashTimer: number | undefined;
   let aiConfig: SSHAIConfig = { baseUrl: "", model: "", apiKey: "", approvalMode: "smart", configured: false };
   let savedAIConfig: SSHAIConfig = { baseUrl: "", model: "", apiKey: "", approvalMode: "smart", configured: false };
   let aiKeyTouched = false;
@@ -271,9 +293,13 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     output: HTMLElement;
     outputWrap: HTMLElement;
     toggleBtn: HTMLButtonElement;
+    copyOutputBtn: HTMLButtonElement;
+    rerunBtn: HTMLButtonElement;
     status: HTMLElement;
     meta: HTMLElement;
     text: string;
+    command: string;
+    purpose: string;
   }
   interface AIApprovalCardRef {
     card: HTMLElement;
@@ -541,13 +567,231 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     return !!(backend.openSSHSession && backend.sshEvents && backend.sshInput && backend.sshResize);
   }
 
+  const TERMINAL_FONT_KEY = "ssh_terminal_font_size";
+  const DEFAULT_TERMINAL_FONT_SIZE = 13;
+  let terminalFontSize = DEFAULT_TERMINAL_FONT_SIZE;
+  try {
+    const saved = Number(localStorage.getItem(TERMINAL_FONT_KEY));
+    if (Number.isFinite(saved)) terminalFontSize = Math.min(20, Math.max(10, Math.round(saved)));
+  } catch { /* ignore */ }
+
+  function flashStatus(text: string, cls = "warn"): void {
+    const prevText = statusEl.textContent || "";
+    const prevClass = statusEl.className;
+    setStatus(text, cls);
+    if (statusFlashTimer !== undefined) window.clearTimeout(statusFlashTimer);
+    statusFlashTimer = window.setTimeout(() => {
+      statusFlashTimer = undefined;
+      if (statusEl.textContent === text) {
+        statusEl.textContent = prevText;
+        statusEl.className = prevClass;
+      }
+    }, 1600);
+  }
+
+  async function copyTextToClipboard(text: string): Promise<boolean> {
+    if (!text) return false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch { /* fall through */ }
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      ta.style.pointerEvents = "none";
+      root.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  async function readClipboardText(): Promise<string | null> {
+    try {
+      if (navigator.clipboard?.readText) return await navigator.clipboard.readText();
+    } catch { /* ignore */ }
+    return null;
+  }
+
+  function sendTerminalInput(data: string): void {
+    if (!data || !sessionId || closed || terminalLocked || !backend.sshInput) return;
+    void backend.sshInput({ sessionId, data }).catch(() => {});
+  }
+
+  async function copyTerminalSelection(): Promise<void> {
+    const sel = term?.getSelection() || "";
+    if (!sel) { flashStatus("没有选中的终端内容"); return; }
+    const ok = await copyTextToClipboard(sel);
+    if (ok) {
+      term?.clearSelection();
+      flashStatus("已复制终端内容", "ok");
+    } else {
+      flashStatus("复制失败：剪贴板不可用");
+    }
+  }
+
+  async function pasteIntoTerminal(): Promise<void> {
+    if (terminalLocked) { flashStatus("AI 执行中，终端输入已锁定"); return; }
+    const text = await readClipboardText();
+    if (text === null) { flashStatus("粘贴失败：无法读取剪贴板"); return; }
+    if (!text) return;
+    sendTerminalInput(text);
+  }
+
+  function setTerminalFontSize(size: number): void {
+    const clamped = Math.min(20, Math.max(10, Math.round(size)));
+    terminalFontSize = clamped;
+    try { localStorage.setItem(TERMINAL_FONT_KEY, String(clamped)); } catch { /* ignore */ }
+    if (term) {
+      term.options.fontSize = clamped;
+      try { fit?.fit(); } catch { /* ignore */ }
+    }
+  }
+  function adjustTerminalFontSize(delta: number): void {
+    setTerminalFontSize(terminalFontSize + delta);
+    flashStatus(`终端字号：${terminalFontSize}`, "ok");
+  }
+
+  function clearTerminalScreen(): void {
+    term?.clear();
+    term?.focus();
+  }
+
+  const SEARCH_DECORATIONS = {
+    matchBackground: "#344763",
+    matchBorder: "#5b7fb5",
+    matchOverviewRuler: "#5b7fb5",
+    activeMatchBackground: "#c9a227",
+    activeMatchBorder: "#f5c76b",
+    activeMatchColorOverviewRuler: "#f5c76b",
+  };
+  function runTerminalSearch(backwards = false, incremental = false): void {
+    if (!searchAddon || !term) return;
+    const query = searchInputEl.value;
+    if (!query) {
+      searchAddon.clearDecorations();
+      searchCountEl.textContent = "";
+      return;
+    }
+    const options = { incremental, decorations: SEARCH_DECORATIONS };
+    const found = backwards ? searchAddon.findPrevious(query, options) : searchAddon.findNext(query, options);
+    if (!found) searchCountEl.textContent = "0";
+  }
+  function openTerminalSearch(): void {
+    if (!term) return;
+    terminalSearchEl.hidden = false;
+    searchInputEl.focus();
+    searchInputEl.select();
+    if (searchInputEl.value.trim()) runTerminalSearch(false, true);
+  }
+  function closeTerminalSearch(): void {
+    if (terminalSearchEl.hidden) return;
+    terminalSearchEl.hidden = true;
+    searchAddon?.clearDecorations();
+    searchCountEl.textContent = "";
+    term?.focus();
+  }
+  searchInputEl.addEventListener("input", () => runTerminalSearch(false, true));
+  searchInputEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      runTerminalSearch(e.shiftKey);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      closeTerminalSearch();
+    }
+  });
+  searchInputEl.addEventListener("blur", () => searchAddon?.clearActiveDecoration());
+  for (const btn of [searchPrevBtn, searchNextBtn, searchCloseBtn]) {
+    btn.addEventListener("mousedown", (e) => e.preventDefault());
+  }
+  searchPrevBtn.addEventListener("click", () => { runTerminalSearch(true); searchInputEl.focus(); });
+  searchNextBtn.addEventListener("click", () => { runTerminalSearch(false); searchInputEl.focus(); });
+  searchCloseBtn.addEventListener("click", () => closeTerminalSearch());
+
+  function hideTerminalMenu(): void {
+    terminalMenuEl.hidden = true;
+  }
+  function buildTerminalMenu(): void {
+    terminalMenuEl.innerHTML = "";
+    const items: Array<{ action: string; label: string }> = [
+      { action: "copy", label: "复制" },
+      { action: "paste", label: "粘贴" },
+      { action: "selectAll", label: "全选" },
+      { action: "search", label: "搜索" },
+      { action: "clear", label: "清屏" },
+    ];
+    for (const item of items) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.dataset.action = item.action;
+      btn.textContent = item.label;
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        hideTerminalMenu();
+        switch (item.action) {
+          case "copy": void copyTerminalSelection(); break;
+          case "paste": void pasteIntoTerminal(); break;
+          case "selectAll": term?.selectAll(); break;
+          case "search": openTerminalSearch(); break;
+          case "clear": clearTerminalScreen(); break;
+        }
+      });
+      terminalMenuEl.appendChild(btn);
+    }
+  }
+  buildTerminalMenu();
+  function showTerminalMenu(x: number, y: number): void {
+    if (!term) return;
+    for (const btn of Array.from(terminalMenuEl.querySelectorAll<HTMLButtonElement>("button"))) {
+      const action = btn.dataset.action;
+      if (action === "copy") btn.disabled = !term.hasSelection();
+      else if (action === "paste") btn.disabled = !sessionId || closed || terminalLocked;
+      else if (action === "selectAll" || action === "clear" || action === "search") btn.disabled = false;
+    }
+    terminalMenuEl.hidden = false;
+    const rect = terminalMenuEl.getBoundingClientRect();
+    const left = Math.min(Math.max(4, x), Math.max(4, window.innerWidth - rect.width - 4));
+    const top = Math.min(Math.max(4, y), Math.max(4, window.innerHeight - rect.height - 4));
+    terminalMenuEl.style.left = `${left}px`;
+    terminalMenuEl.style.top = `${top}px`;
+  }
+  terminalEl.addEventListener("contextmenu", (e) => {
+    if (!term) return;
+    e.preventDefault();
+    showTerminalMenu(e.clientX, e.clientY);
+  });
+  document.addEventListener("mousedown", (e) => {
+    if (!terminalMenuEl.hidden && !terminalMenuEl.contains(e.target as Node)) hideTerminalMenu();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      hideTerminalMenu();
+      if (!terminalSearchEl.hidden) closeTerminalSearch();
+    }
+  }, true);
+  window.addEventListener("scroll", hideTerminalMenu, true);
+  window.addEventListener("blur", hideTerminalMenu);
+
+  function isMacPlatform(): boolean {
+    return /Mac|iPhone|iPad|iPod/i.test(`${navigator.platform} ${navigator.userAgent}`);
+  }
+
   function ensureTerminal(): void {
     if (term) return;
     term = new Terminal({
       cursorBlink: true,
       cursorStyle: "bar",
       fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace",
-      fontSize: 13,
+      fontSize: terminalFontSize,
       lineHeight: 1.25,
       scrollback: 5000,
       theme: {
@@ -566,7 +810,67 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
       },
     });
     fit = new FitAddon();
+    searchAddon = new SearchAddon({ highlightLimit: 500 });
     term.loadAddon(fit);
+    term.loadAddon(searchAddon);
+    searchAddon.onDidChangeResults(({ resultIndex, resultCount }) => {
+      if (terminalSearchEl.hidden || !searchInputEl.value.trim()) {
+        searchCountEl.textContent = "";
+        return;
+      }
+      if (resultCount <= 0) searchCountEl.textContent = "0";
+      else if (resultIndex >= 0) searchCountEl.textContent = `${resultIndex + 1}/${resultCount}`;
+      else searchCountEl.textContent = `${resultCount}+`;
+    });
+    term.attachCustomKeyEventHandler((e) => {
+      if (e.type !== "keydown") return true;
+      const isMac = isMacPlatform();
+      const mod = isMac ? e.metaKey : e.ctrlKey;
+      if (!mod || e.altKey) return true;
+      const key = e.key.toLowerCase();
+      if (key === "f") {
+        e.preventDefault();
+        openTerminalSearch();
+        return false;
+      }
+      if (key === "+" || key === "=" || e.code === "Equal" || e.code === "NumpadAdd") {
+        e.preventDefault();
+        adjustTerminalFontSize(1);
+        return false;
+      }
+      if (key === "-" || e.code === "Minus" || e.code === "NumpadSubtract") {
+        e.preventDefault();
+        adjustTerminalFontSize(-1);
+        return false;
+      }
+      if (key === "0" || e.code === "Digit0" || e.code === "Numpad0") {
+        e.preventDefault();
+        setTerminalFontSize(DEFAULT_TERMINAL_FONT_SIZE);
+        flashStatus(`终端字号：${terminalFontSize}`, "ok");
+        return false;
+      }
+      if (key === "c" && (isMac || e.shiftKey)) {
+        e.preventDefault();
+        void copyTerminalSelection();
+        return false;
+      }
+      if (key === "v" && (isMac || e.shiftKey)) {
+        e.preventDefault();
+        void pasteIntoTerminal();
+        return false;
+      }
+      if (key === "a" && (isMac || e.shiftKey)) {
+        e.preventDefault();
+        term?.selectAll();
+        return false;
+      }
+      if (key === "k" && (isMac || e.shiftKey)) {
+        e.preventDefault();
+        clearTerminalScreen();
+        return false;
+      }
+      return true;
+    });
     term.open(terminalEl);
     try { fit.fit(); } catch { /* ignore */ }
     term.onData((data) => {
@@ -580,9 +884,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
       }
     });
     const resize = () => {
-      try {
-        fit?.fit();
-      } catch { /* ignore */ }
+      try { fit?.fit(); } catch { /* ignore */ }
     };
     if (typeof ResizeObserver !== "undefined") {
       new ResizeObserver(resize).observe(terminalEl);
@@ -610,11 +912,17 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     aiDot.title = "AI 状态指示：" + tip;
     aiDot.classList.toggle("busy", busy);
     aiStop.disabled = !busy;
+    aiClearBtn.disabled = !sessionId;
     aiInput.disabled = !sessionId || !aiConfig.configured;
     aiSend.disabled = !sessionId || !aiConfig.configured || busy;
+    const rerunEnabled = !!sessionId && !closed && !busy;
+    root.querySelectorAll<HTMLButtonElement>(".ssh-ai-rerun-btn").forEach((btn) => { btn.disabled = !rerunEnabled; });
   }
 
   function updateAIAvailability(): void {
+    aiClearBtn.disabled = !sessionId;
+    const rerunEnabled = !!sessionId && !closed && !aiBusy;
+    root.querySelectorAll<HTMLButtonElement>(".ssh-ai-rerun-btn").forEach((btn) => { btn.disabled = !rerunEnabled; });
     if (!sessionId) {
       aiInput.disabled = true;
       aiSend.disabled = true;
@@ -662,14 +970,9 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     btn.className = "ssh-ai-copy-btn";
     btn.textContent = "复制命令";
     btn.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard?.writeText(command);
-        btn.textContent = "已复制";
-        window.setTimeout(() => { btn.textContent = "复制命令"; }, 1500);
-      } catch {
-        btn.textContent = "复制失败";
-        window.setTimeout(() => { btn.textContent = "复制命令"; }, 1500);
-      }
+      const ok = await copyTextToClipboard(command);
+      btn.textContent = ok ? "已复制" : "复制失败";
+      window.setTimeout(() => { btn.textContent = "复制命令"; }, 1500);
     });
     return btn;
   }
@@ -678,6 +981,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     info.output.textContent = info.text;
     const hasOutput = info.text.length > 0;
     info.outputWrap.hidden = !hasOutput;
+    info.copyOutputBtn.hidden = !hasOutput;
     if (!hasOutput) return;
     if (!info.output.classList.contains("expanded")) {
       info.toggleBtn.hidden = info.output.scrollHeight <= 146;
@@ -718,7 +1022,22 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     const metaText = document.createElement("span");
     metaText.textContent = cwd ? "目录 " + cwd : "";
     meta.appendChild(metaText);
-    meta.appendChild(makeCopyButton(command));
+    const cmdActions = document.createElement("div");
+    cmdActions.className = "ssh-ai-command-actions";
+    cmdActions.appendChild(makeCopyButton(command));
+    const copyOutputBtn = document.createElement("button");
+    copyOutputBtn.type = "button";
+    copyOutputBtn.className = "ssh-ai-copy-btn";
+    copyOutputBtn.textContent = "复制输出";
+    copyOutputBtn.hidden = true;
+    const rerunBtn = document.createElement("button");
+    rerunBtn.type = "button";
+    rerunBtn.className = "ssh-ai-copy-btn ssh-ai-rerun-btn";
+    rerunBtn.textContent = "重新执行";
+    rerunBtn.disabled = aiBusy || !sessionId || closed;
+    cmdActions.appendChild(copyOutputBtn);
+    cmdActions.appendChild(rerunBtn);
+    meta.appendChild(cmdActions);
     const outputWrap = document.createElement("div");
     outputWrap.className = "ssh-ai-command-output-wrap";
     const output = document.createElement("pre");
@@ -739,7 +1058,25 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     card.appendChild(code);
     card.appendChild(meta);
     card.appendChild(outputWrap);
-    const info: AICommandCard = { card, output, outputWrap, toggleBtn, status, meta, text: "" };
+    const info: AICommandCard = {
+      card, output, outputWrap, toggleBtn, copyOutputBtn, rerunBtn, status, meta,
+      text: "", command, purpose,
+    };
+    copyOutputBtn.addEventListener("click", async () => {
+      const ok = await copyTextToClipboard(info.text);
+      copyOutputBtn.textContent = ok ? "已复制" : "复制失败";
+      window.setTimeout(() => { copyOutputBtn.textContent = "复制输出"; }, 1500);
+    });
+    rerunBtn.addEventListener("click", async () => {
+      if (!sessionId || !backend.rerunSSHAICommand) return;
+      rerunBtn.disabled = true;
+      try {
+        await backend.rerunSSHAICommand({ sessionId, command: info.command, purpose: info.purpose });
+      } catch (e) {
+        rerunBtn.disabled = false;
+        addAIMessage("error", "重新执行失败：" + errText(e));
+      }
+    });
     commandCards.set(id, info);
     scrollAIToBottom();
   }
@@ -949,6 +1286,15 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     scrollAIToBottom();
   }
 
+  function clearAIMessagesUI(): void {
+    commandCards.clear();
+    approvalCards.clear();
+    questionCards.clear();
+    aiMessages.replaceChildren(aiEmpty);
+    aiEmpty.hidden = false;
+    aiAutoScroll = true;
+  }
+
   function applyDecisionResolution(requestId: string, kind: string, status: string, command: string, answer: string): void {
     if (!requestId) return;
     if (kind === "approval") {
@@ -1055,6 +1401,11 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
           const d = JSON.parse(ev.data || "{}") as { state?: string };
           setAIState(d.state === "busy");
         } catch { /* ignore */ }
+        break;
+      }
+      case "ai_cleared": {
+        clearAIMessagesUI();
+        setAIState(false);
         break;
       }
       case "ai_message":
@@ -1546,13 +1897,36 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
       await backend.sendSSHAIMessage({ sessionId, text });
     } catch (e) {
       addAIMessage("error", "发送失败：" + errText(e));
-      aiSend.disabled = false;
+      if (!aiInput.value.trim()) aiInput.value = text;
+      autoSizeAIInput();
+      aiInput.focus();
+      updateAIAvailability();
     }
   };
   aiSend.addEventListener("click", () => { void sendAIMessage(); });
   bindComposerEnter(aiInput, () => { void sendAIMessage(); });
   aiStop.addEventListener("click", () => {
     if (sessionId && backend.cancelSSHAI) void backend.cancelSSHAI({ sessionId }).catch(() => {});
+  });
+  aiClearBtn.addEventListener("click", async () => {
+    if (!sessionId) {
+      clearAIMessagesUI();
+      return;
+    }
+    if (!backend.clearSSHAI) {
+      addAIMessage("error", "当前版本不支持清空对话");
+      return;
+    }
+    aiClearBtn.disabled = true;
+    try {
+      await backend.clearSSHAI({ sessionId });
+      clearAIMessagesUI();
+      setAIState(false);
+    } catch (e) {
+      addAIMessage("error", "清空对话失败：" + errText(e));
+    } finally {
+      aiClearBtn.disabled = !sessionId;
+    }
   });
 
   if (!nid || !nodeId) {
