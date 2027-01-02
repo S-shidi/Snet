@@ -359,8 +359,17 @@ const backend: Backend = {
   async trustSSHHostKey(params: { nid: string; nodeId: string; fingerprint: string }): Promise<void> {
     await api("/ssh/hostkey/trust", jsonPost("/ssh/hostkey/trust", params));
   },
+  async clearSSHProfile(params: { nid: string; nodeId: string }): Promise<void> {
+    await api("/ssh/profile/clear", jsonPost("/ssh/profile/clear", params));
+  },
+  async clearSSHHostKey(params: { nid: string; nodeId: string }): Promise<void> {
+    await api("/ssh/hostkey/clear", jsonPost("/ssh/hostkey/clear", params));
+  },
   async openSSHSession(params: SSHSessionReq): Promise<SSHSessionResp> {
     return api("/ssh/session", jsonPost("/ssh/session", params));
+  },
+  async reconnectSSHSession(params: { sessionId: string }): Promise<void> {
+    await api("/ssh/reconnect", jsonPost("/ssh/reconnect", params));
   },
   async sshEvents(sessionId: string, after: number, wait = 6, signal?: AbortSignal): Promise<SSHEvent[]> {
     const path = "/ssh/events?sessionId=" + encodeURIComponent(sessionId) + "&after=" + encodeURIComponent(String(after)) + "&wait=" + encodeURIComponent(String(wait));

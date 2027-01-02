@@ -5760,9 +5760,15 @@ function applySSHConfigToSettings(body: HTMLElement, cfg: SSHConfigState): void 
   setVal("#s-ai-provider", providerPreset.id);
   setVal("#s-ai-base-url", String(aiCfg.baseUrl || ""));
   setVal("#s-ai-model", String(aiCfg.model || ""));
-  setVal("#s-ai-key", String(aiCfg.apiKey || ""));
+  const keyInput = body.querySelector<HTMLInputElement>("#s-ai-key");
+  if (keyInput) {
+    keyInput.value = "";
+    keyInput.dataset.touched = "";
+    keyInput.type = "password";
+  }
   setVal("#s-ai-mode", aiCfg.approvalMode || "smart");
   syncSettingsAIProvider(body, providerPreset.id);
+  if (keyInput && (aiCfg.hasApiKey || aiCfg.apiKey)) keyInput.placeholder = "已加密保存（留空保持不变）";
   const remoteState = body.querySelector<HTMLElement>("#s-ssh-remote-state");
   const remoteFix = body.querySelector<HTMLElement>("#s-ssh-remote-fix");
   const remoteHint = body.querySelector<HTMLElement>("#s-ssh-remote-hint");
@@ -5846,6 +5852,8 @@ function bindSSHConfigSettingsEvents(body: HTMLElement): void {
   };
   remoteSave?.addEventListener("click", () => { void runRemoteSSH(false); });
   remoteRecheck?.addEventListener("click", () => { void runRemoteSSH(true); });
+  const aiKeyEl = body.querySelector<HTMLInputElement>("#s-ai-key");
+  aiKeyEl?.addEventListener("input", () => { if (aiKeyEl) aiKeyEl.dataset.touched = "1"; });
   const aiProviderSel = body.querySelector<HTMLSelectElement>("#s-ai-provider");
   aiProviderSel?.addEventListener("change", () => {
     const preset = aiProviderPresetById(aiProviderSel.value);
@@ -5856,15 +5864,16 @@ function bindSSHConfigSettingsEvents(body: HTMLElement): void {
     if (preset.id === CUSTOM_AI_PROVIDER_ID) {
       base.value = settingsSavedAIConfig.baseUrl || "";
       model.value = settingsSavedAIConfig.model || "";
-      key.value = settingsSavedAIConfig.apiKey || "";
     } else {
       if (normalizeAIBaseUrl(base.value) !== normalizeAIBaseUrl(preset.baseUrl)) {
         key.value = "";
+        key.dataset.touched = "1";
       }
       base.value = preset.baseUrl;
       if (preset.defaultModel) model.value = preset.defaultModel;
     }
     syncSettingsAIProvider(body, preset.id);
+    if (settingsSavedAIConfig.hasApiKey || settingsSavedAIConfig.apiKey) key.placeholder = "已加密保存（留空保持不变）";
   });
   const remoteCopyBtn = body.querySelector<HTMLButtonElement>("#s-ssh-remote-copy");
   remoteCopyBtn?.addEventListener("click", () => {
@@ -5872,33 +5881,43 @@ function bindSSHConfigSettingsEvents(body: HTMLElement): void {
     if (cmd) void copyText(cmd, remoteCopyBtn);
   });
   const aiSave = body.querySelector<HTMLButtonElement>("#s-ai-save");
-  aiSave?.addEventListener("click", async () => {
+  const aiClearKey = body.querySelector<HTMLButtonElement>("#s-ai-clear-key");
+  const saveAISettings = async (clearKey: boolean) => {
     if (!backend.setSSHAIConfig) return;
-    const cfg = {
+    const keyInput = body.querySelector<HTMLInputElement>("#s-ai-key");
+    const keyValue = String(keyInput?.value || "").trim();
+    const preserve = !clearKey && !keyValue && !keyInput?.dataset.touched && !!(settingsSavedAIConfig.hasApiKey || settingsSavedAIConfig.apiKey);
+    const cfg: SSHAIConfig = {
       baseUrl: String(body.querySelector<HTMLInputElement>("#s-ai-base-url")?.value || "").trim(),
       model: String(body.querySelector<HTMLInputElement>("#s-ai-model")?.value || "").trim(),
-      apiKey: String(body.querySelector<HTMLInputElement>("#s-ai-key")?.value || "").trim(),
+      apiKey: clearKey ? "" : keyValue,
       approvalMode: String(body.querySelector<HTMLSelectElement>("#s-ai-mode")?.value || "smart") as "smart" | "always" | "auto",
+      preserveApiKey: preserve,
+      clearApiKey: clearKey,
     };
-    aiSave.disabled = true;
+    if (aiSave) aiSave.disabled = true;
+    if (aiClearKey) aiClearKey.disabled = true;
     const stateEl = body.querySelector<HTMLElement>("#s-ai-state");
     if (stateEl) {
       stateEl.className = "settings-row-desc";
-      stateEl.textContent = "正在保存…";
+      stateEl.textContent = clearKey ? "正在清除密钥…" : "正在保存…";
     }
     try {
       const state = await backend.setSSHAIConfig(cfg);
       applySSHConfigToSettings(body, state);
-      toast("AI 协同配置已保存");
+      toast(clearKey ? "AI API Key 已清除" : "AI 协同配置已保存");
     } catch (e) {
       if (stateEl) {
         stateEl.className = "settings-row-desc err";
-        stateEl.textContent = `保存失败：${String(e).replace(/^Error:\s*/, "")}`;
+        stateEl.textContent = `${clearKey ? "清除" : "保存"}失败：${String(e).replace(/^Error:\s*/, "")}`;
       }
     } finally {
-      aiSave.disabled = false;
+      if (aiSave) aiSave.disabled = false;
+      if (aiClearKey) aiClearKey.disabled = false;
     }
-  });
+  };
+  aiSave?.addEventListener("click", () => { void saveAISettings(false); });
+  aiClearKey?.addEventListener("click", () => { void saveAISettings(true); });
 }
 
 function openSettingsModal(opts?: { tab?: string; sectionId?: string }) {
@@ -6069,7 +6088,10 @@ function openSettingsModal(opts?: { tab?: string; sectionId?: string }) {
           </div>
           <div class="settings-row">
             <div class="settings-row-main"><div class="settings-row-title">AI 配置</div><div class="settings-row-desc" id="s-ai-state">正在加载…</div></div>
-            <button id="s-ai-save" type="button" class="btn ghost sm">保存</button>
+            <div class="ssh-settings-actions">
+              <button id="s-ai-clear-key" type="button" class="btn ghost sm">清除密钥</button>
+              <button id="s-ai-save" type="button" class="btn ghost sm">保存</button>
+            </div>
           </div>
         </div>
       </section>` : ""}

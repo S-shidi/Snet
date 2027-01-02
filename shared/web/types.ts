@@ -375,6 +375,9 @@ export type SSHAIConfig = {
   apiKey: string;
   approvalMode: "smart" | "always" | "auto";
   configured?: boolean;
+  hasApiKey?: boolean;
+  preserveApiKey?: boolean;
+  clearApiKey?: boolean;
 };
 export type SSHConfigState = { remote: SSHRemoteConfig; ai: SSHAIConfig };
 export type SSHProfileInfo = {
@@ -382,6 +385,7 @@ export type SSHProfileInfo = {
   authType?: string;
   hasPassword?: boolean;
   hasKey?: boolean;
+  hasPassphrase?: boolean;
   hasHostKey?: boolean;
   hostKey?: string;
 };
@@ -395,6 +399,7 @@ export type SSHSessionReq = {
   username?: string;
   password?: string;
   privateKey?: string;
+  passphrase?: string;
   authType?: string;
   cols?: number;
   rows?: number;
@@ -611,7 +616,10 @@ export interface Backend {
   setSSHAIConfig?(cfg: SSHAIConfig): Promise<SSHConfigState>;
   sshProfile?(nid: string, nodeId: string): Promise<SSHProfileInfo>;
   trustSSHHostKey?(params: { nid: string; nodeId: string; fingerprint: string }): Promise<void>;
+  clearSSHProfile?(params: { nid: string; nodeId: string }): Promise<void>;
+  clearSSHHostKey?(params: { nid: string; nodeId: string }): Promise<void>;
   openSSHSession?(params: SSHSessionReq): Promise<SSHSessionResp>;
+  reconnectSSHSession?(params: { sessionId: string }): Promise<void>;
   sshEvents?(sessionId: string, after: number, wait?: number, signal?: AbortSignal): Promise<SSHEvent[]>;
   sshInput?(params: { sessionId: string; data: string }): Promise<void>;
   sshResize?(params: { sessionId: string; cols: number; rows: number }): Promise<void>;

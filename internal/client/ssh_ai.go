@@ -40,9 +40,10 @@ type aiChatMessage struct {
 }
 
 type aiDecision struct {
-	Approved bool
-	Command  string
-	Answer   string
+	Approved  bool
+	Command   string
+	Answer    string
+	Cancelled bool
 }
 
 type sshAISession struct {
@@ -343,6 +344,11 @@ func (a *sshAISession) waitDecision(ctx context.Context, id string) (aiDecision,
 	case d := <-ch:
 		return d, true
 	case <-ctx.Done():
+		select {
+		case d := <-ch:
+			return d, true
+		default:
+		}
 		return aiDecision{}, false
 	case <-time.After(5 * time.Minute):
 		return aiDecision{}, false
@@ -390,8 +396,14 @@ func (a *sshAISession) executeTool(ctx context.Context, cfg SSHAIConfig, call ai
 		a.emit("ai_question", map[string]any{"id": id, "question": question, "options": options, "context": contextText})
 		decision, ok := a.waitDecision(ctx, id)
 		if !ok {
-			return "用户未回答（已取消或超时）"
+			a.emit("ai_decision_resolved", map[string]any{"id": id, "kind": "question", "status": "timeout", "question": question, "context": contextText})
+			return "用户未回答（已超时）"
 		}
+		if decision.Cancelled {
+			a.emit("ai_decision_resolved", map[string]any{"id": id, "kind": "question", "status": "cancelled", "question": question, "context": contextText})
+			return "用户未回答（已取消）"
+		}
+		a.emit("ai_decision_resolved", map[string]any{"id": id, "kind": "question", "status": "answered", "answer": decision.Answer})
 		return "用户回答：" + decision.Answer
 	case "run_command":
 		command, _ := args["command"].(string)
@@ -423,12 +435,22 @@ func (a *sshAISession) executeTool(ctx context.Context, cfg SSHAIConfig, call ai
 				"id": approvalID, "command": command, "cwd": a.cwd, "risk": risk, "purpose": purpose,
 			})
 			decision, ok := a.waitDecision(ctx, approvalID)
-			if !ok || !decision.Approved {
+			if !ok {
+				a.emit("ai_decision_resolved", map[string]any{"id": approvalID, "kind": "approval", "status": "timeout", "command": command, "purpose": purpose})
+				return "用户拒绝执行该命令或审批已超时"
+			}
+			if decision.Cancelled {
+				a.emit("ai_decision_resolved", map[string]any{"id": approvalID, "kind": "approval", "status": "cancelled", "command": command, "purpose": purpose})
+				return "用户拒绝执行该命令或审批已超时"
+			}
+			if !decision.Approved {
+				a.emit("ai_decision_resolved", map[string]any{"id": approvalID, "kind": "approval", "status": "denied", "command": command, "purpose": purpose})
 				return "用户拒绝执行该命令或审批已超时"
 			}
 			if edited := strings.TrimSpace(decision.Command); edited != "" && edited != command {
 				command = edited
 			}
+			a.emit("ai_decision_resolved", map[string]any{"id": approvalID, "kind": "approval", "status": "approved", "command": command, "purpose": purpose})
 		}
 		return a.runSSHCommand(ctx, idOr(call.ID), approvalID, command, purpose, timeoutSec)
 	default:
@@ -1804,25 +1826,36 @@ func (d *Daemon) ResolveSSHAIDecision(sessionID, requestID, decision, command, a
 	return nil
 }
 
+func (a *sshAISession) cancelAll() {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	cancel := a.cxl
+	pend := make([]chan aiDecision, 0, len(a.pend))
+	for _, ch := range a.pend {
+		pend = append(pend, ch)
+	}
+	a.mu.Unlock()
+	for _, ch := range pend {
+		select {
+		case ch <- aiDecision{Cancelled: true}:
+		default:
+		}
+	}
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func (a *sshAISession) cancelForDisconnect() {
+	a.cancelAll()
+}
+
 func (d *Daemon) CancelSSHAI(sessionID string) {
 	s := d.sshSessions.get(strings.TrimSpace(sessionID))
 	if s == nil || s.ai == nil {
 		return
 	}
-	s.ai.mu.Lock()
-	cancel := s.ai.cxl
-	pend := make([]chan aiDecision, 0, len(s.ai.pend))
-	for _, ch := range s.ai.pend {
-		pend = append(pend, ch)
-	}
-	s.ai.mu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
-	for _, ch := range pend {
-		select {
-		case ch <- aiDecision{}:
-		default:
-		}
-	}
+	s.ai.cancelAll()
 }

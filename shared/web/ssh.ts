@@ -90,7 +90,12 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
             </div>
             <div class="ssh-form-row" id="ssh-password-row"><label for="ssh-password">密码</label><input id="ssh-password" class="form-control" type="password" autocomplete="current-password" /></div>
             <div class="ssh-form-row" id="ssh-key-row" hidden><label for="ssh-key">私钥（PEM/OpenSSH）</label><textarea id="ssh-key" class="form-control" rows="5" spellcheck="false"></textarea></div>
+            <div class="ssh-form-row" id="ssh-passphrase-row" hidden><label for="ssh-passphrase">私钥口令（可选）</label><input id="ssh-passphrase" class="form-control" type="password" autocomplete="off" placeholder="加密私钥需要填写" /></div>
             <label class="ssh-check"><input id="ssh-save-profile" type="checkbox" checked /> 记住此设备的连接配置</label>
+            <div class="ssh-profile-tools" id="ssh-profile-tools" hidden>
+              <button type="button" id="ssh-clear-profile" class="btn ghost sm">清除已保存凭据</button>
+              <button type="button" id="ssh-clear-hostkey" class="btn ghost sm">重置主机指纹</button>
+            </div>
             <p id="ssh-connect-msg" class="msg"></p>
             <div class="ssh-form-actions">
               <button type="button" id="ssh-connect-submit" class="btn primary sm">连接</button>
@@ -135,7 +140,8 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
           </div>
           <div class="ssh-form-actions">
             <button type="button" id="ssh-ai-save" class="btn primary sm">保存</button>
-            <span id="ssh-ai-config-msg" class="ssh-muted">密钥仅保存在本机</span>
+            <button type="button" id="ssh-ai-clear-key" class="btn ghost sm">清除密钥</button>
+            <span id="ssh-ai-config-msg" class="ssh-muted">密钥加密保存在本机</span>
           </div>
         </div>
         <div id="ssh-ai-messages" class="ssh-ai-messages">
@@ -168,7 +174,12 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   const passwordInput = q<HTMLInputElement>(root, "#ssh-password");
   const keyRow = q<HTMLElement>(root, "#ssh-key-row");
   const keyInput = q<HTMLTextAreaElement>(root, "#ssh-key");
+  const passphraseRow = q<HTMLElement>(root, "#ssh-passphrase-row");
+  const passphraseInput = q<HTMLInputElement>(root, "#ssh-passphrase");
   const saveProfileInput = q<HTMLInputElement>(root, "#ssh-save-profile");
+  const profileTools = q<HTMLElement>(root, "#ssh-profile-tools");
+  const clearProfileBtn = q<HTMLButtonElement>(root, "#ssh-clear-profile");
+  const clearHostKeyBtn = q<HTMLButtonElement>(root, "#ssh-clear-hostkey");
   const connectSubmit = q<HTMLButtonElement>(root, "#ssh-connect-submit");
   const connectCancel = q<HTMLButtonElement>(root, "#ssh-connect-cancel");
   const hostKeyPanel = q<HTMLElement>(root, "#ssh-hostkey-panel");
@@ -185,6 +196,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   const aiKeyInput = q<HTMLInputElement>(root, "#ssh-ai-key");
   const aiModeSelect = q<HTMLSelectElement>(root, "#ssh-ai-mode");
   const aiSaveBtn = q<HTMLButtonElement>(root, "#ssh-ai-save");
+  const aiClearKeyBtn = q<HTMLButtonElement>(root, "#ssh-ai-clear-key");
   const aiConfigMsg = q<HTMLElement>(root, "#ssh-ai-config-msg");
   const aiMessages = q<HTMLElement>(root, "#ssh-ai-messages");
   const aiEmpty = q<HTMLElement>(root, "#ssh-ai-empty");
@@ -241,12 +253,17 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   let platform = "";
   let sessionId = "";
   let closed = false;
+  let manualClose = false;
+  let reconnecting = false;
+  let reconnectAttempt = 0;
+  let reconnectTimer: number | undefined;
   let afterSeq = 0;
   let pollAbort: AbortController | null = null;
   let term: Terminal | null = null;
   let fit: FitAddon | null = null;
   let aiConfig: SSHAIConfig = { baseUrl: "", model: "", apiKey: "", approvalMode: "smart", configured: false };
   let savedAIConfig: SSHAIConfig = { baseUrl: "", model: "", apiKey: "", approvalMode: "smart", configured: false };
+  let aiKeyTouched = false;
   let aiBusy = false;
   let terminalLocked = false;
   interface AICommandCard {
@@ -263,9 +280,17 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     purpose: string;
     command: string;
     converted: boolean;
+    resolved?: string;
+  }
+  interface AIQuestionCardRef {
+    card: HTMLElement;
+    question: string;
+    context: string;
+    resolved?: string;
   }
   const commandCards = new Map<string, AICommandCard>();
   const approvalCards = new Map<string, AIApprovalCardRef>();
+  const questionCards = new Map<string, AIQuestionCardRef>();
   let aiAutoScroll = true;
   const terminalOutputQueue: Uint8Array[] = [];
   let terminalOutputBytes = 0;
@@ -481,23 +506,34 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     const useKey = authTypeSelect.value === "key";
     passwordRow.hidden = useKey;
     keyRow.hidden = !useKey;
+    passphraseRow.hidden = !useKey;
   }
   authTypeSelect.addEventListener("change", syncAuthFields);
   syncAuthFields();
 
   function applyProfile(profile: SSHProfileInfo | null): void {
+    const savedCreds = !!(profile?.hasPassword || profile?.hasKey);
+    const savedHostKey = !!(profile?.hasHostKey && profile?.hostKey);
+    profileTools.hidden = !(savedCreds || savedHostKey);
+    clearProfileBtn.hidden = !savedCreds;
+    clearHostKeyBtn.hidden = !savedHostKey;
     if (!profile) return;
     usernameInput.value = profile.username || "";
     if (profile.authType === "key" || profile.hasKey) authTypeSelect.value = "key";
     else if (profile.hasPassword) authTypeSelect.value = "password";
     syncAuthFields();
-    if (profile.hasHostKey && !root.querySelector("#ssh-profile-note")) {
-      const note = document.createElement("p");
-      note.id = "ssh-profile-note";
-      note.className = "ssh-muted";
-      note.textContent = "已保存该设备的登录配置" + (profile.hostKey ? "与主机指纹" : "");
-      connectHint.textContent = "";
-      connectHint.appendChild(note);
+    let note = root.querySelector<HTMLElement>("#ssh-profile-note");
+    if (savedCreds || savedHostKey) {
+      if (!note) {
+        note = document.createElement("p");
+        note.id = "ssh-profile-note";
+        note.className = "ssh-muted";
+        connectHint.textContent = "";
+        connectHint.appendChild(note);
+      }
+      note.textContent = "已加密保存该设备的" + (savedCreds ? "登录配置" : "") + (savedCreds && savedHostKey ? "与" : "") + (savedHostKey ? "主机指纹" : "");
+    } else if (note) {
+      note.remove();
     }
   }
 
@@ -708,17 +744,24 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     scrollAIToBottom();
   }
 
-  function transformApprovalResolved(card: HTMLElement, approved: boolean, command: string, purpose: string): void {
+  function transformApprovalResolved(card: HTMLElement, status: string, command: string, purpose: string): void {
+    const approved = status === "approved";
+    const labels: Record<string, string> = {
+      approved: "已允许执行",
+      denied: "已拒绝执行",
+      timeout: "审批已超时",
+      cancelled: "审批已取消",
+    };
     card.className = "ssh-ai-card ssh-ai-record" + (approved ? " record-approved" : " record-denied");
     card.innerHTML = "";
     const head = document.createElement("div");
     head.className = "ssh-ai-record-head";
     const icon = document.createElement("span");
     icon.className = "ssh-ai-record-icon";
-    icon.textContent = approved ? "✓" : "✕";
+    icon.textContent = approved ? "✓" : status === "timeout" ? "⌛" : "✕";
     const title = document.createElement("span");
     title.className = "ssh-ai-record-title";
-    title.textContent = approved ? "已允许执行" : "已拒绝执行";
+    title.textContent = labels[status] || "已处理";
     head.appendChild(icon);
     head.appendChild(title);
     const recordPurpose = makePurposeEl(purpose);
@@ -818,8 +861,10 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
             command: edit.value.trim(),
           });
           const current = approvalCards.get(requestId);
-          if (current && !current.converted) {
-            transformApprovalResolved(current.card, approved, edit.value.trim(), current.purpose);
+          if (current && !current.converted && !current.resolved) {
+            current.resolved = approved ? "approved" : "denied";
+            transformApprovalResolved(current.card, current.resolved, edit.value.trim(), current.purpose);
+            if (!approved) current.converted = true;
           }
         } catch (e) {
           approve.disabled = false;
@@ -834,6 +879,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     } else {
       const questionText = String(data.question || "");
       const contextText = String(data.context || "");
+      questionCards.set(requestId, { card, question: questionText, context: contextText });
       card.className = "ssh-ai-card ssh-ai-question";
       const title = document.createElement("div");
       title.className = "ssh-ai-question-title";
@@ -872,7 +918,11 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
         errorEl.hidden = true;
         try {
           await backend.resolveSSHAIDecision?.({ sessionId, requestId, decision: "answer", answer: text });
-          transformQuestionResolved(card, questionText, contextText, text);
+          const qref = questionCards.get(requestId);
+          if (qref && !qref.resolved) {
+            qref.resolved = "answered";
+            transformQuestionResolved(qref.card, questionText, contextText, text);
+          }
         } catch (e) {
           submit.disabled = false;
           for (const b of Array.from(card.querySelectorAll<HTMLButtonElement>("button"))) b.disabled = false;
@@ -897,6 +947,27 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     }
     aiMessages.appendChild(card);
     scrollAIToBottom();
+  }
+
+  function applyDecisionResolution(requestId: string, kind: string, status: string, command: string, answer: string): void {
+    if (!requestId) return;
+    if (kind === "approval") {
+      const ref = approvalCards.get(requestId);
+      if (!ref || ref.converted || ref.resolved) return;
+      ref.resolved = status;
+      transformApprovalResolved(ref.card, status, command || ref.command, ref.purpose);
+      if (status !== "approved") ref.converted = true;
+      return;
+    }
+    if (kind === "question") {
+      const ref = questionCards.get(requestId);
+      if (!ref || ref.resolved) return;
+      ref.resolved = status;
+      const text = status === "answered"
+        ? answer
+        : status === "timeout" ? "未回答（已超时）" : "未回答（已取消）";
+      transformQuestionResolved(ref.card, ref.question, ref.context, text);
+    }
   }
 
   async function flushTerminalOutput(): Promise<void> {
@@ -945,20 +1016,31 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
         terminalOutputReset = true;
         break;
       case "status": {
-        if (ev.data) setStatus(ev.data);
+        if (ev.data) setStatus(ev.data, ev.data === "已重新连接" ? "ok" : "");
+        break;
+      }
+      case "reconnected": {
+        setStatus("已重新连接", "ok");
+        updateTerminalTitle("connected");
+        reconnectBtn.hidden = true;
+        reconnectBtn.textContent = "重新连接";
+        updateAIAvailability();
         break;
       }
       case "closed": {
+        if (closed) break;
         closed = true;
         const reason = ev.data || "连接已关闭";
         setStatus("已断开", "err");
         if (term) term.writeln("\r\n[SSH 会话已断开：" + reason + "]");
         updateTerminalTitle("disconnected");
         reconnectBtn.hidden = false;
+        reconnectBtn.textContent = "重新连接";
         setTerminalLocked(false);
         setAIState(false);
         aiInput.disabled = true;
         aiSend.disabled = true;
+        if (!manualClose) scheduleAutoReconnect();
         break;
       }
       case "ai_terminal_lock": {
@@ -1033,8 +1115,94 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
         } catch { /* ignore */ }
         break;
       }
+      case "ai_decision_resolved": {
+        try {
+          const d = JSON.parse(ev.data || "{}") as Record<string, unknown>;
+          applyDecisionResolution(
+            String(d.id || ""),
+            String(d.kind || ""),
+            String(d.status || ""),
+            String(d.command || ""),
+            String(d.answer || ""),
+          );
+        } catch { /* ignore */ }
+        break;
+      }
       default:
         break;
+    }
+  }
+
+  const MAX_AUTO_RECONNECT = 6;
+  function clearReconnectTimer(): void {
+    if (reconnectTimer !== undefined) {
+      window.clearTimeout(reconnectTimer);
+      reconnectTimer = undefined;
+    }
+  }
+  function stopAutoReconnect(resetAttempts = true): void {
+    clearReconnectTimer();
+    reconnecting = false;
+    if (resetAttempts) reconnectAttempt = 0;
+  }
+  function showManualReconnect(): void {
+    reconnecting = false;
+    reconnectBtn.hidden = false;
+    reconnectBtn.textContent = "重新连接";
+  }
+  function scheduleAutoReconnect(): void {
+    if (manualClose || !sessionId) {
+      showManualReconnect();
+      return;
+    }
+    if (!backend.reconnectSSHSession) {
+      showManualReconnect();
+      return;
+    }
+    if (reconnectAttempt >= MAX_AUTO_RECONNECT) {
+      showManualReconnect();
+      setStatus("自动重连失败，请手动重连", "err");
+      addAIMessage("error", "SSH 自动重连失败，请点击「重新连接」后的表单重新连接。");
+      return;
+    }
+    reconnectAttempt += 1;
+    reconnecting = true;
+    const delay = Math.min(15000, Math.round(500 * Math.pow(2, reconnectAttempt - 1)));
+    setStatus(`已断开 · ${Math.ceil(delay / 1000)} 秒后自动重连（${reconnectAttempt}/${MAX_AUTO_RECONNECT}）`, "warn");
+    reconnectBtn.hidden = false;
+    reconnectBtn.textContent = "停止重连";
+    clearReconnectTimer();
+    reconnectTimer = window.setTimeout(() => {
+      reconnectTimer = undefined;
+      void attemptReconnect();
+    }, delay);
+  }
+  async function attemptReconnect(): Promise<void> {
+    if (!sessionId || manualClose || !reconnecting) return;
+    try {
+      await backend.reconnectSSHSession?.({ sessionId });
+      if (!sessionId || manualClose || !reconnecting) return;
+      closed = false;
+      reconnecting = false;
+      reconnectAttempt = 0;
+      reconnectBtn.hidden = true;
+      reconnectBtn.textContent = "重新连接";
+      setStatus("已重新连接", "ok");
+      updateTerminalTitle("connected");
+      setTerminalLocked(false);
+      updateAIAvailability();
+      if (term) term.writeln("\r\n[已重新连接到 SSH 会话]");
+      void pollEvents();
+    } catch (e) {
+      if (!reconnecting || manualClose) return;
+      const msg = errText(e);
+      if (msg.includes("SSH 会话不存在") || msg.includes("缺少可重连的登录凭据") || msg.includes("主机密钥")) {
+        showManualReconnect();
+        setStatus("无法自动重连：" + msg, "err");
+        addAIMessage("error", "无法自动重连：" + msg);
+        return;
+      }
+      scheduleAutoReconnect();
     }
   }
 
@@ -1053,9 +1221,16 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
         await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
       } catch (e) {
         if (!closed) {
+          closed = true;
           setStatus("事件流断开", "err");
           addAIMessage("error", "SSH 事件流断开：" + errText(e));
           reconnectBtn.hidden = false;
+          reconnectBtn.textContent = "重新连接";
+          setTerminalLocked(false);
+          setAIState(false);
+          aiInput.disabled = true;
+          aiSend.disabled = true;
+          if (!manualClose) scheduleAutoReconnect();
         }
         return;
       }
@@ -1102,11 +1277,14 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
       if (resp.status !== "connected" || !resp.sessionId) {
         throw new Error("SSH 连接未建立");
       }
+      manualClose = false;
+      stopAutoReconnect();
       sessionId = resp.sessionId;
       closed = false;
       afterSeq = 0;
       setTerminalLocked(false);
       reconnectBtn.hidden = true;
+      reconnectBtn.textContent = "重新连接";
       setConnectVisible(false);
       setStatus("已连接", "ok");
       updateTerminalTitle("connected");
@@ -1137,6 +1315,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     const authType = authTypeSelect.value;
     const password = passwordInput.value;
     const privateKey = keyInput.value;
+    const passphrase = passphraseInput.value;
     if (!username) {
       connectMsg.className = "msg err";
       connectMsg.textContent = "请输入 SSH 用户名";
@@ -1157,10 +1336,49 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
       authType,
       password: authType === "password" ? password : "",
       privateKey: authType === "key" ? privateKey : "",
+      passphrase: authType === "key" ? passphrase : "",
       saveProfile: saveProfileInput.checked,
     });
   });
   connectCancel.addEventListener("click", () => setConnectVisible(false));
+  const refreshSSHProfile = async (): Promise<void> => {
+    try {
+      applyProfile((await backend.sshProfile?.(nid, nodeId)) ?? null);
+    } catch { /* ignore */ }
+  };
+  clearProfileBtn.addEventListener("click", async () => {
+    if (!backend.clearSSHProfile) return;
+    clearProfileBtn.disabled = true;
+    try {
+      await backend.clearSSHProfile({ nid, nodeId });
+      passwordInput.value = "";
+      keyInput.value = "";
+      passphraseInput.value = "";
+      await refreshSSHProfile();
+      connectMsg.className = "msg";
+      connectMsg.textContent = "已清除保存的登录凭据";
+    } catch (e) {
+      connectMsg.className = "msg err";
+      connectMsg.textContent = "清除凭据失败：" + errText(e);
+    } finally {
+      clearProfileBtn.disabled = false;
+    }
+  });
+  clearHostKeyBtn.addEventListener("click", async () => {
+    if (!backend.clearSSHHostKey) return;
+    clearHostKeyBtn.disabled = true;
+    try {
+      await backend.clearSSHHostKey({ nid, nodeId });
+      await refreshSSHProfile();
+      connectMsg.className = "msg";
+      connectMsg.textContent = "已重置主机指纹，下次连接需重新确认";
+    } catch (e) {
+      connectMsg.className = "msg err";
+      connectMsg.textContent = "重置主机指纹失败：" + errText(e);
+    } finally {
+      clearHostKeyBtn.disabled = false;
+    }
+  });
   hostKeyTrust.addEventListener("click", async () => {
     if (!pendingHostFingerprint) return;
     hostKeyTrust.disabled = true;
@@ -1182,15 +1400,27 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     setStatus("已取消");
   });
   reconnectBtn.addEventListener("click", () => {
-    closed = false;
+    if (reconnecting) {
+      stopAutoReconnect();
+      reconnectBtn.textContent = "重新连接";
+      setStatus("已停止自动重连", "warn");
+      return;
+    }
+    manualClose = true;
+    stopAutoReconnect();
+    closed = true;
     updateTerminalTitle("idle");
     if (sessionId && backend.closeSSHSession) {
       void backend.closeSSHSession({ sessionId }).catch(() => {});
       sessionId = "";
     }
+    reconnectBtn.textContent = "重新连接";
     setConnectVisible(true);
   });
   const closeSessionOnLeave = () => {
+    manualClose = true;
+    stopAutoReconnect();
+    if (pollAbort) pollAbort.abort();
     if (sessionId && backend.closeSSHSession) {
       void backend.closeSSHSession({ sessionId }).catch(() => {});
       sessionId = "";
@@ -1212,32 +1442,37 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   function applyAIConfig(cfg: SSHAIConfig): void {
     aiConfig = cfg;
     savedAIConfig = { ...cfg };
+    aiKeyTouched = false;
     const preset = matchAIProviderPreset(cfg.baseUrl || "");
     aiProviderSelect.value = preset.id;
     aiBaseInput.value = cfg.baseUrl || "";
     aiModelInput.value = cfg.model || "";
-    aiKeyInput.value = cfg.apiKey || "";
+    aiKeyInput.value = "";
+    aiKeyInput.type = "password";
     aiModeSelect.value = cfg.approvalMode || "smart";
     syncAIProviderPlaceholders(preset.id);
+    if (cfg.hasApiKey || cfg.apiKey) aiKeyInput.placeholder = "已加密保存（留空保持不变）";
     aiConfigMsg.textContent = cfg.configured ? `已配置：${cfg.model}` : "未配置：SSH 终端仍可使用";
     aiConfigMsg.className = "ssh-muted";
     if (!cfg.configured) aiConfigPanel.hidden = false;
     updateAIAvailability();
   }
+  aiKeyInput.addEventListener("input", () => { aiKeyTouched = true; });
   aiProviderSelect.addEventListener("change", () => {
     const preset = aiProviderPresetById(aiProviderSelect.value);
     if (preset.id === CUSTOM_AI_PROVIDER_ID) {
       aiBaseInput.value = savedAIConfig.baseUrl || "";
       aiModelInput.value = savedAIConfig.model || "";
-      aiKeyInput.value = savedAIConfig.apiKey || "";
     } else {
       if (normalizeAIBaseUrl(aiBaseInput.value) !== normalizeAIBaseUrl(preset.baseUrl)) {
         aiKeyInput.value = "";
+        aiKeyTouched = true;
       }
       aiBaseInput.value = preset.baseUrl;
       if (preset.defaultModel) aiModelInput.value = preset.defaultModel;
     }
     syncAIProviderPlaceholders(preset.id);
+    if (aiConfig.hasApiKey || aiConfig.apiKey) aiKeyInput.placeholder = "已加密保存（留空保持不变）";
   });
   aiSettingsToggle.addEventListener("click", () => { aiConfigPanel.hidden = !aiConfigPanel.hidden; });
   aiSaveBtn.addEventListener("click", async () => {
@@ -1248,11 +1483,13 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     aiSaveBtn.disabled = true;
     aiConfigMsg.textContent = "正在保存…";
     try {
+      const keyValue = aiKeyInput.value.trim();
       const state = await backend.setSSHAIConfig({
         baseUrl: aiBaseInput.value.trim(),
         model: aiModelInput.value.trim(),
-        apiKey: aiKeyInput.value.trim(),
+        apiKey: keyValue,
         approvalMode: aiModeSelect.value as "smart" | "always" | "auto",
+        preserveApiKey: !keyValue && !aiKeyTouched && !!(aiConfig.hasApiKey || aiConfig.apiKey),
       });
       applyAIConfig(state.ai);
       aiConfigPanel.hidden = true;
@@ -1262,6 +1499,28 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
       aiConfigMsg.textContent = "保存失败：" + errText(e);
     } finally {
       aiSaveBtn.disabled = false;
+    }
+  });
+  aiClearKeyBtn.addEventListener("click", async () => {
+    if (!backend.setSSHAIConfig) return;
+    aiClearKeyBtn.disabled = true;
+    aiConfigMsg.textContent = "正在清除密钥…";
+    try {
+      const state = await backend.setSSHAIConfig({
+        baseUrl: aiBaseInput.value.trim(),
+        model: aiModelInput.value.trim(),
+        apiKey: "",
+        approvalMode: aiModeSelect.value as "smart" | "always" | "auto",
+        clearApiKey: true,
+      });
+      applyAIConfig(state.ai);
+      aiConfigMsg.className = "ssh-muted";
+      aiConfigMsg.textContent = "已清除保存的 API Key";
+    } catch (e) {
+      aiConfigMsg.className = "ssh-error";
+      aiConfigMsg.textContent = "清除失败：" + errText(e);
+    } finally {
+      aiClearKeyBtn.disabled = false;
     }
   });
   const autoSizeAIInput = () => {

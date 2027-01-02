@@ -4584,6 +4584,8 @@ html.wails-macos.ssh-route .ssh-pane-head .ssh-terminal-head-actions button { --
 .ssh-form-row textarea.form-control { resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
 .ssh-check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #b8c8de; margin: 10px 0; }
 .ssh-form-actions { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.ssh-profile-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ssh-profile-tools[hidden] { display: none !important; }
 .ssh-hostkey-fp { display: block; padding: 8px 10px; border: 1px solid #2a3a52; border-radius: 6px; background: #0b1220; color: #9fd0ff; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; word-break: break-all; margin-bottom: 12px; }
 .ssh-settings-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .ssh-ai-pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #0f1624; }

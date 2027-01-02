@@ -74,6 +74,17 @@ type sshSession struct {
 	outputBytes   int64
 	droppedEvents int64
 
+	// Connection parameters and credentials are kept in memory for automatic
+	// same-session reconnect. They are never serialized or logged.
+	username   string
+	password   string
+	privateKey string
+	passphrase string
+	authType   string
+	local      bool
+	cols       int
+	rows       int
+
 	ptyMu    sync.Mutex
 	aiPTY    *aiPTYExec
 	aiLocked bool // guarded by mu; true while an AI command owns the PTY
@@ -94,6 +105,8 @@ func newSSHSession(mgr *sshSessionManager, nid, nodeID, nodeName, host, platform
 		cwd:      "~",
 		created:  time.Now(),
 		lastUsed: time.Now(),
+		cols:     100,
+		rows:     30,
 	}
 }
 
@@ -249,10 +262,22 @@ func (s *sshSession) markClosed(reason string) {
 		_ = client.Close()
 	}
 	s.abortAIPTYOnClose("SSH 会话已关闭")
+	if s.ai != nil {
+		s.ai.cancelForDisconnect()
+	}
+}
+
+func (s *sshSession) clearCredentials() {
+	s.mu.Lock()
+	s.password = ""
+	s.privateKey = ""
+	s.passphrase = ""
+	s.mu.Unlock()
 }
 
 func (s *sshSession) close() {
 	s.markClosed("会话已关闭")
+	s.clearCredentials()
 }
 
 func (s *sshSession) writeInput(data string) error {
@@ -291,6 +316,7 @@ func (s *sshSession) resize(cols, rows int) error {
 		rows = 300
 	}
 	s.mu.Lock()
+	s.cols, s.rows = cols, rows
 	shell := s.shell
 	s.mu.Unlock()
 	if shell == nil {
@@ -336,6 +362,7 @@ func (m *sshSessionManager) add(s *sshSession) {
 		old.mu.Unlock()
 		if closed && time.Since(old.lastUsed) > 10*time.Minute {
 			delete(m.sessions, id)
+			old.clearCredentials()
 		}
 	}
 	m.sessions[s.id] = s
@@ -353,6 +380,7 @@ type SSHSessionReq struct {
 	Username     string `json:"username,omitempty"`
 	Password     string `json:"password,omitempty"`
 	PrivateKey   string `json:"privateKey,omitempty"`
+	Passphrase   string `json:"passphrase,omitempty"`
 	AuthType     string `json:"authType,omitempty"`
 	Cols         int    `json:"cols,omitempty"`
 	Rows         int    `json:"rows,omitempty"`
@@ -380,12 +408,13 @@ func (d *Daemon) sshProfileInfo(nid, nodeID string) map[string]any {
 	p := d.cfg.SSHProfiles[key]
 	fp := d.cfg.SSHKnownHosts[key]
 	return map[string]any{
-		"username":    p.Username,
-		"authType":    p.AuthType,
-		"hasPassword": p.Password != "",
-		"hasKey":      p.PrivateKey != "",
-		"hasHostKey":  fp != "",
-		"hostKey":     fp,
+		"username":      p.Username,
+		"authType":      p.AuthType,
+		"hasPassword":   p.Password != "",
+		"hasKey":        p.PrivateKey != "",
+		"hasPassphrase": p.Passphrase != "",
+		"hasHostKey":    fp != "",
+		"hostKey":       fp,
 	}
 }
 
@@ -405,10 +434,215 @@ func (d *Daemon) trustSSHHostKey(nid, nodeID, fingerprint string) error {
 	return d.save()
 }
 
+func (d *Daemon) clearSSHProfile(nid, nodeID string) error {
+	nid = strings.TrimSpace(nid)
+	nodeID = strings.TrimSpace(nodeID)
+	if nid == "" || nodeID == "" {
+		return errors.New("nid 和 nodeId 必填")
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	key := sshProfileKey(nid, nodeID)
+	if _, ok := d.cfg.SSHProfiles[key]; !ok {
+		return nil
+	}
+	delete(d.cfg.SSHProfiles, key)
+	return d.save()
+}
+
+func (d *Daemon) clearSSHHostKey(nid, nodeID string) error {
+	nid = strings.TrimSpace(nid)
+	nodeID = strings.TrimSpace(nodeID)
+	if nid == "" || nodeID == "" {
+		return errors.New("nid 和 nodeId 必填")
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	key := sshProfileKey(nid, nodeID)
+	if _, ok := d.cfg.SSHKnownHosts[key]; !ok {
+		return nil
+	}
+	delete(d.cfg.SSHKnownHosts, key)
+	return d.save()
+}
+
 func (d *Daemon) sshHostKey(nid, nodeID string) string {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	return d.cfg.SSHKnownHosts[sshProfileKey(nid, nodeID)]
+}
+
+func buildSSHAuthMethods(password, privateKey, passphrase string) ([]ssh.AuthMethod, error) {
+	var authMethods []ssh.AuthMethod
+	if password != "" {
+		authMethods = append(authMethods, ssh.Password(password))
+		authMethods = append(authMethods, ssh.KeyboardInteractive(func(user, instruction string, questions []string, echos []bool) ([]string, error) {
+			answers := make([]string, len(questions))
+			for i := range questions {
+				answers[i] = password
+			}
+			return answers, nil
+		}))
+	}
+	if strings.TrimSpace(privateKey) != "" {
+		signer, err := ssh.ParsePrivateKey([]byte(privateKey))
+		if err != nil {
+			var missing *ssh.PassphraseMissingError
+			if errors.As(err, &missing) {
+				if passphrase == "" {
+					return nil, errors.New("私钥已加密，请输入私钥口令")
+				}
+				signer, err = ssh.ParsePrivateKeyWithPassphrase([]byte(privateKey), []byte(passphrase))
+				if err != nil {
+					return nil, errors.New("私钥口令错误")
+				}
+			} else {
+				return nil, fmt.Errorf("私钥解析失败：%w", err)
+			}
+		}
+		authMethods = append(authMethods, ssh.PublicKeys(signer))
+	}
+	if len(authMethods) == 0 {
+		return nil, errors.New("没有可用的 SSH 认证方式")
+	}
+	return authMethods, nil
+}
+
+type sshShellConn struct {
+	client *ssh.Client
+	shell  *ssh.Session
+	stdin  io.WriteCloser
+	stdout io.Reader
+	stderr io.Reader
+}
+
+func dialSSHShell(host string, port int, local bool, username string, authMethods []ssh.AuthMethod, knownHostKey string, cols, rows int) (*sshShellConn, error) {
+	if cols <= 0 {
+		cols = 100
+	}
+	if rows <= 0 {
+		rows = 30
+	}
+	addr := net.JoinHostPort(host, fmt.Sprintf("%d", port))
+	clientCfg := &ssh.ClientConfig{
+		User: username,
+		Auth: authMethods,
+		HostKeyCallback: func(hostname string, remote net.Addr, key ssh.PublicKey) error {
+			fp := ssh.FingerprintSHA256(key)
+			if knownHostKey == "" {
+				return &sshHostKeyUnknownError{fingerprint: fp}
+			}
+			if knownHostKey != fp {
+				return fmt.Errorf("目标主机密钥已变化：本地记录 %s，当前 %s", knownHostKey, fp)
+			}
+			return nil
+		},
+		Timeout: 8 * time.Second,
+	}
+	var conn net.Conn
+	var err error
+	if local {
+		conn, err = dialLocalSSHD(port, 8*time.Second)
+		if err != nil {
+			log.Printf("local ssh session connect port=%d failed: %v", port, err)
+			return nil, errors.New(localSSHDFailureFor(port))
+		}
+	} else {
+		conn, err = net.DialTimeout("tcp", addr, 8*time.Second)
+		if err != nil {
+			return nil, fmt.Errorf("无法连接目标 SSH 网关 %s：%w", addr, err)
+		}
+	}
+	sshConn, chans, reqs, err := ssh.NewClientConn(conn, addr, clientCfg)
+	if err != nil {
+		_ = conn.Close()
+		var unknown *sshHostKeyUnknownError
+		if errors.As(err, &unknown) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("SSH 握手失败：%w", err)
+	}
+	client := ssh.NewClient(sshConn, chans, reqs)
+	fail := func(format string, args ...any) (*sshShellConn, error) {
+		_ = client.Close()
+		return nil, fmt.Errorf(format, args...)
+	}
+	shell, err := client.NewSession()
+	if err != nil {
+		return fail("创建 SSH shell 失败：%w", err)
+	}
+	if err := shell.RequestPty("xterm-256color", rows, cols, ssh.TerminalModes{
+		ssh.ECHO:          1,
+		ssh.TTY_OP_ISPEED: 14400,
+		ssh.TTY_OP_OSPEED: 14400,
+	}); err != nil {
+		_ = shell.Close()
+		return fail("请求 PTY 失败：%w", err)
+	}
+	stdin, err := shell.StdinPipe()
+	if err != nil {
+		_ = shell.Close()
+		return fail("打开 SSH stdin 失败：%w", err)
+	}
+	stdout, err := shell.StdoutPipe()
+	if err != nil {
+		_ = shell.Close()
+		return fail("打开 SSH stdout 失败：%w", err)
+	}
+	stderr, err := shell.StderrPipe()
+	if err != nil {
+		_ = shell.Close()
+		return fail("打开 SSH stderr 失败：%w", err)
+	}
+	if err := shell.Shell(); err != nil {
+		_ = shell.Close()
+		return fail("启动远程 shell 失败：%w", err)
+	}
+	return &sshShellConn{client: client, shell: shell, stdin: stdin, stdout: stdout, stderr: stderr}, nil
+}
+
+func (s *sshSession) startShellLoop(client *ssh.Client, shell *ssh.Session, stdout, stderr io.Reader) {
+	go func() {
+		defer func() {
+			s.mu.Lock()
+			current := s.client == client && !s.closed
+			s.mu.Unlock()
+			if current {
+				s.markClosed("远程 shell 已退出")
+			}
+		}()
+		done := make(chan struct{}, 2)
+		readPipe := func(r io.Reader) {
+			buf := make([]byte, 8192)
+			for {
+				n, err := r.Read(buf)
+				if n > 0 {
+					s.handlePTYOutput(buf[:n])
+				}
+				if err != nil {
+					select {
+					case done <- struct{}{}:
+					default:
+					}
+					return
+				}
+			}
+		}
+		go readPipe(stdout)
+		go readPipe(stderr)
+		if err := shell.Wait(); err != nil {
+			s.mu.Lock()
+			current := s.client == client && !s.closed
+			s.mu.Unlock()
+			if current {
+				s.appendEvent("status", "exit: "+err.Error())
+			}
+		}
+		select {
+		case <-done:
+		case <-time.After(150 * time.Millisecond):
+		}
+	}()
 }
 
 func (d *Daemon) CreateSSHSession(req SSHSessionReq) (SSHSessionResp, error) {
@@ -452,10 +686,12 @@ func (d *Daemon) CreateSSHSession(req SSHSessionReq) (SSHSessionResp, error) {
 	}
 	password := req.Password
 	privateKey := req.PrivateKey
+	passphrase := req.Passphrase
 	authType := strings.ToLower(strings.TrimSpace(req.AuthType))
 	if password == "" && privateKey == "" {
 		password = profile.Password
 		privateKey = profile.PrivateKey
+		passphrase = profile.Passphrase
 		if authType == "" {
 			authType = profile.AuthType
 		}
@@ -476,7 +712,14 @@ func (d *Daemon) CreateSSHSession(req SSHSessionReq) (SSHSessionResp, error) {
 		if d.cfg.SSHProfiles == nil {
 			d.cfg.SSHProfiles = make(map[string]SSHProfile)
 		}
-		p := SSHProfile{Username: username, Password: password, PrivateKey: privateKey, AuthType: authType, UpdatedAt: time.Now().Unix()}
+		p := SSHProfile{
+			Username:   username,
+			Password:   password,
+			PrivateKey: privateKey,
+			Passphrase: passphrase,
+			AuthType:   authType,
+			UpdatedAt:  time.Now().Unix(),
+		}
 		if authType == "" {
 			if privateKey != "" {
 				p.AuthType = "key"
@@ -489,26 +732,9 @@ func (d *Daemon) CreateSSHSession(req SSHSessionReq) (SSHSessionResp, error) {
 		d.mu.Unlock()
 	}
 
-	var authMethods []ssh.AuthMethod
-	if password != "" {
-		authMethods = append(authMethods, ssh.Password(password))
-		authMethods = append(authMethods, ssh.KeyboardInteractive(func(user, instruction string, questions []string, echos []bool) ([]string, error) {
-			answers := make([]string, len(questions))
-			for i := range questions {
-				answers[i] = password
-			}
-			return answers, nil
-		}))
-	}
-	if strings.TrimSpace(privateKey) != "" {
-		signer, err := ssh.ParsePrivateKey([]byte(privateKey))
-		if err != nil {
-			return SSHSessionResp{}, fmt.Errorf("私钥解析失败：%w", err)
-		}
-		authMethods = append(authMethods, ssh.PublicKeys(signer))
-	}
-	if len(authMethods) == 0 {
-		return SSHSessionResp{}, errors.New("没有可用的 SSH 认证方式")
+	authMethods, err := buildSSHAuthMethods(password, privateKey, passphrase)
+	if err != nil {
+		return SSHSessionResp{}, err
 	}
 
 	gatewayPort := req.Port
@@ -520,51 +746,6 @@ func (d *Daemon) CreateSSHSession(req SSHSessionReq) (SSHSessionResp, error) {
 	if gatewayPort <= 0 || gatewayPort > 65535 {
 		gatewayPort = protocol.DefaultSSHGatewayPort
 	}
-	addr := net.JoinHostPort(host, fmt.Sprintf("%d", gatewayPort))
-	clientCfg := &ssh.ClientConfig{
-		User: username,
-		Auth: authMethods,
-		HostKeyCallback: func(hostname string, remote net.Addr, key ssh.PublicKey) error {
-			fp := ssh.FingerprintSHA256(key)
-			if knownHostKey == "" {
-				return &sshHostKeyUnknownError{fingerprint: fp}
-			}
-			if knownHostKey != fp {
-				return fmt.Errorf("目标主机密钥已变化：本地记录 %s，当前 %s", knownHostKey, fp)
-			}
-			return nil
-		},
-		Timeout: 8 * time.Second,
-	}
-	var conn net.Conn
-	var err error
-	if req.Local {
-		conn, err = dialLocalSSHD(gatewayPort, 8*time.Second)
-		if err != nil {
-			log.Printf("local ssh session connect port=%d failed: %v", gatewayPort, err)
-			return SSHSessionResp{}, errors.New(localSSHDFailureFor(gatewayPort))
-		}
-	} else {
-		conn, err = net.DialTimeout("tcp", addr, 8*time.Second)
-		if err != nil {
-			return SSHSessionResp{}, fmt.Errorf("无法连接目标 SSH 网关 %s：%w", addr, err)
-		}
-	}
-	sshConn, chans, reqs, err := ssh.NewClientConn(conn, addr, clientCfg)
-	if err != nil {
-		_ = conn.Close()
-		var unknown *sshHostKeyUnknownError
-		if errors.As(err, &unknown) {
-			return SSHSessionResp{Status: "host_key_required", Fingerprint: unknown.fingerprint, Host: host, Port: gatewayPort}, nil
-		}
-		return SSHSessionResp{}, fmt.Errorf("SSH 握手失败：%w", err)
-	}
-	client := ssh.NewClient(sshConn, chans, reqs)
-	shell, err := client.NewSession()
-	if err != nil {
-		_ = client.Close()
-		return SSHSessionResp{}, fmt.Errorf("创建 SSH shell 失败：%w", err)
-	}
 	cols, rows := req.Cols, req.Rows
 	if cols <= 0 {
 		cols = 100
@@ -572,86 +753,105 @@ func (d *Daemon) CreateSSHSession(req SSHSessionReq) (SSHSessionResp, error) {
 	if rows <= 0 {
 		rows = 30
 	}
-	if err := shell.RequestPty("xterm-256color", rows, cols, ssh.TerminalModes{
-		ssh.ECHO:          1,
-		ssh.TTY_OP_ISPEED: 14400,
-		ssh.TTY_OP_OSPEED: 14400,
-	}); err != nil {
-		_ = shell.Close()
-		_ = client.Close()
-		return SSHSessionResp{}, fmt.Errorf("请求 PTY 失败：%w", err)
-	}
-	stdin, err := shell.StdinPipe()
+	conn, err := dialSSHShell(host, gatewayPort, req.Local, username, authMethods, knownHostKey, cols, rows)
 	if err != nil {
-		_ = shell.Close()
-		_ = client.Close()
-		return SSHSessionResp{}, fmt.Errorf("打开 SSH stdin 失败：%w", err)
-	}
-	stdout, err := shell.StdoutPipe()
-	if err != nil {
-		_ = shell.Close()
-		_ = client.Close()
-		return SSHSessionResp{}, fmt.Errorf("打开 SSH stdout 失败：%w", err)
-	}
-	stderr, err := shell.StderrPipe()
-	if err != nil {
-		_ = shell.Close()
-		_ = client.Close()
-		return SSHSessionResp{}, fmt.Errorf("打开 SSH stderr 失败：%w", err)
-	}
-	if err := shell.Shell(); err != nil {
-		_ = shell.Close()
-		_ = client.Close()
-		return SSHSessionResp{}, fmt.Errorf("启动远程 shell 失败：%w", err)
+		var unknown *sshHostKeyUnknownError
+		if errors.As(err, &unknown) {
+			return SSHSessionResp{Status: "host_key_required", Fingerprint: unknown.fingerprint, Host: host, Port: gatewayPort}, nil
+		}
+		return SSHSessionResp{}, err
 	}
 	rawID := make([]byte, 16)
 	if _, err := rand.Read(rawID); err != nil {
-		_ = shell.Close()
-		_ = client.Close()
+		_ = conn.shell.Close()
+		_ = conn.client.Close()
 		return SSHSessionResp{}, err
 	}
 	sessionID := "ssh_" + hex.EncodeToString(rawID)
 	sess := newSSHSession(d.sshSessions, nid, nodeID, req.NodeName, host, req.Platform, gatewayPort)
 	sess.id = sessionID
-	sess.client = client
-	sess.shell = shell
-	sess.stdin = stdin
+	sess.client = conn.client
+	sess.shell = conn.shell
+	sess.stdin = conn.stdin
 	sess.status = "connected"
 	sess.cwd = "~"
+	sess.username = username
+	sess.password = password
+	sess.privateKey = privateKey
+	sess.passphrase = passphrase
+	sess.authType = authType
+	sess.local = req.Local
+	sess.cols = cols
+	sess.rows = rows
 	sess.ai = newSSHAISession(d, sess)
 	d.sshSessions.add(sess)
 	log.Printf("ssh session %s opened: node=%s host=%s port=%d local=%v", sessionID, nodeID, host, gatewayPort, req.Local)
-
-	go func() {
-		defer sess.markClosed("远程 shell 已退出")
-		done := make(chan struct{}, 2)
-		readPipe := func(r io.Reader) {
-			buf := make([]byte, 8192)
-			for {
-				n, err := r.Read(buf)
-				if n > 0 {
-					sess.handlePTYOutput(buf[:n])
-				}
-				if err != nil {
-					select {
-					case done <- struct{}{}:
-					default:
-					}
-					return
-				}
-			}
-		}
-		go readPipe(stdout)
-		go readPipe(stderr)
-		if err := shell.Wait(); err != nil {
-			sess.appendEvent("status", "exit: "+err.Error())
-		}
-		select {
-		case <-done:
-		case <-time.After(150 * time.Millisecond):
-		}
-	}()
+	sess.startShellLoop(conn.client, conn.shell, conn.stdout, conn.stderr)
 	return SSHSessionResp{SessionID: sessionID, Status: "connected", Host: host, Port: gatewayPort}, nil
+}
+
+// ReconnectSSHSession re-establishes a closed session while keeping its event
+// sequence, terminal history and AI conversation state intact.
+func (d *Daemon) ReconnectSSHSession(sessionID string) error {
+	if d.sshSessions == nil {
+		return errors.New("SSH 会话管理器未初始化")
+	}
+	s := d.sshSessions.get(strings.TrimSpace(sessionID))
+	if s == nil {
+		return errors.New("SSH 会话不存在")
+	}
+	s.mu.Lock()
+	if !s.closed {
+		s.mu.Unlock()
+		return nil
+	}
+	host := s.host
+	port := s.port
+	local := s.local
+	username := s.username
+	password := s.password
+	privateKey := s.privateKey
+	passphrase := s.passphrase
+	cols := s.cols
+	rows := s.rows
+	nid := s.nid
+	nodeID := s.nodeID
+	s.mu.Unlock()
+	if username == "" || (password == "" && privateKey == "") {
+		return errors.New("缺少可重连的登录凭据，请重新连接")
+	}
+	authMethods, err := buildSSHAuthMethods(password, privateKey, passphrase)
+	if err != nil {
+		return err
+	}
+	knownHostKey := d.sshHostKey(nid, nodeID)
+	conn, err := dialSSHShell(host, port, local, username, authMethods, knownHostKey, cols, rows)
+	if err != nil {
+		var unknown *sshHostKeyUnknownError
+		if errors.As(err, &unknown) {
+			return fmt.Errorf("首次连接需要确认主机密钥指纹: %s", unknown.fingerprint)
+		}
+		return err
+	}
+	s.mu.Lock()
+	if !s.closed {
+		s.mu.Unlock()
+		_ = conn.shell.Close()
+		_ = conn.client.Close()
+		return nil
+	}
+	s.client = conn.client
+	s.shell = conn.shell
+	s.stdin = conn.stdin
+	s.closed = false
+	s.status = "connected"
+	s.lastUsed = time.Now()
+	s.mu.Unlock()
+	s.appendEvent("status", "已重新连接")
+	s.appendEvent("reconnected", "")
+	s.startShellLoop(conn.client, conn.shell, conn.stdout, conn.stderr)
+	log.Printf("ssh session %s reconnected: node=%s host=%s port=%d", sessionID, nodeID, host, port)
+	return nil
 }
 
 func (d *Daemon) SSHSessionEvents(ctx context.Context, sessionID string, after int64, wait int) ([]SSHEvent, error) {
@@ -726,7 +926,8 @@ func (d *Daemon) sshConfigState() map[string]any {
 		"ai": map[string]any{
 			"baseUrl":      ai.BaseURL,
 			"model":        ai.Model,
-			"apiKey":       ai.APIKey,
+			"apiKey":       "",
+			"hasApiKey":    strings.TrimSpace(ai.APIKey) != "",
 			"approvalMode": ai.EffectiveApprovalMode(),
 			"configured":   ai.Configured(),
 		},
@@ -759,14 +960,26 @@ func (d *Daemon) SetRemoteSSHConfig(enabled bool, localPort, gatewayPort int) (m
 }
 
 func (d *Daemon) SetSSHAIConfig(cfg SSHAIConfig) (map[string]any, error) {
-	cfg.BaseURL = strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
-	cfg.Model = strings.TrimSpace(cfg.Model)
-	cfg.APIKey = strings.TrimSpace(cfg.APIKey)
+	return d.SetSSHAIConfigUpdate(cfg.BaseURL, cfg.Model, cfg.APIKey, cfg.ApprovalMode, false, false)
+}
+
+func (d *Daemon) SetSSHAIConfigUpdate(baseURL, model, apiKey, approvalMode string, preserveAPIKey, clearAPIKey bool) (map[string]any, error) {
+	cfg := SSHAIConfig{
+		BaseURL:      strings.TrimRight(strings.TrimSpace(baseURL), "/"),
+		Model:        strings.TrimSpace(model),
+		APIKey:       strings.TrimSpace(apiKey),
+		ApprovalMode: strings.ToLower(strings.TrimSpace(approvalMode)),
+	}
 	if cfg.BaseURL != "" && !strings.HasPrefix(cfg.BaseURL, "http://") && !strings.HasPrefix(cfg.BaseURL, "https://") {
 		return nil, errors.New("AI Base URL 必须以 http:// 或 https:// 开头")
 	}
 	cfg.ApprovalMode = cfg.EffectiveApprovalMode()
 	d.mu.Lock()
+	if clearAPIKey {
+		cfg.APIKey = ""
+	} else if preserveAPIKey {
+		cfg.APIKey = d.cfg.SSHAI.APIKey
+	}
 	d.cfg.SSHAI = cfg
 	err := d.save()
 	d.mu.Unlock()

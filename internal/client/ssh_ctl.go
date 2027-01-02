@@ -42,6 +42,53 @@ func (d *Daemon) registerSSHCtl(mux *http.ServeMux) {
 		writeCtlJSON(w, 200, d.sshProfileInfo(nid, nodeID))
 	})
 
+	mux.HandleFunc("POST /ctl/ssh/profile/clear", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			NID    string `json:"nid"`
+			NodeID string `json:"nodeId"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.clearSSHProfile(req.NID, req.NodeID); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	mux.HandleFunc("POST /ctl/ssh/hostkey/clear", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			NID    string `json:"nid"`
+			NodeID string `json:"nodeId"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.clearSSHHostKey(req.NID, req.NodeID); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	mux.HandleFunc("POST /ctl/ssh/reconnect", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			SessionID string `json:"sessionId"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		if err := d.ReconnectSSHSession(req.SessionID); err != nil {
+			writeCtlErr(w, 400, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
 	mux.HandleFunc("POST /ctl/ssh/hostkey/trust", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			NID         string `json:"nid"`
@@ -158,12 +205,19 @@ func (d *Daemon) registerSSHCtl(mux *http.ServeMux) {
 	})
 
 	mux.HandleFunc("POST /ctl/ssh/ai/config", func(w http.ResponseWriter, r *http.Request) {
-		var req SSHAIConfig
+		var req struct {
+			BaseURL        string `json:"baseUrl"`
+			Model          string `json:"model"`
+			APIKey         string `json:"apiKey"`
+			ApprovalMode   string `json:"approvalMode"`
+			PreserveAPIKey bool   `json:"preserveApiKey"`
+			ClearAPIKey    bool   `json:"clearApiKey"`
+		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeCtlErr(w, 400, err)
 			return
 		}
-		state, err := d.SetSSHAIConfig(req)
+		state, err := d.SetSSHAIConfigUpdate(req.BaseURL, req.Model, req.APIKey, req.ApprovalMode, req.PreserveAPIKey, req.ClearAPIKey)
 		if err != nil {
 			writeCtlErr(w, 400, err)
 			return

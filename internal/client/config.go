@@ -2,6 +2,7 @@ package client
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -241,6 +242,7 @@ type SSHProfile struct {
 	AuthType   string `json:"authType,omitempty"` // password | key
 	Password   string `json:"password,omitempty"`
 	PrivateKey string `json:"privateKey,omitempty"`
+	Passphrase string `json:"passphrase,omitempty"`
 	UpdatedAt  int64  `json:"updatedAt,omitempty"`
 }
 
@@ -407,10 +409,23 @@ func LoadConfigAt(path string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	if hasLegacyGlobalServerFields(data) {
-		// Ignore and remove the old global server fields on load; they must
-		// never participate in routing again.
-		_ = cfg.SaveAt(path)
+	var box *secretBox
+	if configHasEncryptedSecrets(cfg) {
+		box, err = loadSecretBox(path)
+		if err != nil {
+			return nil, err
+		}
+	}
+	_, plaintextSecrets, err := cfg.decryptSecrets(box)
+	if err != nil {
+		return nil, err
+	}
+	if hasLegacyGlobalServerFields(data) || plaintextSecrets {
+		// Ignore and remove old global server fields; encrypt any legacy
+		// plaintext SSH/AI secrets on the next atomic save.
+		if err := cfg.SaveAt(path); err != nil {
+			return nil, fmt.Errorf("保存迁移后的配置失败：%w", err)
+		}
 	}
 	return cfg, nil
 }
@@ -486,7 +501,17 @@ func (c *Config) SaveAt(path string) error {
 			return err
 		}
 	}
-	data, err := json.MarshalIndent(c, "", "  ")
+	toSave := c
+	if box, err := loadOrCreateSecretBoxIfNeeded(c, path); err != nil {
+		return err
+	} else if box != nil {
+		sealed, _, err := c.sealSecrets(box)
+		if err != nil {
+			return err
+		}
+		toSave = sealed
+	}
+	data, err := json.MarshalIndent(toSave, "", "  ")
 	if err != nil {
 		return err
 	}
