@@ -4,16 +4,28 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
+type macDragRect struct {
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
 var (
-	sshWindowMu     sync.Mutex
-	sshWindowOpenFn func(nid, nodeID, name string) error
+	sshWindowMu         sync.Mutex
+	sshWindowOpenFn     func(nid, nodeID, name string) error
+	sshWindowDragFn     func(nid, nodeID string, rects []macDragRect) error
+	sshWindowTitlebarFn func(nid, nodeID string) (float64, error)
+	sshWindowDragRects  = map[string][]macDragRect{}
 )
 
 func (s *SnetService) OpenSSHWindow(nid, nodeID, name string) error {
@@ -24,6 +36,36 @@ func (s *SnetService) OpenSSHWindow(nid, nodeID, name string) error {
 		return errors.New("SSH 窗口尚未初始化")
 	}
 	return fn(strings.TrimSpace(nid), strings.TrimSpace(nodeID), strings.TrimSpace(name))
+}
+
+func (s *SnetService) UpdateSSHWindowDragRegions(nid, nodeID string, rects []macDragRect) error {
+	nid = strings.TrimSpace(nid)
+	nodeID = strings.TrimSpace(nodeID)
+	if !validSSHWindowID(nid) || !validSSHWindowID(nodeID) {
+		return errors.New("无效的 SSH 参数")
+	}
+	sshWindowMu.Lock()
+	fn := sshWindowDragFn
+	sshWindowMu.Unlock()
+	if fn == nil {
+		return errors.New("SSH 窗口尚未初始化")
+	}
+	return fn(nid, nodeID, rects)
+}
+
+func (s *SnetService) SSHWindowTitlebarCenter(nid, nodeID string) (float64, error) {
+	nid = strings.TrimSpace(nid)
+	nodeID = strings.TrimSpace(nodeID)
+	if !validSSHWindowID(nid) || !validSSHWindowID(nodeID) {
+		return 0, errors.New("无效的 SSH 参数")
+	}
+	sshWindowMu.Lock()
+	fn := sshWindowTitlebarFn
+	sshWindowMu.Unlock()
+	if fn == nil {
+		return 0, errors.New("SSH 窗口尚未初始化")
+	}
+	return fn(nid, nodeID)
 }
 
 func validSSHWindowID(v string) bool {
@@ -86,6 +128,7 @@ func installSSHWindow(app *application.App, mainWindow *application.WebviewWindo
 				sshWindowMu.Lock()
 				if windows[key] == w {
 					delete(windows, key)
+					delete(sshWindowDragRects, key)
 				}
 				sshWindowMu.Unlock()
 			})
@@ -100,9 +143,75 @@ func installSSHWindow(app *application.App, mainWindow *application.WebviewWindo
 		sshWindowMu.Unlock()
 		created.Show()
 		created.Focus()
+		if runtime.GOOS == "darwin" {
+			go func() {
+				for attempt := 0; attempt < 50; attempt++ {
+					installed := false
+					application.InvokeSync(func() {
+						if native := created.NativeWindow(); native != nil {
+							installMacSSHDragRegion(native)
+							sshWindowMu.Lock()
+							rects := append([]macDragRect(nil), sshWindowDragRects[key]...)
+							sshWindowMu.Unlock()
+							updateMacSSHDragRegions(native, rects)
+							installed = true
+						}
+					})
+					if installed {
+						return
+					}
+					time.Sleep(50 * time.Millisecond)
+				}
+			}()
+		}
 		return nil
+	}
+	dragFn := func(nid, nodeID string, rects []macDragRect) error {
+		key := nid + "|" + nodeID
+		sshWindowMu.Lock()
+		w := windows[key]
+		if w != nil {
+			sshWindowDragRects[key] = append([]macDragRect(nil), rects...)
+		}
+		sshWindowMu.Unlock()
+		if w == nil {
+			return errors.New("SSH 窗口不存在")
+		}
+		if runtime.GOOS != "darwin" {
+			return nil
+		}
+		application.InvokeSync(func() {
+			if native := w.NativeWindow(); native != nil {
+				updateMacSSHDragRegions(native, rects)
+			}
+		})
+		return nil
+	}
+	titlebarFn := func(nid, nodeID string) (float64, error) {
+		key := nid + "|" + nodeID
+		sshWindowMu.Lock()
+		w := windows[key]
+		sshWindowMu.Unlock()
+		if w == nil {
+			return 0, errors.New("SSH 窗口不存在")
+		}
+		if runtime.GOOS != "darwin" {
+			return 0, nil
+		}
+		var centerY float64
+		application.InvokeSync(func() {
+			if native := w.NativeWindow(); native != nil {
+				centerY = macTrafficLightCenterY(native)
+			}
+		})
+		if centerY <= 0 {
+			return 0, errors.New("无法读取窗口标题栏位置")
+		}
+		return centerY, nil
 	}
 	sshWindowMu.Lock()
 	sshWindowOpenFn = openFn
+	sshWindowDragFn = dragFn
+	sshWindowTitlebarFn = titlebarFn
 	sshWindowMu.Unlock()
 }

@@ -475,6 +475,35 @@ func (p *ctlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
+	if r.URL.Path == "/desktop/ssh/drag-regions" && r.Method == http.MethodPost {
+		var req struct {
+			NID    string        `json:"nid"`
+			NodeID string        `json:"node"`
+			Rects  []macDragRect `json:"rects"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "请求格式错误", http.StatusBadRequest)
+			return
+		}
+		if err := p.service.UpdateSSHWindowDragRegions(req.NID, req.NodeID, req.Rects); err != nil {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if r.URL.Path == "/desktop/ssh/titlebar" && r.Method == http.MethodGet {
+		nid := r.URL.Query().Get("nid")
+		nodeID := r.URL.Query().Get("node")
+		centerY, err := p.service.SSHWindowTitlebarCenter(nid, nodeID)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]float64{"centerY": centerY})
+		return
+	}
 	if r.URL.Path == "/desktop/screen-share/open" && r.Method == http.MethodPost {
 		var req struct {
 			NID    string `json:"nid"`

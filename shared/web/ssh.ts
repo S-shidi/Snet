@@ -50,9 +50,10 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   const nodeId = (params.get("node") || "").trim();
   let paramName = (params.get("name") || "").trim();
   document.documentElement.classList.add("ssh-route");
+  const isWindowsShell = /Windows/i.test(`${navigator.userAgent} ${navigator.platform}`);
+  const isMacShell = backend.hasDaemonControl && !isWindowsShell;
   if (backend.hasDaemonControl) {
     document.documentElement.classList.add("wails-desktop");
-    const isWindowsShell = /Windows/i.test(`${navigator.userAgent} ${navigator.platform}`);
     document.documentElement.classList.add(isWindowsShell ? "wails-windows" : "wails-macos");
   }
   document.body.classList.add("ssh-route");
@@ -300,6 +301,102 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     applyAIWidth(aiWidthPref);
     try { fit?.fit(); } catch { /* ignore */ }
   });
+
+  // macOS hidden-inset titlebar: report interactive header controls to the
+  // native AppKit drag overlay so blank/title space drags the window while
+  // buttons stay clickable, and align header content with the traffic lights.
+  interface MacDragRect { x: number; y: number; width: number; height: number; }
+  const MAC_DRAG_HEADER_HEIGHT = 44;
+  let macDragSyncTimer: number | undefined;
+  let macDragSyncBusy = false;
+  let macDragSyncDirty = false;
+
+  function collectMacDragExclusions(): MacDragRect[] {
+    const rects: MacDragRect[] = [];
+    const els = root.querySelectorAll<HTMLElement>(
+      ".ssh-pane-head button, .ssh-pane-head a, .ssh-pane-head input, .ssh-pane-head select, .ssh-pane-head textarea, .ssh-pane-head [role='button']",
+    );
+    for (const el of Array.from(els)) {
+      if (el.hidden || el.getClientRects().length === 0) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      if (r.bottom <= 0 || r.top >= MAC_DRAG_HEADER_HEIGHT) continue;
+      rects.push({
+        x: Math.floor(r.left) - 4,
+        y: Math.floor(r.top) - 4,
+        width: Math.ceil(r.width) + 8,
+        height: Math.ceil(r.height) + 8,
+      });
+    }
+    return rects;
+  }
+
+  async function flushMacDragRegions(): Promise<void> {
+    if (!isMacShell || !nid || !nodeId) return;
+    if (macDragSyncBusy) {
+      macDragSyncDirty = true;
+      return;
+    }
+    macDragSyncBusy = true;
+    try {
+      do {
+        macDragSyncDirty = false;
+        const rects = collectMacDragExclusions();
+        const res = await fetch("/desktop/ssh/drag-regions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ nid, node: nodeId, rects }),
+        });
+        if (!res.ok) break;
+      } while (macDragSyncDirty);
+    } catch { /* ignore non-desktop or transient errors */ } finally {
+      macDragSyncBusy = false;
+    }
+  }
+
+  function scheduleMacDragRegions(): void {
+    if (!isMacShell) return;
+    if (macDragSyncTimer !== undefined) window.clearTimeout(macDragSyncTimer);
+    macDragSyncTimer = window.setTimeout(() => {
+      macDragSyncTimer = undefined;
+      void flushMacDragRegions();
+    }, 40);
+  }
+
+  async function syncMacTitlebarCenter(): Promise<void> {
+    if (!isMacShell || !nid || !nodeId) return;
+    try {
+      const query = new URLSearchParams({ nid, node: nodeId });
+      const res = await fetch(`/desktop/ssh/titlebar?${query.toString()}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json() as { centerY?: number };
+      const centerY = Number(data.centerY);
+      if (Number.isFinite(centerY) && centerY >= 10 && centerY <= 34) {
+        document.documentElement.style.setProperty("--ssh-titlebar-center", `${centerY.toFixed(2)}px`);
+        scheduleMacDragRegions();
+      }
+    } catch { /* ignore */ }
+  }
+
+  function setupMacTitlebarBridge(): void {
+    if (!isMacShell) return;
+    const headers = Array.from(root.querySelectorAll<HTMLElement>(".ssh-pane-head"));
+    window.addEventListener("resize", scheduleMacDragRegions);
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(scheduleMacDragRegions);
+      ro.observe(root);
+      for (const header of headers) ro.observe(header);
+    }
+    if (typeof MutationObserver !== "undefined") {
+      const mo = new MutationObserver(scheduleMacDragRegions);
+      for (const header of headers) {
+        mo.observe(header, { attributes: true, childList: true, subtree: true, attributeFilter: ["hidden", "class", "style"] });
+      }
+    }
+    scheduleMacDragRegions();
+    void syncMacTitlebarCenter();
+  }
+  setupMacTitlebarBridge();
 
   function setStatus(text: string, cls = ""): void {
     statusEl.textContent = text;

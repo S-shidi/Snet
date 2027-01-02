@@ -4541,10 +4541,17 @@ html.ssh-route #app, html.ssh-route #login-page, html.ssh-route #setup-page { di
 .ssh-main { flex: 1 1 auto; display: grid; grid-template-columns: minmax(0, 1fr) 1px var(--ssh-ai-width, 380px); min-height: 0; }
 .ssh-terminal-pane { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #0b1018; }
 .ssh-pane-head { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 44px; box-sizing: border-box; padding: 0 12px; border-bottom: 1px solid #1e2a3d; background: #0f1624; }
-/* macOS hidden-inset titlebar: clear the traffic lights and make both pane
-   headers drag the window while leaving interactive controls clickable. */
+/* macOS hidden-inset titlebar: clear the traffic lights, keep both pane
+   headers on the same horizontal centerline as the traffic lights, and make
+   blank header/title space drag the native window while leaving interactive
+   controls clickable. --ssh-titlebar-center is measured from AppKit. */
+html.wails-macos.ssh-route { --ssh-titlebar-center: 22px; }
 html.wails-macos.ssh-route .ssh-terminal-head { padding-left: 96px; }
-html.wails-macos.ssh-route .ssh-pane-head { --wails-draggable: drag; -webkit-user-select: none; user-select: none; }
+html.wails-macos.ssh-route .ssh-pane-head {
+  padding-top: max(0px, calc(2 * var(--ssh-titlebar-center) - 44px));
+  padding-bottom: max(0px, calc(44px - 2 * var(--ssh-titlebar-center)));
+  --wails-draggable: drag; -webkit-user-select: none; user-select: none;
+}
 html.wails-macos.ssh-route .ssh-pane-head button,
 html.wails-macos.ssh-route .ssh-pane-head a,
 html.wails-macos.ssh-route .ssh-pane-head input,

@@ -9,3 +9,11 @@ import "unsafe"
 // runtime without registering a custom Objective-C view. The shipped macOS
 // build uses cgo and the AppKit overlay in drag_region_darwin.go.
 func installMacDragRegion(unsafe.Pointer) {}
+
+func installMacViewerDragRegion(unsafe.Pointer) {}
+
+func installMacSSHDragRegion(unsafe.Pointer) {}
+
+func updateMacSSHDragRegions(unsafe.Pointer, []macDragRect) {}
+
+func macTrafficLightCenterY(unsafe.Pointer) float64 { return 0 }
