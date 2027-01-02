@@ -34,6 +34,7 @@ package main
 // drags the native window.
 @interface SnetSSHDragRegionView : NSView
 @property (nonatomic, copy) NSArray<NSValue *> *exclusionRects;
+@property (nonatomic, strong) NSLayoutConstraint *heightConstraint;
 @property (nonatomic, assign) double leftInset;
 @end
 
@@ -94,13 +95,35 @@ static void snetInstallSSHDragRegion(void *nativeWindow, double left, double hei
     view.translatesAutoresizingMaskIntoConstraints = NO;
     view.leftInset = left;
     view.exclusionRects = @[];
+    NSLayoutConstraint *heightConstraint = [view.heightAnchor constraintEqualToConstant:height];
+    view.heightConstraint = heightConstraint;
     [content addSubview:view positioned:NSWindowAbove relativeTo:nil];
     [NSLayoutConstraint activateConstraints:@[
         [view.topAnchor constraintEqualToAnchor:content.topAnchor],
         [view.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:left],
         [view.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
-        [view.heightAnchor constraintEqualToConstant:height],
+        heightConstraint,
     ]];
+}
+
+static void snetSetSSHDragRegionHeight(void *nativeWindow, double height) {
+    NSWindow *window = (__bridge NSWindow *)nativeWindow;
+    if (window == nil || height <= 0) {
+        return;
+    }
+    NSView *content = [window contentView];
+    if (content == nil) {
+        return;
+    }
+    for (NSView *subview in [content subviews]) {
+        if ([subview isKindOfClass:[SnetSSHDragRegionView class]]) {
+            SnetSSHDragRegionView *view = (SnetSSHDragRegionView *)subview;
+            if (view.heightConstraint != nil) {
+                view.heightConstraint.constant = height;
+            }
+            return;
+        }
+    }
 }
 
 static void snetUpdateSSHDragRegions(void *nativeWindow, const double *rects, int count) {
@@ -214,6 +237,13 @@ func installMacSSHDragRegion(window unsafe.Pointer) {
 		return
 	}
 	C.snetInstallSSHDragRegion(window, C.double(96), C.double(44))
+}
+
+func updateMacSSHDragRegionHeight(window unsafe.Pointer, height float64) {
+	if window == nil || height <= 0 {
+		return
+	}
+	C.snetSetSSHDragRegionHeight(window, C.double(height))
 }
 
 func updateMacSSHDragRegions(window unsafe.Pointer, rects []macDragRect) {

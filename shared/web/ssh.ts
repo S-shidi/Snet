@@ -345,12 +345,17 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   // native AppKit drag overlay so blank/title space drags the window while
   // buttons stay clickable, and align header content with the traffic lights.
   interface MacDragRect { x: number; y: number; width: number; height: number; }
-  const MAC_DRAG_HEADER_HEIGHT = 44;
   let macDragSyncTimer: number | undefined;
   let macDragSyncBusy = false;
   let macDragSyncDirty = false;
 
-  function collectMacDragExclusions(): MacDragRect[] {
+  function currentMacHeaderHeight(): number {
+    const head = root.querySelector<HTMLElement>(".ssh-pane-head");
+    const height = head ? head.getBoundingClientRect().height : 0;
+    return Number.isFinite(height) && height > 0 ? height : 44;
+  }
+
+  function collectMacDragExclusions(headerHeight: number): MacDragRect[] {
     const rects: MacDragRect[] = [];
     const els = root.querySelectorAll<HTMLElement>(
       ".ssh-pane-head button, .ssh-pane-head a, .ssh-pane-head input, .ssh-pane-head select, .ssh-pane-head textarea, .ssh-pane-head [role='button']",
@@ -359,7 +364,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
       if (el.hidden || el.getClientRects().length === 0) continue;
       const r = el.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0) continue;
-      if (r.bottom <= 0 || r.top >= MAC_DRAG_HEADER_HEIGHT) continue;
+      if (r.bottom <= 0 || r.top >= headerHeight) continue;
       rects.push({
         x: Math.floor(r.left) - 4,
         y: Math.floor(r.top) - 4,
@@ -380,11 +385,12 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     try {
       do {
         macDragSyncDirty = false;
-        const rects = collectMacDragExclusions();
+        const headerHeight = currentMacHeaderHeight();
+        const rects = collectMacDragExclusions(headerHeight);
         const res = await fetch("/desktop/ssh/drag-regions", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ nid, node: nodeId, rects }),
+          body: JSON.stringify({ nid, node: nodeId, height: headerHeight, rects }),
         });
         if (!res.ok) break;
       } while (macDragSyncDirty);
@@ -410,7 +416,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
       if (!res.ok) return;
       const data = await res.json() as { centerY?: number };
       const centerY = Number(data.centerY);
-      if (Number.isFinite(centerY) && centerY >= 10 && centerY <= 34) {
+      if (Number.isFinite(centerY) && centerY >= 12 && centerY <= 36) {
         document.documentElement.style.setProperty("--ssh-titlebar-center", `${centerY.toFixed(2)}px`);
         scheduleMacDragRegions();
       }

@@ -479,13 +479,14 @@ func (p *ctlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			NID    string        `json:"nid"`
 			NodeID string        `json:"node"`
+			Height float64       `json:"height"`
 			Rects  []macDragRect `json:"rects"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "请求格式错误", http.StatusBadRequest)
 			return
 		}
-		if err := p.service.UpdateSSHWindowDragRegions(req.NID, req.NodeID, req.Rects); err != nil {
+		if err := p.service.UpdateSSHWindowDragRegions(req.NID, req.NodeID, req.Rects, req.Height); err != nil {
 			http.Error(w, err.Error(), http.StatusNotFound)
 			return
 		}

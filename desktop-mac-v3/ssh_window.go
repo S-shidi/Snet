@@ -20,12 +20,17 @@ type macDragRect struct {
 	Height float64 `json:"height"`
 }
 
+type macDragState struct {
+	Rects  []macDragRect
+	Height float64
+}
+
 var (
 	sshWindowMu         sync.Mutex
 	sshWindowOpenFn     func(nid, nodeID, name string) error
-	sshWindowDragFn     func(nid, nodeID string, rects []macDragRect) error
+	sshWindowDragFn     func(nid, nodeID string, rects []macDragRect, height float64) error
 	sshWindowTitlebarFn func(nid, nodeID string) (float64, error)
-	sshWindowDragRects  = map[string][]macDragRect{}
+	sshWindowDragState  = map[string]macDragState{}
 )
 
 func (s *SnetService) OpenSSHWindow(nid, nodeID, name string) error {
@@ -38,7 +43,7 @@ func (s *SnetService) OpenSSHWindow(nid, nodeID, name string) error {
 	return fn(strings.TrimSpace(nid), strings.TrimSpace(nodeID), strings.TrimSpace(name))
 }
 
-func (s *SnetService) UpdateSSHWindowDragRegions(nid, nodeID string, rects []macDragRect) error {
+func (s *SnetService) UpdateSSHWindowDragRegions(nid, nodeID string, rects []macDragRect, height float64) error {
 	nid = strings.TrimSpace(nid)
 	nodeID = strings.TrimSpace(nodeID)
 	if !validSSHWindowID(nid) || !validSSHWindowID(nodeID) {
@@ -50,7 +55,7 @@ func (s *SnetService) UpdateSSHWindowDragRegions(nid, nodeID string, rects []mac
 	if fn == nil {
 		return errors.New("SSH 窗口尚未初始化")
 	}
-	return fn(nid, nodeID, rects)
+	return fn(nid, nodeID, rects, height)
 }
 
 func (s *SnetService) SSHWindowTitlebarCenter(nid, nodeID string) (float64, error) {
@@ -128,7 +133,7 @@ func installSSHWindow(app *application.App, mainWindow *application.WebviewWindo
 				sshWindowMu.Lock()
 				if windows[key] == w {
 					delete(windows, key)
-					delete(sshWindowDragRects, key)
+					delete(sshWindowDragState, key)
 				}
 				sshWindowMu.Unlock()
 			})
@@ -151,9 +156,13 @@ func installSSHWindow(app *application.App, mainWindow *application.WebviewWindo
 						if native := created.NativeWindow(); native != nil {
 							installMacSSHDragRegion(native)
 							sshWindowMu.Lock()
-							rects := append([]macDragRect(nil), sshWindowDragRects[key]...)
+							state := sshWindowDragState[key]
+							state.Rects = append([]macDragRect(nil), state.Rects...)
 							sshWindowMu.Unlock()
-							updateMacSSHDragRegions(native, rects)
+							if state.Height > 0 {
+								updateMacSSHDragRegionHeight(native, state.Height)
+							}
+							updateMacSSHDragRegions(native, state.Rects)
 							installed = true
 						}
 					})
@@ -166,12 +175,15 @@ func installSSHWindow(app *application.App, mainWindow *application.WebviewWindo
 		}
 		return nil
 	}
-	dragFn := func(nid, nodeID string, rects []macDragRect) error {
+	dragFn := func(nid, nodeID string, rects []macDragRect, height float64) error {
 		key := nid + "|" + nodeID
 		sshWindowMu.Lock()
 		w := windows[key]
 		if w != nil {
-			sshWindowDragRects[key] = append([]macDragRect(nil), rects...)
+			sshWindowDragState[key] = macDragState{
+				Rects:  append([]macDragRect(nil), rects...),
+				Height: height,
+			}
 		}
 		sshWindowMu.Unlock()
 		if w == nil {
@@ -182,6 +194,9 @@ func installSSHWindow(app *application.App, mainWindow *application.WebviewWindo
 		}
 		application.InvokeSync(func() {
 			if native := w.NativeWindow(); native != nil {
+				if height > 0 {
+					updateMacSSHDragRegionHeight(native, height)
+				}
 				updateMacSSHDragRegions(native, rects)
 			}
 		})

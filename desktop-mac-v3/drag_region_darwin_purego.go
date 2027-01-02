@@ -14,6 +14,8 @@ func installMacViewerDragRegion(unsafe.Pointer) {}
 
 func installMacSSHDragRegion(unsafe.Pointer) {}
 
+func updateMacSSHDragRegionHeight(unsafe.Pointer, float64) {}
+
 func updateMacSSHDragRegions(unsafe.Pointer, []macDragRect) {}
 
 func macTrafficLightCenterY(unsafe.Pointer) float64 { return 0 }
