@@ -20,6 +20,12 @@ def data_uri(rel):
 
 
 html = read("index.html")
+# Analytics is for the online site only; strip it from the offline single file.
+html = re.sub(
+    r'\s*<script src="/analytics\.js(?:\?[^"]*)?"[^>]*></script>',
+    "",
+    html,
+)
 html = html.replace(
     '<link rel="stylesheet" href="tokens.css" />',
     "<style>\n" + read("tokens.css") + "\n</style>",
