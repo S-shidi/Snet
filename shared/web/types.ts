@@ -408,6 +408,20 @@ export type SSHSessionReq = {
   local?: boolean;
 };
 export type SelfFileEntry = { name: string; isDir: boolean; size: number; modTime: number };
+export type SSHFileEntry = {
+  name: string;
+  path: string;
+  isDir: boolean;
+  isSymlink: boolean;
+  size: number;
+  modTime: number;
+};
+export type SSHFileList = {
+  path: string;
+  parent: string;
+  home: string;
+  entries: SSHFileEntry[];
+};
 export type SelfFileList = { root: string; path: string; entries: SelfFileEntry[] };
 export type SSHSessionResp = {
   sessionId?: string;
@@ -618,6 +632,19 @@ export interface Backend {
   trustSSHHostKey?(params: { nid: string; nodeId: string; fingerprint: string }): Promise<void>;
   clearSSHProfile?(params: { nid: string; nodeId: string }): Promise<void>;
   clearSSHHostKey?(params: { nid: string; nodeId: string }): Promise<void>;
+  sshSFTPList?(params: { sessionId: string; path?: string }): Promise<SSHFileList>;
+  sshSFTPMkdir?(params: { sessionId: string; path: string; name: string }): Promise<void>;
+  sshSFTPRename?(params: { sessionId: string; path: string; name: string }): Promise<void>;
+  sshSFTPDelete?(params: { sessionId: string; path: string; recursive?: boolean }): Promise<void>;
+  sshSFTPUpload?(params: {
+    sessionId: string;
+    dir: string;
+    name: string;
+    file: File;
+    overwrite?: boolean;
+    onProgress?: (loaded: number, total: number) => void;
+  }): Promise<void>;
+  sshSFTPDownload?(params: { sessionId: string; path: string }): Promise<Blob>;
   openSSHSession?(params: SSHSessionReq): Promise<SSHSessionResp>;
   reconnectSSHSession?(params: { sessionId: string }): Promise<void>;
   sshEvents?(sessionId: string, after: number, wait?: number, signal?: AbortSignal): Promise<SSHEvent[]>;

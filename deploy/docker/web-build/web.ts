@@ -1,7 +1,7 @@
 /* ── Web adapter: fetch HTTP → shared UI ────────────────────────
  * Thin adapter: provides Backend + auth flow, delegates UI to shared/ui.ts.
  */
-import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq, NetworkCreationPolicy, NetworkService, ServiceProbeTarget, ServiceProbeResp, ScreenShareStateResp, ScreenShareStartResp, ScreenShareICEResp, ScreenShareJoinResp, ScreenShareEvent, ScreenShareSignalReq, ScreenShareRequest, ScreenShareRequestsResp, FileTransfer, FileTransferListResp, FileTransferStateResp, FileTransferConfig, SSHConfigState, SSHAIConfig, SSHProfileInfo, SSHSessionReq, SSHSessionResp, SSHEvent, SelfFileList, NotificationSettings, NotificationItem, NotificationEvent, NotificationSnapshot, AuditEvent, ACLState, ACLGroup, ACLPolicy } from "../../../shared/web/types.js";
+import type { Backend, DaemonStatus, DesktopDaemonStatus, UpdateCheckResp, UpgradeProgress, GatewayInfo, WireGuardExport, WireGuardConfigResp, NetInfoDetail, PeersResp, CreateResp, JoinResp, RelayRoute, InviteLinkResp, RotateInviteResp, InviteInfo, IngressRoute, CreateIngressReq, NetworkCreationPolicy, NetworkService, ServiceProbeTarget, ServiceProbeResp, ScreenShareStateResp, ScreenShareStartResp, ScreenShareICEResp, ScreenShareJoinResp, ScreenShareEvent, ScreenShareSignalReq, ScreenShareRequest, ScreenShareRequestsResp, FileTransfer, FileTransferListResp, FileTransferStateResp, FileTransferConfig, SSHConfigState, SSHAIConfig, SSHProfileInfo, SSHSessionReq, SSHSessionResp, SSHEvent, SSHFileList, SelfFileList, NotificationSettings, NotificationItem, NotificationEvent, NotificationSnapshot, AuditEvent, ACLState, ACLGroup, ACLPolicy } from "../../../shared/web/types.js";
 import { init, showFirstRunGate } from "../../../shared/web/ui.js";
 import { LEGAL_VERSION, writeLocalLegalAcceptance, clearLocalLegalAcceptance } from "../../../shared/web/legal.js";
 import { initI18n } from "../../../shared/web/i18n.js";
@@ -20,6 +20,8 @@ function requestTimeoutMs(path: string, method = "GET"): number {
   if (path.startsWith("/notifications/events")) return 16000;
   if (path.startsWith("/ssh/events")) return 19000;
   if (path === "/ssh/session") return 30000;
+  if (path.startsWith("/ssh/sftp/upload") || path.startsWith("/ssh/sftp/download")) return 0;
+  if (path.startsWith("/ssh/sftp")) return 30000;
   if (path.startsWith("/screen-share")) return 15000;
   if (path === "/file-transfers/stage") return 0;
   // Hashing local files for offer metadata can take a while for large files.
@@ -364,6 +366,73 @@ const backend: Backend = {
   },
   async clearSSHHostKey(params: { nid: string; nodeId: string }): Promise<void> {
     await api("/ssh/hostkey/clear", jsonPost("/ssh/hostkey/clear", params));
+  },
+  async sshSFTPList(params: { sessionId: string; path?: string }): Promise<SSHFileList> {
+    const q = new URLSearchParams({ sessionId: params.sessionId });
+    if (params.path) q.set("path", params.path);
+    return api("/ssh/sftp/list?" + q.toString());
+  },
+  async sshSFTPMkdir(params: { sessionId: string; path: string; name: string }): Promise<void> {
+    await api("/ssh/sftp/mkdir", jsonPost("/ssh/sftp/mkdir", params));
+  },
+  async sshSFTPRename(params: { sessionId: string; path: string; name: string }): Promise<void> {
+    await api("/ssh/sftp/rename", jsonPost("/ssh/sftp/rename", params));
+  },
+  async sshSFTPDelete(params: { sessionId: string; path: string; recursive?: boolean }): Promise<void> {
+    await api("/ssh/sftp/delete", jsonPost("/ssh/sftp/delete", params));
+  },
+  async sshSFTPUpload(params: {
+    sessionId: string;
+    dir: string;
+    name: string;
+    file: File;
+    overwrite?: boolean;
+    onProgress?: (loaded: number, total: number) => void;
+  }): Promise<void> {
+    const q = new URLSearchParams({ sessionId: params.sessionId, dir: params.dir, name: params.name });
+    if (params.overwrite) q.set("overwrite", "1");
+    await new Promise<void>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", NS + "/ssh/sftp/upload?" + q.toString());
+      if (authToken) xhr.setRequestHeader("Authorization", "Bearer " + authToken);
+      xhr.setRequestHeader("Content-Type", "application/octet-stream");
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && params.onProgress) params.onProgress(ev.loaded, ev.total);
+      };
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve();
+          return;
+        }
+        let msg = "HTTP " + xhr.status;
+        try {
+          const j = JSON.parse(xhr.responseText);
+          if (j.error) msg = j.error;
+        } catch {
+          if (xhr.responseText) msg = xhr.responseText;
+        }
+        reject(new Error(msg));
+      };
+      xhr.onerror = () => reject(new Error("上传失败"));
+      xhr.onabort = () => reject(new Error("上传已取消"));
+      xhr.send(params.file);
+    });
+  },
+  async sshSFTPDownload(params: { sessionId: string; path: string }): Promise<Blob> {
+    const headers: Record<string, string> = {};
+    if (authToken) headers.Authorization = "Bearer " + authToken;
+    const res = await abortableFetch(
+      NS + "/ssh/sftp/download?sessionId=" + encodeURIComponent(params.sessionId) + "&path=" + encodeURIComponent(params.path),
+      { headers },
+      0,
+    );
+    if (!res.ok) {
+      const text = await res.text();
+      let msg = "HTTP " + res.status;
+      try { const j = JSON.parse(text); if (j.error) msg = j.error; } catch { if (text) msg = text; }
+      throw new Error(msg);
+    }
+    return await res.blob();
   },
   async openSSHSession(params: SSHSessionReq): Promise<SSHSessionResp> {
     return api("/ssh/session", jsonPost("/ssh/session", params));

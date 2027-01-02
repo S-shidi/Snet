@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/S-shidi/snet/shared/protocol"
+	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -88,6 +89,10 @@ type sshSession struct {
 	ptyMu    sync.Mutex
 	aiPTY    *aiPTYExec
 	aiLocked bool // guarded by mu; true while an AI command owns the PTY
+
+	sftpMu sync.Mutex
+	sftp   *sftp.Client
+	sftpOn *ssh.Client
 }
 
 func newSSHSession(mgr *sshSessionManager, nid, nodeID, nodeName, host, platform string, port int) *sshSession {
@@ -243,6 +248,11 @@ func (s *sshSession) markClosed(reason string) {
 	s.client = nil
 	s.shell = nil
 	s.stdin = nil
+	s.sftpMu.Lock()
+	sftpClient := s.sftp
+	s.sftp = nil
+	s.sftpOn = nil
+	s.sftpMu.Unlock()
 	s.appendEventLocked("closed", reason)
 	outputBytes := s.outputBytes
 	droppedEvents := s.droppedEvents
@@ -257,6 +267,9 @@ func (s *sshSession) markClosed(reason string) {
 	}
 	if shell != nil {
 		_ = shell.Close()
+	}
+	if sftpClient != nil {
+		_ = sftpClient.Close()
 	}
 	if client != nil {
 		_ = client.Close()

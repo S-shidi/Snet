@@ -431,6 +431,7 @@ func ServeCtl(d *Daemon, ctlToken, addr string, onShutdown func(*http.Server)) e
 
 	d.registerNotificationCtl(mux)
 	d.registerSSHCtl(mux)
+	d.registerSSHSFTPCtl(mux)
 	d.registerSelfFilesCtl(mux)
 
 	mux.HandleFunc("POST /ctl/upgrade/download", func(w http.ResponseWriter, r *http.Request) {

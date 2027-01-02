@@ -3,7 +3,7 @@
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
-import type { Backend, SSHAIConfig, SSHEvent, SSHProfileInfo, SSHSessionReq, NetNode } from "./types.js";
+import type { Backend, SSHAIConfig, SSHEvent, SSHFileEntry, SSHProfileInfo, SSHSessionReq, NetNode } from "./types.js";
 import { renderMarkdown } from "./markdown.js";
 import { CUSTOM_AI_PROVIDER_ID, aiProviderOptionsHTML, aiProviderPresetById, matchAIProviderPreset, normalizeAIBaseUrl } from "./ai-presets.js";
 
@@ -74,6 +74,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
           <div class="ssh-terminal-head-actions">
             <span id="ssh-terminal-lock" class="ssh-status warn" hidden>AI 执行中 · 输入已锁定</span>
             <span id="ssh-conn-status" class="ssh-status">准备中</span>
+            <button type="button" id="ssh-files-btn" class="btn ghost sm">文件</button>
             <button type="button" id="ssh-reconnect-btn" class="btn ghost sm" hidden>重新连接</button>
           </div>
         </header>
@@ -163,6 +164,44 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
           </div>
         </div>
       </aside>
+    </div>
+    <div id="ssh-files-panel" class="ssh-files-panel" hidden>
+      <div class="ssh-files-card">
+        <div class="ssh-files-card-head">
+          <div><b>远程文件</b><span id="ssh-files-home" class="ssh-files-home"></span></div>
+          <div class="self-files-actions">
+            <button type="button" id="ssh-files-refresh" class="btn ghost sm">刷新</button>
+            <button type="button" id="ssh-files-close" class="btn ghost sm">关闭</button>
+          </div>
+        </div>
+        <div class="self-files">
+          <div class="self-files-actions">
+            <button type="button" id="ssh-files-up" class="btn ghost sm" disabled>上一级</button>
+            <button type="button" id="ssh-files-mkdir" class="btn ghost sm">新建文件夹</button>
+            <button type="button" id="ssh-files-upload" class="btn ghost sm">上传文件</button>
+            <input id="ssh-files-input" type="file" multiple hidden />
+          </div>
+          <div class="self-files-path" id="ssh-files-path">/</div>
+          <div class="self-files-drop" id="ssh-files-drop">拖拽文件到此处上传到当前目录</div>
+          <div class="self-files-list" id="ssh-files-list"><div class="self-files-empty">未连接</div></div>
+          <div class="ssh-files-progress" id="ssh-files-progress" hidden>
+            <div class="ssh-files-progress-track"><div class="ssh-files-progress-bar" id="ssh-files-progress-bar"></div></div>
+            <span id="ssh-files-progress-text"></span>
+          </div>
+          <p class="msg" id="ssh-files-msg"></p>
+        </div>
+      </div>
+      <div class="ssh-files-dialog" id="ssh-files-dialog" hidden>
+        <div class="ssh-files-dialog-card">
+          <div class="ssh-files-dialog-title" id="ssh-files-dialog-title"></div>
+          <div class="ssh-files-dialog-text" id="ssh-files-dialog-text"></div>
+          <input id="ssh-files-dialog-input" class="form-control" hidden />
+          <div class="ssh-files-dialog-actions">
+            <button type="button" id="ssh-files-dialog-cancel" class="btn ghost sm">取消</button>
+            <button type="button" id="ssh-files-dialog-ok" class="btn primary sm">确定</button>
+          </div>
+        </div>
+      </div>
     </div>`;
   document.body.appendChild(root);
 
@@ -203,6 +242,28 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   const hostKeyTrust = q<HTMLButtonElement>(root, "#ssh-hostkey-trust");
   const hostKeyCancel = q<HTMLButtonElement>(root, "#ssh-hostkey-cancel");
   const reconnectBtn = q<HTMLButtonElement>(root, "#ssh-reconnect-btn");
+  const filesBtn = q<HTMLButtonElement>(root, "#ssh-files-btn");
+  const filesPanel = q<HTMLElement>(root, "#ssh-files-panel");
+  const filesHomeEl = q<HTMLElement>(root, "#ssh-files-home");
+  const filesRefreshBtn = q<HTMLButtonElement>(root, "#ssh-files-refresh");
+  const filesCloseBtn = q<HTMLButtonElement>(root, "#ssh-files-close");
+  const filesUpBtn = q<HTMLButtonElement>(root, "#ssh-files-up");
+  const filesMkdirBtn = q<HTMLButtonElement>(root, "#ssh-files-mkdir");
+  const filesUploadBtn = q<HTMLButtonElement>(root, "#ssh-files-upload");
+  const filesInputEl = q<HTMLInputElement>(root, "#ssh-files-input");
+  const filesPathEl = q<HTMLElement>(root, "#ssh-files-path");
+  const filesDropEl = q<HTMLElement>(root, "#ssh-files-drop");
+  const filesListEl = q<HTMLElement>(root, "#ssh-files-list");
+  const filesProgressEl = q<HTMLElement>(root, "#ssh-files-progress");
+  const filesProgressBar = q<HTMLElement>(root, "#ssh-files-progress-bar");
+  const filesProgressText = q<HTMLElement>(root, "#ssh-files-progress-text");
+  const filesMsgEl = q<HTMLElement>(root, "#ssh-files-msg");
+  const filesDialogEl = q<HTMLElement>(root, "#ssh-files-dialog");
+  const filesDialogTitle = q<HTMLElement>(root, "#ssh-files-dialog-title");
+  const filesDialogText = q<HTMLElement>(root, "#ssh-files-dialog-text");
+  const filesDialogInput = q<HTMLInputElement>(root, "#ssh-files-dialog-input");
+  const filesDialogCancel = q<HTMLButtonElement>(root, "#ssh-files-dialog-cancel");
+  const filesDialogOk = q<HTMLButtonElement>(root, "#ssh-files-dialog-ok");
   const aiConfigPanel = q<HTMLElement>(root, "#ssh-ai-config");
   const aiProviderSelect = q<HTMLSelectElement>(root, "#ssh-ai-provider");
   const aiProviderHint = q<HTMLElement>(root, "#ssh-ai-provider-hint");
@@ -569,6 +630,437 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
     return !!(backend.openSSHSession && backend.sshEvents && backend.sshInput && backend.sshResize);
   }
 
+  // ── SFTP remote file panel ────────────────────────────────────
+  const SFTP_FOLDER_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+  const SFTP_FILE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7Z"/><path d="M14 2v5h5"/></svg>';
+  let sftpEntries: SSHFileEntry[] = [];
+  let sftpPath = "";
+  let sftpParent = "";
+  let sftpHome = "";
+  let sftpLoading = false;
+  let sftpUploading = false;
+  let filesDialogResolver: ((value: string | null) => void) | null = null;
+
+  function setFilesMessage(text: string, err = false): void {
+    filesMsgEl.className = "msg" + (err ? " err" : "");
+    filesMsgEl.textContent = text;
+  }
+
+  function formatSFTPBytes(bytes: number): string {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+
+  function formatSFTPTime(sec: number): string {
+    if (!sec) return "";
+    const d = new Date(sec * 1000);
+    if (Number.isNaN(d.getTime())) return "";
+    const pad = (v: number) => String(v).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function setFilesProgress(visible: boolean, percent = 0, text = ""): void {
+    filesProgressEl.hidden = !visible;
+    filesProgressBar.style.width = `${Math.max(0, Math.min(100, percent))}%`;
+    filesProgressText.textContent = text;
+  }
+
+  function closeFilesDialog(value: string | null): void {
+    if (!filesDialogResolver) return;
+    const resolve = filesDialogResolver;
+    filesDialogResolver = null;
+    filesDialogEl.hidden = true;
+    resolve(value);
+  }
+
+  function openFilesDialog(opts: {
+    title: string;
+    text?: string;
+    input?: boolean;
+    initial?: string;
+    okText?: string;
+    danger?: boolean;
+  }): Promise<string | null> {
+    return new Promise((resolve) => {
+      if (filesDialogResolver) closeFilesDialog(null);
+      filesDialogResolver = resolve;
+      filesDialogTitle.textContent = opts.title;
+      filesDialogText.textContent = opts.text || "";
+      filesDialogText.hidden = !opts.text;
+      filesDialogInput.hidden = !opts.input;
+      filesDialogInput.value = opts.initial || "";
+      filesDialogOk.textContent = opts.okText || "确定";
+      filesDialogOk.className = opts.danger ? "btn danger sm" : "btn primary sm";
+      filesDialogEl.hidden = false;
+      if (opts.input) {
+        filesDialogInput.focus();
+        filesDialogInput.select();
+      } else {
+        filesDialogOk.focus();
+      }
+    });
+  }
+
+  filesDialogOk.addEventListener("click", () => {
+    if (!filesDialogInput.hidden) {
+      const value = filesDialogInput.value.trim();
+      if (!value) {
+        filesDialogInput.focus();
+        return;
+      }
+      closeFilesDialog(value);
+    } else {
+      closeFilesDialog("");
+    }
+  });
+  filesDialogCancel.addEventListener("click", () => closeFilesDialog(null));
+  filesDialogInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      filesDialogOk.click();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      closeFilesDialog(null);
+    }
+  });
+  filesDialogEl.addEventListener("mousedown", (e) => {
+    if (e.target === filesDialogEl) closeFilesDialog(null);
+  });
+
+  function sftpReady(): boolean {
+    return !!sessionId && !closed && !sftpLoading && !sftpUploading;
+  }
+
+  function updateFilesButtons(): void {
+    const connected = !!sessionId && !closed;
+    const ready = sftpReady();
+    filesUpBtn.disabled = !ready || !sftpParent;
+    filesMkdirBtn.disabled = !ready;
+    filesUploadBtn.disabled = !ready;
+    filesInputEl.disabled = !ready;
+    filesRefreshBtn.disabled = !connected || sftpLoading || sftpUploading;
+    filesDropEl.classList.toggle("busy", sftpUploading);
+  }
+
+  function renderSFTPFiles(): void {
+    filesPathEl.textContent = sftpPath || "/";
+    filesPathEl.title = sftpPath || "/";
+    filesHomeEl.textContent = sftpHome ? `主目录：${sftpHome}` : "";
+    filesUpBtn.disabled = !sftpReady() || !sftpParent;
+    if (!sessionId || closed) {
+      const empty = document.createElement("div");
+      empty.className = "self-files-empty";
+      empty.textContent = "请先连接 SSH 会话";
+      filesListEl.replaceChildren(empty);
+      return;
+    }
+    if (!sftpEntries.length) {
+      const empty = document.createElement("div");
+      empty.className = "self-files-empty";
+      empty.textContent = sftpLoading ? "正在读取目录…" : "此文件夹为空";
+      filesListEl.replaceChildren(empty);
+      return;
+    }
+    const rows: HTMLElement[] = [];
+    for (const entry of sftpEntries) {
+      const row = document.createElement("div");
+      row.className = "self-file-row";
+      const nameEl: HTMLElement = entry.isDir ? document.createElement("button") : document.createElement("span");
+      nameEl.className = "self-file-name" + (entry.isDir ? " self-file-dir" : "");
+      if (entry.isDir) (nameEl as HTMLButtonElement).type = "button";
+      const icon = document.createElement("span");
+      icon.innerHTML = entry.isDir ? SFTP_FOLDER_ICON : SFTP_FILE_ICON;
+      icon.style.display = "inline-flex";
+      const label = document.createElement("span");
+      label.textContent = entry.name + (entry.isSymlink ? " ↗" : "");
+      nameEl.appendChild(icon);
+      nameEl.appendChild(label);
+      if (entry.isDir) {
+        nameEl.addEventListener("click", () => { void loadSFTPFiles(entry.path); });
+      }
+      const meta = document.createElement("span");
+      meta.className = "self-file-meta";
+      const time = formatSFTPTime(entry.modTime);
+      meta.textContent = entry.isDir ? "文件夹" + (time ? " · " + time : "") : formatSFTPBytes(entry.size) + (time ? " · " + time : "");
+      meta.title = time;
+      const actions = document.createElement("div");
+      actions.className = "self-file-actions";
+      if (!entry.isDir) {
+        const dl = document.createElement("button");
+        dl.type = "button";
+        dl.textContent = "下载";
+        dl.disabled = !sftpReady();
+        dl.addEventListener("click", () => { void downloadSFTPEntry(entry); });
+        actions.appendChild(dl);
+      }
+      const renameBtn = document.createElement("button");
+      renameBtn.type = "button";
+      renameBtn.textContent = "重命名";
+      renameBtn.disabled = !sftpReady();
+      renameBtn.addEventListener("click", () => { void renameSFTPEntry(entry); });
+      actions.appendChild(renameBtn);
+      const deleteBtn = document.createElement("button");
+      deleteBtn.type = "button";
+      deleteBtn.textContent = "删除";
+      deleteBtn.disabled = !sftpReady();
+      deleteBtn.addEventListener("click", () => { void deleteSFTPEntry(entry); });
+      actions.appendChild(deleteBtn);
+      row.appendChild(nameEl);
+      row.appendChild(meta);
+      row.appendChild(actions);
+      rows.push(row);
+    }
+    filesListEl.replaceChildren(...rows);
+  }
+
+  async function loadSFTPFiles(targetPath = sftpPath, quiet = false): Promise<void> {
+    if (!sessionId || closed) {
+      sftpEntries = [];
+      sftpParent = "";
+      updateFilesButtons();
+      renderSFTPFiles();
+      if (!quiet) setFilesMessage("请先连接 SSH 会话");
+      return;
+    }
+    if (!backend.sshSFTPList) {
+      setFilesMessage("当前版本不支持 SFTP 文件管理", true);
+      return;
+    }
+    if (sftpLoading) return;
+    sftpLoading = true;
+    updateFilesButtons();
+    if (!quiet) setFilesMessage("正在读取目录…");
+    if (!sftpEntries.length) renderSFTPFiles();
+    try {
+      const list = await backend.sshSFTPList({ sessionId, path: targetPath || "" });
+      sftpPath = list.path || targetPath || "";
+      sftpParent = list.parent || "";
+      sftpHome = list.home || "";
+      sftpEntries = list.entries || [];
+      if (!quiet) setFilesMessage("");
+    } catch (e) {
+      setFilesMessage("读取目录失败：" + errText(e), true);
+    } finally {
+      sftpLoading = false;
+      updateFilesButtons();
+      renderSFTPFiles();
+    }
+  }
+
+  async function downloadSFTPEntry(entry: SSHFileEntry): Promise<void> {
+    if (!sessionId || !backend.sshSFTPDownload) return;
+    setFilesMessage(`正在下载 ${entry.name}…`);
+    try {
+      const blob = await backend.sshSFTPDownload({ sessionId, path: entry.path });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = entry.name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setFilesMessage(`已下载 ${entry.name}`);
+    } catch (e) {
+      setFilesMessage("下载失败：" + errText(e), true);
+    }
+  }
+
+  async function renameSFTPEntry(entry: SSHFileEntry): Promise<void> {
+    if (!sessionId || !backend.sshSFTPRename) return;
+    const name = await openFilesDialog({
+      title: "重命名",
+      text: `将「${entry.name}」重命名为：`,
+      input: true,
+      initial: entry.name,
+      okText: "重命名",
+    });
+    if (!name || name === entry.name) return;
+    try {
+      await backend.sshSFTPRename({ sessionId, path: entry.path, name });
+      await loadSFTPFiles(sftpPath, true);
+      setFilesMessage(`已重命名为 ${name}`);
+    } catch (e) {
+      setFilesMessage("重命名失败：" + errText(e), true);
+    }
+  }
+
+  async function deleteSFTPEntry(entry: SSHFileEntry): Promise<void> {
+    if (!sessionId || !backend.sshSFTPDelete) return;
+    const ok = await openFilesDialog({
+      title: "删除",
+      text: entry.isDir
+        ? `确定删除文件夹「${entry.name}」及其内部所有内容吗？`
+        : `确定删除文件「${entry.name}」吗？`,
+      okText: "删除",
+      danger: true,
+    });
+    if (ok === null) return;
+    try {
+      await backend.sshSFTPDelete({ sessionId, path: entry.path, recursive: entry.isDir });
+      await loadSFTPFiles(sftpPath, true);
+      setFilesMessage(`已删除 ${entry.name}`);
+    } catch (e) {
+      setFilesMessage("删除失败：" + errText(e), true);
+    }
+  }
+
+  async function uploadSFTPFiles(files: File[]): Promise<void> {
+    if (!files.length || sftpUploading) return;
+    if (!sessionId || closed) {
+      setFilesMessage("请先连接 SSH 会话", true);
+      return;
+    }
+    if (!backend.sshSFTPUpload) {
+      setFilesMessage("当前版本不支持 SFTP 上传", true);
+      return;
+    }
+    sftpUploading = true;
+    updateFilesButtons();
+    renderSFTPFiles();
+    let uploaded = 0;
+    const errors: string[] = [];
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const existing = sftpEntries.find((e) => e.name === file.name);
+        if (existing?.isDir) {
+          errors.push(`${file.name}：存在同名文件夹`);
+          continue;
+        }
+        let overwrite = false;
+        if (existing) {
+          const ok = await openFilesDialog({
+            title: "覆盖文件",
+            text: `目标目录已存在「${file.name}」，是否覆盖？`,
+            okText: "覆盖",
+            danger: true,
+          });
+          if (ok === null) continue;
+          overwrite = true;
+        }
+        setFilesProgress(true, 0, `正在上传 ${i + 1}/${files.length}：${file.name}`);
+        try {
+          await backend.sshSFTPUpload({
+            sessionId,
+            dir: sftpPath,
+            name: file.name,
+            file,
+            overwrite,
+            onProgress: (loaded, total) => {
+              const pct = total > 0 ? Math.round((loaded / total) * 100) : 100;
+              setFilesProgress(true, pct, `正在上传 ${i + 1}/${files.length}：${file.name} ${pct}%`);
+            },
+          });
+          uploaded++;
+        } catch (e) {
+          const msg = errText(e);
+          if (msg.includes("已存在") && !overwrite) {
+            const ok = await openFilesDialog({
+              title: "覆盖文件",
+              text: `目标目录已存在「${file.name}」，是否覆盖？`,
+              okText: "覆盖",
+              danger: true,
+            });
+            if (ok === null) continue;
+            try {
+              await backend.sshSFTPUpload({
+                sessionId,
+                dir: sftpPath,
+                name: file.name,
+                file,
+                overwrite: true,
+                onProgress: (loaded, total) => {
+                  const pct = total > 0 ? Math.round((loaded / total) * 100) : 100;
+                  setFilesProgress(true, pct, `正在上传 ${i + 1}/${files.length}：${file.name} ${pct}%`);
+                },
+              });
+              uploaded++;
+            } catch (retryErr) {
+              errors.push(`${file.name}：${errText(retryErr)}`);
+            }
+          } else {
+            errors.push(`${file.name}：${msg}`);
+          }
+        }
+      }
+    } finally {
+      sftpUploading = false;
+      filesInputEl.value = "";
+      setFilesProgress(false);
+      updateFilesButtons();
+      await loadSFTPFiles(sftpPath, true);
+      if (errors.length) setFilesMessage(`部分上传失败：${errors.join("；")}`, true);
+      else if (uploaded) setFilesMessage(`已上传 ${uploaded} 个文件`);
+    }
+  }
+
+  function setFilesPanelVisible(visible: boolean): void {
+    filesPanel.hidden = !visible;
+    if (visible) {
+      void loadSFTPFiles(sftpPath);
+    } else if (filesDialogResolver) {
+      closeFilesDialog(null);
+    }
+  }
+
+  filesBtn.addEventListener("click", () => {
+    setFilesPanelVisible(filesPanel.hidden);
+  });
+  filesCloseBtn.addEventListener("click", () => setFilesPanelVisible(false));
+  filesRefreshBtn.addEventListener("click", () => { void loadSFTPFiles(sftpPath); });
+  filesUpBtn.addEventListener("click", () => { if (sftpParent) void loadSFTPFiles(sftpParent); });
+  filesMkdirBtn.addEventListener("click", async () => {
+    if (!sessionId || !backend.sshSFTPMkdir) return;
+    const name = await openFilesDialog({
+      title: "新建文件夹",
+      text: `在 ${sftpPath || "/"} 下创建文件夹：`,
+      input: true,
+      okText: "创建",
+    });
+    if (!name) return;
+    try {
+      await backend.sshSFTPMkdir({ sessionId, path: sftpPath, name });
+      await loadSFTPFiles(sftpPath, true);
+      setFilesMessage(`已创建文件夹 ${name}`);
+    } catch (e) {
+      setFilesMessage("新建文件夹失败：" + errText(e), true);
+    }
+  });
+  filesUploadBtn.addEventListener("click", () => filesInputEl.click());
+  filesInputEl.addEventListener("change", () => {
+    const files = Array.from(filesInputEl.files || []);
+    void uploadSFTPFiles(files);
+  });
+  filesDropEl.addEventListener("dragenter", (e) => { e.preventDefault(); e.stopPropagation(); filesDropEl.classList.add("dragover"); });
+  filesDropEl.addEventListener("dragover", (e) => { e.preventDefault(); e.stopPropagation(); filesDropEl.classList.add("dragover"); });
+  filesDropEl.addEventListener("dragleave", (e) => { e.stopPropagation(); filesDropEl.classList.remove("dragover"); });
+  filesDropEl.addEventListener("drop", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    filesDropEl.classList.remove("dragover");
+    const files = Array.from(e.dataTransfer?.files || []);
+    void uploadSFTPFiles(files);
+  });
+
+  function onSSHConnectionChangedForFiles(connected: boolean): void {
+    if (!filesPanel.hidden) {
+      if (!connected) {
+        if (filesDialogResolver) closeFilesDialog(null);
+        sftpEntries = [];
+        sftpParent = "";
+        setFilesMessage("SSH 连接已断开", true);
+        updateFilesButtons();
+        renderSFTPFiles();
+      } else {
+        void loadSFTPFiles(sftpPath, true);
+      }
+    }
+  }
+
   const TERMINAL_FONT_KEY = "ssh_terminal_font_size";
   const DEFAULT_TERMINAL_FONT_SIZE = 13;
   let terminalFontSize = DEFAULT_TERMINAL_FONT_SIZE;
@@ -776,6 +1268,11 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      if (!filesDialogEl.hidden) {
+        e.preventDefault();
+        closeFilesDialog(null);
+        return;
+      }
       hideTerminalMenu();
       if (!terminalSearchEl.hidden) closeTerminalSearch();
     }
@@ -1420,6 +1917,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
         if (term) term.writeln("\r\n[SSH 会话已断开：" + reason + "]");
         updateTerminalTitle("disconnected");
         clearStreamingAssistant();
+        onSSHConnectionChangedForFiles(false);
         reconnectBtn.hidden = false;
         reconnectBtn.textContent = "重新连接";
         setTerminalLocked(false);
@@ -1586,6 +2084,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
       updateTerminalTitle("connected");
       setTerminalLocked(false);
       updateAIAvailability();
+      onSSHConnectionChangedForFiles(true);
       if (term) term.writeln("\r\n[已重新连接到 SSH 会话]");
       void pollEvents();
     } catch (e) {
@@ -1687,6 +2186,7 @@ export async function initSSHWindowRoute(backend: Backend): Promise<void> {
       connectMsg.className = "msg";
       if (term) term.focus();
       updateAIAvailability();
+      onSSHConnectionChangedForFiles(true);
       void pollEvents();
     } catch (e) {
       const msg = errText(e);
